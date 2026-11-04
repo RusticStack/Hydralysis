@@ -41,6 +41,42 @@ def pefile():
 
 _PRINTABLE = set(range(32, 127))
 
+# The agent-facing lines of the PE tools. rust/crates/hy-query/src/tools.rs and native/hydralysis-mcp/src/pe.rs carry the same
+# text; tests/test_mcp_native.py and tests/test_agent_surface.py compare the three.
+LIMIT_REACHED = "[limit reached; results may be incomplete]"
+CALLERS_EMPTY = "next: this matches direct E8/E9 only; for calls through a pointer or import slot use xrefs, or ghidra_query action=xrefs"
+XREFS_EMPTY = "next: this scans executable sections only; ghidra_query action=xrefs gives analysed references, including from data"
+STRINGS_EMPTY = "next: regex is case-sensitive ((?i) ignores case); packed or runtime-built text is not in the file; min_length lowers the 4-character floor"
+NO_PDATA_HINT = "; leaf functions have no pdata row: disasm reads it, ghidra_query action=function gives analysed bounds"
+
+# rip-relative operands (modrm & 0xC7 == 5) of the one-byte opcodes xrefs recognises, with the immediate bytes that follow the
+# displacement. FF covers call/jmp through an import slot, which is how x64 code reaches a DLL. Two-byte 0F opcodes carry none.
+_RIP_OPCODES = {
+    0x01: 0, 0x03: 0, 0x09: 0, 0x0B: 0, 0x21: 0, 0x23: 0, 0x29: 0, 0x2B: 0, 0x31: 0, 0x33: 0, 0x38: 0, 0x39: 0, 0x3A: 0, 0x3B: 0,
+    0x63: 0, 0x84: 0, 0x85: 0, 0x87: 0, 0x88: 0, 0x89: 0, 0x8A: 0, 0x8B: 0, 0x8D: 0, 0xFE: 0, 0xFF: 0,
+    0x80: 1, 0x83: 1, 0xC6: 1, 0x6B: 1, 0x69: 4, 0x81: 4, 0xC7: 4,
+}
+
+
+def truncated_line(cursor: int, limit: int) -> str:
+    """The last line of a page with more behind it; pass next_cursor back as `cursor` with the same arguments."""
+    return "%s truncated=true next_cursor=%d" % (LIMIT_REACHED, cursor + limit)
+
+
+def _rip_operand(raw: bytes, modrm: int) -> tuple[int, int] | None:
+    """(instruction start, immediate bytes) of the rip-relative operand whose modrm byte is at MODRM, or None."""
+    if modrm >= 2 and raw[modrm - 2] == 0x0F:
+        start, immediate = modrm - 2, 0
+    elif modrm >= 1 and raw[modrm - 1] in _RIP_OPCODES:
+        start, immediate = modrm - 1, _RIP_OPCODES[raw[modrm - 1]]
+    else:
+        return None
+    if start > 0 and 0x40 <= raw[start - 1] <= 0x4F:
+        start -= 1
+    if start > 0 and raw[start - 1] in (0x66, 0xF2, 0xF3):
+        start -= 1
+    return start, immediate
+
 
 class Image:
     def __init__(self, path: Path):
@@ -116,7 +152,6 @@ class Image:
             extra,
         )
         line += "\n# bits %d image_base %s entry_rva %s" % (info["bits"], info["image_base"], info["entry_point_rva"])
-        line += "\n# instruction/reference/string addresses are RVAs; pass them as rva:0x... to any Hydralysis tool"
         if getattr(self, "_address_resolution", None):
             import json
             line += "\n# address map evidence: " + json.dumps(self._address_resolution, ensure_ascii=False)
@@ -228,15 +263,17 @@ class Image:
             lines.append("rva:%#010x: %s %s%s" % (insn.address, insn.mnemonic, insn.op_str, note))
             shown += 1
             if shown >= count:
+                lines.append("[count reached; continue at rva:%#x]" % (insn.address + insn.size))
                 break
         if shown == 0:
             lines.append("(no instructions at %#x)" % rva)
         return "\n".join(lines)
 
-    def callers(self, target: int, limit: int = 50) -> str:
+    def callers(self, target: int, limit: int = 50, cursor: int = 0) -> str:
         """Byte candidates, not verified instruction boundaries or a complete call graph."""
         self._decoder()
         hits = []
+        wanted = cursor + limit + 1
         for section in self._executable():
             raw = self._section_data(section)
             for match in re.finditer(b"[\xe8\xe9]", raw):
@@ -249,93 +286,114 @@ class Image:
                 if dest == target:
                     kind = "E8 call candidate" if raw[index] == 0xE8 else "E9 jump candidate"
                     hits.append("rva:%#x %s -> rva:%#x" % (site, kind, dest))
-                    if len(hits) >= limit:
+                    if len(hits) >= wanted:
                         break
-            if len(hits) >= limit:
+            if len(hits) >= wanted:
                 break
-        lines = [self.header(), "%d byte candidate(s) -> %#x; instruction boundaries unverified; limit %d" % (len(hits), target, limit)]
-        lines.extend(hits)
-        if len(hits) >= limit:
-            lines.append("[limit reached; results may be incomplete]")
+        page = hits[cursor:cursor + limit]
+        lines = [self.header(), "%d byte candidate(s) -> %#x; instruction boundaries unverified; limit %d" % (len(page), target, limit)]
+        lines.extend(page)
+        if len(hits) >= wanted:
+            lines.append(truncated_line(cursor, limit))
+        elif not hits:
+            lines.append(CALLERS_EMPTY)
         return "\n".join(lines)
 
-    def xrefs(self, target: int, limit: int = 40) -> str:
+    def xrefs(self, target: int, limit: int = 40, cursor: int = 0) -> str:
         """References to `target`.
 
-        64-bit: rip-relative LEA and MOV. 32-bit: the absolute address stored
-        little-endian in an executable section. These are byte candidates.
+        64-bit: rip-relative operands of the common instructions (LEA, MOV, CMP, call/jmp through a slot, SSE loads).
+        32-bit: the absolute address stored little-endian in an executable section. These are byte candidates.
         """
         if self.bits == 32:
-            return self._xrefs_abs(target, limit)
+            return self._xrefs_abs(target, limit, cursor)
         hits = []
+        wanted = cursor + limit + 1
         for section in self.sections:
             if not (section.Characteristics & 0x20000000):
                 continue
             start = section.PointerToRawData
             raw = self.data[start : start + section.SizeOfRawData]
             base = section.VirtualAddress
-            for match in re.finditer(b"[\x48\x4c][\x8d\x8b]", raw):
-                index = match.start()
-                if index + 7 <= len(raw) and (raw[index + 2] & 0xC7) == 0x05:
-                    disp = int.from_bytes(raw[index + 3 : index + 7], "little", signed=True)
-                    site = base + index
-                    dest = site + 7 + disp
-                    if dest == target:
-                        hits.append("rva:%#x -> rva:%#x" % (site, dest))
-                    if len(hits) >= limit:
+            for match in re.finditer(b"[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]", raw):
+                modrm = match.start()
+                if modrm + 5 > len(raw):
+                    break
+                operand = _rip_operand(raw, modrm)
+                if operand is None:
+                    continue
+                disp = int.from_bytes(raw[modrm + 1 : modrm + 5], "little", signed=True)
+                dest = base + modrm + 5 + operand[1] + disp
+                if dest == target:
+                    hits.append("rva:%#x -> rva:%#x" % (base + operand[0], dest))
+                    if len(hits) >= wanted:
                         break
-            if len(hits) >= limit:
+            if len(hits) >= wanted:
                 break
         text = self.string_at(target) or ""
-        lines = [self.header(), "%d RIP-relative byte candidate(s) -> %#x %s; instruction boundaries unverified; limit %d" % (len(hits), target, text, limit)]
-        lines.extend(hits)
-        if len(hits) >= limit:
-            lines.append("[limit reached; results may be incomplete]")
+        page = hits[cursor:cursor + limit]
+        lines = [self.header(), "%d RIP-relative byte candidate(s) -> %#x %s; instruction boundaries unverified; limit %d" % (len(page), target, text, limit)]
+        lines.extend(page)
+        if len(hits) >= wanted:
+            lines.append(truncated_line(cursor, limit))
+        elif not hits:
+            lines.append(XREFS_EMPTY)
         return "\n".join(lines)
 
-    def _xrefs_abs(self, target: int, limit: int) -> str:
+    def _xrefs_abs(self, target: int, limit: int, cursor: int = 0) -> str:
         needle = (self.base + target).to_bytes(4, "little")
         hits = []
+        wanted = cursor + limit + 1
         for section in self.sections:
             if not (section.Characteristics & 0x20000000):
                 continue
             raw = self.data[section.PointerToRawData : section.PointerToRawData + section.SizeOfRawData]
             start = 0
-            while len(hits) < limit:
+            while len(hits) < wanted:
                 found = raw.find(needle, start)
                 if found < 0:
                     break
                 hits.append("rva:%#x -> rva:%#x" % (section.VirtualAddress + found, target))
                 start = found + 1
-        lines = [self.header(), "%d absolute byte candidate(s) -> %#x; instruction boundaries unverified; limit %d" % (len(hits), target, limit)]
-        lines.extend(hits)
-        if len(hits) >= limit:
-            lines.append("[limit reached; results may be incomplete]")
+        page = hits[cursor:cursor + limit]
+        lines = [self.header(), "%d absolute byte candidate(s) -> %#x; instruction boundaries unverified; limit %d" % (len(page), target, limit)]
+        lines.extend(page)
+        if len(hits) >= wanted:
+            lines.append(truncated_line(cursor, limit))
+        elif not hits:
+            lines.append(XREFS_EMPTY)
         return "\n".join(lines)
 
-    def find_strings(self, pattern: str, limit: int = 30) -> str:
+    def find_strings(self, pattern: str, limit: int = 30, cursor: int = 0, min_length: int = 4) -> str:
+        """Data sections first, so the default page is not filled by byte runs in code that merely look printable."""
         regex = re.compile(pattern)
         lines = [self.header()]
-        count = 0
-        for section in self.sections:
+        seen = 0
+        runs = (("ascii", re.compile(rb"[\x20-\x7e]{%d,}" % min_length)),
+                ("utf-16le", re.compile(rb"(?:[\x20-\x7e]\x00){%d,}" % min_length)))
+        ordered = sorted(self.sections, key=lambda section: bool(section.Characteristics & 0x20000000))
+        for section in ordered:
             raw = self.data[section.PointerToRawData : section.PointerToRawData + section.SizeOfRawData]
-            for encoding, printable in (("ascii", rb"[\x20-\x7e]{4,}"),
-                                        ("utf-16le", rb"(?:[\x20-\x7e]\x00){4,}")):
-                for match in re.finditer(printable, raw):
+            for encoding, printable in runs:
+                for match in printable.finditer(raw):
                     text = match.group().decode(encoding)
                     if not regex.search(text):
                         continue
+                    seen += 1
+                    if seen <= cursor:
+                        continue
+                    if seen > cursor + limit:
+                        lines.append(truncated_line(cursor, limit))
+                        return "\n".join(lines)
                     # Return the whole string's start, not the matching substring:
                     # xrefs point to the string start even when a suffix matched.
                     rva = section.VirtualAddress + match.start()
                     clipped = text[:512] + (" [text truncated]" if len(text) > 512 else "")
                     lines.append("rva:%#x %s %s" % (rva, encoding, clipped))
-                    count += 1
-                    if count >= limit:
-                        lines.append("[limit reached; results may be incomplete]")
-                        return "\n".join(lines)
-        if count == 0:
-            lines.append("(no match)")
+        if seen <= cursor:
+            lines.append("(no match)" if not cursor else "(no more matches)")
+            if not cursor:
+                lines.append(STRINGS_EMPTY)
         return "\n".join(lines)
 
     def _executable(self):
@@ -359,12 +417,12 @@ class Image:
             )
         return "\n".join(lines)
 
-    def imports_text(self, limit: int = 80, pattern: str = "") -> str:
+    def imports_text(self, limit: int = 80, pattern: str = "", cursor: int = 0) -> str:
         """One line per import: its IAT slot (callers reference the slot: xrefs on it finds them), DLL and name."""
         self.pe.parse_data_directories(directories=[pefile().DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
         lines = [self.header()]
         wanted = re.compile(pattern, re.I) if pattern else None
-        count = 0
+        seen = 0
         for entry in getattr(self.pe, "DIRECTORY_ENTRY_IMPORT", []) or []:
             dll = entry.dll.decode("utf-8", "replace") if isinstance(entry.dll, bytes) else str(entry.dll)
             for item in entry.imports:
@@ -374,77 +432,110 @@ class Image:
                     label = "ord:%s" % item.ordinal
                 if wanted and not wanted.search("%s %s" % (dll, label)):
                     continue
+                seen += 1
+                if seen <= cursor:
+                    continue
+                if seen > cursor + limit:
+                    lines.append(truncated_line(cursor, limit))
+                    return "\n".join(lines)
                 slot = "rva:%#x" % (item.address - self.base) if item.address else "rva:?"
                 lines.append("%s %s %s" % (slot, dll, label))
-                count += 1
-                if count >= limit:
-                    lines.append("[limit reached; results may be incomplete]")
-                    return "\n".join(lines)
-        if count == 0:
-            lines.append("(no imports)")
+        if seen <= cursor:
+            lines.append("(no imports)" if not pattern else "(no imports match %s)" % pattern)
         return "\n".join(lines)
 
-    def exports_text(self, limit: int = 80) -> str:
+    def exports_text(self, limit: int = 80, cursor: int = 0, pattern: str = "") -> str:
         self.pe.parse_data_directories(directories=[pefile().DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"]])
         lines = [self.header()]
         symbols = getattr(self.pe, "DIRECTORY_ENTRY_EXPORT", None)
-        if symbols is None:
-            lines.append("(no exports)")
-            return "\n".join(lines)
-        count = 0
-        for item in symbols.symbols:
+        wanted = re.compile(pattern, re.I) if pattern else None
+        seen = 0
+        for item in symbols.symbols if symbols is not None else ():
             name = item.name.decode("utf-8", "replace") if item.name else "ord:%s" % item.ordinal
+            if wanted and not wanted.search(name):
+                continue
+            seen += 1
+            if seen <= cursor:
+                continue
+            if seen > cursor + limit:
+                lines.append(truncated_line(cursor, limit))
+                return "\n".join(lines)
             lines.append("rva:%#x %s" % (item.address, name))
-            count += 1
-            if count >= limit:
-                break
-        if count == 0:
-            lines.append("(no exports)")
-        if count >= limit:
-            lines.append("[limit reached; results may be incomplete]")
+        if seen <= cursor:
+            lines.append("(no exports)" if not pattern else "(no exports match %s)" % pattern)
         return "\n".join(lines)
 
-    def sigscan(self, pattern: str, limit: int = 20) -> str:
+    def exported_rva(self, name: str) -> int | None:
+        """The RVA of the export NAME, or None."""
+        self.pe.parse_data_directories(directories=[pefile().DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"]])
+        symbols = getattr(self.pe, "DIRECTORY_ENTRY_EXPORT", None)
+        for item in symbols.symbols if symbols is not None else ():
+            if item.name and item.name.decode("utf-8", "replace") == name:
+                return item.address
+        return None
+
+    def functions_text(self, limit: int = 80, cursor: int = 0) -> str:
+        """Every x64 pdata function, in address order: bounds without an engine. Leaf functions have no row."""
+        directory = self.pe.OPTIONAL_HEADER.DATA_DIRECTORY[3] if self.machine == 0x8664 else None
+        if directory is None or directory.VirtualAddress == 0 or directory.Size < 12:
+            raise ValueError("this exe has no exception directory; function bounds need pdata")
+        blob = self.read_rva(directory.VirtualAddress, directory.Size)
+        count = len(blob) // 12
+        lines = [self.header(), "%d pdata function(s); leaf functions have no row; limit %d" % (count, limit)]
+        for index in range(cursor, min(count, cursor + limit)):
+            begin, end, _unwind = _runtime_function(blob, index)
+            lines.append("rva:%#x-%#x size %#x" % (begin, end, end - begin))
+        if count > cursor + limit:
+            lines.append(truncated_line(cursor, limit))
+        return "\n".join(lines)
+
+    def sigscan(self, pattern: str, limit: int = 20, cursor: int = 0) -> str:
         from hydralysis.prologue import find_pattern, parse_expect
 
         expect = parse_expect(pattern)
         hits = []
+        wanted = cursor + limit + 1
         for section in self._executable():
             raw = self.data[section.PointerToRawData : section.PointerToRawData + section.SizeOfRawData]
-            for offset in find_pattern(raw, expect, limit - len(hits)):
+            for offset in find_pattern(raw, expect, wanted - len(hits)):
                 hits.append("rva:%#x" % (section.VirtualAddress + offset))
-                if len(hits) >= limit:
+                if len(hits) >= wanted:
                     break
-            if len(hits) >= limit:
+            if len(hits) >= wanted:
                 break
-        lines = [self.header(), "%d hit(s) for %s" % (len(hits), pattern)]
-        lines.extend(hits)
-        if len(hits) >= limit:
-            lines.append("[limit reached; results may be incomplete]")
+        page = hits[cursor:cursor + limit]
+        lines = [self.header(), "%d hit(s) for %s" % (len(page), pattern)]
+        lines.extend(page)
+        if len(hits) >= wanted:
+            lines.append(truncated_line(cursor, limit))
         return "\n".join(lines)
 
-    def callees(self, rva: int, limit: int = 30) -> str:
+    def callees(self, rva: int, limit: int = 30, cursor: int = 0) -> str:
         cs = capstone()
         md = self._decoder()
         md.detail = True
         bounds = self._bounds(rva)
         if bounds is None:
             begin, end = rva, rva + min(0x200, self._available(rva))
-            scope = "no pdata; linear decode from caller-supplied start %#x (unverified), at most 0x200 bytes" % rva
+            scope = "no pdata; linear decode from caller-supplied start %#x (unverified), at most 0x200 bytes, stops at int3 padding" % rva
         else:
             begin, end = bounds
             scope = "function %#x-%#x" % bounds
         blob = self.read_rva(begin, max(0, end - begin))
         hits = []
+        wanted = cursor + limit + 1
         for insn in md.disasm(blob, begin):
+            if bounds is None and insn.mnemonic == "int3":
+                break
             if insn.id == cs.x86.X86_INS_CALL and insn.operands and insn.operands[0].type == cs.x86.X86_OP_IMM:
                 hits.append("rva:%#x call rva:%#x" % (insn.address, insn.operands[0].imm))
-                if len(hits) >= limit:
+                if len(hits) >= wanted:
                     break
-        lines = [self.header(), scope, "%d decoded direct call(s); linear decode is not a complete control-flow graph; limit %d" % (len(hits), limit)]
-        lines.extend(hits)
-        if len(hits) >= limit:
-            lines.append("[limit reached; results may be incomplete]")
+        page = hits[cursor:cursor + limit]
+        lines = [self.header(), scope, "%d decoded direct call(s); linear decode is not a complete control-flow graph; limit %d" % (len(page), limit)]
+        lines.extend(page)
+        if len(hits) >= wanted:
+            lines.append(truncated_line(cursor, limit))
         return "\n".join(lines)
 
     def inspect(self, rva: int) -> str:
@@ -457,7 +548,7 @@ class Image:
         # unverified) and references to the address from instruction operands (data refs).
         return "\n".join((
             self.function_of(rva) if self._bounds(rva) else self.header() + "\nno pdata function contains rva:%#x; use ghidra_query action=function for analysed bounds" % rva,
-            self.disasm(rva, 16),
+            _body(self.disasm(rva, 16)),
             "--- call candidates ---",
             _body(self.callers(rva, 12)),
             "--- data references ---",
@@ -493,7 +584,7 @@ class Image:
             directory = self.pe.OPTIONAL_HEADER.DATA_DIRECTORY[3]
             if directory.VirtualAddress == 0 or directory.Size < 12:
                 raise ValueError("this exe has no exception directory; function bounds need pdata")
-            lines.append("no pdata function contains %#x" % rva)
+            lines.append("no pdata function contains %#x%s" % (rva, NO_PDATA_HINT))
             return "\n".join(lines)
         begin, end = found
         first = self.read_rva(begin, min(32, end - begin))
@@ -568,8 +659,8 @@ def parse_rva(text: str, image_base: int = 0x140000000) -> int:
 
 
 def _body(text: str) -> str:
-    """A section of a combined answer, without the repeated image header."""
-    return chr(10).join(line for line in text.splitlines() if not line.startswith("#"))
+    """A section of a combined answer, without the repeated image header and the next-step line of the single tool."""
+    return chr(10).join(line for line in text.splitlines() if not line.startswith(("#", "next: ")))
 
 
 # --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
@@ -578,7 +669,8 @@ def _body(text: str) -> str:
 
 _NATIVE_METHODS = (
     "header", "rva_to_offset", "_available", "read_rva", "string_at", "loaded_bytes", "disasm", "callers", "xrefs",
-    "find_strings", "sections_text", "imports_text", "exports_text", "sigscan", "callees", "inspect", "function_of",
+    "find_strings", "sections_text", "imports_text", "exports_text", "functions_text", "sigscan", "callees", "inspect",
+    "function_of",
 )
 
 

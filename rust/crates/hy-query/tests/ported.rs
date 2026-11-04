@@ -85,7 +85,7 @@ fn string_search_returns_full_string_start_and_wide_text() {
     text.extend("Wide".encode_utf16().flat_map(u16::to_le_bytes));
     text.extend([0, 0]);
     let pe = image(Spec { text: &text, ..Spec::default() });
-    let result = tools::find_strings(&pe, "Suffix|Wide", 10).unwrap();
+    let result = tools::find_strings(&pe, "Suffix|Wide", 10, 0, 4).unwrap();
     assert!(result.contains("0x1001 ascii prefixSuffix"), "{result}");
     assert!(result.contains("0x100f utf-16le Wide"), "{result}");
     assert!(!result.contains("0x1007 ascii Suffix"));
@@ -142,7 +142,7 @@ fn wrapper_indicator_is_a_warning_not_a_packed_verdict() {
 fn callees_does_not_decode_e8_inside_an_immediate() {
     // mov eax,0x909090e8; nop; ret -- its E8 byte is not a call opcode.
     let pe = image(Spec { text: &[0xB8, 0xE8, 0x90, 0x90, 0x90, 0x90, 0xC3], ..Spec::default() });
-    assert!(tools::callees(&pe, 0x1000, 30).unwrap().contains("0 decoded direct call(s)"));
+    assert!(tools::callees(&pe, 0x1000, 30, 0).unwrap().contains("0 decoded direct call(s)"));
 }
 
 #[test]
@@ -151,10 +151,10 @@ fn last_possible_call_site_is_included_and_labelled_candidate() {
     text.push(0xE8);
     text.extend((-32i32).to_le_bytes());
     let pe = image(Spec { text: &text, ..Spec::default() });
-    let callers = tools::callers(&pe, 0x1000, 50).unwrap();
+    let callers = tools::callers(&pe, 0x1000, 50, 0).unwrap();
     assert!(callers.contains("rva:0x101b E8 call candidate -> rva:0x1000"), "{callers}");
     assert!(callers.contains("instruction boundaries unverified"));
-    assert!(tools::callees(&pe, 0x1000, 30).unwrap().contains("rva:0x101b call rva:0x1000"));
+    assert!(tools::callees(&pe, 0x1000, 30, 0).unwrap().contains("rva:0x101b call rva:0x1000"));
 }
 
 // ---- tests/test_pe.py::SignatureVerification ----
@@ -321,9 +321,9 @@ fn each_import_names_its_iat_slot_and_a_pattern_filters() {
     bytes[0x98 + 104..0x98 + 108].copy_from_slice(&0x1000u32.to_le_bytes());
     bytes[0x98 + 108..0x98 + 112].copy_from_slice(&40u32.to_le_bytes());
     let pe = Image::from_vec("fixture.exe", bytes).unwrap();
-    let listed = tools::imports_text(&pe, 10, "").unwrap();
+    let listed = tools::imports_text(&pe, 10, "", 0).unwrap();
     assert!(listed.contains("rva:0x2010 OPENGL32.dll glClear"), "{listed}");
     assert!(listed.contains("rva:0x2018 OPENGL32.dll ord:7"), "{listed}");
-    let filtered = tools::imports_text(&pe, 10, "glclear").unwrap();
+    let filtered = tools::imports_text(&pe, 10, "glclear", 0).unwrap();
     assert!(!filtered.contains("glFlush"));
 }

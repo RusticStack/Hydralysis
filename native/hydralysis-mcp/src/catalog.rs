@@ -23,6 +23,8 @@ pub struct Catalog {
     pub engine_slots_max: usize,
     /// The tool table; serialised with the Python separators it is the `tools/list` result.
     pub tools: Value,
+    /// api.py `ERROR_HINTS`: (tool or `*`, text the error contains, the next call).
+    pub error_hints: Vec<(String, String, String)>,
 }
 
 fn strings(value: &Value, key: &str) -> Vec<String> {
@@ -58,7 +60,31 @@ impl Catalog {
             engine_slots_min: count("engine_slots_min"),
             engine_slots_max: count("engine_slots_max"),
             tools: value["tools"].clone(),
+            error_hints: value["error_hints"]
+                .as_array()
+                .map(|rows| {
+                    rows.iter()
+                        .filter_map(|row| {
+                            Some((
+                                row[0].as_str()?.to_string(),
+                                row[1].as_str()?.to_string(),
+                                row[2].as_str()?.to_string(),
+                            ))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
+    }
+
+    /// api.py `refusal_text`: the `next:` line for a refusal this host answers itself. The worker adds its own to the rest.
+    pub fn refusal_text(&self, tool: &str, detail: &str, message: &str) -> String {
+        for (scope, needle, hint) in &self.error_hints {
+            if (scope == "*" || scope == tool) && message.contains(needle.as_str()) {
+                return format!("{detail}\nnext: {hint}");
+            }
+        }
+        detail.to_string()
     }
 
     /// `{"epoch": N, "hash": "..."}`, the `hydralysis/catalog` metadata.
@@ -170,6 +196,18 @@ mod tests {
         let small = lane_sizes(&catalog, 1);
         assert_eq!((small[0].workers, small[0].outstanding), (4, 8));
         assert_eq!(small[1].workers, 8);
+    }
+
+    #[test]
+    fn a_refusal_the_host_answers_itself_carries_the_next_call() {
+        let catalog = Catalog::load();
+        let text =
+            catalog.refusal_text("nope", "ValueError: unknown tool nope", "unknown tool nope");
+        assert!(
+            text.starts_with("ValueError: unknown tool nope\nnext: "),
+            "{text}"
+        );
+        assert_eq!(catalog.refusal_text("x", "d", "no such text"), "d");
     }
 
     #[test]

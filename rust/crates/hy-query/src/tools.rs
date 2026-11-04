@@ -11,6 +11,58 @@ use hy_pe::{Image, PeError, Result, Section};
 use crate::prologue::{find_pattern, parse_expect};
 
 const LIMIT_MSG: &str = "[limit reached; results may be incomplete]";
+const CALLERS_EMPTY: &str =
+    "next: this matches direct E8/E9 only; for calls through a pointer or import slot use xrefs, or ghidra_query action=xrefs";
+const XREFS_EMPTY: &str =
+    "next: this scans executable sections only; ghidra_query action=xrefs gives analysed references, including from data";
+const STRINGS_EMPTY: &str = "next: regex is case-sensitive ((?i) ignores case); packed or runtime-built text is not in the file; min_length lowers the 4-character floor";
+const NO_PDATA_HINT: &str = "; leaf functions have no pdata row: disasm reads it, ghidra_query action=function gives analysed bounds";
+
+/// The last line of a page with more behind it (`pe.py` `truncated_line`).
+fn truncated_line(cursor: i64, limit: i64) -> String {
+    format!("{LIMIT_MSG} truncated=true next_cursor={}", cursor + limit)
+}
+
+/// The rows of one page out of the `cursor + limit + 1` collected, and whether more follow.
+fn page(hits: &[String], cursor: i64, limit: i64) -> (&[String], bool) {
+    let start = usize::try_from(cursor).unwrap_or(0).min(hits.len());
+    let end = usize::try_from(cursor.saturating_add(limit)).unwrap_or(usize::MAX).min(hits.len());
+    (&hits[start..end], hits.len() > end)
+}
+
+/// `cursor + limit + 1`, the hits a page needs to know whether more follow.
+fn wanted(cursor: i64, limit: i64) -> usize {
+    usize::try_from(cursor.saturating_add(limit).saturating_add(1)).unwrap_or(usize::MAX)
+}
+
+/// The immediate bytes after the displacement of a rip-relative one-byte opcode (`pe.py` `_RIP_OPCODES`).
+fn rip_opcode(byte: u8) -> Option<i64> {
+    match byte {
+        0x01 | 0x03 | 0x09 | 0x0B | 0x21 | 0x23 | 0x29 | 0x2B | 0x31 | 0x33 | 0x38 | 0x39 | 0x3A | 0x3B | 0x63 | 0x84 | 0x85 | 0x87
+        | 0x88 | 0x89 | 0x8A | 0x8B | 0x8D | 0xFE | 0xFF => Some(0),
+        0x80 | 0x83 | 0xC6 | 0x6B => Some(1),
+        0x69 | 0x81 | 0xC7 => Some(4),
+        _ => None,
+    }
+}
+
+/// (instruction start, immediate bytes) of the rip-relative operand whose modrm byte is at MODRM (`pe.py` `_rip_operand`).
+fn rip_operand(raw: &[u8], modrm: usize) -> Option<(usize, i64)> {
+    let (mut start, immediate) = if modrm >= 2 && raw[modrm - 2] == 0x0F {
+        (modrm - 2, 0)
+    } else if modrm >= 1 {
+        (modrm - 1, rip_opcode(raw[modrm - 1])?)
+    } else {
+        return None;
+    };
+    if start > 0 && (0x40..=0x4F).contains(&raw[start - 1]) {
+        start -= 1;
+    }
+    if start > 0 && matches!(raw[start - 1], 0x66 | 0xF2 | 0xF3) {
+        start -= 1;
+    }
+    Some((start, immediate))
+}
 
 fn err<T>(msg: impl Into<String>) -> Result<T> {
     Err(PeError::Value(msg.into()))
@@ -77,15 +129,17 @@ pub fn disasm(img: &Image, rva: i64, count: i64) -> Result<String> {
         let note = rip_note(img, i.address, i.size, &i.op_str);
         lines.push(format!("rva:{:#010x}: {} {}{}", i.address, i.mnemonic, i.op_str, note));
     }
+    if insns.len() as i64 >= count
+        && let Some(last) = insns.last()
+    {
+        lines.push(format!("[count reached; continue at rva:{:#x}]", last.address + last.size as u64));
+    }
     Ok(join(lines))
 }
 
-fn limit_cmp(len: usize, limit: i64) -> bool {
-    len as i64 >= limit
-}
-
-pub fn callers(img: &Image, target: i64, limit: i64) -> Result<String> {
+pub fn callers(img: &Image, target: i64, limit: i64, cursor: i64) -> Result<String> {
     decoder(img)?;
+    let cap = wanted(cursor, limit);
     let mut hits: Vec<String> = Vec::new();
     'outer: for section in img.executable_sections() {
         let raw = img.section_data(section);
@@ -102,7 +156,7 @@ pub fn callers(img: &Image, target: i64, limit: i64) -> Result<String> {
                 if dest == target {
                     let kind = if raw[index] == 0xE8 { "E8 call candidate" } else { "E9 jump candidate" };
                     hits.push(format!("rva:{} {kind} -> rva:{}", hex(site.into()), hex(dest.into())));
-                    if limit_cmp(hits.len(), limit) {
+                    if hits.len() >= cap {
                         break 'outer;
                     }
                 }
@@ -110,75 +164,80 @@ pub fn callers(img: &Image, target: i64, limit: i64) -> Result<String> {
             index += 1;
         }
     }
+    let (rows, more) = page(&hits, cursor, limit);
     let mut lines = vec![
         img.header(),
-        format!("{} byte candidate(s) -> {}; instruction boundaries unverified; limit {}", hits.len(), hex(target.into()), limit),
+        format!("{} byte candidate(s) -> {}; instruction boundaries unverified; limit {}", rows.len(), hex(target.into()), limit),
     ];
-    lines.extend(hits.iter().cloned());
-    if limit_cmp(hits.len(), limit) {
-        lines.push(LIMIT_MSG.to_string());
+    lines.extend(rows.iter().cloned());
+    if more {
+        lines.push(truncated_line(cursor, limit));
+    } else if hits.is_empty() {
+        lines.push(CALLERS_EMPTY.to_string());
     }
     Ok(join(lines))
 }
 
-pub fn xrefs(img: &Image, target: i64, limit: i64) -> Result<String> {
+pub fn xrefs(img: &Image, target: i64, limit: i64, cursor: i64) -> Result<String> {
     if img.bits == 32 {
-        return xrefs_abs(img, target, limit);
+        return xrefs_abs(img, target, limit, cursor);
     }
+    let cap = wanted(cursor, limit);
     let mut hits: Vec<String> = Vec::new();
     'outer: for section in img.sections.iter().filter(|s| s.is_executable()) {
         let raw = img.section_data(section);
         let base = i64::from(section.virtual_address);
-        let mut i = 0usize;
-        while i + 1 < raw.len() {
-            if (raw[i] == 0x48 || raw[i] == 0x4C) && (raw[i + 1] == 0x8D || raw[i + 1] == 0x8B) {
-                if i + 7 <= raw.len() && (raw[i + 2] & 0xC7) == 0x05 {
-                    let disp = i32::from_le_bytes(raw[i + 3..i + 7].try_into().unwrap());
-                    let site = base + i as i64;
-                    let dest = site + 7 + i64::from(disp);
-                    if dest == target {
-                        hits.push(format!("rva:{} -> rva:{}", hex(site.into()), hex(dest.into())));
-                    }
-                    if limit_cmp(hits.len(), limit) {
-                        break 'outer;
-                    }
+        for modrm in 0..raw.len().saturating_sub(4) {
+            if raw[modrm] & 0xC7 != 0x05 {
+                continue;
+            }
+            let Some((start, immediate)) = rip_operand(raw, modrm) else {
+                continue;
+            };
+            let disp = i32::from_le_bytes(raw[modrm + 1..modrm + 5].try_into().unwrap());
+            let dest = base + modrm as i64 + 5 + immediate + i64::from(disp);
+            if dest == target {
+                hits.push(format!("rva:{} -> rva:{}", hex((base + start as i64).into()), hex(dest.into())));
+                if hits.len() >= cap {
+                    break 'outer;
                 }
-                i += 2;
-            } else {
-                i += 1;
             }
         }
     }
     let text = img.string_at(target).unwrap_or_default();
+    let (rows, more) = page(&hits, cursor, limit);
     let mut lines = vec![
         img.header(),
         format!(
             "{} RIP-relative byte candidate(s) -> {} {}; instruction boundaries unverified; limit {}",
-            hits.len(),
+            rows.len(),
             hex(target.into()),
             text,
             limit
         ),
     ];
-    lines.extend(hits.iter().cloned());
-    if limit_cmp(hits.len(), limit) {
-        lines.push(LIMIT_MSG.to_string());
+    lines.extend(rows.iter().cloned());
+    if more {
+        lines.push(truncated_line(cursor, limit));
+    } else if hits.is_empty() {
+        lines.push(XREFS_EMPTY.to_string());
     }
     Ok(join(lines))
 }
 
-fn xrefs_abs(img: &Image, target: i64, limit: i64) -> Result<String> {
+fn xrefs_abs(img: &Image, target: i64, limit: i64, cursor: i64) -> Result<String> {
     let abs = img.base as i128 + i128::from(target);
     let Ok(abs) = u32::try_from(abs) else {
         return Err(PeError::Overflow(if abs < 0 { "can't convert negative int to unsigned" } else { "int too big to convert" }.into()));
     };
     let needle = abs.to_le_bytes();
     let finder = memchr::memmem::Finder::new(&needle);
+    let cap = wanted(cursor, limit);
     let mut hits: Vec<String> = Vec::new();
     for section in img.sections.iter().filter(|s| s.is_executable()) {
         let raw = img.section_data(section);
         let mut start = 0usize;
-        while (hits.len() as i64) < limit {
+        while hits.len() < cap {
             let Some(found) = raw.get(start..).and_then(|w| finder.find(w)).map(|f| f + start) else {
                 break;
             };
@@ -186,13 +245,16 @@ fn xrefs_abs(img: &Image, target: i64, limit: i64) -> Result<String> {
             start = found + 1;
         }
     }
+    let (rows, more) = page(&hits, cursor, limit);
     let mut lines = vec![
         img.header(),
-        format!("{} absolute byte candidate(s) -> {}; instruction boundaries unverified; limit {}", hits.len(), hex(target.into()), limit),
+        format!("{} absolute byte candidate(s) -> {}; instruction boundaries unverified; limit {}", rows.len(), hex(target.into()), limit),
     ];
-    lines.extend(hits.iter().cloned());
-    if limit_cmp(hits.len(), limit) {
-        lines.push(LIMIT_MSG.to_string());
+    lines.extend(rows.iter().cloned());
+    if more {
+        lines.push(truncated_line(cursor, limit));
+    } else if hits.is_empty() {
+        lines.push(XREFS_EMPTY.to_string());
     }
     Ok(join(lines))
 }
@@ -201,8 +263,8 @@ fn printable(b: u8) -> bool {
     (0x20..=0x7E).contains(&b)
 }
 
-/// ASCII runs of >= 4 printable bytes (regex `[\x20-\x7e]{4,}`), as `(start, end)`.
-fn ascii_runs(raw: &[u8]) -> Vec<(usize, usize)> {
+/// ASCII runs of at least MINIMUM printable bytes (regex `[\x20-\x7e]{N,}`), as `(start, end)`.
+fn ascii_runs(raw: &[u8], minimum: usize) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < raw.len() {
@@ -211,7 +273,7 @@ fn ascii_runs(raw: &[u8]) -> Vec<(usize, usize)> {
             while i < raw.len() && printable(raw[i]) {
                 i += 1;
             }
-            if i - s >= 4 {
+            if i - s >= minimum {
                 out.push((s, i));
             }
         } else {
@@ -221,8 +283,8 @@ fn ascii_runs(raw: &[u8]) -> Vec<(usize, usize)> {
     out
 }
 
-/// UTF-16LE ASCII runs (regex `(?:[\x20-\x7e]\x00){4,}`), unaligned, leftmost non-overlapping.
-fn wide_runs(raw: &[u8]) -> Vec<(usize, usize)> {
+/// UTF-16LE ASCII runs (regex `(?:[\x20-\x7e]\x00){N,}`), unaligned, leftmost non-overlapping.
+fn wide_runs(raw: &[u8], minimum: usize) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i + 1 < raw.len() {
@@ -230,7 +292,7 @@ fn wide_runs(raw: &[u8]) -> Vec<(usize, usize)> {
         while i + 2 * k + 1 < raw.len() && printable(raw[i + 2 * k]) && raw[i + 2 * k + 1] == 0 {
             k += 1;
         }
-        if k >= 4 {
+        if k >= minimum {
             out.push((i, i + 2 * k));
             i += 2 * k;
         } else {
@@ -240,14 +302,18 @@ fn wide_runs(raw: &[u8]) -> Vec<(usize, usize)> {
     out
 }
 
-pub fn find_strings(img: &Image, pattern: &str, limit: i64) -> Result<String> {
+pub fn find_strings(img: &Image, pattern: &str, limit: i64, cursor: i64, min_length: i64) -> Result<String> {
     let regex = regex::Regex::new(pattern).map_err(|e| PeError::Value(e.to_string()))?;
+    let minimum = usize::try_from(min_length).unwrap_or(4);
     let mut lines = vec![img.header()];
-    let mut count = 0i64;
-    for section in &img.sections {
+    let mut seen = 0i64;
+    // data sections first, so the default page is not filled by byte runs in code that merely look printable
+    let mut ordered: Vec<&Section> = img.sections.iter().collect();
+    ordered.sort_by_key(|section| section.is_executable());
+    for section in ordered {
         let raw = img.section_data(section);
         for encoding in ["ascii", "utf-16le"] {
-            let runs = if encoding == "ascii" { ascii_runs(raw) } else { wide_runs(raw) };
+            let runs = if encoding == "ascii" { ascii_runs(raw, minimum) } else { wide_runs(raw, minimum) };
             for (s, e) in runs {
                 let text: String = if encoding == "ascii" {
                     String::from_utf8_lossy(&raw[s..e]).into_owned()
@@ -257,20 +323,26 @@ pub fn find_strings(img: &Image, pattern: &str, limit: i64) -> Result<String> {
                 if !regex.is_match(&text) {
                     continue;
                 }
+                seen += 1;
+                if seen <= cursor {
+                    continue;
+                }
+                if seen > cursor + limit {
+                    lines.push(truncated_line(cursor, limit));
+                    return Ok(join(lines));
+                }
                 let rva = i64::from(section.virtual_address) + s as i64;
                 let chars = text.chars().count();
                 let clipped = if chars > 512 { format!("{} [text truncated]", text.chars().take(512).collect::<String>()) } else { text };
                 lines.push(format!("rva:{rva:#x} {encoding} {clipped}"));
-                count += 1;
-                if count >= limit {
-                    lines.push(LIMIT_MSG.to_string());
-                    return Ok(join(lines));
-                }
             }
         }
     }
-    if count == 0 {
-        lines.push("(no match)".to_string());
+    if seen <= cursor {
+        lines.push(if cursor == 0 { "(no match)" } else { "(no more matches)" }.to_string());
+        if cursor == 0 {
+            lines.push(STRINGS_EMPTY.to_string());
+        }
     }
     Ok(join(lines))
 }
@@ -304,14 +376,14 @@ pub fn sections_text(img: &Image) -> String {
     join(lines)
 }
 
-pub fn imports_text(img: &Image, limit: i64, pattern: &str) -> Result<String> {
+pub fn imports_text(img: &Image, limit: i64, pattern: &str, cursor: i64) -> Result<String> {
     let wanted = if pattern.is_empty() {
         None
     } else {
         Some(regex::RegexBuilder::new(pattern).case_insensitive(true).build().map_err(|e| PeError::Value(e.to_string()))?)
     };
     let mut lines = vec![img.header()];
-    let mut count = 0i64;
+    let mut seen = 0i64;
     for imp in img.imports() {
         let label = match &imp.name {
             Some(n) => n.clone(),
@@ -322,93 +394,134 @@ pub fn imports_text(img: &Image, limit: i64, pattern: &str) -> Result<String> {
         {
             continue;
         }
-        lines.push(format!("rva:{:#x} {} {}", imp.slot_rva, imp.dll, label));
-        count += 1;
-        if count >= limit {
-            lines.push(LIMIT_MSG.to_string());
+        seen += 1;
+        if seen <= cursor {
+            continue;
+        }
+        if seen > cursor + limit {
+            lines.push(truncated_line(cursor, limit));
             return Ok(join(lines));
         }
+        lines.push(format!("rva:{:#x} {} {}", imp.slot_rva, imp.dll, label));
     }
-    if count == 0 {
-        lines.push("(no imports)".to_string());
+    if seen <= cursor {
+        lines.push(if pattern.is_empty() { "(no imports)".to_string() } else { format!("(no imports match {pattern})") });
     }
     Ok(join(lines))
 }
 
-pub fn exports_text(img: &Image, limit: i64) -> String {
+pub fn exports_text(img: &Image, limit: i64, cursor: i64, pattern: &str) -> Result<String> {
+    let wanted = if pattern.is_empty() {
+        None
+    } else {
+        Some(regex::RegexBuilder::new(pattern).case_insensitive(true).build().map_err(|e| PeError::Value(e.to_string()))?)
+    };
     let mut lines = vec![img.header()];
-    let symbols = img.exports();
-    if symbols.is_empty() {
-        lines.push("(no exports)".to_string());
-        return join(lines);
-    }
-    let mut count = 0i64;
-    for item in symbols {
+    let mut seen = 0i64;
+    for item in img.exports() {
         let name = item.name.unwrap_or_else(|| format!("ord:{}", item.ordinal));
-        lines.push(format!("rva:{:#x} {}", item.address, name));
-        count += 1;
-        if count >= limit {
-            break;
+        if let Some(re) = &wanted
+            && !re.is_match(&name)
+        {
+            continue;
         }
+        seen += 1;
+        if seen <= cursor {
+            continue;
+        }
+        if seen > cursor + limit {
+            lines.push(truncated_line(cursor, limit));
+            return Ok(join(lines));
+        }
+        lines.push(format!("rva:{:#x} {}", item.address, name));
     }
-    if count >= limit {
-        lines.push(LIMIT_MSG.to_string());
+    if seen <= cursor {
+        lines.push(if pattern.is_empty() { "(no exports)".to_string() } else { format!("(no exports match {pattern})") });
     }
-    join(lines)
+    Ok(join(lines))
 }
 
-pub fn sigscan(img: &Image, pattern: &str, limit: i64) -> Result<String> {
+/// Every x64 pdata function, in address order: bounds without an engine (`pe.py` `functions_text`).
+pub fn functions_text(img: &Image, limit: i64, cursor: i64) -> Result<String> {
+    if img.machine != 0x8664 || !img.has_exception_directory() {
+        return err("this exe has no exception directory; function bounds need pdata");
+    }
+    let (dir_rva, dir_size) = img.data_directory(3);
+    let blob = img.read_rva(i64::from(dir_rva), i64::from(dir_size))?;
+    let count = (blob.len() / 12) as i64;
+    let mut lines = vec![img.header(), format!("{count} pdata function(s); leaf functions have no row; limit {limit}")];
+    for index in cursor..count.min(cursor + limit) {
+        let (begin, end, _) = Image::runtime_function(blob, index as usize);
+        lines.push(format!("rva:{begin:#x}-{end:#x} size {:#x}", i128::from(end) - i128::from(begin)));
+    }
+    if count > cursor + limit {
+        lines.push(truncated_line(cursor, limit));
+    }
+    Ok(join(lines))
+}
+
+pub fn sigscan(img: &Image, pattern: &str, limit: i64, cursor: i64) -> Result<String> {
     let expect = parse_expect(pattern)?;
+    let cap = wanted(cursor, limit);
     let mut hits: Vec<String> = Vec::new();
     for section in img.executable_sections() {
         let raw = img.section_data(section);
-        let room = (limit - hits.len() as i64).max(0) as usize;
-        for offset in find_pattern(raw, &expect, room)? {
+        for offset in find_pattern(raw, &expect, cap - hits.len())? {
             hits.push(format!("rva:{:#x}", i64::from(section.virtual_address) + offset as i64));
-            if limit_cmp(hits.len(), limit) {
+            if hits.len() >= cap {
                 break;
             }
         }
-        if limit_cmp(hits.len(), limit) {
+        if hits.len() >= cap {
             break;
         }
     }
-    let mut lines = vec![img.header(), format!("{} hit(s) for {}", hits.len(), pattern)];
-    lines.extend(hits.iter().cloned());
-    if limit_cmp(hits.len(), limit) {
-        lines.push(LIMIT_MSG.to_string());
+    let (rows, more) = page(&hits, cursor, limit);
+    let mut lines = vec![img.header(), format!("{} hit(s) for {}", rows.len(), pattern)];
+    lines.extend(rows.iter().cloned());
+    if more {
+        lines.push(truncated_line(cursor, limit));
     }
     Ok(join(lines))
 }
 
-pub fn callees(img: &Image, rva: i64, limit: i64) -> Result<String> {
+pub fn callees(img: &Image, rva: i64, limit: i64, cursor: i64) -> Result<String> {
     let md = decoder(img)?;
-    let (begin, end, scope) = match img.function_bounds(rva)? {
+    let bounds = img.function_bounds(rva)?;
+    let (begin, end, scope) = match bounds {
         None => (
             rva,
             rva + (0x200usize).min(img.available(rva)) as i64,
-            format!("no pdata; linear decode from caller-supplied start {} (unverified), at most 0x200 bytes", hex(rva.into())),
+            format!(
+                "no pdata; linear decode from caller-supplied start {} (unverified), at most 0x200 bytes, stops at int3 padding",
+                hex(rva.into())
+            ),
         ),
         Some((b, e)) => (i64::from(b), i64::from(e), format!("function {:#x}-{:#x}", b, e)),
     };
     let blob = img.read_rva(begin, (end - begin).max(0))?;
+    let cap = wanted(cursor, limit);
     let mut hits: Vec<String> = Vec::new();
     for insn in md.decode(blob, begin as u64, usize::MAX).map_err(|e| PeError::Value(e.to_string()))? {
+        if bounds.is_none() && insn.mnemonic == "int3" {
+            break;
+        }
         if let Some(target) = insn.direct_call {
             hits.push(format!("rva:{:#x} call rva:{}", insn.address, hex(target.into())));
-            if limit_cmp(hits.len(), limit) {
+            if hits.len() >= cap {
                 break;
             }
         }
     }
+    let (rows, more) = page(&hits, cursor, limit);
     let mut lines = vec![
         img.header(),
         scope,
-        format!("{} decoded direct call(s); linear decode is not a complete control-flow graph; limit {}", hits.len(), limit),
+        format!("{} decoded direct call(s); linear decode is not a complete control-flow graph; limit {}", rows.len(), limit),
     ];
-    lines.extend(hits.iter().cloned());
-    if limit_cmp(hits.len(), limit) {
-        lines.push(LIMIT_MSG.to_string());
+    lines.extend(rows.iter().cloned());
+    if more {
+        lines.push(truncated_line(cursor, limit));
     }
     Ok(join(lines))
 }
@@ -420,7 +533,7 @@ pub fn function_of(img: &Image, rva: i64) -> Result<String> {
         if !img.has_exception_directory() {
             return err("this exe has no exception directory; function bounds need pdata");
         }
-        lines.push(format!("no pdata function contains {}", hex(rva.into())));
+        lines.push(format!("no pdata function contains {}{NO_PDATA_HINT}", hex(rva.into())));
         return Ok(join(lines));
     };
     let first = img.read_rva(i64::from(begin), i64::from((end - begin).min(32)))?;
@@ -429,9 +542,9 @@ pub fn function_of(img: &Image, rva: i64) -> Result<String> {
     Ok(join(lines))
 }
 
-/// A section of a combined answer without the repeated image header.
+/// A section of a combined answer without the repeated image header and the next-step line of the single tool.
 fn body(text: &str) -> String {
-    text.lines().filter(|l| !l.starts_with('#')).collect::<Vec<_>>().join("\n")
+    text.lines().filter(|l| !l.starts_with('#') && !l.starts_with("next: ")).collect::<Vec<_>>().join("\n")
 }
 
 pub fn inspect(img: &Image, rva: i64) -> Result<String> {
@@ -446,10 +559,10 @@ pub fn inspect(img: &Image, rva: i64) -> Result<String> {
     };
     Ok(join(vec![
         first,
-        disasm(img, rva, 16)?,
+        body(&disasm(img, rva, 16)?),
         "--- call candidates ---".to_string(),
-        body(&callers(img, rva, 12)?),
+        body(&callers(img, rva, 12, 0)?),
         "--- data references ---".to_string(),
-        body(&xrefs(img, rva, 12)?),
+        body(&xrefs(img, rva, 12, 0)?),
     ]))
 }

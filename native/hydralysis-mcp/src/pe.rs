@@ -74,6 +74,53 @@ pub struct Image {
     fingerprint: OnceCell<Option<Fingerprint>>,
 }
 
+const LIMIT_REACHED: &str = "[limit reached; results may be incomplete]";
+const CALLERS_EMPTY: &str = "next: this matches direct E8/E9 only; for calls through a pointer or import slot use xrefs, or ghidra_query action=xrefs";
+const XREFS_EMPTY: &str = "next: this scans executable sections only; ghidra_query action=xrefs gives analysed references, including from data";
+const STRINGS_EMPTY: &str = "next: regex is case-sensitive ((?i) ignores case); packed or runtime-built text is not in the file; min_length lowers the 4-character floor";
+const NO_PDATA_HINT: &str = "; leaf functions have no pdata row: disasm reads it, ghidra_query action=function gives analysed bounds";
+
+/// The last line of a page with more behind it (pe.py `truncated_line`).
+fn truncated_line(cursor: usize, limit: usize) -> String {
+    format!(
+        "{LIMIT_REACHED} truncated=true next_cursor={}",
+        cursor + limit
+    )
+}
+
+/// The rows of one page out of the `cursor + limit + 1` collected, and whether more follow.
+fn page(hits: &[String], cursor: usize, limit: usize) -> (&[String], bool) {
+    let start = cursor.min(hits.len());
+    let end = (cursor + limit).min(hits.len());
+    (&hits[start..end], hits.len() > end)
+}
+
+/// (instruction start, immediate bytes) of the rip-relative operand whose modrm byte is at MODRM (pe.py `_rip_operand`).
+fn rip_operand(raw: &[u8], modrm: usize) -> Option<(usize, i64)> {
+    let opcode = |byte: u8| match byte {
+        0x01 | 0x03 | 0x09 | 0x0b | 0x21 | 0x23 | 0x29 | 0x2b | 0x31 | 0x33 | 0x38 | 0x39
+        | 0x3a | 0x3b | 0x63 | 0x84 | 0x85 | 0x87 | 0x88 | 0x89 | 0x8a | 0x8b | 0x8d | 0xfe
+        | 0xff => Some(0),
+        0x80 | 0x83 | 0xc6 | 0x6b => Some(1),
+        0x69 | 0x81 | 0xc7 => Some(4),
+        _ => None,
+    };
+    let (mut start, immediate) = if modrm >= 2 && raw[modrm - 2] == 0x0f {
+        (modrm - 2, 0)
+    } else if modrm >= 1 {
+        (modrm - 1, opcode(raw[modrm - 1])?)
+    } else {
+        return None;
+    };
+    if start > 0 && (0x40..=0x4f).contains(&raw[start - 1]) {
+        start -= 1;
+    }
+    if start > 0 && matches!(raw[start - 1], 0x66 | 0xf2 | 0xf3) {
+        start -= 1;
+    }
+    Some((start, immediate))
+}
+
 fn u16_at(data: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(
         data.get(at..at.checked_add(2)?)?.try_into().ok()?,
@@ -338,7 +385,6 @@ impl Image {
             "\n# bits {} image_base {:#x} entry_rva {:#x}",
             info.bits, info.image_base, info.entry
         ));
-        line.push_str("\n# instruction/reference/string addresses are RVAs; pass them as rva:0x... to any Hydralysis tool");
         if !info.warnings.is_empty() {
             line.push_str("\n# CAUTION: possible packed/wrapped or unusual image: ");
             line.push_str(&info.warnings.join("; "));
@@ -443,7 +489,9 @@ impl Image {
                 if dir_rva == 0 || dir_size < 12 {
                     return Err(Delegate::at());
                 }
-                Ok(format!("{header}\nno pdata function contains {rva:#x}"))
+                Ok(format!(
+                    "{header}\nno pdata function contains {rva:#x}{NO_PDATA_HINT}"
+                ))
             }
             Some((begin, end)) => {
                 let first = self
@@ -464,15 +512,24 @@ impl Image {
         Ok(format!("{header}\n{}", hex_bytes(data)))
     }
 
-    pub fn find_strings(&self, pattern: &regex::Regex, limit: usize) -> Res<String> {
+    pub fn find_strings(
+        &self,
+        pattern: &regex::Regex,
+        limit: usize,
+        cursor: usize,
+        min_length: usize,
+    ) -> Res<String> {
         let mut lines = vec![self.header().ok_or_else(Delegate::at)?];
-        let mut count = 0usize;
-        for section in &self.sections {
+        let mut seen = 0usize;
+        // data sections first, so the default page is not filled by byte runs in code that merely look printable
+        let mut ordered: Vec<&Section> = self.sections.iter().collect();
+        ordered.sort_by_key(|section| section.executable());
+        for section in ordered {
             let raw = self.section_data(section);
             for wide in [false, true] {
                 let mut index = 0usize;
                 while index < raw.len() {
-                    let Some((length, text)) = string_at(raw, index, wide) else {
+                    let Some((length, text)) = string_at(raw, index, wide, min_length) else {
                         index += 1;
                         continue;
                     };
@@ -480,6 +537,14 @@ impl Image {
                     index += length;
                     if !pattern.is_match(&text) {
                         continue;
+                    }
+                    seen += 1;
+                    if seen <= cursor {
+                        continue;
+                    }
+                    if seen > cursor + limit {
+                        lines.push(truncated_line(cursor, limit));
+                        return Ok(lines.join("\n"));
                     }
                     let rva = u64::from(section.va) + start as u64;
                     let clipped = if text.len() > 512 {
@@ -491,50 +556,58 @@ impl Image {
                         "rva:{rva:#x} {} {clipped}",
                         if wide { "utf-16le" } else { "ascii" }
                     ));
-                    count += 1;
-                    if count >= limit {
-                        lines.push("[limit reached; results may be incomplete]".to_string());
-                        return Ok(lines.join("\n"));
-                    }
                 }
             }
         }
-        if count == 0 {
-            lines.push("(no match)".to_string());
+        if seen <= cursor {
+            if cursor == 0 {
+                lines.push("(no match)".to_string());
+                lines.push(STRINGS_EMPTY.to_string());
+            } else {
+                lines.push("(no more matches)".to_string());
+            }
         }
         Ok(lines.join("\n"))
     }
 
-    pub fn sigscan(&self, pattern: &[Option<u8>], text: &str, limit: usize) -> Res<String> {
+    pub fn sigscan(
+        &self,
+        pattern: &[Option<u8>],
+        text: &str,
+        limit: usize,
+        cursor: usize,
+    ) -> Res<String> {
         if pattern.iter().all(Option::is_none) {
             return Err(Delegate::at());
         }
+        let cap = cursor + limit + 1;
         let mut hits: Vec<String> = Vec::new();
         'sections: for section in self.executable_sections() {
             let raw = self.section_data(section);
-            for offset in find_pattern(raw, pattern, limit - hits.len()) {
+            for offset in find_pattern(raw, pattern, cap - hits.len()) {
                 hits.push(format!("rva:{:#x}", u64::from(section.va) + offset as u64));
-                if hits.len() >= limit {
+                if hits.len() >= cap {
                     break 'sections;
                 }
             }
         }
+        let (rows, more) = page(&hits, cursor, limit);
         let mut lines = vec![
             self.header().ok_or_else(Delegate::at)?,
-            format!("{} hit(s) for {text}", hits.len()),
+            format!("{} hit(s) for {text}", rows.len()),
         ];
-        let reached = hits.len() >= limit;
-        lines.extend(hits);
-        if reached {
-            lines.push("[limit reached; results may be incomplete]".to_string());
+        lines.extend_from_slice(rows);
+        if more {
+            lines.push(truncated_line(cursor, limit));
         }
         Ok(lines.join("\n"))
     }
 
-    pub fn callers(&self, target: u64, limit: usize) -> Res<String> {
+    pub fn callers(&self, target: u64, limit: usize, cursor: usize) -> Res<String> {
         if self.machine != 0x14c && self.machine != 0x8664 {
             return Err(Delegate::at());
         }
+        let cap = cursor + limit + 1;
         let mut hits: Vec<String> = Vec::new();
         'sections: for section in self.executable_sections() {
             let raw = self.section_data(section);
@@ -559,28 +632,35 @@ impl Image {
                         "E9 jump candidate"
                     };
                     hits.push(format!("rva:{site:#x} {kind} -> rva:{dest:#x}"));
-                    if hits.len() >= limit {
+                    if hits.len() >= cap {
                         break 'sections;
                     }
                 }
             }
         }
+        let (rows, more) = page(&hits, cursor, limit);
         let mut lines = vec![
             self.header().ok_or_else(Delegate::at)?,
-            format!("{} byte candidate(s) -> {target:#x}; instruction boundaries unverified; limit {limit}", hits.len()),
+            format!(
+                "{} byte candidate(s) -> {target:#x}; instruction boundaries unverified; limit {limit}",
+                rows.len()
+            ),
         ];
-        let reached = hits.len() >= limit;
-        lines.extend(hits);
-        if reached {
-            lines.push("[limit reached; results may be incomplete]".to_string());
+        lines.extend_from_slice(rows);
+        if more {
+            lines.push(truncated_line(cursor, limit));
+        } else if hits.is_empty() {
+            lines.push(CALLERS_EMPTY.to_string());
         }
         Ok(lines.join("\n"))
     }
 
-    pub fn xrefs(&self, target: u64, limit: usize) -> Res<String> {
+    pub fn xrefs(&self, target: u64, limit: usize, cursor: usize) -> Res<String> {
         let header = self.header().ok_or_else(Delegate::at)?;
+        let cap = cursor + limit + 1;
         let mut hits: Vec<String> = Vec::new();
-        let label = if self.bits == 32 {
+        let absolute = self.bits == 32;
+        if absolute {
             let needle = u32::try_from(self.base + target)
                 .map_err(|_| Delegate::at())?
                 .to_le_bytes();
@@ -588,7 +668,7 @@ impl Image {
             {
                 let raw = self.section_data(section);
                 let mut start = 0usize;
-                while hits.len() < limit {
+                while hits.len() < cap {
                     let Some(found) = raw[start.min(raw.len())..]
                         .windows(4)
                         .position(|window| window == needle)
@@ -602,45 +682,56 @@ impl Image {
                     ));
                     start = found + 1;
                 }
-                if hits.len() >= limit {
+                if hits.len() >= cap {
                     break 'sections32;
                 }
             }
-            format!("{} absolute byte candidate(s) -> {target:#x}; instruction boundaries unverified; limit {limit}", hits.len())
         } else {
             'sections64: for section in self.sections.iter().filter(|section| section.executable())
             {
                 let raw = self.section_data(section);
-                for index in 0..raw.len().saturating_sub(1) {
-                    if !matches!(raw[index], 0x48 | 0x4c) || !matches!(raw[index + 1], 0x8d | 0x8b)
-                    {
+                let base = i64::from(section.va);
+                for modrm in 0..raw.len().saturating_sub(4) {
+                    if raw[modrm] & 0xc7 != 0x05 {
                         continue;
                     }
-                    if index + 7 <= raw.len() && raw[index + 2] & 0xc7 == 0x05 {
-                        let disp = i64::from(i32::from_le_bytes(
-                            raw[index + 3..index + 7]
-                                .try_into()
-                                .map_err(|_| Delegate::at())?,
-                        ));
-                        let site = i64::from(section.va) + index as i64;
-                        let dest = site + 7 + disp;
-                        if dest == target as i64 {
-                            hits.push(format!("rva:{site:#x} -> rva:{dest:#x}"));
+                    let Some((start, immediate)) = rip_operand(raw, modrm) else {
+                        continue;
+                    };
+                    let disp = i64::from(i32::from_le_bytes(
+                        raw[modrm + 1..modrm + 5]
+                            .try_into()
+                            .map_err(|_| Delegate::at())?,
+                    ));
+                    let dest = base + modrm as i64 + 5 + immediate + disp;
+                    if dest == target as i64 {
+                        hits.push(format!("rva:{:#x} -> rva:{dest:#x}", base + start as i64));
+                        if hits.len() >= cap {
+                            break 'sections64;
                         }
-                    }
-                    if hits.len() >= limit {
-                        break 'sections64;
                     }
                 }
             }
+        }
+        let (rows, more) = page(&hits, cursor, limit);
+        let label = if absolute {
+            format!(
+                "{} absolute byte candidate(s) -> {target:#x}; instruction boundaries unverified; limit {limit}",
+                rows.len()
+            )
+        } else {
             let text = self.string_at(target).unwrap_or_default();
-            format!("{} RIP-relative byte candidate(s) -> {target:#x} {text}; instruction boundaries unverified; limit {limit}", hits.len())
+            format!(
+                "{} RIP-relative byte candidate(s) -> {target:#x} {text}; instruction boundaries unverified; limit {limit}",
+                rows.len()
+            )
         };
-        let reached = hits.len() >= limit;
         let mut lines = vec![header, label];
-        lines.extend(hits);
-        if reached {
-            lines.push("[limit reached; results may be incomplete]".to_string());
+        lines.extend_from_slice(rows);
+        if more {
+            lines.push(truncated_line(cursor, limit));
+        } else if hits.is_empty() {
+            lines.push(XREFS_EMPTY.to_string());
         }
         Ok(lines.join("\n"))
     }
@@ -853,23 +944,34 @@ impl Image {
         Ok(table)
     }
 
-    pub fn imports_text(&self, limit: usize, pattern: Option<&regex::Regex>) -> Res<String> {
+    pub fn imports_text(
+        &self,
+        limit: usize,
+        pattern: Option<(&regex::Regex, &str)>,
+        cursor: usize,
+    ) -> Res<String> {
         let imports = self.imports()?;
         let mut lines = vec![self.header().ok_or_else(Delegate::at)?];
-        let mut count = 0usize;
+        let mut seen = 0usize;
         for (slot, dll, label) in imports {
-            if pattern.is_some_and(|wanted| !wanted.is_match(&format!("{dll} {label}"))) {
+            if pattern.is_some_and(|(wanted, _)| !wanted.is_match(&format!("{dll} {label}"))) {
                 continue;
             }
-            lines.push(format!("rva:{slot:#x} {dll} {label}"));
-            count += 1;
-            if count >= limit {
-                lines.push("[limit reached; results may be incomplete]".to_string());
+            seen += 1;
+            if seen <= cursor {
+                continue;
+            }
+            if seen > cursor + limit {
+                lines.push(truncated_line(cursor, limit));
                 return Ok(lines.join("\n"));
             }
+            lines.push(format!("rva:{slot:#x} {dll} {label}"));
         }
-        if count == 0 {
-            lines.push("(no imports)".to_string());
+        if seen <= cursor {
+            lines.push(match pattern {
+                Some((_, text)) => format!("(no imports match {text})"),
+                None => "(no imports)".to_string(),
+            });
         }
         Ok(lines.join("\n"))
     }
@@ -1100,7 +1202,7 @@ impl Image {
 }
 
 /// The string at `index` of a section's raw bytes (printable ASCII, or UTF-16LE of it), at least 4 characters.
-fn string_at(raw: &[u8], index: usize, wide: bool) -> Option<(usize, String)> {
+fn string_at(raw: &[u8], index: usize, wide: bool, minimum: usize) -> Option<(usize, String)> {
     let printable = |byte: u8| (0x20..=0x7e).contains(&byte);
     if wide {
         let mut length = 0usize;
@@ -1110,7 +1212,7 @@ fn string_at(raw: &[u8], index: usize, wide: bool) -> Option<(usize, String)> {
         {
             length += 2;
         }
-        if length < 8 {
+        if length < 2 * minimum {
             return None;
         }
         let text = raw[index..index + length]
@@ -1124,7 +1226,7 @@ fn string_at(raw: &[u8], index: usize, wide: bool) -> Option<(usize, String)> {
         while index + length < raw.len() && printable(raw[index + length]) {
             length += 1;
         }
-        if length < 4 {
+        if length < minimum {
             return None;
         }
         Some((

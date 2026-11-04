@@ -5,8 +5,8 @@ use hy_engine::api::{self, Address, JobKind};
 use hy_engine::failure::{Failure, Kind};
 use serde_json::{Map, Value, json};
 
-/// The hash of the advertised tool table at catalog epoch 5 (`tests/test_contracts.py` CATALOG_HISTORY).
-const EPOCH_5: &str = "7d5fe723148db2813b1cf2555db3a78e056fca48faa786066e0c5b4fb826a9fd";
+/// The hash of the advertised tool table at catalog epoch 6 (`tests/test_contracts.py` CATALOG_HISTORY).
+const EPOCH_6: &str = "52fac6f9055bd08726ebbc47cece6abe0d1b082b1ba40a5b365406cb1da62a5e";
 
 fn names() -> Vec<String> {
     api::catalog().tool_names.clone()
@@ -26,28 +26,28 @@ fn refused(result: Result<(), Failure>) -> String {
 
 #[test]
 fn the_table_matches_its_epoch_so_a_change_needs_a_new_epoch() {
-    assert_eq!(api::catalog().epoch, 5);
-    assert_eq!(api::default_catalog_hash(), EPOCH_5);
-    assert_eq!(api::catalog().hash, EPOCH_5, "catalog.json is stale: run tools/gen_mcp_catalog.py");
+    assert_eq!(api::catalog().epoch, 6);
+    assert_eq!(api::default_catalog_hash(), EPOCH_6);
+    assert_eq!(api::catalog().hash, EPOCH_6, "catalog.json is stale: run tools/gen_mcp_catalog.py");
 }
 
 #[test]
 fn the_hash_covers_names_descriptions_and_schemas_and_ignores_key_order() {
     let base = api::catalog().tools.clone();
-    assert_eq!(api::catalog_hash(&base), EPOCH_5);
+    assert_eq!(api::catalog_hash(&base), EPOCH_6);
     for field in ["name", "description", "inputSchema"] {
         let mut altered = base.clone();
         altered[0][field] = if field == "inputSchema" { json!({"type": "object"}) } else { json!("changed") };
-        assert_ne!(api::catalog_hash(&altered), EPOCH_5, "{field}");
+        assert_ne!(api::catalog_hash(&altered), EPOCH_6, "{field}");
     }
     let mut reordered = base.clone();
     let properties = reordered[0]["inputSchema"]["properties"].as_object().unwrap().clone();
     let reversed: Map<String, Value> = properties.into_iter().rev().collect();
     reordered[0]["inputSchema"]["properties"] = Value::Object(reversed);
-    assert_eq!(api::catalog_hash(&reordered), EPOCH_5);
+    assert_eq!(api::catalog_hash(&reordered), EPOCH_6);
     let mut extra = base.clone();
     extra[3]["inputSchema"]["properties"]["added"] = json!({"type": "string"});
-    assert_ne!(api::catalog_hash(&extra), EPOCH_5);
+    assert_ne!(api::catalog_hash(&extra), EPOCH_6);
 }
 
 #[test]
@@ -69,6 +69,33 @@ fn the_table_names_the_twenty_one_tools_in_order() {
 fn the_instructions_are_the_python_text_for_a_version() {
     let catalog = api::catalog();
     assert_eq!(api::instructions(&catalog.version), catalog.instructions);
+}
+
+#[test]
+fn a_refusal_names_the_next_call_with_the_callers_arguments() {
+    let args = json!({"exe": "C:/a.exe", "limit": 3});
+    let args = args.as_object();
+    let hint = api::refusal_next("sigscan", "prologue requires whole hexadecimal bytes or ?? wildcards: zz", args);
+    assert!(hint.starts_with("sigscan exe=C:/a.exe pattern="), "{hint}");
+    let placeholder = api::refusal_next("sigscan", "prologue requires whole hexadecimal bytes or ?? wildcards: zz", None);
+    assert!(placeholder.starts_with("sigscan exe=<exe> pattern="), "{placeholder}");
+    assert_eq!(api::refusal_next("job", "something nobody wrote a hint for", args), "");
+    assert_eq!(api::refusal_next("ghidra_query", "{\"code\":\"stale_view\"}", args), "");
+}
+
+#[test]
+fn every_hint_quotes_only_the_fields_it_can_fill() {
+    let hints = &api::catalog().error_hints;
+    assert!(hints.len() > 20, "{}", hints.len());
+    let fields = json!({"exe": "e", "address": "a", "target": "t", "session": "s", "id": "i", "action": "c", "pattern": "p"});
+    for (scope, needle, _) in hints {
+        let tool = if scope == "*" { "fingerprint" } else { scope.as_str() };
+        let text = api::refusal_next(tool, needle, fields.as_object());
+        assert!(!text.is_empty(), "{needle}");
+        for field in ["{exe}", "{address}", "{target}", "{session}", "{id}", "{action}", "{pattern}"] {
+            assert!(!text.contains(field), "{needle}: {text}");
+        }
+    }
 }
 
 #[test]

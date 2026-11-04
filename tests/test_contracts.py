@@ -34,6 +34,9 @@ CATALOG_HISTORY = {
     # Epoch 5: ghidra_query gains `max_result_mb` (the engine's whole-reply bound for decompile) and its description says how
     # it differs from options.max_characters.
     5: "7d5fe723148db2813b1cf2555db3a78e056fca48faa786066e0c5b4fb826a9fd",
+    # Epoch 6: every description says when to use the tool, what it costs, its limits and what comes next; PE listings gain
+    # cursor, strings min_length, fingerprint limit/cursor/pattern and detail=functions. The budget moved from 9,216 to 13,312.
+    6: "52fac6f9055bd08726ebbc47cece6abe0d1b082b1ba40a5b365406cb1da62a5e",
 }
 
 
@@ -252,7 +255,7 @@ class AgentContracts(unittest.TestCase):
     def test_catalog_stays_small_in_bytes_as_well_as_count(self):
         catalog = tool_table()
         self.assertEqual(len(catalog), 21)
-        self.assertLess(len(json.dumps(catalog).encode("utf-8")), 9216)
+        self.assertLess(len(json.dumps(catalog).encode("utf-8")), 13312)
         for tool in catalog:
             self.assertLess(len(json.dumps(tool["inputSchema"]).encode("utf-8")), 1024, tool["name"])
         self.assertIn("ghidra_query", [tool["name"] for tool in catalog])

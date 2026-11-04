@@ -79,36 +79,46 @@ impl NativeImage {
     fn disasm(&self, rva: i64, count: i64) -> PyResult<String> {
         tools::disasm(&self.inner, rva, count).map_err(py)
     }
-    #[pyo3(signature = (target, limit=50))]
-    fn callers(&self, target: i64, limit: i64) -> PyResult<String> {
-        tools::callers(&self.inner, target, limit).map_err(py)
+    #[pyo3(signature = (target, limit=50, cursor=0))]
+    fn callers(&self, target: i64, limit: i64, cursor: i64) -> PyResult<String> {
+        tools::callers(&self.inner, target, limit, cursor).map_err(py)
     }
-    #[pyo3(signature = (target, limit=40))]
-    fn xrefs(&self, target: i64, limit: i64) -> PyResult<String> {
-        tools::xrefs(&self.inner, target, limit).map_err(py)
+    #[pyo3(signature = (target, limit=40, cursor=0))]
+    fn xrefs(&self, target: i64, limit: i64, cursor: i64) -> PyResult<String> {
+        tools::xrefs(&self.inner, target, limit, cursor).map_err(py)
     }
-    #[pyo3(signature = (pattern, limit=30))]
-    fn find_strings(&self, pattern: &str, limit: i64) -> PyResult<String> {
-        tools::find_strings(&self.inner, pattern, limit).map_err(py)
+    #[pyo3(signature = (pattern, limit=30, cursor=0, min_length=4))]
+    fn find_strings(
+        &self,
+        pattern: &str,
+        limit: i64,
+        cursor: i64,
+        min_length: i64,
+    ) -> PyResult<String> {
+        tools::find_strings(&self.inner, pattern, limit, cursor, min_length).map_err(py)
     }
     fn sections_text(&self) -> String {
         tools::sections_text(&self.inner)
     }
-    #[pyo3(signature = (limit=80, pattern=""))]
-    fn imports_text(&self, limit: i64, pattern: &str) -> PyResult<String> {
-        tools::imports_text(&self.inner, limit, pattern).map_err(py)
+    #[pyo3(signature = (limit=80, pattern="", cursor=0))]
+    fn imports_text(&self, limit: i64, pattern: &str, cursor: i64) -> PyResult<String> {
+        tools::imports_text(&self.inner, limit, pattern, cursor).map_err(py)
     }
-    #[pyo3(signature = (limit=80))]
-    fn exports_text(&self, limit: i64) -> String {
-        tools::exports_text(&self.inner, limit)
+    #[pyo3(signature = (limit=80, cursor=0, pattern=""))]
+    fn exports_text(&self, limit: i64, cursor: i64, pattern: &str) -> PyResult<String> {
+        tools::exports_text(&self.inner, limit, cursor, pattern).map_err(py)
     }
-    #[pyo3(signature = (pattern, limit=20))]
-    fn sigscan(&self, pattern: &str, limit: i64) -> PyResult<String> {
-        tools::sigscan(&self.inner, pattern, limit).map_err(py)
+    #[pyo3(signature = (limit=80, cursor=0))]
+    fn functions_text(&self, limit: i64, cursor: i64) -> PyResult<String> {
+        tools::functions_text(&self.inner, limit, cursor).map_err(py)
     }
-    #[pyo3(signature = (rva, limit=30))]
-    fn callees(&self, rva: i64, limit: i64) -> PyResult<String> {
-        tools::callees(&self.inner, rva, limit).map_err(py)
+    #[pyo3(signature = (pattern, limit=20, cursor=0))]
+    fn sigscan(&self, pattern: &str, limit: i64, cursor: i64) -> PyResult<String> {
+        tools::sigscan(&self.inner, pattern, limit, cursor).map_err(py)
+    }
+    #[pyo3(signature = (rva, limit=30, cursor=0))]
+    fn callees(&self, rva: i64, limit: i64, cursor: i64) -> PyResult<String> {
+        tools::callees(&self.inner, rva, limit, cursor).map_err(py)
     }
     fn inspect(&self, rva: i64) -> PyResult<String> {
         tools::inspect(&self.inner, rva).map_err(py)

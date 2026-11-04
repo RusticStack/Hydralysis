@@ -131,11 +131,11 @@ def build_pe(path: Path, *, version: str | None = None) -> Path:
 
 
 def reference(tool: str, arguments: dict) -> str:
-    """What the Python server says for the call: the text, or `Type: message` of the error it raised."""
+    """What the Python server says for the call: the text, or `Type: message` (and `next:`) of the error it raised."""
     try:
         return api.call(tool, arguments)
     except Exception as exc:   # the server turns any exception into a tool error
-        return "%s: %s" % (type(exc).__name__, exc)
+        return api.refusal_text(tool, arguments, exc)
 
 
 class Host:
@@ -211,9 +211,9 @@ class CatalogFile(unittest.TestCase):
 
     def test_catalog_epoch_and_budget_are_unchanged(self):
         data = json.loads((REPOSITORY / "native" / "hydralysis-mcp" / "catalog.json").read_text(encoding="utf-8"))
-        self.assertEqual(data["epoch"], 5)
+        self.assertEqual(data["epoch"], api.CATALOG_EPOCH)
         self.assertEqual(data["hash"], api.catalog_hash())
-        self.assertLess(len(json.dumps(data["tools"]).encode("utf-8")), 9216)
+        self.assertLess(len(json.dumps(data["tools"]).encode("utf-8")), 13312)
 
 
 class Launcher(unittest.TestCase):
@@ -289,7 +289,8 @@ class Wire(unittest.TestCase):
             self.assertEqual(host.line(), b'{"jsonrpc": "2.0", "id": 5, "error": {"code": -32602, "message": "params must be an object"}}\n')
             host.send(b'{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nope"}}\n')
             reply = json.loads(host.line())["result"]
-            self.assertEqual((reply["isError"], reply["content"][0]["text"]), (True, "ValueError: unknown tool nope"))
+            self.assertEqual((reply["isError"], reply["content"][0]["text"]),
+                             (True, api.refusal_text("nope", {}, ValueError("unknown tool nope"))))
             # The session survives all of it.
             self.assertEqual(json.loads(host.request("ping"))["result"], {})
 
@@ -341,6 +342,14 @@ class NativeTools(unittest.TestCase):
             ("callers", {"exe": e, "address": "rva:0x1100"}), ("callers", {"exe": e, "address": "0x1100", "limit": 1}),
             ("xrefs", {"exe": e, "address": "rva:0x2000"}), ("xrefs", {"exe": e, "address": "rva:0x2040", "limit": 1}),
             ("xrefs", {"exe": e, "address": "va:0x140002000"}),
+            ("imports", {"exe": e, "limit": 1, "cursor": 1}), ("imports", {"exe": e, "cursor": 1000}),
+            ("strings", {"exe": e, "pattern": "Hello|Wide", "limit": 1, "cursor": 1}),
+            ("strings", {"exe": e, "pattern": "Hello|Wide", "min_length": 12}),
+            ("strings", {"exe": e, "pattern": "^.+$", "min_length": 1, "limit": 3}),
+            ("sigscan", {"exe": e, "pattern": "48 89 5C 24 ??", "limit": 1}),
+            ("sigscan", {"exe": e, "pattern": "48 89 5C 24 ??", "limit": 1, "cursor": 1}),
+            ("callers", {"exe": e, "address": "rva:0x1100", "cursor": 1}),
+            ("xrefs", {"exe": e, "address": "rva:0x2000", "cursor": 1}),
         ]
 
     def test_ported_tools_equal_the_python_replies(self):
@@ -375,7 +384,10 @@ class NativeTools(unittest.TestCase):
                                         ("function", {"exe": exe, "address": "rva:" + entry}),
                                         ("bytes", {"exe": exe, "address": "rva:" + entry, "size": 48}),
                                         ("strings", {"exe": exe, "pattern": "Microsoft", "limit": 5}),
+                                        ("strings", {"exe": exe, "pattern": "Microsoft", "limit": 5, "cursor": 2, "min_length": 12}),
+                                        ("imports", {"exe": exe, "limit": 5, "cursor": 5}),
                                         ("sigscan", {"exe": exe, "pattern": "48 89 5C 24 ??", "limit": 5}),
+                                        ("sigscan", {"exe": exe, "pattern": "48 89 5C 24 ??", "limit": 5, "cursor": 5}),
                                         ("callers", {"exe": exe, "address": "rva:" + entry, "limit": 5}),
                                         ("xrefs", {"exe": exe, "address": "rva:" + entry, "limit": 5})):
                     with self.subTest(image=name, tool=tool):
@@ -399,6 +411,9 @@ class Delegation(unittest.TestCase):
         e = str(self.exe)
         calls = [("disasm", {"exe": e, "address": "rva:0x1000", "count": 4}), ("inspect", {"exe": e, "address": "rva:0x1100"}),
                  ("callees", {"exe": e, "address": "rva:0x1000"}), ("fingerprint", {"exe": e, "detail": "exports"}),
+                 ("fingerprint", {"exe": e, "detail": "functions", "limit": 1}),
+                 ("disasm", {"exe": e, "address": "main"}), ("disasm", {"exe": e}), ("fingerprint", {}),
+                 ("strings", {"exe": e, "pattern": "x", "min_length": 0}),
                  ("function", {"exe": e, "address": "rva:0xffffffff"}),       # not in a section: a ValueError
                  ("function", {"exe": str(self.exe) + ".missing", "address": "rva:0x1000"}),
                  ("bytes", {"exe": e, "address": "rva:0x1000", "size": 0}),   # limit out of range

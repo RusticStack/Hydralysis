@@ -213,7 +213,15 @@ impl Server {
             if !self.catalog.tool_names.contains(name) {
                 return ok(
                     id,
-                    self.result_of(&format!("ValueError: unknown tool {name}"), true, None),
+                    self.result_of(
+                        &self.catalog.refusal_text(
+                            name,
+                            &format!("ValueError: unknown tool {name}"),
+                            &format!("unknown tool {name}"),
+                        ),
+                        true,
+                        None,
+                    ),
                 );
             }
             // A panic in a native read is a bug in this host, not in the call: the worker answers it instead.

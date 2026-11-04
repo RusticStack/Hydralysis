@@ -132,6 +132,15 @@ fn dispatch(name: &str, args: &[Value]) -> Res<Value> {
             number(args, 3)?,
             text(args, 4)?,
         ))),
+        // [tool, message, args]
+        "refusal_next" => {
+            let call = args.get(2).and_then(Value::as_object);
+            Ok(Value::String(api::refusal_next(
+                text(args, 0)?,
+                text(args, 1)?,
+                call,
+            )))
+        }
         // [name, args]: the tool names are the catalog this build carries
         "validate_call" => {
             api::validate_call(

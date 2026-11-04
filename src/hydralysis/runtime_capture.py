@@ -306,12 +306,13 @@ class CaptureMixin:
 
     def capture(self, args: dict) -> dict:
         op = str(args.get("op") or "")
-        unknown = set(args) - {"op", "name", "capture", "after", "limit", "session", "trace", "owner", "scope"}
+        unknown = set(args) - {"op", "name", "capture", "after", "limit", "session", "trace", "owner", "trace_cap", "scope"}
         if unknown:
             raise ValueError("unknown capture options: %s" % ", ".join(sorted(unknown)))
         active = getattr(self, "trace", None) is not None and not self.trace.finalized
         if active and op in ("start", "stop", "scope"):
-            self._require_trace_owner(op, args.get("owner"))
+            # The runner consumes `owner` (the runtime session's token), so a call through it presents the trace's as `trace_cap`.
+            self._require_trace_owner(op, args.get("trace_cap", args.get("owner")))
         if op == "scope":
             if not active:
                 raise ValueError("no trace capture is running; there is no scope to change")

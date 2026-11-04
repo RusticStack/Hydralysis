@@ -86,6 +86,28 @@ fn address(image: &Image, args: &Map<String, Value>) -> Option<u64> {
     Some(parsed.rva)
 }
 
+/// The `cursor` argument, a non-negative decimal integer (api.py `_cursor`); `None` delegates so Python answers the refusal.
+fn cursor(args: &Map<String, Value>) -> Option<usize> {
+    match args.get("cursor") {
+        None | Some(Value::Null) => Some(0),
+        Some(Value::String(text)) if text.is_empty() => Some(0),
+        Some(Value::String(text)) if text.bytes().all(|byte| byte.is_ascii_digit()) => {
+            text.parse().ok()
+        }
+        Some(value) => integer(value).and_then(|number| usize::try_from(number).ok()),
+    }
+}
+
+/// The `min_length` argument of `strings` (1..4096, default 4).
+fn min_length(args: &Map<String, Value>) -> Option<usize> {
+    match args.get("min_length") {
+        None => Some(4),
+        Some(value) => integer(value)
+            .filter(|number| (1..=4096).contains(number))
+            .map(|number| number as usize),
+    }
+}
+
 /// A pattern whose Python `re` and Rust `regex` meanings agree: plain ASCII with the common operators. Everything else
 /// (lookaround, backreferences, named groups, flags, set operations, exotic escapes) is left to Python.
 fn simple_regex(pattern: &str, ignore_case: bool) -> Option<Regex> {
@@ -195,13 +217,18 @@ fn reply(image: &Image, name: &str, args: &Map<String, Value>) -> Result<String,
         }
         "imports" => {
             let limit = none(bounded(args, "limit", 80))?;
+            let start = none(cursor(args))?;
             let pattern = text_or_empty(args, "pattern").ok_or_else(Delegate::at)?;
             let wanted = if pattern.is_empty() {
                 None
             } else {
                 Some(simple_regex(&pattern, true).ok_or_else(Delegate::at)?)
             };
-            image.imports_text(limit, wanted.as_ref())
+            image.imports_text(
+                limit,
+                wanted.as_ref().map(|regex| (regex, pattern.as_str())),
+                start,
+            )
         }
         "function" => image.function_of(address(image, args).ok_or_else(Delegate::at)?),
         "bytes" => {
@@ -212,21 +239,23 @@ fn reply(image: &Image, name: &str, args: &Map<String, Value>) -> Result<String,
             let limit = none(bounded(args, "limit", 30))?;
             let pattern = text_or_empty(args, "pattern").ok_or_else(Delegate::at)?;
             let regex = simple_regex(&pattern, false).ok_or_else(Delegate::at)?;
-            image.find_strings(&regex, limit)
+            image.find_strings(&regex, limit, none(cursor(args))?, none(min_length(args))?)
         }
         "sigscan" => {
             let limit = none(bounded(args, "limit", 20))?;
             let pattern = text_or_empty(args, "pattern").ok_or_else(Delegate::at)?;
             let expect = parse_expect(&pattern).ok_or_else(Delegate::at)?;
-            image.sigscan(&expect, &pattern, limit)
+            image.sigscan(&expect, &pattern, limit, none(cursor(args))?)
         }
         "callers" => {
             let limit = none(bounded(args, "limit", 50))?;
-            image.callers(address(image, args).ok_or_else(Delegate::at)?, limit)
+            let start = none(cursor(args))?;
+            image.callers(address(image, args).ok_or_else(Delegate::at)?, limit, start)
         }
         "xrefs" => {
             let limit = none(bounded(args, "limit", 40))?;
-            image.xrefs(address(image, args).ok_or_else(Delegate::at)?, limit)
+            let start = none(cursor(args))?;
+            image.xrefs(address(image, args).ok_or_else(Delegate::at)?, limit, start)
         }
         _ => Err(Delegate::at()),
     }

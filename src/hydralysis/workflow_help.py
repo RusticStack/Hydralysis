@@ -1,5 +1,25 @@
 """Operation details are retrieved on demand instead of bloating MCP schemas."""
 
+# The `trace` tool's actions and their `options`. session= is a top-level argument of the tool.
+TRACE_TOOL = {
+    "start": {"session": "a new session name", "profile": "a profile's absolute path (baseline: the fixtures' profile)", "images": "{module: path}: a build-bound profile is verified against them before capture; a required hook that does not match refuses the session",
+              "launch": "{action: spawn|attach, ...runtime options}: the program stays suspended until runtime action=resume options.session=<runtime.session of the reply>", "program/project": "optional analysis to symbolize against",
+              "capture_options": "recorder settings; builtin=['driver-boundary'] records without a profile", "answer": "cap, the token writes need (this process remembers it)"},
+    "stop": {"session": "id", "detach": "default true: also ends the runtime session", "runtime_session/owner/cap": "only from a process other than the one that started it: the ids and tokens start returned"},
+    "status": {"session": "optional: without it, the sessions"},
+    "query": {"session": "id", "kinds": "event kinds", "filter": "{resource_key, state_key, corr, process_gen}", "group_by": "kind|resource|state|module|source", "cursor": "the reply's next_cursor",
+              "up_to": "revision to read at", "decoded": "true: events under the latest reprocess", "report": "optional named report instead of rows", "limit": "bounded rows"},
+    "explain": {"session": "id", "event_id": "the event", "depth": "default 4", "direction": "upstream (default) or downstream"},
+    "diff": {"session": "run A", "against": "run B", "group_by": "as query", "kinds": "event kinds", "answer": "only_a, only_b, different_under_matched_coverage, not_comparable"},
+    "mark": {"session": "id", "label": "the moment", "phase": "optional", "cap": "from start, unless this process started it"},
+    "check": {"session": "id", "assertions": "[{type, name, ...}]: cardinality, forbidden, request_completion, ordered_transitions...", "answer": "pass, fail or unknown; no eligible case, a missing observer or an overlapping gap is unknown"},
+    "export": {"session": "id", "name": "file name; the engine writes <session>/export/<name>"},
+    "import": {"session": "a new session name", "input": "absolute JSONL path; a damaged file imports its valid prefix and says where it stopped"},
+    "long requests": "export, import, resymbolize, reprocess, relations (op=materialize) and evict can take minutes",
+    "bundle": {"path": "says whether an export can still be reproduced"},
+    "offline": "options.offline=true with op verify, import, rebuild or export runs on files with no daemon",
+}
+
 
 def operation_help(component: str = "analysis") -> dict:
     if component == "runtime":
@@ -82,6 +102,35 @@ def operation_help(component: str = "analysis") -> dict:
             "job options": "reserved for status/cancel filters of commit and backup jobs (kind, cid); non-empty options answer not_available today",
             "ghidra_query options": "planned: type_edit kinds commit, commit_revert, rebase, publish, merge, export_bundle, import_bundle (no address needed); status options.show = changes|views|lineage|queue|health; carried by the existing options object, not yet implemented unless listed under actions",
         },
+        "trace_tool": TRACE_TOOL,
         "type_persistence": "Edits are full-build-hash-bound overlays replayed only in worker memory. The canonical project is not saved or mutated.",
         "flow_limits": "Recovered high-pcode dependencies and direct-call bindings are evidence, not proof of runtime reachability, complete aliasing, or indirect targets.",
     }
+
+
+def help_topics(component: str, bags: dict) -> dict:
+    """Every section an agent can ask for by name: the top-level keys, the actions, and the option bags under `<tool> options`."""
+    report = operation_help(component)
+    other = operation_help("runtime" if component != "runtime" else "analysis")
+    topics = {key: value for key, value in report.items()}
+    for group in ("actions", "runtime_actions"):
+        for source in (report, other):
+            for key, value in (source.get(group) or {}).items():
+                topics.setdefault(key, value)
+                for alias in key.split("/"):     # decompile/function/... answers to each name
+                    topics.setdefault(alias, value)
+    for tool, text in bags.items():
+        topics.setdefault(tool, text)
+    actions = operation_help("analysis")["actions"]
+    # `trace` names a tool and a ghidra_query action; `runtime` is the whole of the other component.
+    topics["trace"] = {"trace tool": TRACE_TOOL, "ghidra_query action=trace": actions["trace"]}
+    topics["runtime"] = operation_help("runtime")
+    return topics
+
+
+def help_topic(component: str, topic, bags: dict) -> dict:
+    """`backend action=help options.topic=NAME`: one section of the help instead of all of it."""
+    topics = help_topics(component, bags)
+    if not isinstance(topic, str) or topic not in topics:
+        raise ValueError("no help topic %r; topics: %s" % (topic, ", ".join(sorted(topics))))
+    return {"topic": topic, "help": topics[topic]}

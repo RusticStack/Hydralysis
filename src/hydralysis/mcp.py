@@ -42,7 +42,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from hydralysis import __version__
 from hydralysis import cancel, compat, environment
-from hydralysis.api import TOOL_NAMES, call, catalog, instructions, tool_table
+from hydralysis.api import TOOL_NAMES, call, catalog, instructions, refusal_text, tool_table
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 SERVER_INFO = {"name": "hydralysis", "version": __version__}
@@ -208,8 +208,7 @@ class Server:
                 text = call(name, params.get("arguments"))
                 return _tool_result(msg_id, text)
             except Exception as exc:
-                detail = "%s: %s" % (type(exc).__name__, exc)
-                return _tool_result(msg_id, detail, error=True)
+                return _tool_result(msg_id, refusal_text(name, params.get("arguments"), exc), error=True)
         if method in ("resources/list", "resources/templates/list"):
             return _ok(msg_id, {"resources": []} if "templates" not in method else {"resourceTemplates": []})
         if method == "prompts/list":
