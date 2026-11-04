@@ -75,7 +75,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repeat", type=int, default=5)
     parser.add_argument("--child", nargs=2, metavar=("FUNCTION", "SIZE"))
+    parser.add_argument("--rounds", type=int, default=3, help="pairs per case; the order swaps each round; the medians are printed")
+    parser.add_argument("--out")
     args = parser.parse_args()
+    rows = []
     if args.child:
         child(args.child[0], int(args.child[1]), args.repeat)
         return
@@ -83,15 +86,26 @@ def main() -> None:
     for function, sizes in (("pair_report", (2000, 20000, 100000)), ("link_events", (5000, 50000, 300000))):
         for size in sizes:
             results = {}
+            runs = {"python": [], "rust": []}
+            for number in range(args.rounds):
+                for impl in (("python", "rust") if number % 2 == 0 else ("rust", "python")):
+                    env = dict(os.environ, HYDRALYSIS_IMPL="rust" if impl == "rust" else "python", PYTHONHASHSEED="0")
+                    out = subprocess.run([sys.executable, __file__, "--child", function, str(size), "--repeat", str(args.repeat)],
+                                         env=env, capture_output=True, text=True, check=True).stdout
+                    runs[impl].append(json.loads(out.strip().splitlines()[-1]))
             for impl in ("python", "rust"):
-                env = dict(os.environ, HYDRALYSIS_IMPL="rust" if impl == "rust" else "python", PYTHONHASHSEED="0")
-                out = subprocess.run([sys.executable, __file__, "--child", function, str(size), "--repeat", str(args.repeat)],
-                                     env=env, capture_output=True, text=True, check=True).stdout
-                results[impl] = json.loads(out.strip().splitlines()[-1])
+                r = {key: statistics.median(run[key] for run in runs[impl]) for key in ("wall_ms", "cpu_ms", "peak_mb")}
+                r.update({key: value for key, value in runs[impl][0].items() if key not in r})
+                results[impl] = r
+            for impl in ("python", "rust"):
                 r = results[impl]
                 print("%-12s %8d %8s %10.1f %10.1f %9.1f" % (function, size, impl, r["wall_ms"], r["cpu_ms"], r["peak_mb"]))
             print("%-12s %8d %8s speed-up x%.2f  same answer: %s" % (function, size, "", results["python"]["wall_ms"] / results["rust"]["wall_ms"],
                                                                   results["python"]["digest"] == results["rust"]["digest"]))
+            rows.append({"case": function, "size": size, "rounds": args.rounds, "python": results["python"], "rust": results["rust"], "runs": runs})
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as handle:
+            json.dump(rows, handle, indent=1)
 
 
 if __name__ == "__main__":
