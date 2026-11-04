@@ -79,31 +79,37 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - name: Install build tools and the package
-        run: python -m pip install build -e .
+      - name: Toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+      - name: Install build tools and the package's dependencies
+        run: python -m pip install "maturin>=1.7,<2" "pefile>=2024.8.18" "capstone>=5"
       - name: Tag matches the package version
         shell: bash
         run: |
-          version=$(python -c "import hydralysis; print(hydralysis.__version__)")
+          version=$(PYTHONPATH=src python -c "import hydralysis; print(hydralysis.__version__)")
           echo "package version: $version"
           if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
             echo "tag ${GITHUB_REF_NAME} differs from version ${version}"; exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
-      - name: Unit tests
-        if: needs.local.outputs.tested != 'true'
-        env:
-          HYDRALYSIS_TEST_ROOT: ${{ runner.temp }}\hydralysis-tests
-        run: python -m unittest discover -s tests
-      - name: Build sdist and wheel
-        run: python -m build --sdist --wheel --outdir dist
+      - name: Build the wheel (cp313-abi3-win_amd64, with the extension, the agent and the MCP host) and the sdist; check their contents
+        run: python tools/build_wheel.py --out dist
       - name: SHA256SUMS
         shell: bash
         run: |
           cd dist
           sha256sum *.whl *.tar.gz > SHA256SUMS
           cat SHA256SUMS
+      - name: The packaging tests, on the built files
+        env:
+          PYTHONPATH: src
+          HYDRALYSIS_TEST_DIST: dist
+        run: python -m unittest discover -s tests -p test_packaging.py
+      - name: The wheel in a fresh environment - Rust mode, binaries found in the package, a read tool through both MCP servers
+        run: python tools/smoke_wheel.py (Get-Item dist/*.whl).FullName
       - name: Download and verify the pinned engine (the same helper as tests.yml)
+        env:
+          PYTHONPATH: src
         run: python .github/scripts/ci_engine.py install "${{ runner.temp }}\hydra-root"
       - name: Verify the wheel in a fresh environment
         shell: bash

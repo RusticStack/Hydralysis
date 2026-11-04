@@ -1,6 +1,6 @@
 """Differential test of the engine-facing core of query.py (accepted, _public, reader_lanes, engine_decompile) and
-decompile_job.job_path: Python vs hy-query (`hydralysis_native`). The comparison is the value, or the exception type and
-message. Skipped when hydralysis_native lacks the functions."""
+decompile_job.job_path: Python vs hy-query (`hydralysis._native`). The comparison is the value, or the exception type and
+message. Skipped when hydralysis._native lacks the functions."""
 
 import copy
 import json
@@ -13,7 +13,7 @@ from unittest.mock import patch
 from hydralysis import decompile_job, hydra, query
 
 try:
-    import hydralysis_native
+    from hydralysis import _native as hydralysis_native
     HAVE_NATIVE = hasattr(hydralysis_native, "session_engine_decompile_rs")
 except ImportError:
     HAVE_NATIVE = False
@@ -97,7 +97,7 @@ def normalise(result):
     return result
 
 
-@unittest.skipUnless(HAVE_NATIVE, "hydralysis_native with the session functions is not built")
+@unittest.skipUnless(HAVE_NATIVE, "hydralysis._native with the session functions is not built")
 class SessionParity(unittest.TestCase):
     def test_accepted_and_public(self):
         for action in ("decompile", "xrefs", "function"):

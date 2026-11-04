@@ -18,6 +18,7 @@ import time
 import uuid
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import hydra, proc
 from hydralysis.backends import read_json, root_path, write_json
 from hydralysis.preparation import process_start_ms
@@ -27,9 +28,9 @@ TICK_S = 5.0
 
 
 def job_path(settings: dict, job_id: str) -> Path:
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust":
+    if _mode.rust():
         try:
-            import hydralysis_native as native
+            native = _mode.load()
             found = native.decompile_job_path_rs(str(root_path(settings)), job_id)
         except (ImportError, AttributeError):
             pass

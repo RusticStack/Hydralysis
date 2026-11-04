@@ -15,6 +15,8 @@ import threading
 import time
 from pathlib import Path
 
+from hydralysis import _mode
+
 
 def _defaults(kwargs: dict) -> dict:
     if "stdin" in kwargs or "input" in kwargs:
@@ -214,15 +216,15 @@ def worker_path(*first: str) -> str:
     return os.pathsep.join([*first, package, *dependencies])
 
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 # rust/crates/hy-query/src/proc.rs answers identity / stop / the kill half of terminate_tree. Spawning stays Python
 # (the Popen handles belong to Python callers); the Windows-only hosts are the target of the Rust port.
 
 def _native_proc():
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust":
+    if not _mode.rust():
         return None
     try:
-        import hydralysis_native as native
+        native = _mode.load()
     except ImportError:
         return None
     return native if hasattr(native, "proc_identity_rs") else None

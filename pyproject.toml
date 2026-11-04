@@ -20,11 +20,25 @@ rusticre = "hydralysis.cli:main"
 dev = []
 
 [build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
 
-[tool.setuptools.packages.find]
-where = ["src"]
-
-[tool.setuptools.package-data]
-hydralysis = ["scripts/*.java", "trace_schema/*.json", "profiles/*.toml", "bin/*"]
+# python tools/build_wheel.py is the release build (the cp313-abi3-win_amd64 wheel with the agent and the MCP host in hydralysis/bin,
+# and the sdist); tools/build_native.py is the development build. tests/test_packaging.py holds what follows.
+[tool.maturin]
+python-source = "src"
+module-name = "hydralysis._native"
+manifest-path = "native/Cargo.toml"
+features = ["pyo3/extension-module"]
+# The development copy of the extension; the wheel gets the one maturin builds. The crates' tests and test data stay out of the sdist.
+exclude = [
+  { path = "src/hydralysis/_native*.pyd", format = "wheel" },
+  { path = "src/hydralysis/_native*.pyd", format = "sdist" },
+  { path = "src/**/__pycache__/**", format = "sdist" },
+  { path = "src/**/__pycache__/**", format = "wheel" },
+  { path = "rust/crates/*/tests/**", format = "sdist" },
+  { path = "native/**/tests/**", format = "sdist" },
+  { path = "native/vendor/**/testdata/**", format = "sdist" },
+  { path = "rust/crates/*/TESTMAP*.md", format = "sdist" },
+  { path = "**/tests.rs", format = "sdist" },
+]

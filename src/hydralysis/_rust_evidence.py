@@ -1,7 +1,7 @@
 """Rust implementation of the evidence ledger and bundles behind HYDRALYSIS_IMPL=rust.
 
 `evidence.py` and `evidence_bundle.py` call `install_evidence` / `install_bundle` at import time when the environment
-variable is `rust`; their public functions are replaced by thin wrappers over the single `hydralysis_rs.evidence_call`
+variable is `rust`; their public functions are replaced by thin wrappers over the single `hydralysis._native.rs.evidence_call`
 dispatcher (rust/crates/hy-py/src/evidence.rs, over hy-store's evidence.rs and bundle.rs). Functions that take a sqlite
 connection or a sqlite row (`connect`, `_insert`, `_select`, `decode_row`, `verify_row`, `content_of_row`) stay Python.
 """
@@ -11,12 +11,9 @@ from __future__ import annotations
 import json
 import os
 
-from hydralysis import _rust_store  # noqa: F401  (puts HYDRALYSIS_RS_DIR on sys.path before the import below)
+from hydralysis import _mode
 
-try:
-    import hydralysis_rs as rs
-except ImportError as exc:  # pragma: no cover
-    raise ImportError("HYDRALYSIS_IMPL=rust needs the hydralysis_rs extension: %s" % exc) from exc
+rs = _mode.load().rs  # only imported in Rust mode
 
 
 def _call(op: str, **args):

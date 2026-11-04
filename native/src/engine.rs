@@ -52,7 +52,7 @@ fn session_error_class(py: Python<'_>) -> PyResult<Py<PyAny>> {
     locked(&CLASSES)
         .as_ref()
         .map(|c| c.session_error.clone_ref(py))
-        .ok_or_else(|| PyValueError::new_err("hydralysis_native.register_errors was not called"))
+        .ok_or_else(|| PyValueError::new_err("hydralysis._native.register_errors was not called"))
 }
 
 fn py_session_error(
@@ -306,7 +306,7 @@ fn build_error(
                 .as_ref()
                 .map(|c| c.incompatible.clone_ref(py))
                 .ok_or_else(|| {
-                    PyValueError::new_err("hydralysis_native.register_errors was not called")
+                    PyValueError::new_err("hydralysis._native.register_errors was not called")
                 })?;
             Ok(PyErr::from_value(class.bind(py).call1((e.message,))?))
         }
@@ -363,7 +363,7 @@ struct EventSlot {
 }
 
 /// A connection to the engine daemon: the Python surface of `ghidra_session.SocketSession` (library 1.1.0).
-#[pyclass(frozen, dict, name = "Session", module = "hydralysis_native")]
+#[pyclass(frozen, dict, name = "Session", module = "hydralysis._native")]
 struct PySession {
     session: Arc<Session>,
     slot: Arc<EventSlot>,

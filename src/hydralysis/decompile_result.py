@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import json
 
+from hydralysis import _mode
+
 CLASSES = ("code", "data", "unknown")
 MAX_FRAGMENTS = 4096
 LIMIT_TRUNCATED = "decompile_truncated"
@@ -189,18 +191,18 @@ def from_error(message: str) -> dict | None:
     return reply
 
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 # rust/crates/hy-query/src/decompile.rs answers the same functions; the switch is read on every call. Anything that is
 # not plain JSON data stays on the Python implementation below.
 
 def _rust_call(name: str, *args):
     """The Rust result as parsed JSON, or NotImplemented when the switch is off or an argument is not JSON data."""
     import os
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust":
+    if not _mode.rust():
         return NotImplemented
     try:
         texts = [json.dumps(arg, ensure_ascii=False) for arg in args]
-        import hydralysis_native as native
+        native = _mode.load()
         function = getattr(native, name)
     except (TypeError, ValueError, ImportError, AttributeError):
         return NotImplemented
@@ -250,9 +252,9 @@ merge = _delegate_merge(merge)
 def _delegate_from_error(python_impl):
     def method(message):
         import os
-        if isinstance(message, str) and os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust":
+        if isinstance(message, str) and _mode.rust():
             try:
-                import hydralysis_native as native
+                native = _mode.load()
                 raw = native.decompile_from_error_rs(message)
             except (ImportError, AttributeError):
                 return python_impl(message)

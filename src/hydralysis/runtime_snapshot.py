@@ -21,6 +21,8 @@ import hashlib
 import json
 import re
 
+from hydralysis import _mode
+
 SNAPSHOT_ID = re.compile(r"^snap_[0-9a-f]{64}$")
 SNAPSHOT_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,39}$")
 VERSION = 1
@@ -211,8 +213,8 @@ def compare(a: dict, b: dict, mask=(), predicates=(), use_default_mask: bool = T
             "b": {"snapshot": b.get("snapshot"), "stable_sha256": stable_sha256(b, mask)}}
 
 
-# ---- optional Rust implementation (HYDRALYSIS_IMPL=rust) ------------------------------------------------------------------
-# crates/hy-runtime `snapshot`, bound in crates/hy-rt-py (`hydralysis_rt`). `compare` (flatten both sides, mask, diff,
+# ---- optional Rust implementation (Rust mode) ------------------------------------------------------------------
+# crates/hy-runtime `snapshot`, bound in crates/hy-rt-py (`hydralysis._native.rt`). `compare` (flatten both sides, mask, diff,
 # predicates) and `stable_sha256` run in Rust; the argument checks (`check_mask`, `check_predicates`) stay here and run first,
 # so their ValueErrors are Python's. Input the port does not model raises `Unmodelled` and the Python function answers.
 # `snapshot_id` writes the canonical JSON straight from the Python objects into one buffer and hashes it (no intermediate
@@ -225,7 +227,7 @@ _stable_sha256_py, _compare_py, _snapshot_id_py = stable_sha256, compare, snapsh
 def _install_rust() -> None:
     import os
     import sys
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust":
+    if not _mode.rust():
         return
     try:
         from hydralysis import rust_frida

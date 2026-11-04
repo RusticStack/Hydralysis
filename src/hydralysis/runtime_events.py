@@ -28,6 +28,8 @@ import time
 import zlib
 from pathlib import Path
 
+from hydralysis import _mode
+
 RING_EVENTS = 1000
 RING_BYTES = 262144
 LOG_MAX_BYTES = 64 * 1024 * 1024
@@ -323,10 +325,7 @@ class EventLog:
         with self.lock:
             return json.loads(json.dumps(self.counters))
 
-
-import os as _os  # noqa: E402
-
-if _os.environ.get("HYDRALYSIS_IMPL") == "rust":  # the Rust implementation (rust/crates/hy-store) behind the same surface
+if _mode.rust():  # the Rust implementation (rust/crates/hy-store) behind the same surface
     import sys as _sys
 
     from hydralysis import _rust_lineage

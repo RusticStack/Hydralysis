@@ -1,4 +1,4 @@
-"""Differential test: the Rust PE tools (hy-pe / hy-disasm / hy-query via hydralysis_native) against the Python reference.
+"""Differential test: the Rust PE tools (hy-pe / hy-disasm / hy-query via hydralysis._native) against the Python reference.
 
 Skipped when the native module is not built (or is an older build without NativeImage). Every tool is run through both
 implementations on real system PEs (x64 and 32-bit) and on the synthetic image from test_pe, and the text (or the
@@ -15,7 +15,7 @@ from unittest.mock import patch
 from hydralysis import pe, prologue
 
 try:
-    import hydralysis_native
+    from hydralysis import _native as hydralysis_native
     HAVE_NATIVE = hasattr(hydralysis_native, "NativeImage")
 except ImportError:
     HAVE_NATIVE = False
@@ -63,7 +63,7 @@ def interesting_rvas(image):
     return sorted(rvas)
 
 
-@unittest.skipUnless(HAVE_NATIVE, "hydralysis_native with NativeImage is not built")
+@unittest.skipUnless(HAVE_NATIVE, "hydralysis._native with NativeImage is not built")
 class RustPeParity(unittest.TestCase):
     def compare(self, image, label, method, *args, **kwargs):
         python = run(image, "python", method, *args, **kwargs)

@@ -1,7 +1,8 @@
 //! PyO3 binding of the Rust storage crates. JSON crosses the boundary as text (`str`), bytes as `bytes`.
 //!
 //! The Python side (`hydralysis._rust_store`) installs these over `hydralysis.durable` / `hydralysis.storelog`
-//! when `HYDRALYSIS_IMPL=rust`, and the differential tests call them next to the Python implementation.
+//! in Rust mode, and the differential tests call them next to the Python implementation. The extension (`native/`)
+//! exposes this crate as its `rs` submodule, see [`register`].
 
 mod evidence;
 mod lineage;
@@ -373,8 +374,8 @@ fn storelog_clear_cache() {
     hy_store::storelog::clear_cache();
 }
 
-#[pymodule]
-fn hydralysis_rs(module: &Bound<'_, PyModule>) -> PyResult<()> {
+/// Add this crate's functions and classes to MODULE (`hydralysis._native.rs`).
+pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(canonical, module)?)?;
     module.add_function(wrap_pyfunction!(frame, module)?)?;
     module.add_function(wrap_pyfunction!(dumps_sealed, module)?)?;

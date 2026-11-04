@@ -16,7 +16,7 @@ fn py(e: PeError) -> PyErr {
     }
 }
 
-#[pyclass(module = "hydralysis_native", name = "NativeImage")]
+#[pyclass(module = "hydralysis._native", name = "NativeImage")]
 pub struct NativeImage {
     inner: Image,
 }
@@ -311,7 +311,7 @@ fn crossbuild_match_rs(source: &str, destination: &str) -> PyResult<Option<Strin
 }
 
 pyo3::create_exception!(
-    hydralysis_native,
+    hydralysis._native,
     ClientRefusal,
     pyo3::exceptions::PyException
 );
@@ -355,7 +355,7 @@ impl hy_query::client::Dispatch for PyDispatch {
 }
 
 /// `hydralysis.client.Client` over a Python dispatch callable `(tool, args_json) -> text`; answers are JSON text.
-#[pyclass(module = "hydralysis_native")]
+#[pyclass(module = "hydralysis._native")]
 pub struct NativeClient {
     inner: hy_query::client::Client<PyDispatch>,
 }

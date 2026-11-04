@@ -1,4 +1,4 @@
-"""The native engine client (`hydralysis_native.Session`, wrapped by `hydralysis.engine_client`) against a scripted daemon.
+"""The native engine client (`hydralysis._native.Session`, wrapped by `hydralysis.engine_client`) against a scripted daemon.
 
 The daemon is a loopback socket that speaks the session protocol's JSON lines. Where the engine's own Python library
 (`ghidra_session.py`, 1.1.0) is reachable (HYDRALYSIS_INTEGRATION_CLIENT) the same script is also run through it and
@@ -113,7 +113,7 @@ def library(path):
     return module
 
 
-@unittest.skipIf(native is None, "hydralysis_native is not built")
+@unittest.skipIf(native is None, "hydralysis._native is not built")
 class Session(unittest.TestCase):
     def setUp(self):
         self.daemon = Daemon()
@@ -489,7 +489,7 @@ class NativeClientFacade(unittest.TestCase):
         self.assertEqual((str(error), error.details, error.trace), ("c: m", {}, None))
 
 
-@unittest.skipIf(native is None, "hydralysis_native is not built")
+@unittest.skipIf(native is None, "hydralysis._native is not built")
 class Attach(unittest.TestCase):
     def setUp(self):
         from support import workdir
@@ -534,7 +534,7 @@ class Attach(unittest.TestCase):
         (self.state / "d.launch.json").write_text(json.dumps({"pid": 1, "launch": {"route": "spawn", "warnings": [{"code": "w"}]}}))
         session = self.client.connect("c", "h", ghidra=str(self.install), state=str(self.state), instance="d", start=False)
         self.addCleanup(session.close)
-        self.assertEqual(type(session).__module__, "hydralysis_native")
+        self.assertEqual(type(session).__module__, "hydralysis._native")
         self.assertEqual(session.call("ping")["echo"]["cmd"], "ping")
         self.assertEqual(session.launch["route"], "spawn")
         self.assertEqual(session.warnings, [{"code": "w"}])

@@ -83,9 +83,10 @@ process the host starts on the first such call and closes after `HYDRALYSIS_WORK
 call the native code is not certain about (an argument of an unusual type, a PE pefile might read differently, any error)
 is also handed to the worker, so the reply and the error text are always the Python ones.
 
-Build it with `python tools/build_mcp_host.py` (needs a Rust toolchain; it copies the binary to `src/hydralysis/bin/`,
-which the wheel ships). `hydralysis mcp` then starts the binary and keeps the Python server as the fallback when it is
-missing; `HYDRALYSIS_MCP=python` forces the Python server and `HYDRALYSIS_MCP=native` requires the binary. For the
+The wheel ships it in `hydralysis/bin/`; in a checkout `python tools/build_native.py` (needs a Rust toolchain) puts it in
+`src/hydralysis/bin/`. `hydralysis mcp` then starts the binary and keeps the Python server as the fallback when it is
+missing; `HYDRALYSIS_MCP=python` or `HYDRALYSIS_IMPL=python` forces the Python server and `HYDRALYSIS_MCP=native` requires the
+binary. `hydralysis mode` prints which implementation runs and where its binaries were found. For the
 smallest resident footprint register the binary itself (`<checkout>/src/hydralysis/bin/hydralysis-mcp.exe`, with
 `HYDRALYSIS_PYTHON` set to the venv's `python.exe`); `hydralysis mcp` and `python -m hydralysis.mcp_launch` keep a small
 Python launcher process alive beside it. The `rusticre` command starts the same host.

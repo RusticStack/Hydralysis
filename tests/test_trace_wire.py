@@ -11,7 +11,7 @@ import unittest
 from hydralysis import trace_wire as tw
 
 try:
-    import hydralysis_native as native  # type: ignore[import-not-found]
+    from hydralysis import _native as native  # type: ignore[import-not-found]
     HAVE_NATIVE = hasattr(native, "SegmentEncoder")
 except ImportError:
     native, HAVE_NATIVE = None, False
@@ -99,7 +99,7 @@ class Batches(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     native.decode_batch(bad)
 
-    @unittest.skipUnless(HAVE_NATIVE, "hydralysis_native with the trace encoder is not installed")
+    @unittest.skipUnless(HAVE_NATIVE, "hydralysis._native with the trace encoder is not installed")
     def test_native_decoder_matches(self):
         batch = tw.build_batch(3, 5, 77, (9, 1, 0, 0), [open_rec(2, 7, 10, "C:\\a", 0x44), ioctl_rec(1, 0, 11, 1, 5)])
         self.assertEqual(tuple(native.decode_batch(batch)[0].items()), tuple(tw.decode_batch(batch)[0].items()))

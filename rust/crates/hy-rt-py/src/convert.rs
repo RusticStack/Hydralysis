@@ -13,7 +13,7 @@ use serde_json::{Map, Number, Value};
 /// Deepest nesting converted from Python.
 const MAX_DEPTH: usize = 200;
 
-create_exception!(hydralysis_rt, Unmodelled, PyException, "The input is outside the shapes the Rust bindings model.");
+create_exception!(hydralysis._native.rt, Unmodelled, PyException, "The input is outside the shapes the Rust bindings model.");
 
 pub(crate) fn unmodelled() -> PyErr {
     Unmodelled::new_err("outside the modelled shapes")

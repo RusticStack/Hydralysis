@@ -40,7 +40,7 @@ def have_native():
 
 
 def both(function):
-    with impl(""):
+    with impl("python"):
         python = function()
     with impl("rust"):
         native = function()
@@ -95,10 +95,10 @@ def generated(seed, count=300, frames=25, weird=False):
     return events
 
 
-@unittest.skipUnless(have_native(), "hydralysis_native with the trace port is not built")
+@unittest.skipUnless(have_native(), "hydralysis._native with the trace port is not built")
 class RustMatchesPython(unittest.TestCase):
     def test_generated_pages_really_take_the_native_path(self):
-        import hydralysis_native as native
+        from hydralysis import _native as native
         events = generated(3)
         calls = [("reports_write_survival", (events, "Actor.speed", "Render", PHASES, [{"frame": 3}], 3)),
                  ("reports_observed_edges", (events, {"a": ["b"]}, 5)), ("reports_hook_bypass", (events, "h", "Actor.hp", None, None, 5)),

@@ -15,6 +15,8 @@ import time
 import unittest
 from pathlib import Path
 
+from hydralysis import _mode
+
 from support import REPOSITORY, workdir
 
 SECONDS = float(os.environ.get("HYDRALYSIS_STRESS_SECS", "3"))
@@ -24,6 +26,7 @@ READERS = 4
 WRITER = r"""
 import os, sys, time
 from pathlib import Path
+from hydralysis import _mode
 from hydralysis import durable
 path, kind, index, stop = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), Path(sys.argv[4])
 n = index * 1_000_000
@@ -125,13 +128,13 @@ class Stress(unittest.TestCase):
                 error = b"writer did not stop"
             if process.returncode:
                 errors.append(error.decode(errors="replace")[-400:])
-        if not os.environ.get("HYDRALYSIS_IMPL"):
+        if not _mode.rust():
             # The Python reference replaces with MoveFileExW, which Windows refuses (ERROR_ACCESS_DENIED) while a reader holds
             # the file open, so a writer can give up after its 10 s retry budget under readers that always have it open. A
             # refused write is not a torn read; the Rust replace (POSIX-semantics rename) has no such limit and is held to it.
             errors = [error for error in errors if "PermissionError" not in error]
         print("%s noisy=%d impl=%s: %d reads, %d transient read errors, root %s" % (
-            kind, noisy, os.environ.get("HYDRALYSIS_IMPL") or "python", counts["reads"], counts["transient"], folder.parent))
+            kind, noisy, _mode.mode(), counts["reads"], counts["transient"], folder.parent))
         self.assertEqual(bad[:5], [])
         self.assertEqual(errors, [])
         self.assertGreater(counts["reads"], 0)

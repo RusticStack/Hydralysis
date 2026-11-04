@@ -20,6 +20,7 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import hydra, lineage, staticplane, targets, viewgov, views, workcopy
 from hydralysis import decompile_result
 from hydralysis.analysis import ADVANCED_ACTIONS, BULK_KINDS, validate_options
@@ -62,10 +63,10 @@ _NO_NEW_RECORDS = ("revert", "commit", "commit_revert", "commit_abort", "publish
 
 def _native(name: str):
     """The Rust twin NAME (rust/crates/hy-query/src/session.rs) when HYDRALYSIS_IMPL=rust and it is built, else None."""
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust":
+    if not _mode.rust():
         return None
     try:
-        import hydralysis_native as native
+        native = _mode.load()
     except ImportError:
         return None
     return getattr(native, name, None)
@@ -926,7 +927,7 @@ class QueryRunner:
         it does not answer) is None, never a partial or guessed reply."""
         if expected_state is not None or os.environ.get("HYDRALYSIS_TEST_FAULT"):
             return None
-        if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust":
+        if not _mode.rust():
             return None
         gpr = selected["gpr"] if selected.get("master_read") else workcopy.read_gpr(self.settings, selected)
         reply, seconds = staticplane.timed(gpr, selected["program"], request)

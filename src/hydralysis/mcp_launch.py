@@ -4,9 +4,9 @@
 instead of a Python interpreter; the tools it does not port run in a short-lived `python -m hydralysis.worker`
 (see native/hydralysis-mcp and docs/clients.md).
 
-HYDRALYSIS_MCP selects the server: `python` always uses the Python server, `native` requires the binary (exit 2 when it
-is missing), anything else (the default) uses the binary when one is found and the Python server otherwise.
-HYDRALYSIS_MCP_BIN names the binary explicitly. This module imports only the standard library and `proc`, so
+`_mode.mcp_mode` selects the server: HYDRALYSIS_MCP=python (or HYDRALYSIS_IMPL=python) uses the Python server, HYDRALYSIS_MCP=native
+requires the binary (exit 2 when it is missing), and the default uses the binary when one is found and the Python server otherwise.
+HYDRALYSIS_MCP_BIN names the binary explicitly. This module imports only the standard library, `_mode` and `proc`, so
 `python -m hydralysis.mcp_launch` is a lean launcher: it holds a Python process of a few megabytes, not the server.
 """
 
@@ -17,15 +17,12 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import proc
+from . import _mode, proc
 
 BINARY = "hydralysis-mcp.exe" if os.name == "nt" else "hydralysis-mcp"
 
 
-def mode(environ=None) -> str:
-    environ = os.environ if environ is None else environ
-    value = (environ.get("HYDRALYSIS_MCP") or environ.get("RUSTICRE_MCP") or "").strip().lower()
-    return value if value in ("python", "native") else "auto"
+mode = _mode.mcp_mode
 
 
 def find_binary(environ=None) -> str | None:
@@ -51,7 +48,7 @@ def run_native(environ=None) -> int | None:
     if binary is None:
         if chosen == "native":
             print("hydralysis: HYDRALYSIS_MCP=native but hydralysis-mcp was not found "
-                  "(build it with tools/build_mcp_host.py or set HYDRALYSIS_MCP_BIN)", file=sys.stderr)
+                  "(build it with tools/build_native.py or set HYDRALYSIS_MCP_BIN)", file=sys.stderr)
             return 2
         return None
     environ.setdefault("HYDRALYSIS_PYTHON", sys.executable)

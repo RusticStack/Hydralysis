@@ -1,7 +1,7 @@
 """The writer side of an in-process trace capture: batches in, a chained raw segment out, with the health counters.
 
 One `TraceSource` owns one segment (`<session>/trace/agent.seg`), the only file it writes. It never symbolizes, parses
-or re-encodes an event: the encoder (`hydralysis_native.SegmentEncoder`, or its Python twin in `trace_wire`) turns each
+or re-encodes an event: the encoder (`hydralysis._native.SegmentEncoder`, or its Python twin in `trace_wire`) turns each
 agent batch into chained lines and this class appends them. Three hops keep separate counters, so a loss can be placed:
 
     producer   the agent's rings: attempted, dropped (ring full), read failures, threads without a ring
@@ -25,17 +25,13 @@ import threading
 import time
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import durable
 from hydralysis import trace_wire as tw
 
-try:  # optional Rust capture writer (native/src/trace/pump.rs); HYDRALYSIS_NATIVE=0 or a missing wheel uses the Python writer below
-    from hydralysis_native import TracePump as _TracePump  # type: ignore[import-not-found]
-except ImportError:
-    _TracePump = None
-try:
-    from hydralysis_native import verify_segment_file as _verify_file  # type: ignore[import-not-found]
-except ImportError:
-    _verify_file = None
+# The Rust capture writer (native/src/trace/pump.rs); Python mode uses the Python writer below.
+_TracePump = getattr(_mode.rust_module(), "TracePump", None)
+_verify_file = getattr(_mode.rust_module(), "verify_segment_file", None)
 
 SEGMENT = "agent.seg"
 NOTIFY_EVERY_S = 0.02
@@ -87,10 +83,10 @@ class TraceSource:
         self.fault_policy = fault_policy
         self.segment_id = "%s/%s/%d" % (session, source_id, producer_gen)
         # The native pump decodes, encodes, chains and writes a batch with the GIL released; the Python path is the same
-        # work in the encoder's twin and this class's own writer (kept for HYDRALYSIS_NATIVE=0, an injected encoder, and
+        # work in the encoder's twin and this class's own writer (kept for Python mode, an injected encoder, and
         # tests that fail its os-level calls).
         self._pump = None
-        if encoder is None and native is not False and _TracePump is not None and os.environ.get("HYDRALYSIS_NATIVE", "1") != "0":
+        if encoder is None and native is not False and _TracePump is not None and _mode.rust():
             self._pump = _TracePump(os.fspath(self.directory), self.segment_id, source_id, producer_gen, process_id, sites, self.key,
                                     int(qpc_freq), payload_authorized, max_payload, max_bytes, SYNC_EVERY_BYTES, NOTIFY_EVERY_S)
             self.encoder = self._pump
@@ -477,7 +473,7 @@ def verify_segment(path: Path, segment_id: str) -> dict:
     path = Path(path)
     if not path.exists():
         return {"outcome": "missing", "records": 0}
-    if os.environ.get("HYDRALYSIS_NATIVE", "1") != "0" and _verify_file is not None:
+    if _mode.rust() and _verify_file is not None:
         walked = _verify_file(os.fspath(path), tw.genesis_hash(segment_id))
         if walked is not None:
             outcome, records, offset, n, head = walked

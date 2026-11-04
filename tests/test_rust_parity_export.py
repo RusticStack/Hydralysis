@@ -12,7 +12,7 @@ from unittest.mock import patch
 from hydralysis import crossbuild, export_worker as ew
 
 try:
-    import hydralysis_native
+    from hydralysis import _native as hydralysis_native
     HAVE_NATIVE = hasattr(hydralysis_native, "crossbuild_match_rs")
 except ImportError:
     HAVE_NATIVE = False

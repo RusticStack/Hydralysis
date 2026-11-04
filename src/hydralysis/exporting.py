@@ -15,6 +15,7 @@ import time
 import uuid
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import hydra, proc, targets, workcopy
 from hydralysis.backends import read_json, root_path, write_json
 from hydralysis.locks import held as _held
@@ -265,15 +266,15 @@ def cancel(settings: dict, job_id: str, owner: str = "") -> dict:
     return status(settings, job_id)
 
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 def _delegating_code_sha256(python_impl):
     names = ("query.py", "analysis.py", "exporting.py", "export_worker.py", "workcopy.py", "hydra.py", "targets.py",
              "scripts/RusticQuery.java")
 
     def code_sha256_():
-        if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust":
+        if _mode.rust():
             try:
-                import hydralysis_native as native
+                native = _mode.load()
                 return native.export_code_sha256_rs(str(Path(__file__).parent), list(names))
             except (ImportError, AttributeError, OSError):
                 pass

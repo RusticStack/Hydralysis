@@ -1,9 +1,9 @@
-"""The Rust runtime behind the Frida-shaped surface the runtime layer already uses (`HYDRALYSIS_IMPL=rust`).
+"""The Rust runtime behind the Frida-shaped surface the runtime layer already uses (Rust mode).
 
 `RuntimeAgent` talks to a Frida *device*: `spawn`, `attach`, `resume`, a *session* with `create_script`, and *scripts* with
-`load`, `post`, `on("message")` and `exports_sync`. This module answers the same calls from `hydralysis_rt` (the PyO3 surface
+`load`, `post`, `on("message")` and `exports_sync`. This module answers the same calls from `hydralysis._native.rt` (the PyO3 surface
 over the `hy-runtime` crate: suspended spawn, injected agent DLL, shared-memory rings), so the worker, the trace writer and
-the tools above them are unchanged. Python and Frida stay the default; nothing imports this module unless the variable says so.
+the tools above them are unchanged. `runtime_device` chooses it; Frida stays the optional device for 32-bit targets.
 
 What it serves: the CONTROL script (`info`, `modules`, `threads`, `module`, `locate`, `read`), the TRACE recorder, the
 observe/break probe (`ObserveScript`) and the memory agent (`MemoryScript`: compare-and-swap writes and hardware watches).
@@ -12,22 +12,18 @@ Any other script is refused with a clear error. rust/crates/hy-runtime/PORTING.m
 
 from __future__ import annotations
 
-import importlib.machinery
-import importlib.util
+import ctypes
 import json
 import os
-import sys
 import queue
 import struct
 import threading
 import time
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import runtime_agents
 from hydralysis.runtime_memory import MEMORY_AGENT
-
-_REPO = Path(__file__).resolve().parents[2]
-_RELEASE = _REPO / "target" / "release"
 
 
 class RustRuntimeUnavailable(RuntimeError):
@@ -35,28 +31,18 @@ class RustRuntimeUnavailable(RuntimeError):
 
 
 def _load_rt():
-    try:
-        import hydralysis_rt          # type: ignore
-        return hydralysis_rt
-    except ImportError:
-        pass
-    candidates = [Path(p) for p in (os.environ.get("HYDRALYSIS_RT_PYD"),) if p] + [_RELEASE / "hydralysis_rt.dll"]
-    for path in candidates:
-        if path.is_file():
-            loader = importlib.machinery.ExtensionFileLoader("hydralysis_rt", str(path))
-            spec = importlib.util.spec_from_file_location("hydralysis_rt", str(path), loader=loader)
-            module = importlib.util.module_from_spec(spec)
-            sys.modules["hydralysis_rt"] = module
-            loader.exec_module(module)
-            return module
-    raise RustRuntimeUnavailable("hydralysis_rt is not importable; build rust/crates/hy-py or set HYDRALYSIS_RT_PYD")
+    module = _mode.native()
+    if module is None:
+        raise RustRuntimeUnavailable("hydralysis._native is not usable; python tools/build_native.py builds it")
+    return module.rt
 
 
 def agent_dll() -> str:
-    path = Path(os.environ.get("HYDRALYSIS_AGENT_DLL") or _RELEASE / "hy_agent_dll.dll")
-    if not path.is_file():
-        raise RustRuntimeUnavailable("the agent library %s is missing; build rust/crates/hy-agent-dll or set HYDRALYSIS_AGENT_DLL" % path)
-    return str(path)
+    path = _mode.agent_dll()
+    if path is None:
+        raise RustRuntimeUnavailable("the agent library %s is missing from the package; python tools/build_native.py builds it, "
+                                     "or set HYDRALYSIS_AGENT_DLL" % _mode.AGENT_DLL)
+    return path
 
 
 def _hex(value: int) -> str:
@@ -858,7 +844,7 @@ class RustSession:
         if source == MEMORY_AGENT:
             return MemoryScript(self)
         raise NotImplementedError("this script is not one of the templates the Rust runtime serves (control, trace, probe, "
-                                  "memory); unset HYDRALYSIS_IMPL to use the Frida implementation")
+                                  "memory); set HYDRALYSIS_IMPL=python to use the Frida implementation")
 
     def detach(self):
         self._detached_done = True
@@ -870,21 +856,78 @@ class RustSession:
         self.rt.close()
 
 
+_IMAGE_FILE_MACHINE_I386 = 0x14C
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+
+def is_32bit_image(path) -> bool:
+    """Whether the file is a 32-bit x86 PE. Anything unreadable or unusual is left for the spawn itself to report."""
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(4096)
+    except OSError:
+        return False
+    if head[:2] != b"MZ" or len(head) < 64:
+        return False
+    at = int.from_bytes(head[60:64], "little")
+    return head[at:at + 4] == b"PE\0\0" and int.from_bytes(head[at + 4:at + 6], "little") == _IMAGE_FILE_MACHINE_I386
+
+
+def is_wow64_process(pid: int) -> bool:
+    """Whether the running process is 32-bit on this 64-bit Windows. A process that cannot be asked counts as not."""
+    if os.name != "nt":
+        return False
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+    kernel32.IsWow64Process.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_int))
+    kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+    handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, 0, int(pid))
+    if not handle:
+        return False
+    try:
+        answer = ctypes.c_int(0)
+        return bool(kernel32.IsWow64Process(handle, ctypes.byref(answer))) and bool(answer.value)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 class RustDevice:
-    """`frida.get_local_device()` as the runtime layer uses it."""
+    """`frida.get_local_device()` as the runtime layer uses it. The agent is x64 only: a 32-bit target goes to the optional
+    Frida binding, or is refused with the reason when that is not installed."""
 
     def __init__(self):
         self._rt = _load_rt()
         self._pending = {}
         self._live = {}
+        self._frida_device = None
+        self._frida_pids = set()
+
+    def _frida(self):
+        if self._frida_device is None:
+            try:
+                import frida
+            except ImportError as exc:
+                raise RuntimeError("the target is 32-bit, which the Rust runtime does not serve yet; "
+                                   "backend action=install component=runtime installs the Frida binding that does") from exc
+            self._frida_device = frida.get_local_device()
+        return self._frida_device
 
     def spawn(self, argv, envp=None, cwd=None, **_ignored):
+        if is_32bit_image(argv[0]):
+            pid = self._frida().spawn(argv, envp=envp, cwd=cwd, **_ignored)
+            self._frida_pids.add(int(pid))
+            return pid
         env = None if envp is None else [(str(k), str(v)) for k, v in dict(envp).items()]
         session = self._rt.RtSession.spawn(str(argv[0]), [str(a) for a in argv[1:]], cwd=cwd, env=env)
         self._pending[session.pid] = session
         return session.pid
 
     def attach(self, pid):
+        if int(pid) in self._frida_pids or (int(pid) not in self._pending and is_wow64_process(int(pid))):
+            device = self._frida()
+            self._frida_pids.add(int(pid))
+            return device.attach(pid)
         raw = self._pending.pop(int(pid), None)
         if raw is None:
             raw = self._rt.RtSession.attach(int(pid))
@@ -893,6 +936,9 @@ class RustDevice:
         return RustSession(raw, int(pid))
 
     def resume(self, pid):
+        if int(pid) in self._frida_pids:
+            self._frida().resume(pid)
+            return
         raw = self._live.get(int(pid))
         if raw is None:
             raise RuntimeError("resume: pid %d was not spawned by this device" % int(pid))

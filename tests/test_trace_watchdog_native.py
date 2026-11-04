@@ -50,7 +50,7 @@ class RustCaptureMatchesPython(unittest.TestCase):
         self.proc.wait()
 
     def test_the_same_threads_and_frames_of_a_sleeping_target(self):
-        with impl(""):
+        with impl("python"):
             python = wd.capture_stacks(self.proc.pid)
         with impl("rust"):
             native = wd.capture_stacks(self.proc.pid)
@@ -78,7 +78,7 @@ class RustCaptureMatchesPython(unittest.TestCase):
         self.assertIsNone(self.proc.poll())
 
     def test_a_missing_process_is_refused_in_both(self):
-        with impl(""):
+        with impl("python"):
             python = wd.capture_stacks(0x7FFFFFF0)
         with impl("rust"):
             native = wd.capture_stacks(0x7FFFFFF0)

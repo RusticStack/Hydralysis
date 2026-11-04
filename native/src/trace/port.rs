@@ -14,8 +14,8 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
 
-pyo3::create_exception!(hydralysis_native, TraceFallback, PyException);
-pyo3::create_exception!(hydralysis_native, TraceHashError, PyException);
+pyo3::create_exception!(hydralysis._native, TraceFallback, PyException);
+pyo3::create_exception!(hydralysis._native, TraceHashError, PyException);
 
 pub fn fallback(message: impl Into<String>) -> PyErr {
     TraceFallback::new_err(message.into())

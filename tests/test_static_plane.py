@@ -22,7 +22,7 @@ SHA = "d105b8ad8a5f549a8a2c205e95f71e1b84bcc7ec183f63ea9804442be855179b"
 
 def _native():
     try:
-        import hydralysis_native
+        from hydralysis import _native as hydralysis_native
     except ImportError:
         return False
     return hasattr(hydralysis_native, "static_call_rs")
@@ -72,7 +72,7 @@ def oracle_refs():
     return groups
 
 
-@unittest.skipUnless(_native(), "hydralysis_native with the static plane is not built")
+@unittest.skipUnless(_native(), "hydralysis._native with the static plane is not built")
 class StaticPlane(unittest.TestCase):
     def setUp(self):
         self.temp = workdir("static")
@@ -202,7 +202,7 @@ class StaticPlane(unittest.TestCase):
         self.assertEqual(staticplane.reasons(), {})
 
     def test_without_the_switch_the_engine_is_asked(self):
-        with patch.dict(os.environ, {"HYDRALYSIS_IMPL": ""}):
+        with patch.dict(os.environ, {"HYDRALYSIS_IMPL": "python"}):
             with self.assertRaises(AskedTheEngine):
                 self.ask("xrefs", "0x1400014f0")
 

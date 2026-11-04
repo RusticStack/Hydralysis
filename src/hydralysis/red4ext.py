@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from hydralysis import _mode
+
 _ENTRY = re.compile(
     rb'\{"hash":\s*"(\d+)"(?:,\s*"secondary hash":\s*"[0-9a-f]+")?'
     rb'(?:,\s*"symbol":\s*"([^"]*)")?,\s*"offset":\s*"([0-9A-Fa-f]{4}):([0-9A-Fa-f]+)"\}'
@@ -92,9 +94,8 @@ def lookup_rvas(path: Path, rvas: set[int], chunk_size: int = 4 * 1024 * 1024) -
             found.append(format_hit(hash_value, symbol, segment, offset, cco))
     return found
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 # The Rust twin (rust/crates/hy-engine, bound in native/src/hyapi.rs) answers what it models exactly; see _rust_engine.py.
-import os as _os  # noqa: E402
-if _os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust":
+if _mode.rust():
     from hydralysis import _rust_engine
     _rust_engine.install()

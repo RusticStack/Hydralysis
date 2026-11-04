@@ -12,6 +12,8 @@ import re
 import uuid
 from pathlib import Path
 
+from hydralysis import _mode
+
 ADVANCED_ACTIONS = frozenset(("types", "type", "variables", "dossier", "blocks", "pcode", "trace", "type_edit", "data", "scan", "diff",
                               "vcalls", "vtables", "writes", "orphans"))
 _TYPE_KINDS = frozenset(("struct", "signature", "variable", "apply", "rename", "label", "comment",
@@ -388,7 +390,7 @@ def _edit(value: dict) -> dict:
     return {"id": edit_id, "address": address, "options": options}
 
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 # rust/crates/hy-query/src/analysis.rs validates everything except the branches that read files or compile a Python
 # regex (diff, batch file, import_types/import_archive, scan regex); those, and any input that is not plain JSON data,
 # run the Python implementation below.
@@ -396,9 +398,9 @@ def _edit(value: dict) -> dict:
 def _delegating_validate(python_impl):
     def validate(action, options, *, _record=False):
         import os
-        if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust" and (options is None or isinstance(options, dict)):
+        if _mode.rust() and (options is None or isinstance(options, dict)):
             try:
-                import hydralysis_native as native
+                native = _mode.load()
                 text = None if options is None else json.dumps(options, ensure_ascii=False)
                 return json.loads(native.validate_options_rs(action, text, _record))
             except NotImplementedError:

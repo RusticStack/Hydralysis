@@ -40,6 +40,7 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis.localio import read_bytes
 from hydralysis.locks import locked
 
@@ -453,15 +454,12 @@ class Scan:
                 "torn_tail": self.torn_tail, "corrupt": self.corrupt}
 
 
-try:  # optional Rust helper (native/, PyO3 abi3); HYDRALYSIS_NATIVE=0 or a missing wheel uses the Python twin below
-    import hydralysis_native as _native  # type: ignore[import-not-found]
-except ImportError:
-    _native = None
+_native = _mode.rust_module()  # the Rust helper (native/); Python mode uses the Python twin below
 
 
 def _frame_lines_py(data: bytes) -> list[tuple[int, int, bool]]:
     """Every complete line of DATA as (start, end, crc_ok), END the offset of its LF: the frame check of `_parse`
-    without the JSON decode. The Python twin of hydralysis_native.frame_lines (tests/test_native.py: they agree)."""
+    without the JSON decode. The Python twin of hydralysis._native.frame_lines (tests/test_native.py: they agree)."""
     out = []
     cursor = 0
     while True:
@@ -476,7 +474,7 @@ def _frame_lines_py(data: bytes) -> list[tuple[int, int, bool]]:
 
 
 def frame_lines(data: bytes) -> list[tuple[int, int, bool]]:
-    if _native is not None and os.environ.get("HYDRALYSIS_NATIVE", "1") != "0":
+    if _native is not None and _mode.rust():
         return _native.frame_lines(data, 0)
     return _frame_lines_py(data)
 
@@ -767,7 +765,7 @@ class AppendLog:
             raise
 
 
-if os.environ.get("HYDRALYSIS_IMPL") == "rust":  # the Rust implementation (rust/crates/hy-core) behind the same surface
+if _mode.rust():  # the Rust implementation (rust/crates/hy-core) behind the same surface
     from hydralysis import _rust_store
 
     _rust_store.install_durable(sys.modules[__name__])

@@ -1,30 +1,79 @@
-"""A release carries the product, not its tests: MANIFEST.in keeps tests/ and the other working directories out of the
-sdist, and the wheel is built from src/ only."""
+"""A release carries the product, not its tests: maturin builds the wheel from src/ and the extension crate, and the sdist leaves out
+the crates' tests and test data. HYDRALYSIS_TEST_DIST names a folder with the built files (tools/build_wheel.py --out), which are then
+checked themselves; CI's release job and tools/build_wheel.py run the same check."""
 
+import os
 import re
+import sys
 import tomllib
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import build_wheel  # noqa: E402
+
+
+def pyproject() -> dict:
+    return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
 
 class ReleaseContents(unittest.TestCase):
-    def test_the_sdist_manifest_prunes_the_tests_and_working_directories(self):
-        lines = {line.strip() for line in (ROOT / "MANIFEST.in").read_text(encoding="utf-8").splitlines()}
-        for directory in ("tests", "test-work", "benchmarks", "tools", "native", "rust"):
-            self.assertIn("prune " + directory, lines)
+    def test_the_build_backend_is_maturin_with_the_one_extension(self):
+        config = pyproject()
+        self.assertEqual(config["build-system"]["build-backend"], "maturin")
+        maturin = config["tool"]["maturin"]
+        self.assertEqual(maturin["python-source"], "src")
+        self.assertEqual(maturin["module-name"], "hydralysis._native")
+        self.assertEqual(maturin["manifest-path"], "native/Cargo.toml")
 
-    def test_the_wheel_is_built_from_src_only_and_names_no_test_data(self):
-        config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]
-        self.assertEqual(config["packages"]["find"]["where"], ["src"])
-        for patterns in config["package-data"].values():
-            for pattern in patterns:
-                self.assertIsNone(re.search(r"test|fixture", pattern, re.I), pattern)
+    def test_the_sdist_leaves_out_the_tests_and_test_data_of_the_crates(self):
+        patterns = {(entry["path"], entry["format"]) for entry in pyproject()["tool"]["maturin"]["exclude"]}
+        for path in ("rust/crates/*/tests/**", "native/**/tests/**", "**/tests.rs"):
+            self.assertIn((path, "sdist"), patterns)
+
+    def test_the_wheel_is_built_from_src_only(self):
+        self.assertEqual(pyproject()["tool"]["maturin"]["python-source"], "src")
+        self.assertFalse((ROOT / "MANIFEST.in").exists())
 
     def test_no_package_module_lives_in_a_tests_directory(self):
         offenders = [str(p.relative_to(ROOT)) for p in (ROOT / "src").rglob("*") if "tests" in p.relative_to(ROOT / "src").parts]
         self.assertEqual(offenders, [])
+
+    def test_the_extension_stamp_is_the_package_version(self):
+        version = pyproject()["project"]["version"]
+        crate = tomllib.loads((ROOT / "native" / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+        init = re.search(r'__version__ = "([^"]+)"', (ROOT / "src" / "hydralysis" / "__init__.py").read_text(encoding="utf-8")).group(1)
+        self.assertEqual({version, crate, init}, {version})
+
+    def test_one_workspace_one_lockfile(self):
+        manifest = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]
+        for member in ("rust/crates/*", "native", "native/hydralysis-mcp"):
+            self.assertIn(member, manifest["members"])
+        locks = [str(p.relative_to(ROOT)) for folder in ("native", "rust") for p in (ROOT / folder).rglob("Cargo.lock") if "target" not in p.parts]
+        self.assertEqual(locks, [])
+        self.assertTrue((ROOT / "Cargo.lock").is_file())
+
+    def test_the_forbidden_names(self):
+        bad = ["rust/crates/hy-static/tests/fixtures/a.exe", "native/vendor/x/src/tests.rs", "hydralysis/test_x.py", "tests/a.py",
+               "rust/crates/hy-views/TESTMAP.md", "x/testdata/a", "hydralysis/__pycache__/a.pyc", "benchmarks/a.py"]
+        good = ["hydralysis/scripts/RusticQuery.java", "hydralysis/trace_schema/a.json", "hydralysis/bin/hy_agent_dll.dll",
+                "rust/crates/hy-trace/src/latest.rs", "hydralysis/contest.py"]
+        self.assertEqual(build_wheel.forbidden(bad + good), sorted(bad))
+
+
+@unittest.skipUnless(os.environ.get("HYDRALYSIS_TEST_DIST"), "HYDRALYSIS_TEST_DIST does not name built files")
+class BuiltFiles(unittest.TestCase):
+    def test_the_built_files(self):
+        folder = Path(os.environ["HYDRALYSIS_TEST_DIST"])
+        wheels, sdists = list(folder.glob("hydralysis-*.whl")), list(folder.glob("hydralysis-*.tar.gz"))
+        self.assertTrue(wheels)
+        self.assertTrue(sdists)
+        for wheel in wheels:
+            self.assertEqual(build_wheel.check_wheel(wheel), [])
+        for sdist in sdists:
+            self.assertEqual(build_wheel.check_sdist(sdist), [])
 
 
 if __name__ == "__main__":

@@ -247,7 +247,7 @@ def _pair_report_py(owner_events: list[dict], replica_events: list[dict], spec: 
     return out
 
 
-# ---- optional Rust implementation (HYDRALYSIS_IMPL=rust) ------------------------------------------------------------------
+# ---- optional Rust implementation (Rust mode) ------------------------------------------------------------------
 # crates/hy-trace (`pairing`, bound in native/src/trace/pairing.rs). `_pair_report_py` above stays the specification: the Rust
 # one gives the same bytes for the event shapes the producers emit and raises `TraceFallback` for any other, which runs it.
 

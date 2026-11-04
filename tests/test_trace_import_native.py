@@ -42,7 +42,7 @@ def have_native():
 
 
 def both(function):
-    with impl(""):
+    with impl("python"):
         python = function()
     with impl("rust"):
         native = function()
@@ -99,7 +99,7 @@ def mutate(rng, value):
     return value
 
 
-@unittest.skipUnless(have_native(), "hydralysis_native with the trace port is not built")
+@unittest.skipUnless(have_native(), "hydralysis._native with the trace port is not built")
 class RustMatchesPython(unittest.TestCase):
     def test_schema_acceptance_agrees_on_generated_and_mutated_events(self):
         rng = random.Random(11)
@@ -118,7 +118,7 @@ class RustMatchesPython(unittest.TestCase):
     def test_the_event_schema_is_really_compiled_in_rust(self):
         with impl("rust"):
             self.assertIsNotNone(trace_schema.native_event_schema())
-        with impl(""):
+        with impl("python"):
             self.assertIsNone(trace_schema.native_event_schema())
 
     def test_kind_pattern_edges(self):

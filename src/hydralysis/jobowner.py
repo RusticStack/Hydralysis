@@ -13,6 +13,8 @@ import hashlib
 import hmac
 import secrets
 
+from hydralysis import _mode
+
 _TOKENS: dict[str, str] = {}
 
 
@@ -50,9 +52,8 @@ def public(record: dict) -> dict:
         record = {**record, "owner": {key: value for key, value in owner.items() if key != "token_sha256"}}
     return record
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 # The Rust twin (rust/crates/hy-engine, bound in native/src/hyapi.rs) answers what it models exactly; see _rust_engine.py.
-import os as _os  # noqa: E402
-if _os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust":
+if _mode.rust():
     from hydralysis import _rust_engine
     _rust_engine.install()

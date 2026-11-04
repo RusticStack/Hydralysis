@@ -1,6 +1,6 @@
 """Rust implementation of the pure logic of hydra.py, api.py and a few small leaf modules (`HYDRALYSIS_IMPL=rust`).
 
-The Rust side is `hy_engine` (rust/crates/hy-engine), bound in native/src/hyapi.rs as `hydralysis_native.engine_*_rs`. Each
+The Rust side is `hy_engine` (rust/crates/hy-engine), bound in native/src/hyapi.rs as `hydralysis._native.engine_*_rs`. Each
 module that has a Rust twin ends with a hook that calls `install(module)` when `HYDRALYSIS_IMPL` is `rust`; the functions
 below then replace the module's own, keeping the original as `wrapper.python_function`.
 
@@ -16,13 +16,11 @@ import json
 import os
 import sys
 
-try:
-    import hydralysis_native as _native
-except ImportError:  # the extension is not built: every function stays Python
+from hydralysis import _mode
+
+_native = _mode.native()  # None when the extension is not usable: every function stays Python
+if not hasattr(_native, "engine_call_rs"):
     _native = None
-else:
-    if not hasattr(_native, "engine_call_rs"):
-        _native = None
 
 _FALLBACK = object()
 

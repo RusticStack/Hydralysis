@@ -315,7 +315,7 @@ def x64_call_site_args(memory, call_va: int, *, window: int = 40) -> dict:
     return {"site": _site(call_rva), "args": [found[i] for i in sorted(found)]}
 
 
-# ---- optional Rust implementation (HYDRALYSIS_IMPL=rust) ------------------------------------------------------------------
+# ---- optional Rust implementation (Rust mode) ------------------------------------------------------------------
 # crates/hy-trace (`bindings`, bound in native/src/trace/bindings.rs). `_link_events_py` stays the specification: the Rust one
 # gives the same answer for the event shapes the producers emit and raises `TraceFallback` for any other, which runs it.
 

@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 from unittest.mock import patch
 
+from hydralysis import _mode
 from hydralysis import trace_capture as tc
 from hydralysis import trace_wire as tw
 from support import workdir
@@ -195,7 +196,7 @@ class Writer(unittest.TestCase):
             self.assertEqual(t.verify()["outcome"], "clean")                       # nothing lost, nothing reordered
             self.assertFalse(t.health()["claims"]["fault_free"])                   # and the failure is reported
 
-    @unittest.skipUnless(tc._TracePump is not None and os.environ.get("HYDRALYSIS_NATIVE", "1") != "0", "the native pump is not built")
+    @unittest.skipUnless(tc._TracePump is not None and _mode.rust(), "the native pump is not built")
     def test_the_native_pump_keeps_failed_writes_and_retries_them_in_order(self):
         with workdir() as root:
             t = source(root)
@@ -210,7 +211,7 @@ class Writer(unittest.TestCase):
             self.assertEqual(t.verify()["outcome"], "clean")
             self.assertFalse(t.health()["claims"]["fault_free"])
 
-    @unittest.skipUnless(tc._TracePump is not None and os.environ.get("HYDRALYSIS_NATIVE", "1") != "0", "the native pump is not built")
+    @unittest.skipUnless(tc._TracePump is not None and _mode.rust(), "the native pump is not built")
     def test_the_native_pump_and_the_python_writer_write_the_same_bytes(self):
         """The same batches (a clean one, a ring gap, a missing batch, a payload artifact) give the same segment bytes, the same
         sidecar, the same counters and the same artifacts; the size limit stops both after the same batch."""

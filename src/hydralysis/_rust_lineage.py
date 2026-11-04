@@ -2,22 +2,22 @@
 
 `lineage.py`, `backups.py` and `runtime_events.py` call `install_lineage` / `install_backups` / `install_events` at the
 bottom of the module when the environment variable is `rust`; the public functions are then replaced by wrappers over
-the `hydralysis_rs` extension (rust/crates/hy-py/src/lineage.rs, from the hy-store crate). What stays Python: the three
+the `hydralysis._native.rs` extension (rust/crates/hy-py/src/lineage.rs, from the hy-store crate). What stays Python: the three
 path helpers of lineage (they depend on the configured root), the targets mirror of `lineage.ensure`, everything in
 backups that drives a `hydra.Engine` (make, seal, adopt_legacy, handle) and the engine-facing private helpers.
-JSON crosses the boundary as text. `_rust_store` (imported first) locates the extension.
+JSON crosses the boundary as text.
 """
 
 from __future__ import annotations
 
+from hydralysis import _mode, _rust_store
 import json
 import os
 from pathlib import Path
 
-from hydralysis import _rust_store  # noqa: F401  (puts HYDRALYSIS_RS_DIR on sys.path)
 from hydralysis._seams import Seam, any_active, guarded
 
-import hydralysis_rs as rs
+rs = _mode.load().rs  # only imported in Rust mode
 
 
 def _dump(value) -> str:

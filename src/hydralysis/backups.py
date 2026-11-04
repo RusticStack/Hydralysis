@@ -17,6 +17,7 @@ import stat
 import time
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import durable, hydra, lineage
 from hydralysis.paths import root_path
 
@@ -582,10 +583,7 @@ def handle(capability: str, request: dict) -> str:
         return json.dumps(error.payload(), indent=2)
     return json.dumps({"op": op, **result}, indent=2, default=str)
 
-
-import os as _os  # noqa: E402
-
-if _os.environ.get("HYDRALYSIS_IMPL") == "rust":  # the Rust implementation (rust/crates/hy-store) behind the same surface
+if _mode.rust():  # the Rust implementation (rust/crates/hy-store) behind the same surface
     import sys as _sys
 
     from hydralysis import _rust_lineage

@@ -1,4 +1,4 @@
-//! `hydralysis_rt`: the Python-facing runtime session. It is a thin layer: every behaviour lives in `hy-runtime`.
+//! `hydralysis._native.rt`: the Python-facing runtime session. It is a thin layer: every behaviour lives in `hy-runtime`.
 //!
 //! Blocking calls release the GIL, including the wait for the session mutex. Errors become
 //! `RuntimeError`/`OSError`/`ValueError`; nothing here panics on input (PyO3 would turn a panic into `PanicException`,
@@ -68,7 +68,7 @@ struct Stash {
     observe: Vec<proto::Hit>,
 }
 
-#[pyclass(module = "hydralysis_rt")]
+#[pyclass(module = "hydralysis._native.rt")]
 struct RtSession {
     inner: Mutex<Option<Session>>,
     sampler: Mutex<Option<Sampler>>,
@@ -709,8 +709,8 @@ fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-#[pymodule]
-fn hydralysis_rt(m: &Bound<'_, PyModule>) -> PyResult<()> {
+/// Add this crate's session class and functions to M (`hydralysis._native.rt`).
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<RtSession>()?;
     m.add_function(wrap_pyfunction!(version, m)?)?;
     m.add("Unmodelled", m.py().get_type::<convert::Unmodelled>())?;

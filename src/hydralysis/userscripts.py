@@ -296,7 +296,7 @@ def list_scripts(settings: dict, target: str, name_filter: str = "") -> str:
     return "\n".join(rows) if rows else "no scripts in %s" % folder
 
 
-# ---- optional Rust implementation of the option rules (HYDRALYSIS_IMPL=rust) -------------------------------------------
+# ---- optional Rust implementation of the option rules (Rust mode) -------------------------------------------
 
 
 def _chosen(reply: dict):

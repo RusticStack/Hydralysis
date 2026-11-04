@@ -37,6 +37,7 @@ fn py(op: &str, args: &Value) -> Option<Value> {
         .arg(op)
         .arg(format!("@{}", file.path().display()))
         .env("PYTHONIOENCODING", "utf-8")
+        .env("HYDRALYSIS_IMPL", "python")
         .env_remove("HYDRALYSIS_TEST_FAULT")
         .output()
         .unwrap();

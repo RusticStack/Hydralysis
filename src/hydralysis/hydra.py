@@ -23,6 +23,7 @@ import threading
 import time
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import cancel, compat, durable
 from hydralysis.paths import root_path
 
@@ -273,7 +274,7 @@ def _client_stamps(path: Path, allow_unpinned: bool) -> dict:
 def load_client(path: str | Path, allow_unpinned: bool = False):
     """The release's client library, after checking its stamps: the native client (`hydralysis.engine_client`, Rust) when the
     extension is built and the library is the 1.1.0 library of protocol 3, else ghidra_session.py imported from the install
-    (`HYDRALYSIS_NATIVE=0` forces the latter; both give the same results)."""
+    (`HYDRALYSIS_IMPL=python` forces the latter; both give the same results)."""
     from hydralysis import engine_client
     memo = (str(path), bool(allow_unpinned), engine_client.enabled())
     try:
@@ -1689,10 +1690,10 @@ def install(settings: dict, download, extract, cancelled=lambda: False) -> dict:
     return {"hydra_dir": str(engine), "hydra_client": str(client_dir / "ghidra_session.py")}
 
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 # The pure parts (error text, script action, engine release and inspection, daemon config, client stamps, wedge signal) run
 # in Rust (rust/crates/hy-engine, bound in native/src/hyapi.rs); an input Rust does not model exactly runs the code above.
-if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust":
+if _mode.rust():
     from hydralysis import _rust_engine
     _rust_engine.install_hydra(sys.modules[__name__])
 

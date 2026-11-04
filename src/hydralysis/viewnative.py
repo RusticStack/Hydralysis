@@ -1,8 +1,8 @@
 """Routing of the disk-level view, commit and working-copy functions to the optional Rust implementation
 (`HYDRALYSIS_IMPL=rust`).
 
-The Rust side is `hy_views` behind `hydralysis_native.views_call_rs(name, json_args)` (plain JSON in, JSON out) and
-`hydralysis_native.workcopy_host_call_rs(name, json_args, host)` (the functions that call back into Python for the engine:
+The Rust side is `hy_views` behind `hydralysis._native.views_call_rs(name, json_args)` (plain JSON in, JSON out) and
+`hydralysis._native.workcopy_host_call_rs(name, json_args, host)` (the functions that call back into Python for the engine:
 `heal`, `_sync`, the caller's identity). Python stays the default and the fallback: without the variable, or without a native
 module that carries the binding, the original function runs.
 """
@@ -15,6 +15,7 @@ import json
 import os
 import sys
 
+from hydralysis import _mode
 from hydralysis import durable
 
 _REPLACE_FILE = durable.replace_file
@@ -23,7 +24,7 @@ _READY: list = []
 
 
 def _impl_is_rust() -> bool:
-    return os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust"
+    return _mode.rust()
 
 
 def _ready(native) -> None:
@@ -45,7 +46,7 @@ def native_views():
     if not _impl_is_rust():
         return None
     try:
-        import hydralysis_native as native
+        native = _mode.load()
     except ImportError:
         return None
     if not hasattr(native, "views_call_rs"):

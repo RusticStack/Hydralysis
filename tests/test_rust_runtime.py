@@ -2,7 +2,7 @@
 
 Two groups. `ThroughTheWorker` runs the real fixtures under a `RuntimeAgent` whose device is the Rust one: the same
 `capture start/stop` the Frida implementation serves, with the same TRACE-1 segment at the end. `Surface` drives
-`hydralysis_rt.RtSession` directly against the Rust `hy-fixture` target: the authorized memory write, the watch, the breakpoint.
+`hydralysis._native.rt.RtSession` directly against the Rust `hy-fixture` target: the authorized memory write, the watch, the breakpoint.
 
 Skipped, with the reason, unless the Rust pieces are built (`cargo build --release` in rust/, with PYO3_PYTHON set for hy-py)
 and, for the first group, MSVC is available to build the C fixtures.
@@ -33,7 +33,7 @@ try:
 except Exception as exc:        # noqa: BLE001 - the reason is the skip message
     RT, AGENT, READY, WHY = None, None, False, str(exc)
 
-HY_FIXTURE = Path(os.environ.get("HYDRALYSIS_HY_FIXTURE") or rust_frida._RELEASE / "hy-fixture.exe")
+HY_FIXTURE = Path(os.environ.get("HYDRALYSIS_HY_FIXTURE") or Path(__file__).resolve().parent.parent / "target" / "release" / "hy-fixture.exe")
 
 
 def _wait_for(path: Path, needle: str, timeout: float = 20.0) -> str:
@@ -209,7 +209,7 @@ class ThroughTheWorker(unittest.TestCase):
         live.job.kill()
 
 
-@unittest.skipUnless(READY and HY_FIXTURE.is_file(), "needs the Rust runtime and hy-fixture.exe (cargo build --release in rust/)")
+@unittest.skipUnless(READY and HY_FIXTURE.is_file(), "needs the Rust runtime and hy-fixture.exe (python tools/build_native.py --fixtures)")
 class Surface(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory(prefix="rt-surface-")
@@ -358,7 +358,7 @@ class Surface(unittest.TestCase):
         self.assertIn("AFTER", out.read_text())
 
 
-@unittest.skipUnless(READY and HY_FIXTURE.is_file(), "needs the Rust runtime and hy-fixture.exe (cargo build --release in rust/)")
+@unittest.skipUnless(READY and HY_FIXTURE.is_file(), "needs the Rust runtime and hy-fixture.exe (python tools/build_native.py --fixtures)")
 class ThroughTheAgent(unittest.TestCase):
     """The templates the worker loads (observe, break, the memory agent, the control script's threads) on the Rust device:
     a real `RuntimeAgent` on `hy-fixture.exe`, the same actions the fake-binding suites drive against in-memory targets."""

@@ -34,6 +34,7 @@ fn run_py(py: &str, code: &str, stdin: &str, args: &[&str]) -> String {
         .args(args)
         .env("PYTHONPATH", src())
         .env("PYTHONIOENCODING", "utf-8")
+        .env("HYDRALYSIS_IMPL", "python")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

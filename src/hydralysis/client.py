@@ -22,6 +22,7 @@ import json
 import os
 from contextlib import contextmanager
 
+from hydralysis import _mode
 from hydralysis import api
 
 TABLE_ROWS = 200
@@ -154,15 +155,15 @@ class Client:
         return self.call("evidence_list", **args)
 
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 # rust/crates/hy-query/src/client.rs is the same facade over the same dispatch (`api.call`). With the switch on, each
-# method hands its arguments to hydralysis_native.NativeClient, whose dispatch calls back into `api.call`.
+# method hands its arguments to hydralysis._native.NativeClient, whose dispatch calls back into `api.call`.
 
 def _native_client(client: "Client"):
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust":
+    if not _mode.rust():
         return None
     try:
-        import hydralysis_native as native
+        native = _mode.load()
     except ImportError:
         return None
     if not hasattr(native, "NativeClient"):

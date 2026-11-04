@@ -646,9 +646,9 @@ class CaptureOverMCP(unittest.TestCase):
             # The fake binding invents its hits (HYDRALYSIS_FAKE_HITS); the Rust device runs the real probe, so it gets a
             # real target that calls the hooked function exactly five times once the probe is installed (a file says when).
             from hydralysis import rust_frida
-            fixture = Path(os.environ.get("HYDRALYSIS_HY_FIXTURE") or rust_frida._RELEASE / "hy-fixture.exe")
+            fixture = Path(os.environ.get("HYDRALYSIS_HY_FIXTURE") or Path(__file__).resolve().parent.parent / "target" / "release" / "hy-fixture.exe")
             if not fixture.is_file():
-                raise unittest.SkipTest("the Rust device needs hy-fixture.exe (cargo build --release in rust/)")
+                raise unittest.SkipTest("the Rust device needs hy-fixture.exe (python tools/build_native.py --fixtures)")
             cls.exe = str(fixture.resolve())
             info = dict(word.split("=", 1) for word in subprocess.run([cls.exe, "info"], capture_output=True, text=True,
                                                                       timeout=60).stdout.split())

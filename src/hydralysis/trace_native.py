@@ -1,7 +1,7 @@
-"""Opt-in routing of the trace tool's pure logic to the Rust port (`hydralysis_native`, crate `hy-trace`).
+"""Opt-in routing of the trace tool's pure logic to the Rust port (`hydralysis._native`, crate `hy-trace`).
 
-`HYDRALYSIS_IMPL=rust` turns it on (the same switch every ported lane uses); `HYDRALYSIS_NATIVE=0` turns it off again. A
-missing extension or an input the port does not model (`hydralysis_native.TraceFallback`) leaves the call to the Python
+On in Rust mode (`hydralysis._mode`), off in Python mode. A
+missing extension or an input the port does not model (`hydralysis._native.TraceFallback`) leaves the call to the Python
 implementation, which stays the specification: the tests under tests/test_trace*.py run against both.
 """
 
@@ -9,15 +9,12 @@ from __future__ import annotations
 
 import os
 
+from hydralysis import _mode
+
 
 def native():
-    """The `hydralysis_native` module when routing is on and it carries the trace port, else None."""
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust" or os.environ.get("HYDRALYSIS_NATIVE", "1") == "0":
-        return None
-    try:
-        import hydralysis_native as module  # type: ignore[import-not-found]
-    except ImportError:
-        return None
+    """The `hydralysis._native` module when routing is on and it carries the trace port, else None."""
+    module = _mode.rust_module()
     return module if hasattr(module, "TraceFallback") else None
 
 

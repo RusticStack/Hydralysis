@@ -1,27 +1,32 @@
 # Hydralysis Python to Rust: port status
 
-State of the tree at `h7/integration` 7fd4646, checked against the code on 2026-11-04. Nothing was run to produce this page; the
-routing statements come from reading `src/hydralysis/*.py`, the performance figures from the sources named next to them.
-`src/hydralysis/*.py` is 92 files, 1,972,375 bytes (1.97 MB; measured with `cat src/hydralysis/*.py | wc -c`).
+State of the tree at `r/h8-default` (lane h8-default, on top of `h7/integration` e1f8410), 2026-11-04. The routing statements come from
+reading `src/hydralysis/*.py`. `src/hydralysis/*.py` was 92 files, 1,972,375 bytes before this lane.
 
-The Rust route is **not the default** for the ported functions. The default for them is the Python code, which stays the
-specification and the fallback. The exceptions are the parts that follow `HYDRALYSIS_NATIVE` and `HYDRALYSIS_MCP` (below); they
-need the extension or the host binary to be present, and neither is built or packaged by the release workflow
-(`pyproject.toml` uses setuptools, no workflow runs cargo or maturin), so a plain `pip install` runs Python everywhere.
+**Rust is the default** for the functions routed below, with the Python code as the fallback and, where a differential test says so, the
+specification. A plain `pip install` of the Windows wheel (`hydralysis-<v>-cp313-abi3-win_amd64.whl`, built by `release.yml` through
+`tools/build_wheel.py`) holds one extension, `hydralysis._native`, and `bin/hy_agent_dll.dll` and `bin/hydralysis-mcp.exe`.
 
 ## Switches
 
+One resolver decides: `hydralysis._mode` (`mode()`, `rust()`, `rust_module()`, `mcp_mode()`). `hydralysis mode` prints the result as JSON. No
+other module reads `HYDRALYSIS_IMPL`, `HYDRALYSIS_NATIVE` or `HYDRALYSIS_MCP` (`tests/test_mode.py` holds that).
+
 | Variable | Default | What it does (code) |
 |---|---|---|
-| `HYDRALYSIS_IMPL=rust` | unset: Python | Routes the functions in the tables below to the extensions (`hydralysis_native`, `hydralysis_rs`, `hydralysis_rt`). Most modules accept any case; `durable`, `backups`, `evidence`, `evidence_bundle`, `lineage`, `storelog`, `runtime_events` compare the exact string `rust`. If `hydralysis_rs` is missing the storage modules raise `ImportError` at import; the other routes fall back to Python for a missing extension or binding, or for an input the Rust code does not model. |
-| `HYDRALYSIS_NATIVE` | on (`0` turns it off) | Independent of `IMPL`. With `hydralysis_native` importable, uses Rust for: the engine client (`engine_client.NativeClient`, also needs library 1.1.0 / protocol 3 and matching pins), `durable.frame_lines`, the trace chain walk (`trace_pump.scan_chain`), `TracePump` and segment verify in `trace_capture`, and `trace_keys.annotate_events`. `0` also switches off the trace routing that `IMPL=rust` enables (`trace_native`). `trace_wire.make_encoder` uses the native `SegmentEncoder` whenever the extension has one, regardless of this variable. |
-| `HYDRALYSIS_ROUTE_HOSTED=1` | off | Only together with `IMPL=rust`: routes `workcopy.edit`, `revert`, `add_proposals` (`viewnative.hosted`). Off by default because of its memory use (see Measurements). |
-| `HYDRALYSIS_TRACE_HELD=1` | off | Only together with `IMPL=rust`: routes the ported but held-back functions. `trace_native.HELD_BACK = ("reports_", "trace_shape")`, so this gates only the report builders and `trace.shape`. `link_events` and `pair_report` are routed whenever `IMPL=rust`. |
-| `HYDRALYSIS_MCP` (also `RUSTICRE_MCP`) | auto | `python`: Python server. `native`: requires the `hydralysis-mcp` binary (exit 2 if absent). Anything else (auto): the native host if the binary is found (`HYDRALYSIS_MCP_BIN`, `src/hydralysis/bin/`, the interpreter's folder, `PATH`), else the Python server. `src/hydralysis/bin/` does not exist until `tools/build_mcp_host.py` runs. The host answers 8 of the 21 tools itself (`native/hydralysis-mcp/src/tools.rs` `NATIVE_TOOLS`); the other 13 go to a Python worker. |
+| `HYDRALYSIS_IMPL` | unset: Rust | Unset, empty, `auto` or `rust`: the functions in the tables below go to `hydralysis._native`. `python` (or any other value): Python everywhere, and the extension is not loaded. With the extension missing, failing to load, or stamped with a version other than `hydralysis.__version__`, the mode is Python with one notice on stderr, whatever this variable says; nothing raises `ImportError`. |
+| `HYDRALYSIS_NATIVE` | unset | `0` is an older spelling of `HYDRALYSIS_IMPL=python` and wins over it. The parts it used to gate alone (engine client `engine_client.NativeClient`, `durable.frame_lines`, trace chain walk `trace_pump.scan_chain`, `TracePump` and segment verify in `trace_capture`, `trace_keys.annotate_events`, `trace_wire.make_encoder`) follow the mode. |
+| `HYDRALYSIS_MCP` (also `RUSTICRE_MCP`) | auto | `python`: Python server. `native`: requires the `hydralysis-mcp` binary (exit 2 if absent). Unset or anything else: Python server when the mode asked for is Python, else the native host if the binary is found (`HYDRALYSIS_MCP_BIN`, the package's `bin/`, the interpreter's folder, `PATH`), else the Python server. The host answers 8 of the 21 tools itself (`native/hydralysis-mcp/src/tools.rs` `NATIVE_TOOLS`); the other 13 go to a Python worker. |
+| `HYDRALYSIS_ROUTE_HOSTED=1` | off | Only in Rust mode: routes `workcopy.edit`, `revert`, `add_proposals` (`viewnative.hosted`). Off by default because of its memory use (see Measurements). |
+| `HYDRALYSIS_TRACE_HELD=1` | off | Only in Rust mode: routes the ported but held-back functions. `trace_native.HELD_BACK = ("reports_", "trace_shape")`, so this gates only the report builders and `trace.shape`. `link_events` and `pair_report` are routed in Rust mode. |
+| `HYDRALYSIS_AGENT_DLL` | unset | Names the agent library instead of the package's `bin/hy_agent_dll.dll`. |
 
-The runtime device is Frida unless `IMPL=rust` is set and no Frida stand-in is configured (`runtime_device.py`).
+The runtime device is the Rust one in Rust mode when the agent library is there and no Frida stand-in is configured, else Frida
+(`runtime_device.py`). The Rust device hands a 32-bit target to the optional Frida binding, or refuses it with the reason when that is not
+installed (`rust_frida.RustDevice`): no x86 agent exists. `runtime.py` still asks for the Frida backend to be installed before it starts a
+session on either device (`_missing`), see below.
 
-## Routed under `HYDRALYSIS_IMPL=rust`
+## Routed in Rust mode
 
 | Area | Modules | Rust |
 |---|---|---|
@@ -37,7 +42,7 @@ Ported in Rust and tested there, but **not routed** from Python:
 | Module | Status |
 |---|---|
 | `locks.py`, `viewgov.py` | Have Rust twins in `hy-views` (`locks.rs`, `viewgov.rs`, unit tested). The Python modules contain no call into native code and `native/src/views.rs` binds neither, so Python runs them in every mode. |
-| `trace_canon.py` | The Python module is never replaced. Rust canonical JSON is used inside the extension's chain walk and pump (`NATIVE`) and the importer, not through this module. `trace_pump` still calls `trace_canon` on its Python path. |
+| `trace_canon.py` | The Python module is never replaced. Rust canonical JSON is used inside the extension's chain walk and pump and the importer, not through this module. `trace_pump` still calls `trace_canon` on its Python path. |
 | `trace_reports.py`, `trace.shape` | Routed only with `HYDRALYSIS_TRACE_HELD=1`: measured no faster (see Measurements). |
 | `workcopy.edit/revert/add_proposals` | Routed only with `HYDRALYSIS_ROUTE_HOSTED=1`. |
 | Engine-driven publish, lifecycle and working-copy code in `hy-views` | Implemented and tested differentially in Rust only. Not called: it needs a `Host` implemented by Python callbacks (`WorkcopyHost`), and `views.py`, `commits.py` and the rest of `workcopy.py` still run in Python. |
@@ -101,15 +106,19 @@ Sizes are bytes of the file, in kB. "Hot" is a judgment from the call graph; no 
 | `trace` (63), `trace_reports` (29, ported, held back) | Command dispatch and report builders. |
 | Cold tooling: `annotations` (18), `trace_corpus_diff` (18; no caller in `src`, tests only), `trace_footprint` (10), `trace_dumps` (10), `trace_etw` (5), `environment`, `preparation*`, `workflow_help`, `cli`, `paths`, `targets` | Not on a request path. `mcp` is served by the native host when present. |
 
-## Remaining before a default flip
+## Remaining after the default flip
 
-From a review of this tree on 2026-11-04, each item checked against the code:
+The flip itself is done: one extension and package data in the wheel, a release job that runs cargo and maturin, one resolver, and a test
+matrix (`tests.yml`: Rust on every Python, Python on the oldest, `HYDRALYSIS_EXPECT_MODE` and `HYDRALYSIS_REQUIRE_BINARIES` so neither can
+quietly degrade; locally `tools/run_tests.py --mode rust|python`, after `tools/build_native.py --fixtures`). What is left:
 
-1. **One shipped extension.** There are three Python extensions (`hydralysis_native` built from `native/`, `hydralysis_rs` from `rust/crates/hy-py`, `hydralysis_rt` from `hy-rt-py`, which has no `pyproject.toml` and is loaded from `rust/target/release`), plus `hy_agent_dll.dll` and `hydralysis-mcp.exe`. None is in the wheel. They need to become one extension plus package data.
-2. **Release job.** `release.yml` builds a pure wheel; no cargo or maturin step exists. The sdist must also keep Rust tests out (`tests/test_packaging.py` pins the current pruning).
-3. **A single resolver.** `HYDRALYSIS_IMPL` is read separately in more than a dozen modules; a default needs one decision (extension present and matching the version, else Python), and `HYDRALYSIS_NATIVE`, `ROUTE_HOSTED`, `TRACE_HELD` and `MCP` folded into it.
-4. **Slow or fat paths.** Hosted workcopy edit (164 MiB against 87 MiB), the default route's +32 MiB, and the held-back report builders and `trace.shape`.
-5. **Test matrix.** Python, rust and auto, with the binary-gated MCP tests (`needs_binary` in `tests/test_mcp_native.py`) actually run.
+1. **Slow or fat paths** (lane h8 slow-paths). Hosted workcopy edit (164 MiB against 87 MiB), the default route's +32 MiB, and the held-back
+   report builders and `trace.shape`.
+2. **Runtime without Frida.** `runtime._missing` still requires `backend install component=runtime` before a session starts, even on the Rust
+   device; `action=processes` uses Frida's enumeration. Lifting the first changes the reply that `tests/data/tool_golden` pins for an
+   install without the backend, so it is a deliberate change of its own.
+3. **Agent library integrity.** `rust_frida.agent_dll` only checks that the file exists; nothing pins its hash before it is injected into a target.
+4. **Other platforms.** There is one wheel, Windows x64. The sdist needs a Rust toolchain, and `hy-agent-dll` and the runtime do not build elsewhere.
 
 The wider plan, including removing Python from the shipped product, is in `plans/rust-migration/README.md` in the hydra-workspace
 repo (not part of this repository).

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
+from hydralysis import _mode
 from hydralysis.api import TOOL_NAMES, call
 from hydralysis.mcp import Server
 from hydralysis.analysis import ADVANCED_ACTIONS, MAX_RESULT_MB, with_decompile_limits
@@ -140,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("ghidra-jobs")
     sub.add_parser("tools")
     sub.add_parser("mcp")
+    sub.add_parser("mode", help="Which implementation runs (rust or python, and why), and where its binaries were found")
     called = sub.add_parser("call", help="Any MCP tool with its MCP arguments; prints one JSON envelope")
     called.add_argument("tool", choices=TOOL_NAMES)
     given = called.add_mutually_exclusive_group()
@@ -157,6 +160,9 @@ def main(argv: list[str] | None = None) -> int:
             if code is not None:
                 return code
             Server().serve()
+            return 0
+        if args.command == "mode":
+            print(json.dumps(_mode.report(), indent=2))
             return 0
         if args.command == "tools":
             print("\n".join(TOOL_NAMES))

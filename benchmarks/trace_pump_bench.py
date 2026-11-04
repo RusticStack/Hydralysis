@@ -25,6 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from hydralysis import _mode
 from hydralysis import trace_wire as tw  # noqa: E402
 from hydralysis.trace_capture import TraceSource  # noqa: E402
 
@@ -137,7 +138,7 @@ def main() -> int:
     base = Path(options.out or tempfile.mkdtemp(prefix="trace-pump-bench-"))
     rounds = [one_round(batches, base / ("r%d" % i), baseline, False) for i in range(options.rounds)]
     spun = [one_round(batches, base / ("s%d" % i), baseline, True) for i in range(options.rounds)]
-    out = {"label": options.label, "native": os.environ.get("HYDRALYSIS_NATIVE", "1") != "0", "rounds": rounds,
+    out = {"label": options.label, "native": _mode.rust(), "rounds": rounds,
            "median": {k: statistics.median(r[k] for r in rounds) for k in rounds[0] if isinstance(rounds[0][k], (int, float))},
            "spinner_share_median": statistics.median(r["spinner_share"] for r in spun),
            "hold_ms_with_spinner_median": statistics.median(r["hold_ms_median"] for r in spun),

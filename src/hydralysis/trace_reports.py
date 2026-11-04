@@ -387,7 +387,7 @@ def edges_from_dispatch(events: list[dict], dispatch_sites: dict, *, receiver_cl
     return out
 
 
-# ---- optional Rust implementation (HYDRALYSIS_IMPL=rust) ------------------------------------------------------------
+# ---- optional Rust implementation (Rust mode) ------------------------------------------------------------
 # crates/hy-trace (bound in native/src/trace/reports.rs). The functions above stay the specification: the Rust ones give the
 # same answers for the event shapes the producers emit and raise `TraceFallback` for any other, which runs the Python.
 

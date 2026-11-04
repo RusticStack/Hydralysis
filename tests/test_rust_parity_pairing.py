@@ -4,7 +4,7 @@ Seeded synthetic owner/replica sessions (drift, outages, dropped mirrors, extrap
 objects, float and integer values) plus mutations that leave the shapes the port models. The comparison is the JSON text
 with insertion order kept, so key order, int-versus-float and float digits all count. A case the port does not model must
 raise `TraceFallback` (the Python then answers); it must never answer differently, or answer where the Python raises.
-Skipped when hydralysis_native lacks the function.
+Skipped when hydralysis._native lacks the function.
 """
 
 import copy
@@ -17,7 +17,7 @@ from unittest.mock import patch
 from hydralysis import trace_pairing
 
 try:
-    import hydralysis_native
+    from hydralysis import _native as hydralysis_native
     HAVE_NATIVE = hasattr(hydralysis_native, "pairing_pair_report")
 except ImportError:
     HAVE_NATIVE = False
@@ -69,7 +69,7 @@ def outcome(owner, replica, spec, *, rust):
         return (type(error).__name__, str(error))
 
 
-@unittest.skipUnless(HAVE_NATIVE, "hydralysis_native lacks pairing_pair_report")
+@unittest.skipUnless(HAVE_NATIVE, "hydralysis._native lacks pairing_pair_report")
 class PairReportParity(unittest.TestCase):
     def compare(self, owner, replica, spec=None):
         want = outcome(owner, replica, spec, rust=False)

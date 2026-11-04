@@ -31,6 +31,7 @@ pub fn run_py(py: &str, code: &str, args: &[&str]) -> String {
         .args(args)
         .env("PYTHONPATH", src())
         .env("PYTHONIOENCODING", "utf-8")
+        .env("HYDRALYSIS_IMPL", "python")
         .stdin(Stdio::null())
         .output()
         .unwrap();

@@ -1,9 +1,8 @@
-"""Rust implementation of the storage layer behind HYDRALYSIS_IMPL=rust.
+"""Rust implementation of the storage layer (Rust mode, `hydralysis._mode`).
 
-`durable.py` and `storelog.py` call `install_durable` / `install_storelog` at import time when the environment variable
-HYDRALYSIS_IMPL is `rust`; the public functions are then replaced by thin wrappers over the `hydralysis_rs` extension
-(rust/crates/hy-py, built from the hy-core and hy-store crates). The Python code stays the reference: without the
-variable nothing here is imported. JSON crosses the boundary as text.
+`durable.py` and `storelog.py` call `install_durable` / `install_storelog` at import time in Rust mode; the public functions
+are then replaced by thin wrappers over `hydralysis._native.rs` (rust/crates/hy-py, built from the hy-core and hy-store
+crates). The Python code stays the reference: in Python mode nothing here is imported. JSON crosses the boundary as text.
 """
 
 from __future__ import annotations
@@ -11,20 +10,11 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import sys
 
+from hydralysis import _mode
 from hydralysis._seams import Seam, any_active, guarded
 
-# Child processes that import hydralysis with their own sys.path find the extension through HYDRALYSIS_RS_DIR
-# (os.pathsep separated directories that hold hydralysis_rs.pyd).
-for _directory in filter(None, os.environ.get("HYDRALYSIS_RS_DIR", "").split(os.pathsep)):
-    if _directory not in sys.path:
-        sys.path.append(_directory)
-
-try:
-    import hydralysis_rs as rs
-except ImportError as exc:  # pragma: no cover - only with HYDRALYSIS_IMPL=rust
-    raise ImportError("HYDRALYSIS_IMPL=rust needs the hydralysis_rs extension (rust/crates/hy-py): %s" % exc) from exc
+rs = _mode.load().rs  # only imported in Rust mode, so the extension is there (rust/crates/hy-py)
 
 _MISSING = object()
 

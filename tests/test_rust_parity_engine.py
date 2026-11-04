@@ -1,6 +1,6 @@
 """Rust vs Python for the pure logic of hydra.py, api.py and the small leaf modules (rust/crates/hy-engine).
 
-Each test runs the Python original and the Rust twin (`hydralysis_native.engine_*_rs`) on the same inputs and compares the
+Each test runs the Python original and the Rust twin (`hydralysis._native.engine_*_rs`) on the same inputs and compares the
 value, or the exception's type and message. An input Rust declines (it answers `None`: the original must run) is counted;
 every test asserts that most of its inputs were answered by Rust, so a binding that declines everything cannot pass.
 """
@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 
 try:
-    import hydralysis_native as native
+    from hydralysis import _native as native
 except ImportError:
     native = None
 

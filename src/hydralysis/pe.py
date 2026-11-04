@@ -12,6 +12,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from hydralysis import _mode
+
 _CAPSTONE = None
 _PEFILE = None
 
@@ -572,7 +574,7 @@ def _body(text: str) -> str:
     return chr(10).join(line for line in text.splitlines() if not line.startswith("#"))
 
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 # The Rust port (rust/crates/hy-pe, hy-disasm, hy-query; bound in native/src/pe.rs) answers the same methods with the
 # same text. The switch is read on every call so a test can flip it; Python stays the default and the reference.
 
@@ -584,13 +586,13 @@ _NATIVE_METHODS = (
 
 def rust_impl_enabled() -> bool:
     import os
-    return os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust"
+    return _mode.rust()
 
 
 def _native_image(image: "Image"):
     cached = image.__dict__.get("_native_cache")
     if cached is None or cached[0] is not image.data:
-        import hydralysis_native as native
+        native = _mode.load()
         cached = (image.data, native.NativeImage.from_bytes(image.path.name, image.data))
         image.__dict__["_native_cache"] = cached
     handle = cached[1]

@@ -18,6 +18,7 @@ import shutil
 import time
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import backups, hydra, lineage, paths
 
 CAPABILITY = "doctor"
@@ -589,13 +590,13 @@ def handle(capability: str, request: dict) -> str:
     return json.dumps(out, indent=2, default=str)
 
 
-# ---- optional Rust implementation of the filesystem leaves (HYDRALYSIS_IMPL=rust) -------------------------------------
+# ---- optional Rust implementation of the filesystem leaves (Rust mode) -------------------------------------
 
 def _native_system():
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust":
+    if not _mode.rust():
         return None
     try:
-        import hydralysis_native as native
+        native = _mode.load()
     except ImportError:
         return None
     return native if hasattr(native, "system_properties_rs") else None

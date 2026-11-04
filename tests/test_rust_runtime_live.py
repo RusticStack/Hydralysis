@@ -35,7 +35,7 @@ from support import workdir  # noqa: E402
 from test_rust_runtime import HY_FIXTURE, READY, WHY, rust_frida  # noqa: E402
 
 FIXTURE = HY_FIXTURE.is_file()
-SKIP = "needs the Rust runtime and hy-fixture.exe (cargo build --release --workspace in rust/): %s" % (WHY or "fixture missing")
+SKIP = "needs the Rust runtime and hy-fixture.exe (python tools/build_native.py --fixtures): %s" % (WHY or "fixture missing")
 GATE_FROM = "17.24.3"
 
 

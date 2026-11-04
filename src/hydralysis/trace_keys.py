@@ -30,12 +30,10 @@ instead of returning, for a caller that must not proceed on a partial answer.
 
 from __future__ import annotations
 
-import os
+from hydralysis import _mode
 
-try:  # optional Rust twin of `annotate` (native/src/trace/keys.rs); HYDRALYSIS_NATIVE=0 or a missing wheel uses the Python below
-    from hydralysis_native import annotate_events as _annotate_events  # type: ignore[import-not-found]
-except ImportError:
-    _annotate_events = None
+# The Rust twin of `annotate` (native/src/trace/keys.rs); Python mode uses the Python below.
+_annotate_events = getattr(_mode.rust_module(), "annotate_events", None)
 
 
 class RoleResolverRefused(ValueError):
@@ -75,7 +73,7 @@ def annotate(events: list[dict], profile, *, strict: bool = False) -> tuple[list
 
     The native twin gives the same answer; whatever it does not understand (an event or profile of an unexpected shape) it
     refuses and this function then runs the Python below, which answers or raises exactly as it always did."""
-    if _annotate_events is not None and type(events) is list and os.environ.get("HYDRALYSIS_NATIVE", "1") != "0":
+    if _annotate_events is not None and type(events) is list and _mode.rust():
         try:
             data = profile.data
             out, report = _annotate_events(events, list(data.get("roles", [])), list(data.get("phases", [])), strict, _norm_rva)

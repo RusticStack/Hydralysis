@@ -1,5 +1,7 @@
-//! Optional native helpers for Hydralysis. Every function has a pure-Python twin in `hydralysis.durable` that gives
-//! identical results; tests/test_native.py compares the two. The trace helpers are in `trace.rs` (twin: `hydralysis.trace_wire`).
+//! `hydralysis._native`: the one Python extension of Hydralysis. Every function has a Python twin that gives the same results
+//! (`HYDRALYSIS_IMPL=python` runs those); tests/test_native.py compares the two for `frame_lines`. The trace helpers are in
+//! `trace.rs` (twin: `hydralysis.trace_wire`). Two crates keep their own namespace as submodules: `rs` (hy-py, the storage
+//! layer) and `rt` (hy-rt-py, the runtime session and decode).
 
 use pyo3::prelude::*;
 
@@ -49,8 +51,19 @@ fn frame_lines(data: &Bound<'_, PyBytes>, start: usize) -> Vec<(usize, usize, bo
     out
 }
 
+/// Create the submodule NAME of the extension and fill it with REGISTER.
+fn submodule(
+    module: &Bound<'_, PyModule>,
+    name: &str,
+    register: fn(&Bound<'_, PyModule>) -> PyResult<()>,
+) -> PyResult<()> {
+    let child = PyModule::new(module.py(), name)?;
+    register(&child)?;
+    module.add_submodule(&child)
+}
+
 #[pymodule]
-fn hydralysis_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(frame_lines, module)?)?;
     trace::register(module)?;
     engine::register(module)?;
@@ -59,6 +72,10 @@ fn hydralysis_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     session::register(module)?;
     views::register(module)?;
     static_plane::register(module)?;
+    submodule(module, "rs", hy_py::register)?;
+    submodule(module, "rt", hy_rt_py::register)?;
     module.add("ABI", "abi3-py313")?;
+    // What `hydralysis._mode` compares with the package version before it uses this file.
+    module.add("STAMP", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

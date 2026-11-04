@@ -594,12 +594,14 @@ dependencies = [
 
 [[package]]
 name = "hydralysis-native"
-version = "0.1.0"
+version = "0.8.0"
 dependencies = [
  "crc32fast",
  "hmac",
  "hy-engine",
+ "hy-py",
  "hy-query",
+ "hy-rt-py",
  "hy-static",
  "hy-trace",
  "hy-views",

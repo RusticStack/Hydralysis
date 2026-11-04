@@ -1584,7 +1584,7 @@ def handle(capability: str, request: dict) -> str:
     return json.dumps({"jobs": rows[:limit], "filters": {key: options[key] for key in ("kind", "cid") if key in options}}, indent=2)
 
 
-# ---- optional Rust implementation of the disk-level commit functions (HYDRALYSIS_IMPL=rust) ----------------------
+# ---- optional Rust implementation of the disk-level commit functions (Rust mode) ----------------------
 
 from hydralysis.viewnative import routed as _routed  # noqa: E402
 

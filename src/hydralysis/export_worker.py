@@ -11,6 +11,7 @@ import sys
 import time
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import decompile_result, targets, workcopy
 from hydralysis.backends import read_json, write_json
 from hydralysis.exporting import MAX_OUTPUT_BYTES, MAX_ROW_BYTES, code_sha256, master_revision, provenance, update
@@ -537,15 +538,15 @@ if __name__ == "__main__":
     run(Path(sys.argv[1]).resolve(), sys.argv[2])
 
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 # rust/crates/hy-query/src/export.rs answers the pure parts (JSONL replay with rayon, body hashing, completeness
 # helpers). Anything that is not plain JSON data, or an input shape the Rust code does not read, stays on Python.
 
 def _rust_native():
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust":
+    if not _mode.rust():
         return None
     try:
-        import hydralysis_native as native
+        native = _mode.load()
     except ImportError:
         return None
     return native if hasattr(native, "export_replay_rs") else None

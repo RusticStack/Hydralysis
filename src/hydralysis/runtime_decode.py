@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 import struct
 
+from hydralysis import _mode
+
 SCALARS = {"i8": ("<b", 1), "u8": ("<B", 1), "i16": ("<h", 2), "u16": ("<H", 2), "i32": ("<i", 4),
            "u32": ("<I", 4), "i64": ("<q", 8), "u64": ("<Q", 8), "f32": ("<f", 4), "f64": ("<d", 8),
            "pointer": ("<Q", 8), "bool": ("<?", 1)}
@@ -150,8 +152,8 @@ def layout_values(fields: list[dict], data: bytes) -> list[dict]:
     return rows
 
 
-# ---- optional Rust implementation (HYDRALYSIS_IMPL=rust) ------------------------------------------------------------------
-# crates/hy-runtime `decode` (the pure pieces), bound in crates/hy-rt-py (`hydralysis_rt`), which reads the specs and captures
+# ---- optional Rust implementation (Rust mode) ------------------------------------------------------------------
+# crates/hy-runtime `decode` (the pure pieces), bound in crates/hy-rt-py (`hydralysis._native.rt`), which reads the specs and captures
 # straight from the Python objects and builds the answers as Python lists and dicts (no JSON text, no intermediate document).
 # The functions above stay the specification: the Rust ones give the same value, with the same key order, for the shapes the
 # worker and the MCP layer produce and raise `Unmodelled` for any other (a float where Python calls int(), a negative struct
@@ -164,7 +166,7 @@ _normalize_py, _decode_py, _decode_event_py, _layout_values_py = normalize, deco
 def _install_rust() -> None:
     import os
     import sys
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust":
+    if not _mode.rust():
         return
     try:
         from hydralysis import rust_frida

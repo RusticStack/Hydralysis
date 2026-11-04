@@ -6,7 +6,7 @@ UTF-8 and lone surrogates) and a table of edge cases. The comparison is the JSON
 order, int-versus-float and float digits all count), or the exception type and message. A case the port does not model must
 raise `Unmodelled` (the Python then answers); it must never answer differently, or answer where the Python raises. The
 shapes the producers emit must not fall back: that is asserted separately, so a port that always declined would fail.
-Skipped when hydralysis_rt lacks the functions.
+Skipped when hydralysis._native.rt lacks the functions.
 """
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ def captured_for(rng, specs):
     return rows
 
 
-@unittest.skipUnless(HAVE, "hydralysis_rt lacks the runtime_decode functions (cargo build --release in rust/)")
+@unittest.skipUnless(HAVE, "hydralysis._native.rt lacks the runtime_decode functions (python tools/build_native.py --fixtures)")
 class DecodeParity(unittest.TestCase):
     def same(self, rust, python, *args):
         want = python_outcome(python, *args)
@@ -259,7 +259,7 @@ class DecodeParity(unittest.TestCase):
                 "    with mock.patch.object(d, '_unpack', lambda *a: calls.append(a) or real(*a)):\n"
                 "        d.decode({'as': 'u32', 'names': {}}, b'\\1\\0\\0\\0')\n"
                 "    print(len(calls))\n") % str(HERE.parent / "src")
-        for impl, expected in (("rust", ["True", "1"]), ("", ["False"]), ("python", ["False"])):
+        for impl, expected in (("rust", ["True", "1"]), ("", ["True", "1"]), ("python", ["False"])):
             env = {**os.environ, "HYDRALYSIS_IMPL": impl, "PYTHONPATH": str(HERE.parent / "src")}
             done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=120)
             self.assertEqual(done.stdout.split(), expected, done.stderr)
@@ -304,7 +304,7 @@ def mutate(rng, record):
     return other
 
 
-@unittest.skipUnless(HAVE, "hydralysis_rt lacks the runtime_snapshot functions (cargo build --release in rust/)")
+@unittest.skipUnless(HAVE, "hydralysis._native.rt lacks the runtime_snapshot functions (python tools/build_native.py --fixtures)")
 class SnapshotParity(unittest.TestCase):
     def same(self, rust, python, *args, **kwargs):
         def run(function):
@@ -418,7 +418,7 @@ class SnapshotParity(unittest.TestCase):
         code = ("import sys; sys.path.insert(0, %r)\n"
                 "from hydralysis import runtime_snapshot as s\n"
                 "print(hasattr(s.compare, 'rust_function'), s.compare({'a': 1}, {'a': 2})['difference_count'])\n") % str(HERE.parent / "src")
-        for impl, expected in (("rust", ["True", "1"]), ("", ["False", "1"])):
+        for impl, expected in (("rust", ["True", "1"]), ("", ["True", "1"]), ("python", ["False", "1"])):
             env = {**os.environ, "HYDRALYSIS_IMPL": impl, "PYTHONPATH": str(HERE.parent / "src")}
             done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=120)
             self.assertEqual(done.stdout.split(), expected, done.stderr)

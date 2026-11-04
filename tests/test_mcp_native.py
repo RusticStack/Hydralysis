@@ -1,6 +1,7 @@
 """The native MCP host (native/hydralysis-mcp) against the Python server: the same wire bytes for the same requests.
 
-The tests that need the binary skip when it is not built (python tools/build_mcp_host.py, or HYDRALYSIS_MCP_BIN).
+The tests that need the binary skip when it is not built (python tools/build_native.py, or HYDRALYSIS_MCP_BIN), unless
+HYDRALYSIS_REQUIRE_BINARIES is set: the test matrix sets it, so that these tests cannot silently stop running.
 """
 
 from __future__ import annotations
@@ -36,7 +37,9 @@ def binary() -> str | None:
 
 
 BINARY = binary()
-needs_binary = unittest.skipUnless(BINARY, "hydralysis-mcp is not built (python tools/build_mcp_host.py)")
+if not BINARY and os.environ.get("HYDRALYSIS_REQUIRE_BINARIES"):
+    raise RuntimeError("hydralysis-mcp is not built and HYDRALYSIS_REQUIRE_BINARIES is set (python tools/build_native.py)")
+needs_binary = unittest.skipUnless(BINARY, "hydralysis-mcp is not built (python tools/build_native.py)")
 
 
 # ---- a small PE32+ with code, strings, pdata, imports and (optionally) a version resource -------------------------

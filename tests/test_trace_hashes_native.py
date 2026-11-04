@@ -40,13 +40,13 @@ def have_native():
         return trace_native.native() is not None
 
 
-@unittest.skipUnless(have_native(), "hydralysis_native with the trace port is not built")
+@unittest.skipUnless(have_native(), "hydralysis._native with the trace port is not built")
 class RustMatchesPython(unittest.TestCase):
     NAMES = ["Player", "Enemy", "Weapon", "Door", "Inventory", "player", "café", "テスト", "a b", "x" * 300,
              "\U0001f600 face", "tab\there", "Straße", "İstanbul", "dot.ted.name", "under_score"]
 
     def both(self, function):
-        with impl(""):
+        with impl("python"):
             python = function()
         with impl("rust"):
             native = function()

@@ -2189,7 +2189,7 @@ def main(argv: list[str]) -> None:
 
 
 
-# ---- optional Rust implementation of the disk-level functions (HYDRALYSIS_IMPL=rust) ---------------------------------
+# ---- optional Rust implementation of the disk-level functions (Rust mode) ---------------------------------
 
 from hydralysis.viewnative import routed as _routed  # noqa: E402
 

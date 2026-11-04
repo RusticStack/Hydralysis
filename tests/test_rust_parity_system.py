@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 try:
-    import hydralysis_native as native
+    from hydralysis import _native as native
 except ImportError:
     native = None
 

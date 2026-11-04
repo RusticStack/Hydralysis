@@ -236,7 +236,7 @@ def dependents(records: list[dict], selected: set[str], committed: set[str] = fr
     return sorted(found, key=lambda ident: next(record["seq"] for record in chain if record["id"] == ident))
 
 
-# ---- optional Rust implementation (HYDRALYSIS_IMPL=rust) ----------------------------------------------------------------
+# ---- optional Rust implementation (Rust mode) ----------------------------------------------------------------
 # `dependents` is quadratic in the Python above; hy_views indexes the lowest `seq` per touched pair (same visiting order, same
 # answer). The records cross as JSON; the Python runs while a view seam is replaced (viewnative._python_seams_active).
 

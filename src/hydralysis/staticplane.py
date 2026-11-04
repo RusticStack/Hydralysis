@@ -1,6 +1,6 @@
 """The static read plane: questions about an analysed project answered from its database files, with no engine.
 
-Behind `HYDRALYSIS_IMPL=rust` and the optional native module (`hydralysis_native.static_call_rs`, the Rust crate
+In Rust mode, with the native module (`hydralysis._native.static_call_rs`, the Rust crate
 `hy-static` in `rust/crates/hy-static`). The engine stays the default and the fallback: every function here returns
 None when the plane cannot answer *exactly* (no native module, an action it does not answer, a database version,
 language, address space, memory kind or reference kind it does not port, files that are changing), and the caller asks
@@ -12,9 +12,10 @@ What the plane answers is listed by `supports`; `rust/crates/hy-static/PORTING.m
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
+
+from hydralysis import _mode
 
 _REASONS: dict[str, int] = {}
 _GUARD = threading.Lock()
@@ -23,10 +24,10 @@ _LAST = threading.local()
 
 def _native():
     """The native module when `HYDRALYSIS_IMPL=rust` and it carries the static binding, else None."""
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust":
+    if not _mode.rust():
         return None
     try:
-        import hydralysis_native as native
+        native = _mode.load()
     except ImportError:
         return None
     return native if hasattr(native, "static_call_rs") else None

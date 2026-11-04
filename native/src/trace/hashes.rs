@@ -102,7 +102,7 @@ fn algorithm_of(spec: &Bound<'_, PyDict>) -> PyResult<Algorithm> {
 }
 
 /// One hash function, built once from its spec: the fast path of `Algorithm.__call__`.
-#[pyclass(name = "HashFn", module = "hydralysis_native")]
+#[pyclass(name = "HashFn", module = "hydralysis._native")]
 pub struct HashFn {
     algorithm: Algorithm,
 }
@@ -128,7 +128,7 @@ impl HashFn {
 }
 
 /// The names of a dictionary with their sources and the `(algorithm, hash)` index, in Rust.
-#[pyclass(name = "NativeDictionary", module = "hydralysis_native")]
+#[pyclass(name = "NativeDictionary", module = "hydralysis._native")]
 pub struct NativeDictionary {
     inner: Dictionary,
 }

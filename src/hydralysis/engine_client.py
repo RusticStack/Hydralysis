@@ -1,9 +1,9 @@
-"""The engine client Hydralysis uses by default: `hydralysis_native.Session` (Rust), with the engine's own `ghidra_session.py`
+"""The engine client Hydralysis uses by default: `hydralysis._native.Session` (Rust), with the engine's own `ghidra_session.py`
 (library 1.1.0) as the fallback that gives the same results.
 
 `hydralysis.hydra.load_client` returns a `NativeClient` instead of importing the engine's Python library when
 
-* `hydralysis_native` is importable and `HYDRALYSIS_NATIVE` is not `0`,
+* the mode is Rust (`hydralysis._mode`),
 * the library file is a 1.1.0 library of protocol 3 (the version this client was written against: deadlines are the
   library's own, `wait(rid, deadline)`), and
 * the native build speaks the same protocol range and client version as `hydralysis.hydra` pins.
@@ -31,11 +31,10 @@ import re
 import threading
 from pathlib import Path
 
-try:   # optional Rust extension (native/, PyO3 abi3); the library below is the fallback
-    import hydralysis_native as _native   # type: ignore[import-not-found]
-    if not hasattr(_native, "connect_endpoint"):
-        _native = None
-except ImportError:
+from hydralysis import _mode
+
+_native = _mode.rust_module()   # the Rust extension (native/); the library below is the fallback
+if not hasattr(_native, "connect_endpoint"):
     _native = None
 
 
@@ -75,8 +74,8 @@ _INSTALLS: dict[str, str | None] = {}
 
 
 def enabled() -> bool:
-    """Whether the native client may be used at all (the extension is there and `HYDRALYSIS_NATIVE` is not 0)."""
-    return _native is not None and os.environ.get("HYDRALYSIS_NATIVE", "1") != "0"
+    """Whether the native client may be used at all (Rust mode)."""
+    return _native is not None and _mode.rust()
 
 
 def usable(protocol: str | None, client_version: str | None, pins: tuple[int, int, str]) -> bool:

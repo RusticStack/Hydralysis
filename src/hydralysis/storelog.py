@@ -35,6 +35,7 @@ import threading
 import uuid
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import durable
 
 SNAPSHOT_EVERY = 64
@@ -344,7 +345,7 @@ def save(path, record: dict, *, max_bytes: int | None, too_large: str | None) ->
                 _CACHE.pop(current["key"], None)
 
 
-if os.environ.get("HYDRALYSIS_IMPL") == "rust":  # the Rust implementation (rust/crates/hy-store) behind the same surface
+if _mode.rust():  # the Rust implementation (rust/crates/hy-store) behind the same surface
     import sys as _sys
 
     from hydralysis import _rust_store

@@ -1,4 +1,4 @@
-"""The optional Rust helper (native/, hydralysis_native) and its pure-Python twin give identical results; the log scan
+"""The optional Rust helper (native/, hydralysis._native) and its pure-Python twin give identical results; the log scan
 built on them gives what the line-by-line `_parse` scan gave."""
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ class Twin(unittest.TestCase):
                 else:
                     self.assertEqual((scan.corrupt, scan.torn_tail["offset"]), (None, state[1]), data)
 
-    @unittest.skipIf(durable._native is None, "hydralysis_native is not installed (the pure-Python twin is used)")
+    @unittest.skipIf(durable._native is None, "hydralysis._native is not installed (the pure-Python twin is used)")
     def test_the_native_helper_matches_the_python_twin(self):
         for data in corpus(11):
             self.assertEqual(durable._native.frame_lines(data, 0), durable._frame_lines_py(data), data)

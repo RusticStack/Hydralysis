@@ -73,7 +73,7 @@ fn hex_nibble(byte: u8) -> Option<u32> {
     }
 }
 
-/// The frame check without the JSON decode (twin of `hydralysis_native.frame_lines`).
+/// The frame check without the JSON decode (twin of `hydralysis._native.frame_lines`).
 pub fn frame_ok(line: &[u8]) -> bool {
     if line.len() < 10 || line[8] != b' ' {
         return false;

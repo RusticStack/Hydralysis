@@ -3,7 +3,7 @@
 Seeded synthetic traces (several thread generations, interleaved script calls and native entries, calls with no native,
 unknown script functions, a table with thunks) plus shape mutations. The comparison is the JSON text with insertion order
 kept. A shape the port does not model must raise `TraceFallback`; it must never answer differently, nor answer where the
-Python raises. Skipped when hydralysis_native lacks the function.
+Python raises. Skipped when hydralysis._native lacks the function.
 """
 
 import copy
@@ -16,7 +16,7 @@ from unittest.mock import patch
 from hydralysis import trace_bindings
 
 try:
-    import hydralysis_native
+    from hydralysis import _native as hydralysis_native
     HAVE_NATIVE = hasattr(hydralysis_native, "bindings_link_events")
 except ImportError:
     HAVE_NATIVE = False
@@ -62,7 +62,7 @@ def outcome(events, tab, window, *, rust):
         return (type(error).__name__, str(error))
 
 
-@unittest.skipUnless(HAVE_NATIVE, "hydralysis_native lacks bindings_link_events")
+@unittest.skipUnless(HAVE_NATIVE, "hydralysis._native lacks bindings_link_events")
 class LinkEventsParity(unittest.TestCase):
     def compare(self, events, tab, window=8):
         want = outcome(events, tab, window, rust=False)

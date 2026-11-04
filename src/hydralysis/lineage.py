@@ -25,6 +25,7 @@ import time
 import uuid
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import durable
 from hydralysis.backends import read_json, write_json
 from hydralysis.paths import root_path
@@ -486,10 +487,7 @@ def status(settings: dict, target: dict) -> dict:
         report["tampered"] = problems
     return report
 
-
-import os as _os  # noqa: E402
-
-if _os.environ.get("HYDRALYSIS_IMPL") == "rust":  # the Rust implementation (rust/crates/hy-store) behind the same surface
+if _mode.rust():  # the Rust implementation (rust/crates/hy-store) behind the same surface
     import sys as _sys
 
     from hydralysis import _rust_lineage

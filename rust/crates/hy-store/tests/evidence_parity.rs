@@ -184,7 +184,7 @@ fn node(source: &str) -> Option<String> {
     let dir = evsupport::work();
     let script = dir.path().join("probe.mjs");
     std::fs::write(&script, source).unwrap();
-    let done = Command::new(exe).arg(&script).stdin(Stdio::null()).output().expect("node");
+    let done = Command::new(exe).arg(&script).env("HYDRALYSIS_IMPL", "python").stdin(Stdio::null()).output().expect("node");
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     Some(String::from_utf8_lossy(&done.stdout).into_owned())
 }

@@ -1,7 +1,7 @@
 """Differential test of the pure-logic ports: decompile_result.py and analysis.validate_options (Python vs hy-query).
 
 Hand-written cases for the documented behaviours plus seeded random mutation of them. The comparison is the parsed
-value, or the exception type and message. Skipped when hydralysis_native lacks the functions.
+value, or the exception type and message. Skipped when hydralysis._native lacks the functions.
 """
 
 import copy
@@ -13,7 +13,7 @@ from unittest.mock import patch
 from hydralysis import analysis, decompile_result as dr
 
 try:
-    import hydralysis_native
+    from hydralysis import _native as hydralysis_native
     HAVE_NATIVE = hasattr(hydralysis_native, "validate_options_rs")
 except ImportError:
     HAVE_NATIVE = False

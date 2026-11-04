@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
-import os
 import sys
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import __version__
 from hydralysis.config import evidence_path, load
 
@@ -726,9 +726,9 @@ def _settings() -> dict:
     return resolved(load())
 
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 # The catalog (hash, not_available), the checks before a tool runs and the pure shaping of answers run in Rust
 # (rust/crates/hy-engine, bound in native/src/hyapi.rs); an input Rust does not model exactly runs the code above.
-if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust":
+if _mode.rust():
     from hydralysis import _rust_engine
     _rust_engine.install_api(sys.modules[__name__])

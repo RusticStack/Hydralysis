@@ -1,6 +1,6 @@
 """The semantic trace's wire layer: canonical JSON, the chained raw segment, keyed ids and the agent's binary batch.
 
-This module is the pure-Python twin of the Rust helpers in `native/src/trace.rs` (`hydralysis_native`). Both give
+This module is the pure-Python twin of the Rust helpers in `native/src/trace.rs` (`hydralysis._native`). Both give
 byte-identical results (tests/test_trace_wire.py runs the same inputs through both). The worker uses the native
 encoder when it is built; nothing here depends on it.
 
@@ -34,6 +34,8 @@ import hmac
 import json
 import struct
 import zlib
+
+from hydralysis import _mode
 
 GENESIS = "hydra.trace.segment/1\n"
 MAGIC = 0x31425448
@@ -339,7 +341,7 @@ def _tick_ns(ticks: int, freq: int) -> int:
 
 
 class SegmentEncoder:
-    """Turns agent batches into chained TRACE-1 events. The Python twin of `hydralysis_native.SegmentEncoder`.
+    """Turns agent batches into chained TRACE-1 events. The Python twin of `hydralysis._native.SegmentEncoder`.
 
     `sites` maps a site id to {name, kind ("call" | "open" | "ioctl" | "devquery" | "close" | "event"), module, va,
     buf: "id" | "payload" | None, preview: bytes of redacted preview (0: none), wide: the buffer is UTF-16, buf_arg: the
@@ -652,13 +654,8 @@ class SegmentEncoder:
 
 
 def make_encoder(*args, **kwargs):
-    """The native encoder when `hydralysis_native` has one, else the Python twin. Same arguments, same bytes."""
-    try:
-        import hydralysis_native as native  # type: ignore[import-not-found]
-        cls = getattr(native, "SegmentEncoder", None)
-    except ImportError:
-        cls = None
-    return (cls or SegmentEncoder)(*args, **kwargs)
+    """The native encoder in Rust mode, else the Python twin. Same arguments, same bytes."""
+    return (getattr(_mode.rust_module(), "SegmentEncoder", None) or SegmentEncoder)(*args, **kwargs)
 
 
 def as_json(value) -> str:

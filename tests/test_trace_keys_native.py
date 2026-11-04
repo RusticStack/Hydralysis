@@ -8,11 +8,12 @@ import os
 import random
 import unittest
 
+from hydralysis import _mode
 from hydralysis import trace_keys
 
 try:
-    import hydralysis_native as native  # type: ignore[import-not-found]
-    HAVE = hasattr(native, "annotate_events") and os.environ.get("HYDRALYSIS_NATIVE", "1") != "0"
+    from hydralysis import _native as native  # type: ignore[import-not-found]
+    HAVE = hasattr(native, "annotate_events") and _mode.rust()
 except ImportError:
     native, HAVE = None, False
 
@@ -44,7 +45,7 @@ def both(events, profile, strict=False):
     return python, native_out
 
 
-@unittest.skipUnless(HAVE, "hydralysis_native.annotate_events is not built")
+@unittest.skipUnless(HAVE, "hydralysis._native.annotate_events is not built")
 class Same(unittest.TestCase):
     def check(self, events, profile):
         (py_out, py_report), (rs_out, rs_report) = both(events, profile)

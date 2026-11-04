@@ -1,5 +1,5 @@
 """Differential tests: the Python storage layer (durable, storelog) against the Rust crates (hy-core, hy-store) through
-the `hydralysis_rs` extension (rust/crates/hy-py). Same inputs, compared outputs and on-disk bytes. Skipped when the
+the `hydralysis._native.rs` extension (rust/crates/hy-py). Same inputs, compared outputs and on-disk bytes. Skipped when the
 extension is not built. The Python modules here are the reference, so HYDRALYSIS_IMPL must not be `rust` for this file."""
 
 from __future__ import annotations
@@ -11,10 +11,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import durable, storelog
 
 try:
-    import hydralysis_rs as rs
+    from hydralysis._native import rs as rs
 except ImportError:  # pragma: no cover
     rs = None
 
@@ -48,7 +49,7 @@ def rand_object(rng: random.Random) -> dict:
     return {rand_text(rng) or "k": rand_value(rng) for _ in range(rng.randint(1, 5))}
 
 
-@unittest.skipIf(rs is None or os.environ.get("HYDRALYSIS_IMPL") == "rust", "needs hydralysis_rs and the Python reference")
+@unittest.skipIf(rs is None or _mode.rust(), "needs hydralysis._native.rs and the Python reference")
 class Encoding(unittest.TestCase):
     def test_canonical_frame_and_sealed_bytes_are_identical(self):
         rng = random.Random(SEED)
@@ -91,7 +92,7 @@ def mutate_log(rng: random.Random, data: bytes) -> bytes:
     return data
 
 
-@unittest.skipIf(rs is None or os.environ.get("HYDRALYSIS_IMPL") == "rust", "needs hydralysis_rs and the Python reference")
+@unittest.skipIf(rs is None or _mode.rust(), "needs hydralysis._native.rs and the Python reference")
 class Logs(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -162,7 +163,7 @@ def _load(text):
     return None if text is None else json.loads(text)
 
 
-@unittest.skipIf(rs is None or os.environ.get("HYDRALYSIS_IMPL") == "rust", "needs hydralysis_rs and the Python reference")
+@unittest.skipIf(rs is None or _mode.rust(), "needs hydralysis._native.rs and the Python reference")
 class SealedRecords(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -276,7 +277,7 @@ def step(store: dict, rng: random.Random, index: int) -> dict:
     return new
 
 
-@unittest.skipIf(rs is None or os.environ.get("HYDRALYSIS_IMPL") == "rust", "needs hydralysis_rs and the Python reference")
+@unittest.skipIf(rs is None or _mode.rust(), "needs hydralysis._native.rs and the Python reference")
 class StoreLog(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

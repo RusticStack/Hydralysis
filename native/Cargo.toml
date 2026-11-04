@@ -1,16 +1,19 @@
 [package]
 name = "hydralysis-native"
-version = "0.1.0"
+# The extension's version is its stamp: hydralysis._mode refuses an extension whose stamp differs from hydralysis.__version__, so this
+# stays equal to pyproject.toml's version (tests/test_packaging.py holds it).
+version = "0.8.0"
 edition = "2021"
 license = "MIT"
-description = "Optional native helpers for Hydralysis (CRC-framed log scanning); pure-Python fallback in hydralysis.durable"
+description = "hydralysis._native: the one Python extension of Hydralysis; the Python code is the fallback (HYDRALYSIS_IMPL=python)"
 
 [lib]
-name = "hydralysis_native"
+name = "_native"
 crate-type = ["cdylib"]
+doctest = false
 
 [dependencies]
-pyo3 = { version = "0.27", features = ["extension-module", "abi3-py313"] }
+pyo3 = { version = "0.27", features = ["extension-module", "abi3-py313", "generate-import-lib"] }
 crc32fast = "1.4"
 memchr = "2.7"
 sha2 = "0.10"
@@ -23,3 +26,5 @@ hy-engine = { path = "../rust/crates/hy-engine" }
 hy-views = { path = "../rust/crates/hy-views" }
 hy-static = { path = "../rust/crates/hy-static" }
 hy-trace = { path = "../rust/crates/hy-trace" }
+hy-py = { path = "../rust/crates/hy-py" }
+hy-rt-py = { path = "../rust/crates/hy-rt-py" }

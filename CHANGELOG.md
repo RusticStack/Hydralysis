@@ -6,7 +6,16 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
-- Releases no longer carry the tests: `MANIFEST.in` keeps `tests/` (about 2 MB of the 4 MB sdist) and the other working directories out of the sdist; the wheel never held them. `tests/test_packaging.py` pins both.
+- **Rust is the default.** `pip install` of the Windows wheel (`cp313-abi3-win_amd64`, built with maturin) gives one extension inside
+  the package (`hydralysis._native`, replacing the top-level `hydralysis_native`, `hydralysis_rs` and `hydralysis_rt`), with
+  `hy_agent_dll.dll` and `hydralysis-mcp.exe` in `hydralysis/bin/`. One resolver (`hydralysis._mode`) decides: `HYDRALYSIS_IMPL=python`
+  forces the Python fallback, a missing extension or one stamped with another version falls back to Python with one notice instead of an
+  `ImportError`. `HYDRALYSIS_NATIVE=0` is an older spelling of `HYDRALYSIS_IMPL=python` and now turns off everything, and
+  `HYDRALYSIS_IMPL=python` now also turns off what used to follow only `HYDRALYSIS_NATIVE`. `HYDRALYSIS_RS_DIR`, `HYDRALYSIS_RT_PYD` and
+  the repo-relative DLL lookups are gone. `hydralysis mode` reports the result. A 32-bit target is handed to the optional Frida binding.
+  One Cargo workspace at the repository root (one `Cargo.lock`, one `target/`); `tools/build_native.py` and `tools/build_wheel.py` replace
+  `tools/build_mcp_host.py` and the hand-copied extensions.
+- Releases no longer carry the tests: the sdist keeps `tests/` (about 2 MB of the 4 MB sdist) and the other working directories out of the sdist; the wheel never held them. `tests/test_packaging.py` pins both.
 
 - The engine client is native by default. With the optional `hydralysis_native` extension built (`native/`, `maturin develop --release`), `hydra.load_client` returns `hydralysis.engine_client.NativeClient` instead of importing the engine's `ghidra_session.py`: the request framing, ids, `hello` negotiation, deadlines (library 1.1.0 semantics), the pinned-release and protocol 3/2 checks and the mapping of an engine answer to `SessionError` run in Rust (a vendored copy of the engine's `hydra-client` session core), with the GIL released for every wait. A running daemon is joined without the library; a daemon that must be started, a wedged one and every launcher error still go through `ghidra_session.py`, which is then imported. `HYDRALYSIS_NATIVE=0`, a missing extension, or a library that is not 1.1.0 of protocol 3 keeps the Python client, with the same results (`tests/test_engine_client.py` runs the same script through both). Measured on one agent process against a running daemon: private bytes after connecting 13.9 MB -> 11.0 MB (median of 8), 40 fewer imported modules, connect CPU 39 ms -> 16 ms; per-call cost is the daemon's and does not change. The interpreter itself (8.4 MB) is what remains until the MCP host is native.
 - Native MCP host (`native/hydralysis-mcp`, optional): a Rust build of the stdio server that keeps a few megabytes resident instead of a

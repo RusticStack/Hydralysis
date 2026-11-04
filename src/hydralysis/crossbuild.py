@@ -27,6 +27,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import targets
 from hydralysis.pe import Image
 from hydralysis.prologue import format_bytes, matches, parse_expect
@@ -472,13 +473,13 @@ def transfer_checks(prepared: list[dict], pairs: dict, source: dict, destination
             "review_required": True, "file": str(out)}
 
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 def _delegating_match(python_impl):
     def match_(source, destination):
         import os
-        if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust":
+        if _mode.rust():
             try:
-                import hydralysis_native as native
+                native = _mode.load()
                 text = native.crossbuild_match_rs(json.dumps(source), json.dumps(destination))
             except (ImportError, AttributeError, TypeError, ValueError):
                 text = None

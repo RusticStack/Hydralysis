@@ -14,9 +14,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from hydralysis import _mode
+
 from support import REPOSITORY
 
 FAKE_SITE = REPOSITORY / "tests" / "fakefrida"
+
 PROBE = (
     "from hydralysis.runtime_device import implementation, stand_in_configured, get_local_device;"
     "device = get_local_device() if implementation() == 'frida' else None;"
@@ -49,10 +52,13 @@ class Selection(unittest.TestCase):
             self.assertEqual(selected("rust", Path(folder)), ("rust", False, "-"))
         self.assertEqual(selected("rust")[0:2], ("rust", False))
 
-    def test_without_the_variable_a_stand_in_and_frida_both_mean_frida(self):
+    def test_in_python_mode_a_stand_in_and_frida_both_mean_frida(self):
+        self.assertEqual(selected("python", FAKE_SITE), ("frida", True, "frida"))
+
+    def test_the_default_is_the_rust_device_when_the_agent_is_there(self):
         self.assertEqual(selected(None, FAKE_SITE), ("frida", True, "frida"))
-        self.assertEqual(selected("", FAKE_SITE)[0], "frida")
-        self.assertEqual(selected(None)[0], "frida")
+        if _mode.native() is not None and _mode.agent_dll():
+            self.assertEqual(selected(None)[0:2], ("rust", False))
 
     def test_the_stand_in_is_the_fake_binding(self):
         text = (FAKE_SITE / "frida" / "__init__.py").read_text()

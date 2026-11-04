@@ -36,6 +36,7 @@ import threading
 import time
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import proc
 from hydralysis._seams import Seam
 
@@ -297,7 +298,7 @@ class Pool:
 # -- the process's pool -----------------------------------------------------------------------------------------------
 
 class NativePool:
-    """The pool of `dispatch` under `HYDRALYSIS_IMPL=rust`: `hy_views::viewpool::Pool` behind `hydralysis_native.ViewPool`.
+    """The pool of `dispatch` under `HYDRALYSIS_IMPL=rust`: `hy_views::viewpool::Pool` behind `hydralysis._native.ViewPool`.
 
     It answers what `dispatch`, `disable`, `close_all` and the shutdown ask of a `Pool` (`send`, `broken`, `close_all`,
     `shutdown`, `workers` with `pid` and `busy`). The worker command is asked of `command()` at each send, so a replaced
@@ -309,10 +310,10 @@ class NativePool:
 
     @classmethod
     def make(cls):
-        if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust":
+        if not _mode.rust():
             return None
         try:
-            import hydralysis_native as native
+            native = _mode.load()
         except ImportError:
             return None
         return cls(native) if hasattr(native, "ViewPool") else None

@@ -12,7 +12,7 @@ from unittest.mock import patch
 from hydralysis.client import Client, RusticError
 
 try:
-    import hydralysis_native
+    from hydralysis import _native as hydralysis_native
     HAVE_NATIVE = hasattr(hydralysis_native, "NativeClient")
 except ImportError:
     HAVE_NATIVE = False

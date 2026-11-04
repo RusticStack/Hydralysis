@@ -24,6 +24,7 @@ import re
 import time
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import durable
 
 GBF_MAGIC = bytes.fromhex("2f30312c34292c2a")
@@ -168,9 +169,8 @@ def newest_valid(path) -> bool:
     """A cheap yes/no for a project that must not be written (a base, a generation, a backup): every newest header is valid."""
     return scan(path)["ok"]
 
-# --- HYDRALYSIS_IMPL=rust ----------------------------------------------------------------------------------------
+# --- Rust mode --------------------------------------------------------------------------------------------------
 # The Rust twin (rust/crates/hy-engine, bound in native/src/hyapi.rs) answers what it models exactly; see _rust_engine.py.
-import os as _os  # noqa: E402
-if _os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust":
+if _mode.rust():
     from hydralysis import _rust_engine
     _rust_engine.install()

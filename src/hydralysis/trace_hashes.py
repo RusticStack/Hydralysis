@@ -42,7 +42,7 @@ class HashError(ValueError):
 
 
 def _routed(name: str):
-    """The Rust twin of a function of this module (HYDRALYSIS_IMPL=rust), else None."""
+    """The Rust twin of a function of this module (Rust mode), else None."""
     return trace_native.function(name)
 
 

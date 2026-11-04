@@ -1614,7 +1614,7 @@ def revert(settings: dict, target: dict, ids: list[str], expect: int | None = No
             "note": "the working copy is rebuilt from the unchanged master on the next query"}
 
 
-# ---- optional Rust implementation (HYDRALYSIS_IMPL=rust) ----------------------------------------------------------------
+# ---- optional Rust implementation (Rust mode) ----------------------------------------------------------------
 # The functions below that need no engine are answered by `hy_views::workcopy`; `edit`, `revert` and `add_proposals` call
 # back into `heal`, `_sync` and `_attribution` above (looked up when called, so a replaced one is the one that runs). While
 # any name in `_SEAMS` is replaced (a test double, a patched limit) the original runs: Rust cannot see those.

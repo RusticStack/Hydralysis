@@ -105,7 +105,7 @@ fn dispatch(name: &str, mut args: Vec<Value>) -> Result<Value, Error> {
                 &settings, &target,
             )?))
         }
-        // The clean `edits` this extension's store cache holds for a path (its cache is not the one of `hydralysis_rs`).
+        // The clean `edits` this extension's store cache holds for a path (its cache is not the one of `storelog_read`).
         "storelog_known_edits" => {
             let path = args.get(1).and_then(Value::as_str).unwrap_or_default();
             Ok(hy_views::store::known_edits(std::path::Path::new(path)))

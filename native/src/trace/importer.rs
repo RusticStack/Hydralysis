@@ -7,7 +7,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyList, PyTuple};
 
 /// A compiled schema: the yes/no of `trace_schema.errors(...)`.
-#[pyclass(name = "NativeSchema", module = "hydralysis_native", frozen)]
+#[pyclass(name = "NativeSchema", module = "hydralysis._native", frozen)]
 pub struct NativeSchema {
     inner: schema::Schema,
 }

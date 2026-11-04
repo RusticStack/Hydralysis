@@ -2,7 +2,7 @@
 
 `durable._classify` words the reason with `str(exc)[:80]` of the UnicodeDecodeError or json.JSONDecodeError Python raises;
 hy-core's `pyjson` module reproduces those words for the bytes serde_json refuses, and callers (test_exporting among them)
-match on them. Differential: Python's `_classify` against `hydralysis_rs.classify_bytes`. Skipped when the extension is not
+match on them. Differential: Python's `_classify` against `hydralysis._native.rs.classify_bytes`. Skipped when the extension is not
 built; Python is the reference, so HYDRALYSIS_IMPL must not be `rust` for this file."""
 
 from __future__ import annotations
@@ -12,10 +12,11 @@ import os
 import random
 import unittest
 
+from hydralysis import _mode
 from hydralysis import durable
 
 try:
-    import hydralysis_rs as rs
+    from hydralysis._native import rs as rs
 except ImportError:  # pragma: no cover
     rs = None
 
@@ -32,7 +33,7 @@ DOCUMENTS = [
 ]
 
 
-@unittest.skipIf(rs is None or os.environ.get("HYDRALYSIS_IMPL") == "rust", "needs hydralysis_rs and the Python reference")
+@unittest.skipIf(rs is None or _mode.rust(), "needs hydralysis._native.rs and the Python reference")
 class DecodeText(unittest.TestCase):
     def check(self, raw):
         expected = durable._classify(raw)

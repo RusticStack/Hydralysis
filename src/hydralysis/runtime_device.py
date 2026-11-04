@@ -1,16 +1,18 @@
-"""Which device the runtime layer talks to: Frida (the default) or the Rust runtime (`HYDRALYSIS_IMPL=rust`).
+"""Which device the runtime layer talks to: the Rust runtime (Rust mode, the default) or Frida.
 
-A Frida stand-in that is configured wins over the variable: a `frida` package that declares `HYDRALYSIS_STAND_IN = True`
+A Frida stand-in that is configured wins over the mode: a `frida` package that declares `HYDRALYSIS_STAND_IN = True`
 (tests/fakefrida does) is a test double for Frida that somebody put on the path on purpose, so the Frida-shaped device keeps
-serving it even under `HYDRALYSIS_IMPL=rust`. The Rust device is chosen only when no stand-in is configured. The real
-binding, wherever it is installed, is not a stand-in and does not stop the variable from selecting Rust.
+serving it even in Rust mode. The Rust device is chosen only when no stand-in is configured and the agent library is there.
+The real binding, wherever it is installed, is not a stand-in and does not stop Rust mode from selecting Rust. The Rust device
+hands 32-bit targets to the real binding when it is installed (`rust_frida.RustDevice`): no x86 agent exists yet.
 """
 
 from __future__ import annotations
 
 import importlib.util
-import os
 import sys
+
+from hydralysis import _mode
 
 _STAND_IN: bool | None = None
 
@@ -36,7 +38,7 @@ def _probe_stand_in() -> bool:
 
 
 def implementation() -> str:
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() == "rust" and not stand_in_configured():
+    if _mode.rust() and not stand_in_configured() and _mode.agent_dll() is not None:
         return "rust"
     return "frida"
 

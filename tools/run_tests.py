@@ -4,6 +4,7 @@
     python tools/run_tests.py -j 12 --root <fast-disk work dir>
     python tools/run_tests.py --record        # also rewrite tests/timings.json from this run
     python tools/run_tests.py -k views        # only tests whose id contains "views"
+    python tools/run_tests.py --mode python   # the same suite on the Python fallback (--mode rust: on Rust, the default)
 
 The suite is wall-clock bound (many tests start processes and fsync), so it splits into tasks: a class is one task,
 and a class that costs more than SPLIT_S seconds in tests/timings.json is cut into one task per slow test plus
@@ -18,6 +19,10 @@ tests of its class stays a failure). A test that fails in the parallel phase and
 "failed under load, passed alone": a timing test that needs a quiet machine. The run still exits 0 for it unless
 --strict is given. A test that fails again is a real failure and exits 1. Tests named in timings.json under "serial"
 run alone after the parallel phase.
+
+--mode sets HYDRALYSIS_IMPL and HYDRALYSIS_EXPECT_MODE (test_mode fails when the process really runs something else) and
+HYDRALYSIS_REQUIRE_BINARIES (a test module that needs a binary fails instead of skipping); build first with
+`python tools/build_native.py --fixtures`.
 
 CI runs `python -m unittest discover -s tests` serially and stays the gate: it also catches state that leaks between
 classes and modules, which a split into tasks cannot. The work directories must be on a fast local disk: the
@@ -190,7 +195,10 @@ def main() -> int:
     ap.add_argument("--record", action="store_true", help="rewrite tests/timings.json from this run")
     ap.add_argument("--keep", action="store_true", help="keep this run's work directory and logs")
     ap.add_argument("--list", action="store_true", help="print the plan and exit")
+    ap.add_argument("--mode", choices=("rust", "python"), help="run on this implementation and fail when the process runs another")
     args = ap.parse_args()
+    if args.mode:
+        os.environ.update(HYDRALYSIS_IMPL=args.mode, HYDRALYSIS_EXPECT_MODE=args.mode, HYDRALYSIS_REQUIRE_BINARIES="1")
 
     started = time.monotonic()
     data = json.loads(TIMINGS.read_text(encoding="utf-8")) if TIMINGS.exists() else {}

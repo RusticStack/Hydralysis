@@ -17,6 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
+from hydralysis import _mode
 from hydralysis import compat, durable, hydra
 from hydralysis.locks import LaneLock
 from hydralysis.paths import root_path
@@ -365,13 +366,13 @@ def ensure(settings: dict, install: bool = False, cancelled=lambda: False) -> di
         lock.release()
 
 
-# ---- optional Rust implementation of the filesystem leaves (HYDRALYSIS_IMPL=rust) -------------------------------------
+# ---- optional Rust implementation of the filesystem leaves (Rust mode) -------------------------------------
 
 def _native_system():
-    if os.environ.get("HYDRALYSIS_IMPL", "").strip().lower() != "rust":
+    if not _mode.rust():
         return None
     try:
-        import hydralysis_native as native
+        native = _mode.load()
     except ImportError:
         return None
     return native if hasattr(native, "system_properties_rs") else None
