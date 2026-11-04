@@ -11,7 +11,7 @@ type and binding it made.
 
 ```text
 hydralysis ghidra-query --target game --action type_edit --options-file import.json
-import.json: {"kind": "import_types", "corpus": "F:/work/types.jsonl",
+import.json: {"kind": "import_types", "corpus": "C:/work/types.jsonl",
               "category": "/reflection", "source": "reflection dump of build 1.2.3 (sha256 ...)",
               "expect_revision": 7}
 ```

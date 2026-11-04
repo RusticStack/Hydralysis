@@ -1,5 +1,7 @@
 # Verification on fixtures with known answers
 
+Status: historical. Records the 12.3-hydra.2 results of 2026-10-27; the current pin is in README.md.
+
 > Historical record: written when this project was called RusticRE (command `rusticre`, variables `RUSTICRE_*`, tool prefix `mcp__rusticre__*`). It is kept as written; the names are `hydralysis`, `HYDRALYSIS_*` and `mcp__hydralysis__*` now.
 
 The capabilities RusticRE promises (the sixteen items of the "only RE server" work, PR #6)

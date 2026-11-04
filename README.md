@@ -63,8 +63,8 @@ hydralysis job <setup-id>
 An analysed project is adopted where it is, with no copy and no import:
 
 ```text
-hydralysis prepare --adopt F:/re/MyGame --exe F:/games/MyGame/MyGame.exe --target mygame
-hydralysis prepare --adopt F:/re/MyGame/MyGame.gpr --sha256 <full build hash> --program MyGame.exe --target mygame
+hydralysis prepare --adopt C:/re/MyGame --exe C:/games/MyGame/MyGame.exe --target mygame
+hydralysis prepare --adopt C:/re/MyGame/MyGame.gpr --sha256 <full build hash> --program MyGame.exe --target mygame
 ```
 
 The path may be the `.gpr`, its folder or a parent. The program's stored executable hash and analysed flag must match the build before it is registered. A project saved by an older Ghidra opens with its upgrade done in memory only; the files on disk are not touched, and other tools can keep reading them.
@@ -72,8 +72,8 @@ The path may be the `.gpr`, its folder or a parent. The program's stored executa
 A fresh executable is analysed once, as a job:
 
 ```text
-hydralysis prepare --exe F:/binaries/sample.exe --target sample --plan
-hydralysis prepare --exe F:/binaries/sample.exe --target sample
+hydralysis prepare --exe C:/binaries/sample.exe --target sample --plan
+hydralysis prepare --exe C:/binaries/sample.exe --target sample
 hydralysis job <prepare-id>
 hydralysis job <prepare-id> --action cancel
 ```
@@ -83,7 +83,7 @@ hydralysis job <prepare-id> --action cancel
 ## Ask bounded questions
 
 ```text
-hydralysis inspect --exe F:/binaries/sample.exe rva:0x1000
+hydralysis inspect --exe C:/binaries/sample.exe rva:0x1000
 hydralysis ghidra-query --target sample rva:0x1000
 hydralysis ghidra-query --target sample va:0x140001000 --action dossier
 hydralysis ghidra-query --target sample --action functions --contains Render --limit 20
@@ -150,8 +150,8 @@ Numbers here come from the owner's KotOR baseline and depend on the function and
 ## Verify runtime evidence
 
 ```text
-hydralysis prologue --exe F:/binaries/sample.exe rva:0x1000 --expect "48895C2408"
-hydralysis prologue --exe F:/binaries/sample.exe --checks-file hooks.json
+hydralysis prologue --exe C:/binaries/sample.exe rva:0x1000 --expect "48895C2408"
+hydralysis prologue --exe C:/binaries/sample.exe --checks-file hooks.json
 hydralysis backend install --component runtime
 hydralysis backend help --component runtime
 hydralysis runtime attach --options-file attach.json
@@ -180,6 +180,7 @@ Hooks require the module's full hash and **matching exact live bytes** before in
 | `backend`, `prepare`, `job` | Setup, adoption, explicit analysis once, progress and recovery |
 | `ghidra_query`, `ghidra_run` | Saved analysis, overlays, diffs, exports and deliberate scripts |
 | `runtime` | Controlled local runtime sessions |
+| `trace` | Ask what a program did, from a recorded or live semantic trace: bounded, cited answers with revision and coverage gaps; capture itself is `runtime` |
 
 The CLI retains `sections`, `exports`, `ghidra-scripts` and `ghidra-jobs` aliases. They are not advertised as additional MCP tools. The catalog has regression budgets for tool count, total JSON bytes and individual schemas: 21 tools in about 9 KB of schema (9,049 bytes as the catalog test counts them; the limit is 9,216). `tests/test_claims.py` checks these numbers against the catalog. [Client setup](docs/clients.md) explains registration, the terminal path and the Python API (`hydralysis.client`, `hydralysis call <tool> --args`). No client configuration or other MCP registration is changed automatically.
 

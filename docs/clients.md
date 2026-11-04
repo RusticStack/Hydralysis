@@ -32,9 +32,9 @@ In a client with no MCP connection, use the same operations from its terminal:
 
 ```text
 hydralysis ghidra-query --target sample 0x140001000
-hydralysis inspect --exe F:/binaries/sample.exe rva:0x1000
-hydralysis prepare --exe F:/binaries/sample.exe --target sample --plan
-hydralysis prepare --exe F:/binaries/sample.exe --target sample
+hydralysis inspect --exe C:/binaries/sample.exe rva:0x1000
+hydralysis prepare --exe C:/binaries/sample.exe --target sample --plan
+hydralysis prepare --exe C:/binaries/sample.exe --target sample
 hydralysis job <prepare-id>
 ```
 

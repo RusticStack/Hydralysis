@@ -3,7 +3,7 @@
 Classification: **BB** black-box (runs unchanged against `HYDRALYSIS_IMPL=rust`), **WB** white-box (re-expressed in
 Rust with the same cases), **PAR** new differential test, **TODO** not yet ported (slice not started).
 
-Status of this lane slice: PE side only (hy-pe, hy-disasm, PE tool bodies, prologue). The engine-facing parts
+Status of this slice: PE side only (hy-pe, hy-disasm, PE tool bodies, prologue). The engine-facing parts
 (query.py, analysis.py, export_worker, exporting, crossbuild, doctor, backends, client, proc, decompile_*) are
 TODO; their tests are listed so nothing is silently dropped.
 
@@ -33,7 +33,7 @@ TODO; their tests are listed so nothing is silently dropped.
 | test_twenty_one_rows_share_one_build_fingerprint | twenty_one_rows_share_one_build_fingerprint (the Mock call-count assertions are not expressible; the fingerprint is a `OnceLock`, computed once by construction) |
 | test_mismatch_is_retained_among_all_results | mismatch_is_retained_among_all_results |
 | test_a_row_may_accept_several_prologues_and_names_the_one_that_matched | a_row_may_accept_several_prologues_and_names_the_one_that_matched |
-| test_envelope_image_base_makes_legacy_offsets_unambiguous | TODO (tests `cli._checks_file`, CLI lane) |
+| test_envelope_image_base_makes_legacy_offsets_unambiguous | TODO (tests `cli._checks_file`, the CLI) |
 | test_all_rows_validate_before_any_bytes_are_read | all_rows_validate_before_any_bytes_are_read (the "read_rva not called" assertion is structural: validation is a separate first pass) |
 | test_file_backed_boundary_is_checked_before_reads | file_backed_boundary_is_checked_before_reads |
 | test_total_byte_budget_and_row_budget | total_byte_budget_and_row_budget |
@@ -118,7 +118,7 @@ against a fake in Rust. The process-wide globals of query.py (`_keys`, `_opening
 | test_decompile_e2e.Fallback.test_scripted_* (3) | TODO: they test `QueryRunner._scripted` (QueryRunner is not ported) |
 | test_decompile_e2e.Job.test_the_worker_runs_the_query_inline_and_stores_the_labelled_result | `tests/decompile_job.rs` same name |
 | test_decompile_e2e.Job.test_a_worker_failure_is_recorded | `tests/decompile_job.rs` same name |
-| test_decompile_e2e.Job.test_the_cli_follows_a_job_to_its_result | n/a: tests `cli._await_decompile_job` (CLI lane); runs unchanged |
+| test_decompile_e2e.Job.test_the_cli_follows_a_job_to_its_result | n/a: tests `cli._await_decompile_job` (CLI); runs unchanged |
 | new (no Python test): wrong build message, cache-key spelling, forget/drop_program/forget_role/drop_rows_under, reader_lanes/readers, accepted/public, run_script (last JSON line, quick lane, truncated, large request file), splitlines, `int()` of `max_characters`; job id validation, interrupted worker, log tail, reuse of a running job | `tests/session.rs`, `tests/decompile_job.rs` |
 | new: tests/test_rust_parity_session.py | PAR: `accepted`, `_public`, `reader_lanes`, `engine_decompile` (10 engine behaviours x 10 requests x 9 responses x inline, plus 300 seeded random option mutations), `decompile_job.job_path`, Windows path spelling vs `PureWindowsPath` |
 
@@ -155,7 +155,7 @@ and `export_worker.run`.
 - Engine errors from Rust-built `EngineError::new` carry a minimal `str()` JSON (`engine_error`, `message`, `command`); the
   PyO3 adapter passes the Python exception's own `str()`.
 
-## Static read plane (lane r/hy-static)
+## Static read plane
 
 | Python test | Class | Status |
 |---|---|---|
@@ -166,7 +166,7 @@ and `export_worker.run`.
 | new: rust/crates/hy-static/tests/engine_truth.rs (3) | PAR | answers recorded from the real engine (`tests/fixtures/engine/*.json`): every `function` row the plane answers equals the engine's (397 of 405, 8 declined), `functions` pages likewise (1 of 3 answered, 2 declined for thiscall rows) |
 | benchmarks/static_plane.py | PAR | real engine: xrefs, function and functions requests, answers compared with the warm engine's, time per action cold and warm, memory |
 
-## PE image seams (branch r/hy-parityfix)
+## PE image seams
 
 `pe.py` routes the `Image` methods to the Rust image. Two white-box tests replace what the Python method reads, which the Rust
 image (it parses the file's bytes itself) cannot see, so those two methods run the Python method while the replacement is in

@@ -1,5 +1,7 @@
 # hy-runtime design: replacing Frida on Windows 11 x64/x86
 
+Status: historical pre-implementation design record, kept as written; the implementation status is in the Status line below.
+
 Status: stages 1-3 implemented for x64 (see Stages and Open items). The x86 stub, the PyO3 surface and the TRACE-1 pump
 integration are not done.
 
@@ -14,7 +16,7 @@ Frida is replaced by an own implementation (option b). Reasoning:
   the C CModule, which would still be C-on-Gum. Rejected as not clean.
 - (b) Everything the current design uses is ordinary Win32 plus an inline-hook engine, and the hot path already is
   native code (CModule C recorder, inline stubs), not JS. Rust can do all of it, with `iced-x86` for prologue
-  relocation (available on crates.io 1.22; `hy-disasm` from the R-hy-query lane can replace it later).
+  relocation (available on crates.io 1.22; `hy-disasm` in this workspace can replace it later).
 
 ## Architecture
 
@@ -69,7 +71,7 @@ routine; it is NOT implemented yet.
 
 ## Spike results (stage 1, this machine, Windows 11 26300, x64)
 
-`rust/crates/hy-runtime/src/bin/spike.rs` spawns `frameloop.exe` suspended, injects `hy_agent_dll.dll`, hooks
+The stage 1 spike (not kept in the repository) spawns `frameloop.exe` suspended, injects `hy_agent_dll.dll`, hooks
 `fx_stage_input` (9 stolen bytes with a rip-relative `xchg`, which exercises relocation), resumes, and drains the ring.
 
 - 100000 frames: 100000 records, 0 dropped, fixture checksums (`consumer_sum`, `callback_sum`, verdicts) identical to
@@ -141,7 +143,7 @@ recorded) the bare loop measured p50 +10%, mean +7%, wall +5%, which is the cost
 - The worker/tool-surface port (the PyO3 surface and the Frida-shaped device are done; see PORTING.md for what differs).
 - Feeding `Session::drain` to the h7 native TRACE-1 pump; the sampler is wired by the caller (`Session::sampling_tick`), there is no timer thread in the host crate yet.
 - ETW integration with `hydra-etw`.
-- Sealed mailbox / HMAC IPC and the event-log hash chain belong to the storage lane.
+- Sealed mailbox / HMAC IPC and the event-log hash chain belong to hy-store.
 - Hooks inside a function reached by a thread that is itself mid-install (agent threads are excluded; a target thread
   created in the few microseconds between the thread snapshot and the patch is covered only by the atomic 8-byte store).
 

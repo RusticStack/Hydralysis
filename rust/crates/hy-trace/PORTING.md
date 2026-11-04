@@ -118,7 +118,7 @@ in Rust (parsed from the engine rows or segments there), which changes the API a
 
 ## Verification
 
-Run on branch `r/hy-trace` (logs in `E:\Projects\Hydra\_logs\h7\trace\`):
+Measured during the h7 port (run logs in `E:\Projects\Hydra\_logs\h7\trace\`, outside this repository):
 
 * `rust/`: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`: all exit 0
   (59 tests in `hy-trace`).
@@ -127,12 +127,12 @@ Run on branch `r/hy-trace` (logs in `E:\Projects\Hydra\_logs\h7\trace\`):
   `HYDRALYSIS_IMPL=rust`, OK. (The failures once known in `test_trace_e2e` M1 and `test_trace_gates` M2 did not occur.)
 * Extensions built with `cargo build --release` in `native/` (`hydralysis_native.dll` copied to `src\hydralysis_native.pyd`).
 
-## pairing and bindings (r/hy-py2rs)
+## Pairing and bindings (added during the h7 port)
 
 | Python | Rust |
 |---|---|
 | `trace_pairing.pair_report` | `pairing::pair_report` (binding `pairing_pair_report`; routed with `HYDRALYSIS_IMPL=rust`) |
-| `trace_bindings.link_events` | `bindings::link_events` (binding `bindings_link_events`; routed with `HYDRALYSIS_IMPL=rust` since r/hy-fast: the events are read in place into 40-byte records, 2.5x to 4.2x faster than Python, no more memory) |
+| `trace_bindings.link_events` | `bindings::link_events` (binding `bindings_link_events`; routed with `HYDRALYSIS_IMPL=rust` since the speed-up pass: the events are read in place into 40-byte records, 2.5x to 4.2x faster than Python, no more memory) |
 
 Tests: `tests/test_rust_parity_pairing.py`, `tests/test_rust_parity_bindings.py` (seeded sessions, shape mutations, JSON text compared
 with key order) and the unit tests in each module.
@@ -146,3 +146,32 @@ of a scan per mirror event (same answer, no longer quadratic).
 Not modelled (the Rust raises `TraceFallback` and the Python answers or raises as before): numeric text in `t_mono_ns`, integers
 beyond 2^53, float or boolean keys and sequence numbers, a payload that is not a dict, a thread generation that is a pair, an RVA
 that is not `int(text[4:], 16)` text, any missing required field (the Python raises `KeyError`; the fallback reproduces that).
+
+## Trace pump (`native/src/trace/`, already Rust)
+
+What the capture writer's Rust twin covers, what stayed in Python, and how equality is checked (formerly `docs/trace-pump-porting.md`).
+
+| Python (the specification) | Rust twin | Use |
+|---|---|---|
+| `trace_capture.TraceSource` writer half (decode, redact, encode, chain, append, head sidecar, artifacts) | `pump.rs` `TracePump` | batch write with the GIL released; fsync batched on a background thread |
+| `trace_pump.SegmentTail` chain walk (CRC, numbering, back link, record hash) | `segment.rs` `scan_chain` | fast path; stops in front of any line it cannot vouch for |
+| `trace_capture.verify_segment` | `segment.rs` `verify_segment_file` | whole-file check |
+| `trace_keys.annotate` (frame, phase, role keys) | `keys.rs` `annotate_events` | `annotate` tries it, `annotate_python` is the fallback |
+
+Behaviour rules:
+
+* Native is used only when `hydralysis_native` imports and `HYDRALYSIS_NATIVE` is not `0`.
+* The native scan never rejects: on anything unusual (bad hash, odd shape, unknown role resolver) it stops or refuses and the Python code
+  decides, so accepted and rejected input are unchanged.
+* Same observable output: segment bytes, record hashes and head, key ordering, report contents.
+* Lock, transport counters and the Frida callbacks stay in Python.
+
+Where equality is tested:
+
+* `tests/test_trace_keys_native.py`: native vs `annotate_python` on hand-made and randomized streams.
+* `tests/test_trace_capture.py`: segment bytes/hashes written by the native pump vs the Python writer, tail and verify paths.
+* Run each suite three ways: new `.pyd`, the previous `.pyd`, and no `.pyd` (all must pass).
+
+Measuring: `python benchmarks/trace_pump_bench.py --label NAME --out FILE` (synthetic batches through `TraceSource.on_batch`, no Frida).
+
+Known limits: the native crate has no Rust unit tests; equality is proven from Python against the Python twin.

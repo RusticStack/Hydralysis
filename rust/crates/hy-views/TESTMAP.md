@@ -121,7 +121,7 @@ Not ported: `commits._commit`, `_verify_candidate` (engine-driven candidate buil
   (tested only differentially in Rust).
 - Known defect in Python: `run_publish_job` publish_wait_expired path raises TypeError (csid passed twice).
 
-## Stage 9: workcopy, userscripts and viewpool (this branch: r/hy-workcopy)
+## Stage 9: workcopy, userscripts and viewpool
 
 New modules: `workcopy` (engine-free logic and the engine-bound steps behind the `Host` trait), `userscripts`, `viewpool`.
 `Host` gained `attribution()` (default `settle::attribution()`; the Python host answers with `settle.attribution()`).
@@ -175,10 +175,10 @@ The hosted edit/revert/add_proposals are therefore opt-in. In-process the Rust e
 (load 20, save 30) against about 50 ms in Python, which reuses the parsed store and its append log; the rest of the gap
 and the memory are the `serde_json::Value` copies a store of 3000 records needs in Rust (a copy per load, per save and per
 handoff to the Python host). With `HYDRALYSIS_IMPL=rust` alone, the edit workload is slower still (14 s, 167 MiB): there
-the Python `load_store`/`_save_store` call the earlier storage-lane functions (`hydralysis_rs.storelog_read`,
+the Python `load_store`/`_save_store` call the earlier storage functions (`hydralysis_rs.storelog_read`,
 about 200 ms per call on this view, `storelog_save`, `storelog_known_edits`), and that is not this stage's code.
 
-## Python seam: `proc.popen` and the warm pool (branch r/hy-parityfix)
+## Python seam: `proc.popen` and the warm pool
 
 `viewpool.dispatch` hands a publish job to the native pool (`hydralysis_native.ViewPool`) under `HYDRALYSIS_IMPL=rust`, which starts its
 warm workers in Rust. A test that patches `hydralysis.proc.popen` (test_query::ViewsThroughQuery::test_the_publish_job_runs_end_to_end_through_its_own_worker_record)

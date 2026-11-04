@@ -1,4 +1,4 @@
-//! Ports of tests/test_evidence.py and tests/test_evidence_model.py (same cases; see TESTMAP_evidence.md).
+//! Ports of tests/test_evidence.py and tests/test_evidence_model.py (same cases; see TESTMAP.md (section "Evidence, bundle and ledger")).
 
 mod evsupport;
 

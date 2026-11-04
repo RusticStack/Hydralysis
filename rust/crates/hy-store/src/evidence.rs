@@ -5,7 +5,7 @@
 //! shapes the Python code uses. Ids, the canonical form (keys in UTF-16 order), the SQLite schema and every error
 //! message equal the Python implementation.
 //!
-//! Known deviations (also in TESTMAP_evidence.md): integers beyond 64 bits parse as floats (the "float" refusal
+//! Known deviations (also in TESTMAP.md (section "Evidence, bundle and ledger")): integers beyond 64 bits parse as floats (the "float" refusal
 //! instead of the "2**53" one); the text that follows "is not JSON:" is serde's, not Python's; `repr()` of non-ASCII
 //! characters approximates Python's `isprintable`.
 

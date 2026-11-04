@@ -54,11 +54,11 @@ the Rust device is chosen only when none is configured (the real binding is not 
 9. **Limits**: 16 observe/break probes at once (sites 48..63); a trace release (`detach_sites`) retires every site, probes
    included; trace `attempted` counts all sites, observe probes included, when both run together.
 
-## Pure leaves of the Python runtime layer (`r/hy-rt2`)
+## Pure leaves of the Python runtime layer
 
 | Python | Rust | Routing |
 | --- | --- | --- |
-| `runtime_decode.normalize/decode/decode_event/layout_values` | `decode.rs`, `hy-rt-py` `decode_*` | `HYDRALYSIS_IMPL=rust` (r/hy-fast: the binding reads the Python objects directly, 1.3x to 2.5x; see PORT-STATUS.md) |
+| `runtime_decode.normalize/decode/decode_event/layout_values` | `decode.rs`, `hy-rt-py` `decode_*` | `HYDRALYSIS_IMPL=rust` (speed-up pass: the binding reads the Python objects directly, 1.3x to 2.5x; see PORT-STATUS.md) |
 | `runtime_snapshot.compare/stable_sha256/snapshot_id` | `snapshot.rs`, `hy-rt-py` `snapshot_compare/snapshot_stable_sha256/snapshot_id` | `HYDRALYSIS_IMPL=rust` (1.6x to 6x faster) |
 
 Both give the Python's bytes for the shapes a session produces. An input they do not model (a float where Python calls `int()`, a

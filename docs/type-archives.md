@@ -3,7 +3,7 @@
 `ghidra_query` action `type_edit` accepts an archive as a durable bulk job:
 
 ```json
-{"kind":"import_archive","archive":"F:/work/types.gdt","paths":["/Example/MyType"],"source":"link to the type archive and how it was produced","expect_revision":7}
+{"kind":"import_archive","archive":"C:/work/types.gdt","paths":["/Example/MyType"],"source":"link to the type archive and how it was produced","expect_revision":7}
 ```
 
 Pass this object as the query `options`. Poll the returned overlay job, and use

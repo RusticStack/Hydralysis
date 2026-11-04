@@ -1,4 +1,4 @@
-# Test map: lineage, backups, runtime_events, config (lane "lineage" of R-hy-storage)
+# Test map: lineage, backups, runtime_events, config
 
 Classification: **WB** = white-box (re-expressed as a Rust test with the same cases), **BB** = black-box (passes
 unchanged against `HYDRALYSIS_IMPL=rust` through the public Python surface once the PyO3 layer is wired; nothing to
@@ -27,8 +27,8 @@ Rust tests live in `rust/crates/hy-store/tests/`.
 | Manifests.test_the_tree_hash_ignores_locks_and_the_manifest_but_not_content | WB | lineage_manifest::the_tree_hash_ignores_locks_and_the_manifest_but_not_content |
 | Log.test_creation_is_idempotent_and_generation_zero_is_the_adopted_project | WB | lineage_log::creation_is_idempotent_and_generation_zero_is_the_adopted_project |
 | Log.test_lines_chain_by_the_hash_of_the_previous_valid_line | WB | lineage_log::lines_chain_by_the_hash_of_the_previous_valid_line |
-| Log.test_a_target_with_a_lineage_resolves_to_the_head_and_keeps_its_key | WB (resolve) + BB (registry assertions: `targets.py` is not ported by this lane) | lineage_log::a_target_with_a_lineage_resolves_to_the_head_and_keeps_its_key |
-| Log.test_a_target_without_a_lineage_resolves_exactly_as_before | BB (`targets.resolve` is not this lane's) | `lineage_log::a_target_with_a_lineage_resolves...` covers `lineage.resolve({})` |
+| Log.test_a_target_with_a_lineage_resolves_to_the_head_and_keeps_its_key | WB (resolve) + BB (registry assertions: `targets.py` is not ported here) | lineage_log::a_target_with_a_lineage_resolves_to_the_head_and_keeps_its_key |
+| Log.test_a_target_without_a_lineage_resolves_exactly_as_before | BB (`targets.resolve` is not ported here) | `lineage_log::a_target_with_a_lineage_resolves...` covers `lineage.resolve({})` |
 | Log.test_configuration_targets_are_not_given_a_lineage_by_the_cache | WB (registry hook) + BB | lineage_log::configuration_targets_are_not_given_a_lineage_by_the_cache, lineage_log::the_registry_mirror_is_written_once_and_only_for_a_registered_target |
 | Log.test_generation_numbers_are_never_reused | WB | lineage_log::generation_numbers_are_never_reused |
 | Log.test_invalid_ids_are_refused | WB | lineage_log::invalid_ids_are_refused |
@@ -70,7 +70,7 @@ verify_head_and_tampered_see_a_written_generation, the_tamper_cache_answers_whil
 | RemoveAndHandler.test_remove_needs_exactly_one_selector_and_a_boolean_confirm | WB | backups_remove::remove_needs_exactly_one_selector_and_a_boolean_confirm |
 | RemoveAndHandler.test_remove_refuses_generation_zero_the_head_the_revert_target_and_a_live_views_base | WB | backups_remove::remove_refuses_generation_zero_the_head_the_revert_target_and_a_live_views_base |
 | RemoveAndHandler.test_the_revert_chain_stays_protected_after_a_revert_and_a_rolled_back_generation_is_removable | WB | backups_remove::the_revert_chain_stays_protected_after_a_revert_and_a_rolled_back_generation_is_removable |
-| RemoveAndHandler.test_op_remove_is_in_the_option_bags_help_text | BB (`api.OPTION_BAGS`, not this lane) | - |
+| RemoveAndHandler.test_op_remove_is_in_the_option_bags_help_text | BB (`api.OPTION_BAGS`, not ported here) | - |
 | EngineBackups.test_the_engine_writes_the_backup_with_purpose_backup_and_the_client_reverifies_it | WB | backups_engine::the_engine_writes_the_backup_with_purpose_backup_and_the_client_reverifies_it |
 | EngineBackups.test_the_capabilities_a_real_hydra_4_advertises_select_the_engine_backup_and_the_generation_purpose | WB for the backup half; the `generation` purpose half is commits.py (BB) | backups_engine::the_capabilities_a_real_hydra_4_advertises_select_the_engine_backup |
 | EngineBackups.test_an_engine_backup_is_accepted_by_the_gate_and_the_python_one_too | BB (the gate is the engine's / fakehydra's `open_program`) | - |
@@ -87,7 +87,7 @@ verify_head_and_tampered_see_a_written_generation, the_tamper_cache_answers_whil
 | RealEngineBackups.*, RealEngineFaultMatrix.* | BB (need the real hydra.4 engine; they call `backups` only through commits/engine) | - |
 
 `backups.handle()` (the `backend action=backups` handler) is not ported: it needs `targets.resolve`, `api._settings` and
-`hydra.Engine`, owned by other lanes. The op layer under it is `backups::run_op` (list / verify / remove).
+`hydra.Engine`, owned by code outside hy-store. The op layer under it is `backups::run_op` (list / verify / remove).
 
 ## runtime_events (tests/test_runtime_capture.py `EventChain`, plus users in test_runtime_write / test_runtime_watch)
 
@@ -129,8 +129,7 @@ test that builds `settings["root"]`). Rust unit tests: `config::tests::gmtime_ep
 ## Under HYDRALYSIS_IMPL=rust (PyO3 binding run)
 
 `src/hydralysis/_rust_lineage.py` (hooks at the bottom of `lineage.py`, `backups.py`, `runtime_events.py`; bindings in
-`rust/crates/hy-py/src/lineage.rs`) routes the public surface through the Rust ports. Run:
-`RS_DIR=<dir with hydralysis_rs.pyd> bash _logs/r/hy-storage/runtests.sh rust tests.test_lineage tests.test_backups ...`.
+`rust/crates/hy-py/src/lineage.rs`) routes the public surface through the Rust ports. Measured with `HYDRALYSIS_IMPL=rust` and `RS_DIR=<dir with hydralysis_rs.pyd>` set, over `tests.test_lineage tests.test_backups ...` (the runner script of that run is not kept).
 
 Routed: all of `lineage` except `lineages_root` / `lineage_dir` / `generation_dir` / `current_log` / `intent_log` /
 `backups_log` / `commit_lock_path` / `register` (Python; the root comes from `paths`, the logs are the already-routed

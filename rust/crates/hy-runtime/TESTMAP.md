@@ -44,12 +44,12 @@ removed. Counts are `def test_` per file.
 | test_runtime.py (41), test_runtime_capture.py (49), test_runtime_snapshot.py (25), test_runtime_decode.py (8), test_runtime_scenario_fixture.py (23) beyond the rows above | worker/tool-surface logic (actions, snapshot, decode, scenario) rides on the Python RuntimeAgent; fakefrida cases need a Rust trait double of `Session` | PyO3 surface in native/ (`HYDRALYSIS_IMPL=rust`) and the worker port |
 | test_runtime_watch.py (33), test_runtime_write.py (19) remaining cases | gate construction from client settings, fixture marker in the file, detached-session handling, `undo` without id | client/worker layer |
 | test_runtime_authorized.py::test_the_client_builds_the_gate..., ::test_the_fixture_conformance_flag... | client layer | client port |
-| test_trace_capture.py (28), test_trace_gates*.py (53), test_trace_g2*.py (12), test_trace_extras.py (10) | need the TRACE-1 segment encoder/pump (h7 trace-pump lane) fed from `Session::drain` | h7 `trace.rs` integration |
+| test_trace_capture.py (28), test_trace_gates*.py (53), test_trace_g2*.py (12), test_trace_extras.py (10) | need the TRACE-1 segment encoder/pump (the h7 TRACE-1 pump) fed from `Session::drain` | h7 `trace.rs` integration |
 | test_agent_cost.py (24) | measures the Frida agent (JS/CModule sizes, install ms); replaced by `hy-bench` | -- |
 | tools/watch_conformance.py | drives the Python worker | port with the client |
-| sealed mailbox / HMAC IPC, event-log hash chain, TRACE-1 canonical JSON | storage/IPC lanes (hy-store) | hy-store crates |
+| sealed mailbox / HMAC IPC, event-log hash chain, TRACE-1 canonical JSON | storage/IPC (hy-store) | hy-store crates |
 
-## Live scenarios on the Rust device (`tests/test_rust_runtime_live.py`, `r/hy-rt2`)
+## Live scenarios on the Rust device (`tests/test_rust_runtime_live.py`)
 
 The claims below were only tested on the Frida stand-in (it wins the device selection in the MCP suites). They now run against
 `hy-fixture.exe` (new modes `patched FILE` and `env FILE`; `info` also prints `SPARE`/`SPAREBYTES`).

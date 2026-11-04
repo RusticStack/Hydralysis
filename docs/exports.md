@@ -4,7 +4,7 @@
 not return thousands of C bodies through MCP, start an import, or modify the
 canonical Ghidra project. A target must already have valid saved analysis.
 
-For example, save these options as `F:/work/export-options.json`:
+For example, save these options as `C:/work/export-options.json`:
 
 ```json
 {"mode":"decompile","limit":10849,"timeout_s":60}
@@ -13,7 +13,7 @@ For example, save these options as `F:/work/export-options.json`:
 Then use the same CLI/MCP path:
 
 ```text
-hydralysis ghidra-query --target sample --action export --options-file F:/work/export-options.json
+hydralysis ghidra-query --target sample --action export --options-file C:/work/export-options.json
 hydralysis job export-0123456789ab
 hydralysis job export-0123456789ab --action cancel --owner <owner_token>
 ```
