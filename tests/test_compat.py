@@ -63,7 +63,7 @@ class Packaging(unittest.TestCase):
     def test_both_console_scripts_share_one_entry_point_and_the_version_is_dev_or_released(self):
         project = tomllib.loads((REPOSITORY / "pyproject.toml").read_text(encoding="utf-8"))["project"]
         self.assertEqual(project["name"], "hydralysis")
-        self.assertEqual(project["scripts"], {"hydralysis": "hydralysis.cli:main", "rusticre": "hydralysis.cli:main"})
+        self.assertEqual(project["scripts"], {"hydralysis": "hydralysis._entry:main", "rusticre": "hydralysis._entry:main"})
         from hydralysis import __version__
         self.assertEqual(project["version"], __version__)
         # Between releases a dev version; on a release commit, a version with its own CHANGELOG section

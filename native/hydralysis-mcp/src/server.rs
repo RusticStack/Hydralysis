@@ -444,6 +444,10 @@ impl Server {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
         }
         drop(open);
+        // The launch banner goes out on the thread that resolves the report: a session shorter than that (stdin closed at once)
+        // still prints it once, as the Python server does before it reads anything.
+        self.environment
+            .get(Duration::from_secs(60), &self.catalog.version);
         self.worker.shutdown();
     }
 }

@@ -142,9 +142,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("continue-on-error", self.text)
 
     def test_builds_both_and_checksums(self):
-        build_i, build = self.step("Build sdist and wheel")
+        build_i, build = self.step("Build the wheel")
         self.assert_unconditional(build)
-        self.assertIn("python -m build --sdist --wheel --outdir dist", live(build["run"]))
+        # tools/build_wheel.py builds the wheel and the sdist unless told --no-sdist, and checks what they hold
+        self.assertEqual(live(build["run"]), ["python tools/build_wheel.py --out dist"])
         sums_i, sums = self.step("SHA256SUMS")
         self.assert_unconditional(sums)
         self.assertEqual(sums.get("shell"), "bash")  # bash -eo pipefail: a failing line fails the step
@@ -158,6 +159,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(upload_step["with"].get("path"), "dist/*")
         self.assertEqual(upload_step["with"].get("if-no-files-found"), "error")
         verify_i, _ = self.step("Verify the wheel in a fresh environment")
+        packaging_i, packaging = self.step("The packaging tests, on the built files")
+        self.assert_unconditional(packaging)
+        self.assertEqual(live(packaging["run"]), ["python -m unittest discover -s tests -p test_packaging.py"])
+        self.assertIn("HYDRALYSIS_TEST_DIST: dist", self.text)
+        smoke_i, smoke = self.step("The wheel in a fresh environment")
+        self.assert_unconditional(smoke)
+        self.assertEqual(live(smoke["run"]), ["python tools/smoke_wheel.py (Get-Item dist/*.whl).FullName"])
+        self.assertLess(build_i, packaging_i)
+        self.assertLess(build_i, smoke_i)
+        self.assertLess(packaging_i, upload_i)
+        self.assertLess(smoke_i, upload_i)
         self.assertLess(build_i, sums_i)
         self.assertLess(sums_i, upload_i)
         self.assertLess(verify_i, upload_i)  # nothing is attached before the wheel was checked
@@ -167,7 +179,7 @@ class WorkflowTests(unittest.TestCase):
         # skipped only when .github/local-test-record.json covers this commit (the local job)
         self.assertEqual(unit.get("if"), "needs.local.outputs.tested != 'true'")
         self.assertEqual(live(unit["run"]), ["python -m unittest discover -s tests"])
-        build_i, _ = self.step("Build sdist and wheel")
+        build_i, _ = self.step("Build the wheel")
         self.assertLess(unit_i, build_i)
 
     def test_tag_must_equal_version(self):
@@ -216,7 +228,7 @@ class WorkflowTests(unittest.TestCase):
         tag_lines = live(tag["run"])
         self.assertTrue(any('"${GITHUB_REF_NAME}" != "v${version}"' in line for line in tag_lines))
         self.assertIn('echo "VERSION=$version" >> "$GITHUB_ENV"', tag_lines)
-        build_i, _ = self.step("Build sdist and wheel")
+        build_i, _ = self.step("Build the wheel")
         verify_i, verify = self.step("Verify the wheel in a fresh environment")
         self.assert_unconditional(verify)
         self.assertEqual(verify.get("shell"), "bash")

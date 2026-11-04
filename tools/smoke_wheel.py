@@ -20,7 +20,7 @@ from pathlib import Path
 
 def clean_environment(cwd: str) -> dict:
     env = {key: value for key, value in os.environ.items()
-           if not key.startswith(("HYDRALYSIS_", "RUSTICRE_")) and key not in ("PYTHONPATH", "PYTHONHOME", "GHIDRA_INSTALL_DIR")}
+           if not key.startswith(("HYDRALYSIS_", "RUSTICRE_")) and key not in ("PYTHONPATH", "PYTHONHOME")}
     env["HYDRALYSIS_ROOT"] = str(Path(cwd) / "root")
     return env
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import signal
 import subprocess
 import sys
 import threading
@@ -1648,6 +1649,9 @@ def worker_main(argv):
     """`python tests/test_views.py --worker <json>`: one publisher process. It runs the publish job of an already sealed changeset
     against a fake daemon that reads the projects from disk, so a kill of this process leaves only files behind."""
     spec = json.loads(argv[0])
+    draft = spec["pid_file"] + ".tmp"
+    Path(draft).write_text(str(os.getpid()), encoding="ascii")
+    os.replace(draft, spec["pid_file"])
     daemon = fakehydra.reset()
     daemon.effects = True
     daemon.projects = LazyProjects(daemon, spec["programs"])
@@ -1678,7 +1682,7 @@ class Processes(ViewWorld, unittest.TestCase):
 
     def spawn(self, sealed, view, fault=None, extra_env=None):
         spec = {"settings": self.settings, "target": "owned", "view": view, "csid": sealed["csid"], "lineage": sealed["lineage"],
-                "programs": {"/owned.exe": {"sha256": self.digest, "functions": 3}}}
+                "programs": {"/owned.exe": {"sha256": self.digest, "functions": 3}}, "pid_file": str(self.pid_file(view))}
         env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(Path(views.__file__).resolve().parent.parent),
                                                            str(Path(__file__).resolve().parent)]))
         for name in ENV_FAULT:
@@ -1697,6 +1701,27 @@ class Processes(ViewWorld, unittest.TestCase):
             out, err = process.communicate()
             self.fail("a publisher process did not finish: %s" % err[-2000:])
         return process.returncode, out.strip().splitlines()[-1] if out.strip() else "", err
+
+    def pid_file(self, view):
+        return self.root / ("worker-%s.pid" % view)
+
+    def worker_pid(self, view):
+        """The pid of the interpreter that runs the worker, None before it started. In a venv on Windows `Popen.pid` is not that
+        process: `sys.executable` is a launcher that starts the real interpreter as its child, and that child takes the lock."""
+        try:
+            return int(self.pid_file(view).read_text(encoding="ascii"))
+        except (OSError, ValueError):
+            return None
+
+    def kill_worker(self, view, process):
+        """Kill the worker itself, at once (TerminateProcess on Windows), then its launcher if it has one."""
+        pid = self.worker_pid(view)
+        if pid is not None and pid != process.pid:
+            try:
+                os.kill(pid, signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
+            except OSError:
+                pass  # it has just ended by itself
+        process.kill()
 
     POINTS = ("after_fork", "after_save", "after_manifest", "after_seal", "before_append", "after_append", "after_done")
 
@@ -1739,14 +1764,14 @@ class Processes(ViewWorld, unittest.TestCase):
                 leader_pid = json.loads(leader_file.read_text(encoding="utf-8"))["pid"]
             except (OSError, ValueError, KeyError):
                 leader_pid = None
-            leaders = [view for view in alive if processes[view].pid == leader_pid]
+            leaders = [view for view in alive if leader_pid is not None and self.worker_pid(view) == leader_pid]
             # four kills of the process that holds the lock (the loop waits until it has made them), the rest of any process: a
             # follower's kill must cost nothing
             if leaders_killed < kills - 2 and not leaders:
                 continue
             victim = leaders[0] if leaders_killed < kills - 2 else rng.choice(alive)
             leaders_killed += victim in leaders
-            processes[victim].kill()  # TerminateProcess on Windows
+            self.kill_worker(victim, processes[victim])
             killed.append(victim)
         results = {}
         for view, process in processes.items():

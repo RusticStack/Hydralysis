@@ -61,7 +61,9 @@ class Watchdog(unittest.TestCase):
     def test_captures_every_thread_without_stopping_the_target(self):
         from hydralysis import trace_watchdog as wd
         code = "import threading,time\nfor _ in range(3): threading.Thread(target=time.sleep,args=(30,),daemon=True).start()\ntime.sleep(30)"
-        p = subprocess.Popen([sys.executable, "-c", code])
+        # In a venv on Windows sys.executable is a launcher that starts the real interpreter as its child, so its pid is not the
+        # process that has the four threads. The target needs only the standard library.
+        p = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), "-c", code])
         try:
             time.sleep(1.0)
             r = wd.capture_stacks(p.pid)
