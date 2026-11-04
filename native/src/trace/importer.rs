@@ -1,10 +1,11 @@
 //! Binding of `hy_trace::{schema, jsonl, shape}`: the schema check of `trace_schema`, the clean case of
 //! `trace.read_jsonl` and `trace.shape`, behind `HYDRALYSIS_IMPL=rust`.
 
-use super::port::{fallback, from_value, map_error, to_value, to_value_exact};
-use hy_trace::{jsonl, schema, shape};
+use super::port::{fallback, from_value, map_error, to_value};
+use super::shape_py;
+use hy_trace::{jsonl, schema};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyList, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
 
 /// A compiled schema: the yes/no of `trace_schema.errors(...)`.
 #[pyclass(name = "NativeSchema", module = "hydralysis_native", frozen)]
@@ -67,14 +68,9 @@ fn trace_shape<'py>(
     command: &str,
     limit: i64,
     requested_revision: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<Bound<'py, PyDict>> {
     let limit = usize::try_from(limit).map_err(|_| fallback("a negative limit"))?;
-    let reply = to_value_exact(reply)?;
-    let requested = requested_revision
-        .map(|value| to_value(value))
-        .transpose()?;
-    let shaped = py.detach(|| shape::shape(&reply, session, command, limit, requested.as_ref()));
-    from_value(py, &shaped)
+    shape_py::shape(py, reply, session, command, limit, requested_revision)
 }
 
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {

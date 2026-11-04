@@ -21,10 +21,9 @@ from hydralysis import trace, trace_native, trace_schema
 
 @contextlib.contextmanager
 def impl(value):
-    """HYDRALYSIS_IMPL=VALUE, with the held-back functions (reports, shape) routed so that the Rust code is what runs."""
-    saved = {key: os.environ.get(key) for key in ("HYDRALYSIS_IMPL", "HYDRALYSIS_TRACE_HELD")}
+    """HYDRALYSIS_IMPL=VALUE."""
+    saved = {key: os.environ.get(key) for key in ("HYDRALYSIS_IMPL",)}
     os.environ["HYDRALYSIS_IMPL"] = value
-    os.environ["HYDRALYSIS_TRACE_HELD"] = "1"
     try:
         yield
     finally:

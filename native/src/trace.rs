@@ -1563,6 +1563,7 @@ mod port;
 mod pump;
 mod reports;
 mod segment;
+mod shape_py;
 mod watchdog;
 
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {

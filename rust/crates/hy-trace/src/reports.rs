@@ -12,6 +12,7 @@
 
 use crate::{Error, Result};
 use serde_json::{Map, Value, json};
+use std::borrow::{Borrow, Cow};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const SURVIVED: &str = "survived";
@@ -76,7 +77,77 @@ pub struct Event {
     pub va: Option<u64>,
     pub ours: bool,
     /// The payload keys the report reads (the binding copies only those).
-    pub payload: Map<String, Value>,
+    pub payload: Payload,
+}
+
+/// The few payload values a report reads, under their names: one small list per event, not a map with its own copy of each key.
+#[derive(Debug, Clone, Default)]
+pub struct Payload {
+    values: Vec<(&'static str, Value)>,
+    of_field: bool,
+}
+
+impl Payload {
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self { values: Vec::with_capacity(capacity), of_field: false }
+    }
+
+    /// Set NAME. A name already there is replaced.
+    pub fn insert(&mut self, name: &'static str, value: Value) {
+        match self.values.iter_mut().find(|(have, _)| *have == name) {
+            Some(slot) => slot.1 = value,
+            None => self.values.push((name, value)),
+        }
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.values.iter().find(|(have, _)| *have == name).map(|(_, value)| value)
+    }
+
+    /// The reader has already compared the state key with the field the report is about: the key need not be kept to say so.
+    pub fn set_of_field(&mut self) {
+        self.of_field = true;
+    }
+}
+
+/// A report under construction: a tree with static keys that borrows from the events. The per-frame rows of a large capture are
+/// hundreds of thousands of small objects, and a [`Value`] object costs a hash table and a copy of each key; this costs a list.
+#[derive(Debug, Clone)]
+pub enum Out<'e> {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Text(Cow<'e, str>),
+    Value(&'e Value),
+    Key(&'e Key),
+    Json(Box<Value>),
+    List(Vec<Out<'e>>),
+    Object(Vec<(&'static str, Out<'e>)>),
+}
+
+impl Out<'_> {
+    /// The tree as JSON, with the keys in the order the report gives them.
+    pub fn to_value(&self) -> Value {
+        match self {
+            Out::Null => Value::Null,
+            Out::Bool(flag) => Value::Bool(*flag),
+            Out::Int(n) => json!(n),
+            Out::Text(text) => json!(text),
+            Out::Value(value) => (*value).clone(),
+            Out::Key(key) => key.to_value(),
+            Out::Json(value) => (**value).clone(),
+            Out::List(items) => Value::Array(items.iter().map(Out::to_value).collect()),
+            Out::Object(fields) => Value::Object(fields.iter().map(|(key, item)| ((*key).to_owned(), item.to_value())).collect()),
+        }
+    }
+
+    fn json(value: Value) -> Self {
+        Out::Json(Box::new(value))
+    }
+
+    fn opt_text(text: Option<&str>) -> Out<'_> {
+        text.map_or(Out::Null, |text| Out::Text(Cow::Borrowed(text)))
+    }
 }
 
 /// Python truthiness of a JSON value.
@@ -101,10 +172,10 @@ fn py_hex(value: i128) -> String {
 
 impl Event {
     /// `_site`: the symbolized function, else `va:0x...`, else `unresolved`.
-    fn site(&self) -> String {
+    fn site(&self) -> Cow<'_, str> {
         match &self.function {
-            Some(f) if !f.is_empty() => f.clone(),
-            _ => self.va.map_or_else(|| "unresolved".to_owned(), |va| format!("va:{va:#x}")),
+            Some(f) if !f.is_empty() => Cow::Borrowed(f),
+            _ => self.va.map_or(Cow::Borrowed("unresolved"), |va| Cow::Owned(format!("va:{va:#x}"))),
         }
     }
 
@@ -113,7 +184,7 @@ impl Event {
     }
 
     fn is_field(&self, field: &str) -> bool {
-        matches!(self.state_key(), Some(Value::String(s)) if s == field)
+        self.payload.of_field || matches!(self.state_key(), Some(Value::String(s)) if s == field)
     }
 
     fn function_is(&self, name: &str) -> bool {
@@ -168,6 +239,18 @@ pub fn write_survival(
     gaps: &[Gap],
     representatives: usize,
 ) -> Result<Value> {
+    Ok(write_survival_tree(events, field, consumer, phases, gaps, representatives)?.to_value())
+}
+
+/// [`write_survival`] as a tree that borrows from EVENTS.
+pub fn write_survival_tree<'e>(
+    events: &'e [Event],
+    field: &str,
+    consumer: &str,
+    phases: &[String],
+    gaps: &[Gap],
+    representatives: usize,
+) -> Result<Out<'e>> {
     let mut order = PhaseOrder::new();
     for (index, name) in phases.iter().enumerate() {
         order.insert(name.clone(), index as i64);
@@ -178,8 +261,8 @@ pub fn write_survival(
         gap_frames.contains(&frame) || matches!(frame, Key::Int(n) if gap_ranges.iter().any(|&(lo, hi)| lo <= *n && *n <= hi))
     };
 
-    let mut writes: BTreeMap<&Key, Vec<&Event>> = BTreeMap::new();
-    let mut reads: BTreeMap<&Key, Vec<&Event>> = BTreeMap::new();
+    let mut writes: BTreeMap<&'e Key, Vec<&'e Event>> = BTreeMap::new();
+    let mut reads: BTreeMap<&'e Key, Vec<&'e Event>> = BTreeMap::new();
     for event in events {
         if !event.is_field(field) || event.frame == Key::Null {
             continue;
@@ -195,39 +278,51 @@ pub fn write_survival(
 
     let verdict_names = [SURVIVED, OVERWRITTEN, READ_BEFORE_WRITE, UNKNOWN];
     let mut counts = [0usize; 4];
-    let mut frames: Vec<(Key, &'static str, Value)> = Vec::new();
+    let mut frames: Vec<(&'e Key, &'static str, Out<'e>)> = Vec::new();
     let mut overwriters: Vec<(String, usize)> = Vec::new();
     for frame in frame_keys {
         let mut frame_writes: Vec<&Event> = writes.get(frame).cloned().unwrap_or_default();
         frame_writes.sort_by_key(|w| sort_key(&order, w));
-        let mut entry = Map::new();
-        entry.insert("frame".into(), frame.to_value());
-        let rows: Vec<Value> = frame_writes
+        let mut entry: Vec<(&'static str, Out<'e>)> = Vec::with_capacity(7);
+        entry.push(("frame", Out::Key(frame)));
+        let rows: Vec<Out<'e>> = frame_writes
             .iter()
             .map(|w| {
-                json!({"event_id": w.event_id, "site": w.site(), "role": w.role, "phase": w.phase, "ours": w.ours,
-                       "value": w.payload.get("value").cloned().unwrap_or(Value::Null)})
+                Out::Object(vec![
+                    ("event_id", Out::Value(&w.event_id)),
+                    ("site", Out::Text(w.site())),
+                    ("role", Out::Value(&w.role)),
+                    ("phase", Out::opt_text(w.phase.as_deref())),
+                    ("ours", Out::Bool(w.ours)),
+                    ("value", w.payload.get("value").map_or(Out::Null, Out::Value)),
+                ])
             })
             .collect();
-        entry.insert("writes".into(), Value::Array(rows));
+        entry.push(("writes", Out::List(rows)));
         let frame_reads: &[&Event] = reads.get(frame).map_or(&[], Vec::as_slice);
-        let (mut verdict, mut reason, mut produced_by, mut culprit) = (UNKNOWN, None::<String>, None::<Value>, None::<String>);
+        let (mut verdict, mut reason, mut produced_by, mut culprit) =
+            (UNKNOWN, None::<Cow<'static, str>>, None::<&'e Value>, None::<Cow<'e, str>>);
         if frame_reads.is_empty() {
-            reason = Some("no consumer read observed in this frame".into());
+            reason = Some(Cow::Borrowed("no consumer read observed in this frame"));
         } else if gapped(frame) {
-            reason = Some("the frame overlaps a capture gap".into());
+            reason = Some(Cow::Borrowed("the frame overlaps a capture gap"));
         } else if !frame_writes.iter().any(|w| w.ours) {
-            reason = Some("none of our writes was observed in this frame".into());
+            reason = Some(Cow::Borrowed("none of our writes was observed in this frame"));
         } else {
             let read = frame_reads[0];
-            entry.insert(
-                "read".into(),
-                json!({"event_id": read.event_id, "site": read.site(), "phase": read.phase,
-                       "value": read.payload.get("value").cloned().unwrap_or(Value::Null)}),
-            );
+            entry.push((
+                "read",
+                Out::Object(vec![
+                    ("event_id", Out::Value(&read.event_id)),
+                    ("site", Out::Text(read.site())),
+                    ("phase", Out::opt_text(read.phase.as_deref())),
+                    ("value", read.payload.get("value").map_or(Out::Null, Out::Value)),
+                ]),
+            ));
             let relations: Vec<(Option<bool>, &Event)> = frame_writes.iter().map(|w| (before(w, read, &order), *w)).collect();
             if let Some((_, unordered)) = relations.iter().find(|(b, _)| b.is_none()) {
-                reason = Some(format!("order not established between {} and the consumer's read", py_str(&unordered.event_id)?));
+                reason =
+                    Some(Cow::Owned(format!("order not established between {} and the consumer's read", py_str(&unordered.event_id)?)));
             } else {
                 let prior: Vec<&Event> = relations.iter().filter(|(b, _)| *b == Some(true)).map(|(_, w)| *w).collect();
                 if prior.is_empty() || !prior.iter().any(|w| w.ours) {
@@ -242,13 +337,13 @@ pub fn write_survival(
                     }
                     let rival = prior.iter().find(|w| !std::ptr::eq(**w, produced) && before(w, produced, &order).is_none());
                     if let Some(rival) = rival {
-                        reason = Some(format!(
+                        reason = Some(Cow::Owned(format!(
                             "order not established between writes {} and {}",
                             py_str(&produced.event_id)?,
                             py_str(&rival.event_id)?
-                        ));
+                        )));
                     } else {
-                        produced_by = Some(produced.event_id.clone());
+                        produced_by = Some(&produced.event_id);
                         if produced.ours {
                             verdict = SURVIVED;
                         } else {
@@ -259,24 +354,24 @@ pub fn write_survival(
                 }
             }
         }
-        entry.insert("verdict".into(), json!(verdict));
+        entry.push(("verdict", Out::Text(Cow::Borrowed(verdict))));
         if let Some(reason) = reason {
-            entry.insert("reason".into(), json!(reason));
+            entry.push(("reason", Out::Text(reason)));
         }
-        if let Some(id) = produced_by.filter(truthy) {
-            entry.insert("produced_by".into(), id);
+        if let Some(id) = produced_by.filter(|id| truthy(id)) {
+            entry.push(("produced_by", Out::Value(id)));
         }
         if let Some(site) = culprit.filter(|c| !c.is_empty()) {
-            entry.insert("overwritten_by".into(), json!(site));
-            match overwriters.iter_mut().find(|(s, _)| *s == site) {
+            match overwriters.iter_mut().find(|(s, _)| **s == *site) {
                 Some((_, n)) => *n += 1,
-                None => overwriters.push((site, 1)),
+                None => overwriters.push((site.clone().into_owned(), 1)),
             }
+            entry.push(("overwritten_by", Out::Text(site)));
         }
         if let Some(slot) = verdict_names.iter().position(|v| *v == verdict) {
             counts[slot] += 1;
         }
-        frames.push((frame.clone(), verdict, Value::Object(entry)));
+        frames.push((frame, verdict, Out::Object(entry)));
     }
 
     let total = frames.len();
@@ -301,18 +396,21 @@ pub fn write_survival(
         let picked: Vec<Value> = frames.iter().filter(|(_, v, _)| v == name).take(representatives).map(|(f, _, _)| f.to_value()).collect();
         sample.insert((*name).into(), Value::Array(picked));
     }
-    Ok(json!({
-        "field": field,
-        "consumer": consumer,
-        "frames": total,
-        "verdicts": verdicts,
-        "ratios_ppm": ratios,
-        "overwriters": overwriters.iter().map(|(site, frames)| json!({"site": site, "frames": frames})).collect::<Vec<_>>(),
-        "summary": summary,
-        "representatives": sample,
-        "per_frame": frames.into_iter().map(|(_, _, entry)| entry).collect::<Vec<_>>(),
-        "claim": if counts[3] > 0 { "may_not_be_complete" } else { "all_frames_decided" },
-    }))
+    Ok(Out::Object(vec![
+        ("field", Out::json(json!(field))),
+        ("consumer", Out::json(json!(consumer))),
+        ("frames", Out::json(json!(total))),
+        ("verdicts", Out::json(Value::Object(verdicts))),
+        ("ratios_ppm", Out::json(Value::Object(ratios))),
+        (
+            "overwriters",
+            Out::json(json!(overwriters.iter().map(|(site, frames)| json!({"site": site, "frames": frames})).collect::<Vec<_>>())),
+        ),
+        ("summary", Out::json(summary)),
+        ("representatives", Out::json(Value::Object(sample))),
+        ("per_frame", Out::List(frames.into_iter().map(|(_, _, entry)| entry).collect())),
+        ("claim", Out::Text(Cow::Borrowed(if counts[3] > 0 { "may_not_be_complete" } else { "all_frames_decided" }))),
+    ]))
 }
 
 /// Python's `str(x)` for a JSON scalar (what `"%s" % x` writes).
@@ -340,9 +438,20 @@ struct Edge {
 /// payload {site, target, receiver_class?, slot?} is an observed edge, aggregated by (site, target, class). Static candidates
 /// that were never observed stay `may call`: this never says `does not call`.
 pub fn observed_edges(events: &[Event], static_candidates: Option<&Map<String, Value>>, frames_per_edge: usize) -> Result<Value> {
+    observed_edges_each(events.iter().map(Ok), static_candidates, frames_per_edge)
+}
+
+/// [`observed_edges`] over events that need not all be in memory at once.
+pub fn observed_edges_each<E: Borrow<Event>>(
+    events: impl IntoIterator<Item = Result<E>>,
+    static_candidates: Option<&Map<String, Value>>,
+    frames_per_edge: usize,
+) -> Result<Value> {
     let mut edges: Vec<Edge> = Vec::new();
     let mut index: HashMap<(Key, Key, Key), usize> = HashMap::new();
     for event in events {
+        let event = event?;
+        let event: &Event = event.borrow();
         let (Some(site), Some(target)) = (event.payload.get("site"), event.payload.get("target")) else { continue };
         let receiver = event.payload.get("receiver_class").cloned().unwrap_or(Value::Null);
         let key = (Key::of(site)?, Key::of(target)?, Key::of(&receiver)?);
@@ -407,6 +516,18 @@ pub fn observed_edges(events: &[Event], static_candidates: Option<&Map<String, V
 /// hook when HOOK is on its symbolized stack (or is its function). Otherwise its class is `sibling-overload`,
 /// `different-slot`, `inlined-copy` or `unexplained`.
 pub fn hook_bypass(events: &[Event], hook: &str, field: &str, siblings: &[String], observed: &[Value], per_class: usize) -> Result<Value> {
+    hook_bypass_each(events.iter().map(Ok), hook, field, siblings, observed, per_class)
+}
+
+/// [`hook_bypass`] over events that need not all be in memory at once.
+pub fn hook_bypass_each<E: Borrow<Event>>(
+    events: impl IntoIterator<Item = Result<E>>,
+    hook: &str,
+    field: &str,
+    siblings: &[String],
+    observed: &[Value],
+    per_class: usize,
+) -> Result<Value> {
     let mut targets: HashMap<Key, &Value> = HashMap::new();
     for edge in observed {
         let target = edge.get("target").map_or(Ok(Key::Null), Key::of)?;
@@ -416,6 +537,8 @@ pub fn hook_bypass(events: &[Event], hook: &str, field: &str, siblings: &[String
     let mut bypasses: Vec<Value> = Vec::new();
     let mut by_class: BTreeMap<&'static str, usize> = BTreeMap::new();
     for event in events {
+        let event = event?;
+        let event: &Event = event.borrow();
         if event.kind.as_deref() != Some("core.state.write") || !event.is_field(field) {
             continue;
         }
@@ -546,6 +669,17 @@ pub fn field_writers(
     names: &HashMap<Option<i128>, String>,
     options: &WriterOptions<'_>,
 ) -> Result<Value> {
+    field_writers_each(static_sites, events.iter().map(Ok), span, names, options)
+}
+
+/// [`field_writers`] over events that need not all be in memory at once.
+pub fn field_writers_each<E: Borrow<Event>>(
+    static_sites: &[StaticSite],
+    events: impl IntoIterator<Item = Result<E>>,
+    span: FieldSpan,
+    names: &HashMap<Option<i128>, String>,
+    options: &WriterOptions<'_>,
+) -> Result<Value> {
     let overflow = || Error::unsupported("address arithmetic beyond 64 bits");
     let lo = span.object.checked_add(span.offset).ok_or_else(overflow)?;
     let hi = lo.checked_add(span.size).ok_or_else(overflow)?;
@@ -567,6 +701,8 @@ pub fn field_writers(
     let mut observed: BTreeMap<String, Observed> = BTreeMap::new();
     let mut escapes: BTreeMap<String, Escape> = BTreeMap::new();
     for event in events {
+        let event = event?;
+        let event: &Event = event.borrow();
         let base = match event.payload.get("object") {
             Some(Value::Number(n)) if n.is_i64() => n.as_i64().unwrap_or_default(),
             Some(Value::Bool(_)) => return Err(Error::unsupported("a boolean object address")),
@@ -689,24 +825,35 @@ pub fn edges_from_dispatch(
     candidates: Option<&Map<String, Value>>,
     receiver_class: &mut dyn FnMut(&Value) -> Result<Value>,
 ) -> Result<Vec<Value>> {
-    let mut rows: Vec<&Event> = events.iter().collect();
+    Ok(edges_from_dispatch_tree(events, dispatch_sites, ignore, candidates, receiver_class)?.iter().map(Out::to_value).collect())
+}
+
+/// [`edges_from_dispatch`] as trees that borrow from EVENTS and DISPATCH_SITES.
+pub fn edges_from_dispatch_tree<'e>(
+    events: &'e [Event],
+    dispatch_sites: &'e HashMap<String, DispatchSite>,
+    ignore: &[String],
+    candidates: Option<&Map<String, Value>>,
+    receiver_class: &mut dyn FnMut(&Value) -> Result<Value>,
+) -> Result<Vec<Out<'e>>> {
+    let mut rows: Vec<&'e Event> = events.iter().collect();
     rows.sort_by_key(|r| r.seq.unwrap_or(0));
-    let mut threads: Vec<(Key, Vec<&Event>)> = Vec::new();
+    let mut threads: Vec<Vec<&'e Event>> = Vec::new();
     let mut at: HashMap<&Key, usize> = HashMap::new();
     for row in rows {
         if row.function.as_ref().is_some_and(|f| ignore.contains(f)) {
             continue;
         }
         let slot = *at.entry(&row.thread_gen).or_insert_with(|| {
-            threads.push((row.thread_gen.clone(), Vec::new()));
+            threads.push(Vec::new());
             threads.len() - 1
         });
-        threads[slot].1.push(row);
+        threads[slot].push(row);
     }
     let in_sites = |function: &Option<String>| function.as_ref().is_some_and(|f| dispatch_sites.contains_key(f));
     let mut out = Vec::new();
-    for (_, thread) in &threads {
-        for (index, row) in thread.iter().enumerate().take(thread.len().saturating_sub(1)) {
+    for thread in &threads {
+        for (index, &row) in thread.iter().enumerate().take(thread.len().saturating_sub(1)) {
             let Some(site) = row.function.as_ref().filter(|f| dispatch_sites.contains_key(*f)) else { continue };
             let target = thread[index + 1];
             if in_sites(&target.function) {
@@ -722,13 +869,32 @@ pub fn edges_from_dispatch(
                     continue;
                 }
             }
-            let receiver = row.payload.get("receiver").cloned().unwrap_or(Value::Null);
-            let class = if receiver.is_null() { Value::Null } else { receiver_class(&receiver)? };
-            out.push(json!({
-                "event_id": row.event_id, "kind": "core.function.enter", "seq": row.seq, "frame": row.frame.to_value(),
-                "payload": {"site": site, "target": target.function, "slot": dispatch_sites[site].slot, "receiver_class": class,
-                            "basis": format!("next instrumented event on the same thread after the dispatch ({})", py_str(&target.event_id)?)},
-            }));
+            let class = match row.payload.get("receiver") {
+                None | Some(Value::Null) => Out::Null,
+                Some(receiver) => Out::json(receiver_class(receiver)?),
+            };
+            out.push(Out::Object(vec![
+                ("event_id", Out::Value(&row.event_id)),
+                ("kind", Out::Text(Cow::Borrowed("core.function.enter"))),
+                ("seq", row.seq.map_or(Out::Null, Out::Int)),
+                ("frame", Out::Key(&row.frame)),
+                (
+                    "payload",
+                    Out::Object(vec![
+                        ("site", Out::Text(Cow::Borrowed(site))),
+                        ("target", Out::opt_text(target.function.as_deref())),
+                        ("slot", Out::Value(&dispatch_sites[site.as_str()].slot)),
+                        ("receiver_class", class),
+                        (
+                            "basis",
+                            Out::Text(Cow::Owned(format!(
+                                "next instrumented event on the same thread after the dispatch ({})",
+                                py_str(&target.event_id)?
+                            ))),
+                        ),
+                    ]),
+                ),
+            ]));
         }
     }
     Ok(out)
@@ -740,9 +906,9 @@ mod tests {
 
     #[allow(clippy::too_many_arguments)]
     fn write(frame: i64, id: &str, phase: &str, site: &str, value: i64, ours: bool, seq: i64, thread: i64) -> Event {
-        let mut payload = Map::new();
-        payload.insert("state_key".into(), json!("Actor.speed"));
-        payload.insert("value".into(), json!(value));
+        let mut payload = Payload::default();
+        payload.insert("state_key", json!("Actor.speed"));
+        payload.insert("value", json!(value));
         Event {
             event_id: json!(id),
             kind: Some("core.state.write".into()),
@@ -861,8 +1027,8 @@ mod tests {
     }
 
     fn overload(id: &str, function: &str, stack: &[&str], frame: i64) -> Event {
-        let mut payload = Map::new();
-        payload.insert("state_key".into(), json!("Actor.hp"));
+        let mut payload = Payload::default();
+        payload.insert("state_key", json!("Actor.hp"));
         Event {
             event_id: json!(id),
             kind: Some("core.state.write".into()),
@@ -889,11 +1055,11 @@ mod tests {
     }
 
     fn call_event(id: &str, frame: i64, class: &str) -> Event {
-        let mut payload = Map::new();
+        let mut payload = Payload::default();
         for (k, v) in
             [("site", json!("rva:0x500")), ("target", json!("Actor::SetHp(float)")), ("receiver_class", json!(class)), ("slot", json!(3))]
         {
-            payload.insert(k.into(), v);
+            payload.insert(k, v);
         }
         Event { kind: Some("core.function.enter".into()), function: None, va: None, payload, ..overload(id, "x", &[], frame) }
     }
@@ -978,14 +1144,14 @@ mod tests {
         let names = HashMap::from([(Some(0x2000), "Actor_Update".to_owned())]);
         let write_event = |id: &str, function: &str, object: i64| {
             let mut event = overload(id, function, &[], 4);
-            event.payload.insert("object".into(), json!(object));
-            event.payload.insert("offset".into(), json!(8));
-            event.payload.insert("size".into(), json!(4));
+            event.payload.insert("object", json!(object));
+            event.payload.insert("offset", json!(8));
+            event.payload.insert("size", json!(4));
             event
         };
         let mut escape = write_event("e1", "Actor_Hit", 0x5000);
         escape.kind = Some("app.escape".into());
-        escape.payload.insert("callee".into(), json!("memcpy"));
+        escape.payload.insert("callee", json!("memcpy"));
         let events =
             [write_event("a", "Actor_Update", 0x5000), write_event("b", "Mystery", 0x5000), write_event("c", "Mystery", 0x9000), escape];
         let kinds = ["core.state.write".to_owned()];
@@ -1012,7 +1178,7 @@ mod tests {
             let mut event = overload(id, function, &[], 0);
             event.seq = Some(seq);
             event.thread_gen = Key::Int(thread);
-            event.payload.insert("receiver".into(), json!(0x40));
+            event.payload.insert("receiver", json!(0x40));
             event
         };
         let events = [

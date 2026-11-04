@@ -4,7 +4,7 @@
 //! the spec names), read as plain values: a tuple, a non-text key, an integer beyond 64 bits or a payload that is not a dict
 //! is a `TraceFallback`, and so is any shape `hy-trace` does not model. The report is handed back as Python objects.
 
-use super::port::{fallback, from_value, map_error, to_value_exact};
+use super::port::{fallback, into_python, map_error, to_value_exact};
 use hy_trace::pairing::{Key, PairEvent, Reading, Time};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString};
@@ -133,7 +133,7 @@ fn pairing_pair_report<'py>(
     let report = py
         .detach(|| hy_trace::pairing::pair_report(&owner, &replica, &spec))
         .map_err(map_error)?;
-    from_value(py, &report)
+    into_python(py, report)
 }
 
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
