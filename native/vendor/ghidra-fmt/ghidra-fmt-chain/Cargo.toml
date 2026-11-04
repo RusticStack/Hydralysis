@@ -4,12 +4,16 @@ description = "Ghidra ChainedBuffer and DBParms"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "Apache-2.0"
 publish.workspace = true
 
 [dependencies]
 ghidra-fmt-bytes.workspace = true
 ghidra-fmt-gbf.workspace = true
 
-[lints]
-workspace = true
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

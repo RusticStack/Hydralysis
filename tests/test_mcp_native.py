@@ -28,7 +28,7 @@ def binary() -> str | None:
     explicit = os.environ.get("HYDRALYSIS_MCP_BIN")
     if explicit:
         return explicit if Path(explicit).is_file() else None
-    for candidate in (REPOSITORY / "native" / "hydralysis-mcp" / "target" / "release" / mcp_launch.BINARY,
+    for candidate in (REPOSITORY / "target" / "release" / mcp_launch.BINARY,
                       SOURCE / "hydralysis" / "bin" / mcp_launch.BINARY):
         if candidate.is_file():
             return str(candidate)

@@ -23,7 +23,7 @@ CRATE = ROOT / "native" / "hydralysis-mcp"
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--target-dir", help="CARGO_TARGET_DIR (default: the crate's target/)")
+    parser.add_argument("--target-dir", help="CARGO_TARGET_DIR (default: the workspace's target/)")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--no-install", action="store_true", help="build only; do not copy into src/hydralysis/bin")
     args = parser.parse_args(argv)
@@ -35,7 +35,7 @@ def main(argv: list[str]) -> int:
     if args.offline:
         command.append("--offline")
     subprocess.run(command, check=True, env=env)
-    target = Path(env.get("CARGO_TARGET_DIR") or CRATE / "target")
+    target = Path(env.get("CARGO_TARGET_DIR") or ROOT / "target")
     name = "hydralysis-mcp.exe" if os.name == "nt" else "hydralysis-mcp"
     built = target / "release" / name
     if not built.is_file():

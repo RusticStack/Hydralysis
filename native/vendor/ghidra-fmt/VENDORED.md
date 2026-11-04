@@ -10,8 +10,10 @@ Dropped: `ghidra-fmt-pack` (packed `.pdb` import/export, not needed to read a pr
 directory and the engine's `testdata/` and `oracle/` (they need the engine's fixtures; Hydralysis checks the same
 reader through `rust/crates/hy-static/tests`, against its own copies of the fixtures and of the Java oracle output).
 
-Changes against the original. `Cargo.toml` here is the engine workspace manifest reduced to these crates, so the crate
-manifests (which inherit from it) stay byte-identical. Source files carry no licence header in the original; the licence is
+Changes against the original. These crates are members of the repository's one Cargo workspace (root `Cargo.toml`, which holds
+their `ghidra-fmt-*` dependency entries; a nested workspace under a member directory is not possible), so the engine's workspace
+manifest is gone and each crate manifest states what the root would otherwise override: `license = "Apache-2.0"` and the engine's
+lints (`unsafe_code = "forbid"`, `missing_docs = "warn"`, clippy `all`). Source files carry no licence header in the original; the licence is
 the `LICENSE` in this folder. Three small additions to `ghidra-progdb`, each marked `HYDRALYSIS ADDITION` in the source,
 because the snapshot reads whole reference tables and Hydralysis needs a lookup of one address:
 
@@ -19,11 +21,11 @@ because the snapshot reads whole reference tables and Hydralysis needs a lookup 
 - `references::read_one` in `references.rs`: one reference list found by key in "TO REFS" / "FROM REFS";
 - `ProgramDb::references_to_at` / `references_from_at` in `lib.rs`.
 
-Nothing else is changed. This snapshot has the engine's `query::Program` facade with lazy open (`open_file_lazy`);
+Nothing else is changed in the sources. This snapshot has the engine's `query::Program` facade with lazy open (`open_file_lazy`);
 `rust/crates/hy-static` uses it for functions, bodies, parameters and data types. The facade's `xrefs_to` builds the whole
 reference table on first use, so xrefs keep using the additions above (one key lookup). On the next refresh, drop the
 additions if the engine grows an equivalent, and keep `rust/crates/hy-static/tests` passing (they compare against the Java
 oracle output and the real engine, not against this code).
 
 To refresh: `git -C <engine> archive <commit> Ghidra/Framework/HydraFormats`, copy the same seven crates, update the
-commit above and the row in `THIRD_PARTY.md`, rerun `cargo test -p hy-static` in `rust/`.
+commit above and the row in `THIRD_PARTY.md`, keep the manifest changes above, rerun `cargo test -p hy-static`.

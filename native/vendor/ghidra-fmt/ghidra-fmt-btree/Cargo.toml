@@ -4,7 +4,7 @@ description = "Ghidra B-tree node read path"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "Apache-2.0"
 publish.workspace = true
 
 [dependencies]
@@ -13,5 +13,9 @@ ghidra-fmt-gbf.workspace = true
 ghidra-fmt-chain.workspace = true
 ghidra-fmt-field.workspace = true
 
-[lints]
-workspace = true
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

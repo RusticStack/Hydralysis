@@ -15,11 +15,5 @@ serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
 
-[profile.release]
-lto = true
-codegen-units = 1
-opt-level = "s"
-strip = true
-
 [lints.rust]
 unsafe_code = "forbid"

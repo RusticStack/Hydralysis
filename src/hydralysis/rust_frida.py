@@ -27,7 +27,7 @@ from hydralysis import runtime_agents
 from hydralysis.runtime_memory import MEMORY_AGENT
 
 _REPO = Path(__file__).resolve().parents[2]
-_RELEASE = _REPO / "rust" / "target" / "release"
+_RELEASE = _REPO / "target" / "release"
 
 
 class RustRuntimeUnavailable(RuntimeError):

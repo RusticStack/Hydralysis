@@ -1,0 +1,58 @@
+# The one Cargo workspace of Hydralysis: the Rust rewrite (rust/crates/*), the Python extension (native/) and the MCP host
+# (native/hydralysis-mcp). One lockfile, one target/ directory. Crate directories stay where they are.
+[workspace]
+resolver = "3"
+members = ["rust/crates/*", "native", "native/hydralysis-mcp", "native/vendor/hydra-client", "native/vendor/ghidra-fmt/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
+crc32fast = "1.4"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading", "Win32_Security"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "encoder", "block_encoder", "code_asm", "instr_info"] }
+memmap2 = "0.9"
+rayon = "1"
+regex = "1"
+capstone = "0.13"
+ghidra-fmt-bytes = { path = "native/vendor/ghidra-fmt/ghidra-fmt-bytes" }
+ghidra-fmt-gbf = { path = "native/vendor/ghidra-fmt/ghidra-fmt-gbf" }
+ghidra-fmt-chain = { path = "native/vendor/ghidra-fmt/ghidra-fmt-chain" }
+ghidra-fmt-field = { path = "native/vendor/ghidra-fmt/ghidra-fmt-field" }
+ghidra-fmt-btree = { path = "native/vendor/ghidra-fmt/ghidra-fmt-btree" }
+ghidra-fmt-db = { path = "native/vendor/ghidra-fmt/ghidra-fmt-db" }
+ghidra-progdb = { path = "native/vendor/ghidra-fmt/ghidra-progdb" }
+
+[profile.release]
+codegen-units = 1
+opt-level = 3
+lto = "thin"
+debug = 1
+
+# The host was built for size in its own workspace; that stays.
+[profile.release.package.hydralysis-mcp]
+opt-level = "s"
+debug = 0
+strip = true
+
+# What the wheel ships (tools/build_wheel.py): the extension built the way native/ built it (fat LTO), without debug info.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+debug = 0
+strip = true

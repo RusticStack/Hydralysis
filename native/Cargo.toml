@@ -23,7 +23,3 @@ hy-engine = { path = "../rust/crates/hy-engine" }
 hy-views = { path = "../rust/crates/hy-views" }
 hy-static = { path = "../rust/crates/hy-static" }
 hy-trace = { path = "../rust/crates/hy-trace" }
-
-[profile.release]
-lto = true
-codegen-units = 1
