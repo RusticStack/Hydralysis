@@ -107,7 +107,8 @@ REJECTED = (
 # Epoch 3 adds the `trace` tool (Hydralysis 0.8.0: the 21st tool) and the `from_trace` source of evidence_add.
 # Epoch 6 rewrites every description to say when to use the tool, what it costs, its limits and what to call next, and adds
 # the additive arguments cursor (PE listings), min_length (strings) and limit/cursor/pattern plus detail=functions (fingerprint).
-CATALOG_EPOCH = 6
+# Epoch 7 adds `limit` to `trace` (it was silently ignored) and says that start and stop answer compactly.
+CATALOG_EPOCH = 7
 
 # What a refusal should say next: (tool or "*", text the error contains, the next call). tools/gen_mcp_catalog.py writes this
 # table into catalog.json, the one source of the Rust twins (hy-engine api::refusal_next, the host's catalog.rs). {exe}, {address},
@@ -350,9 +351,9 @@ def tool_table() -> list[dict]:
         tool("runtime", "Use to observe your own process live: spawn/attach, modules, memory reads, verified probes and breakpoints, registers, continue, detach. Probes need the module sha256 and matching live bytes; no CPU stepping. Options: backend action=help component=runtime.", {
             "action": string, "options": options,
         }, ["action"]),
-        tool("trace", "Use to ask what a recorded or running program did: bounded answers citing event ids, revision and coverage gaps, never a raw trace. Actions start/stop (capture via runtime), status, query, diff, explain, mark, export, check, import, resymbolize, reprocess, relations, evict, bundle. No event proves nothing without coverage. Options: backend action=help options.topic=trace.", {
+        tool("trace", "Use to ask what a recorded or running program did: bounded answers citing event ids, revision and coverage gaps, never a raw trace. Actions start/stop (capture via runtime), status, query, diff, explain, mark, export, check, import, resymbolize, reprocess, relations, evict, bundle. No event proves nothing without coverage. start and stop answer compactly; options.detail=true answers in full. Options: backend action=help options.topic=trace.", {
             "action": {"type": "string", "enum": ["start", "stop", "status", "query", "diff", "explain", "mark", "export", "check", "import", "resymbolize", "reprocess", "relations", "evict", "bundle"]},
-            "session": string, "options": options,
+            "session": string, "limit": integer, "options": options,
         }, ["action"]),
     ]
 

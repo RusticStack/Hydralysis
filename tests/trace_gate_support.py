@@ -209,7 +209,7 @@ class Engine:
         return trace.TraceClient(trace._engine(self.settings))
 
     def open(self, session: str, **options) -> dict:
-        started = self.tool("start", session, **options)
+        started = self.tool("start", session, detail=True, **options)
         if "error" in started:
             raise AssertionError(started)
         self.caps[session] = started["cap"]
