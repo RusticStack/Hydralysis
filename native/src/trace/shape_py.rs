@@ -165,6 +165,15 @@ fn label(nested: &str, key: &str) -> String {
     }
 }
 
+/// The list a reply over its size gives up half of next.
+struct Largest<'py> {
+    bytes: usize,
+    name: String,
+    holder: Bound<'py, PyDict>,
+    key: &'static str,
+    list: Bound<'py, PyList>,
+}
+
 /// `shape(reply, session=, command=, limit=, requested_revision=)`.
 pub fn shape<'py>(
     py: Python<'py>,
@@ -280,7 +289,7 @@ pub fn shape<'py>(
     out.set_item("revision", &revision)?;
     let mut total = size(out.as_any(), 0)?;
     while total > MAX_REPLY_BYTES {
-        let mut best: Option<(usize, String, Bound<'py, PyDict>, &str, Bound<'py, PyList>)> = None;
+        let mut best: Option<Largest<'py>> = None;
         for (holder, nested) in holders(&out)? {
             for key in LIST_KEYS {
                 let Some(list) = as_list(holder.get_item(key)?)? else {
@@ -293,13 +302,26 @@ pub fn shape<'py>(
                 let name = label(nested, key);
                 if best
                     .as_ref()
-                    .is_none_or(|current| (bytes, &name) > (current.0, &current.1))
+                    .is_none_or(|current| (bytes, &name) > (current.bytes, &current.name))
                 {
-                    best = Some((bytes, name, holder.clone(), key, list));
+                    best = Some(Largest {
+                        bytes,
+                        name,
+                        holder: holder.clone(),
+                        key,
+                        list,
+                    });
                 }
             }
         }
-        let Some((_, name, holder, key, list)) = best else {
+        let Some(Largest {
+            name,
+            holder,
+            key,
+            list,
+            ..
+        }) = best
+        else {
             break;
         };
         let keep = (list.len() / 2).max(1);

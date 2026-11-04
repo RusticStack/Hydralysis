@@ -191,6 +191,66 @@ def peak_of(runs: list[dict]) -> dict:
     return {image: statistics.median(run["peak_mib"].get(image, 0) for run in runs if run["exit"] == 0) for image in sorted(images)}
 
 
+def rows_of(out: Path, summary: dict) -> list[dict]:
+    """One row per benchmark case: (benchmark, case, rounds, python and rust cpu_s, wall_s, peak_mib, logs)."""
+    rows = []
+    for name, item in summary.items():
+        if item["kind"] == "own pairs":
+            report = out / item["report"]
+            if item["exit"] or not report.is_file():
+                rows.append({"benchmark": name, "case": "FAILED exit %s" % item["exit"], "log": item["log"]})
+                continue
+            data = json.loads(report.read_text(encoding="utf-8"))
+            if isinstance(data, dict):  # bench_workcopy: {"workload/impl": [runs]}
+                for workload in sorted({key.split("/")[0] for key in data}):
+                    python, rust = data[workload + "/python"], data[workload + "/rust"]
+                    side = lambda runs: {"cpu_s": statistics.median(r["cpu"] for r in runs), "wall_s": statistics.median(r["wall"] for r in runs),  # noqa: E731
+                                         "peak_mib": statistics.median(r["peak_mib"] for r in runs)}
+                    rows.append({"benchmark": name, "case": workload, "rounds": len(python), "python": side(python), "rust": side(rust), "log": item["log"]})
+            else:
+                for row in data:
+                    side = lambda r: {"cpu_s": r["cpu_ms"] / 1000, "wall_s": r["wall_ms"] / 1000, "peak_mib": r["peak_mb"]}  # noqa: E731
+                    rows.append({"benchmark": name, "case": "%s %s" % (row["case"], row["size"]), "rounds": row["rounds"],
+                                 "python": side(row["python"]), "rust": side(row["rust"]), "log": item["log"]})
+        else:
+            median_of = item["median"]
+            if median_of["python"]["cpu_s"] is None or median_of["rust"]["cpu_s"] is None:
+                codes = {mode: [run["exit"] for run in item["runs"][mode]] for mode in MODES}
+                rows.append({"benchmark": name, "case": "FAILED exits %s" % codes, "log": item["runs"]["rust"][0]["log"]})
+                continue
+            images = set(median_of["python"]["peak_mib"]) | set(median_of["rust"]["peak_mib"])
+            for image in sorted(images) or [""]:
+                side = lambda mode, first: {"cpu_s": median_of[mode]["cpu_s"] if first else None, "wall_s": median_of[mode]["wall_s"] if first else None,  # noqa: E731
+                                            "peak_mib": median_of[mode]["peak_mib"].get(image, 0)}
+                first = image == sorted(images)[0]
+                rows.append({"benchmark": name, "case": "tree; peak of " + image, "rounds": item["rounds"], "python": side("python", first),
+                             "rust": side("rust", first), "log": item["runs"]["rust"][0]["log"]})
+    return rows
+
+
+def table(out: Path, summary: dict) -> str:
+    """The table, then the cases where Rust lost: by more than 3% and one clock tick (16 ms) of CPU or wall, or 0.5 MiB of memory."""
+    def number(value, form):
+        return "-" if value is None else form % value
+    lines = ["| benchmark | case | rounds | py CPU s | rs CPU s | py wall s | rs wall s | py peak MiB | rs peak MiB | log |", "|---|---|---|---|---|---|---|---|---|---|"]
+    losses = []
+    for row in rows_of(out, summary):
+        if "python" not in row:
+            lines.append("| %s | %s | | | | | | | | %s |" % (row["benchmark"], row["case"], row["log"]))
+            losses.append("%s: %s" % (row["benchmark"], row["case"]))
+            continue
+        p, r = row["python"], row["rust"]
+        lines.append("| %s | %s | %d | %s | %s | %s | %s | %.1f | %.1f | %s |" % (
+            row["benchmark"], row["case"], row["rounds"], number(p["cpu_s"], "%.4f"), number(r["cpu_s"], "%.4f"), number(p["wall_s"], "%.4f"),
+            number(r["wall_s"], "%.4f"), p["peak_mib"], r["peak_mib"], row["log"]))
+        for key, label in (("cpu_s", "CPU"), ("wall_s", "wall")):
+            if p[key] is not None and r[key] is not None and r[key] > p[key] * 1.03 and r[key] - p[key] > 0.016:
+                losses.append("%s %s: %s %.3f s against %.3f s" % (row["benchmark"], row["case"], label, r[key], p[key]))
+        if r["peak_mib"] > p["peak_mib"] + 0.5:
+            losses.append("%s %s: peak %.1f MiB against %.1f MiB" % (row["benchmark"], row["case"], r["peak_mib"], p["peak_mib"]))
+    return "\n".join(lines) + "\n\n## Rust loses\n\n" + "\n".join("- " + loss for loss in losses) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", required=True)
@@ -233,6 +293,7 @@ def main() -> int:
                              "median": {mode: {"cpu_s": median(runs[mode], "cpu_s"), "wall_s": median(runs[mode], "wall_s"), "peak_mib": peak_of(runs[mode])}
                                         for mode in MODES}}
         summary_path.write_text(json.dumps(summary, indent=1), encoding="utf-8")
+        (out / "table.md").write_text(table(out, summary), encoding="utf-8")
     return 0
 
 

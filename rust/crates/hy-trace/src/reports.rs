@@ -14,6 +14,7 @@ use crate::{Error, Result};
 use serde_json::{Map, Value, json};
 use std::borrow::{Borrow, Cow};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 pub const SURVIVED: &str = "survived";
 pub const OVERWRITTEN: &str = "overwritten";
@@ -62,17 +63,18 @@ impl Key {
     }
 }
 
-/// An event row as the reports read it (`normalize_event`).
+/// An event row as the reports read it (`normalize_event`). A capture repeats a few kinds, phases, roles, functions and threads
+/// over hundreds of thousands of rows, so those are shared; `event_id` is the one that is different in each.
 #[derive(Debug, Clone)]
 pub struct Event {
     pub event_id: Value,
-    pub kind: Option<String>,
+    pub kind: Option<Arc<str>>,
     pub seq: Option<i64>,
     pub frame: Key,
-    pub phase: Option<String>,
-    pub role: Value,
-    pub thread_gen: Key,
-    pub function: Option<String>,
+    pub phase: Option<Arc<str>>,
+    pub role: Arc<Value>,
+    pub thread_gen: Arc<Key>,
+    pub function: Option<Arc<str>>,
     pub stack: Vec<String>,
     pub va: Option<u64>,
     pub ours: bool,
@@ -174,7 +176,7 @@ impl Event {
     /// `_site`: the symbolized function, else `va:0x...`, else `unresolved`.
     fn site(&self) -> Cow<'_, str> {
         match &self.function {
-            Some(f) if !f.is_empty() => Cow::Borrowed(f),
+            Some(f) if !f.is_empty() => Cow::Borrowed(&**f),
             _ => self.va.map_or(Cow::Borrowed("unresolved"), |va| Cow::Owned(format!("va:{va:#x}"))),
         }
     }
@@ -201,8 +203,8 @@ pub enum Gap {
 
 type PhaseOrder = HashMap<String, i64>;
 
-fn phase_rank(order: &PhaseOrder, phase: &Option<String>) -> Option<i64> {
-    phase.as_ref().and_then(|p| order.get(p)).copied()
+fn phase_rank(order: &PhaseOrder, phase: &Option<Arc<str>>) -> Option<i64> {
+    phase.as_deref().and_then(|p| order.get(p)).copied()
 }
 
 /// `_before`: Some(true/false) when A is established to come before B, None when the order is not established.
@@ -215,7 +217,7 @@ fn before(a: &Event, b: &Event, order: &PhaseOrder) -> Option<bool> {
     {
         return Some(pa < pb);
     }
-    if a.thread_gen != Key::Null
+    if *a.thread_gen != Key::Null
         && a.thread_gen == b.thread_gen
         && let (Some(x), Some(y)) = (a.seq, b.seq)
     {
@@ -549,9 +551,9 @@ pub fn hook_bypass_each<E: Borrow<Event>>(
             passed += 1;
             continue;
         }
-        let function_key = event.function.as_ref().map_or(Key::Null, |f| Key::Str(f.clone()));
+        let function_key = event.function.as_ref().map_or(Key::Null, |f| Key::Str(f.to_string()));
         let edge = targets.get(&function_key).copied();
-        let kind = if event.function.as_ref().is_some_and(|f| siblings.contains(f)) {
+        let kind = if event.function.as_deref().is_some_and(|f| siblings.iter().any(|s| s == f)) {
             "sibling-overload"
         } else if edge.is_some() {
             "different-slot"
@@ -718,7 +720,7 @@ pub fn field_writers_each<E: Borrow<Event>>(
         };
         let start = base.checked_add(int_of("offset", 0)?).ok_or_else(overflow)?;
         let name = match (&event.function, event.payload.get("site")) {
-            (Some(f), _) if !f.is_empty() => f.clone(),
+            (Some(f), _) if !f.is_empty() => f.to_string(),
             (_, Some(Value::String(s))) if !s.is_empty() => s.clone(),
             (_, Some(other)) if truthy(other) => return Err(Error::unsupported("a site that is not text")),
             _ => "unresolved".to_owned(),
@@ -839,22 +841,22 @@ pub fn edges_from_dispatch_tree<'e>(
     let mut rows: Vec<&'e Event> = events.iter().collect();
     rows.sort_by_key(|r| r.seq.unwrap_or(0));
     let mut threads: Vec<Vec<&'e Event>> = Vec::new();
-    let mut at: HashMap<&Key, usize> = HashMap::new();
+    let mut at: HashMap<&'e Key, usize> = HashMap::new();
     for row in rows {
-        if row.function.as_ref().is_some_and(|f| ignore.contains(f)) {
+        if row.function.as_deref().is_some_and(|f| ignore.iter().any(|i| i == f)) {
             continue;
         }
-        let slot = *at.entry(&row.thread_gen).or_insert_with(|| {
+        let slot = *at.entry(&*row.thread_gen).or_insert_with(|| {
             threads.push(Vec::new());
             threads.len() - 1
         });
         threads[slot].push(row);
     }
-    let in_sites = |function: &Option<String>| function.as_ref().is_some_and(|f| dispatch_sites.contains_key(f));
+    let in_sites = |function: &Option<Arc<str>>| function.as_deref().is_some_and(|f| dispatch_sites.contains_key(f));
     let mut out = Vec::new();
     for thread in &threads {
         for (index, &row) in thread.iter().enumerate().take(thread.len().saturating_sub(1)) {
-            let Some(site) = row.function.as_ref().filter(|f| dispatch_sites.contains_key(*f)) else { continue };
+            let Some(site) = row.function.as_deref().filter(|f| dispatch_sites.contains_key(*f)) else { continue };
             let target = thread[index + 1];
             if in_sites(&target.function) {
                 continue;
@@ -862,7 +864,9 @@ pub fn edges_from_dispatch_tree<'e>(
             if candidates.is_some_and(|c| !c.is_empty()) {
                 let listed = match candidates.and_then(|c| c.get(site)) {
                     None | Some(Value::Null) => false,
-                    Some(Value::Array(list)) => list.iter().any(|t| matches!((t, &target.function), (Value::String(a), Some(b)) if a == b)),
+                    Some(Value::Array(list)) => {
+                        list.iter().any(|t| matches!((t, &target.function), (Value::String(a), Some(b)) if **a == **b))
+                    }
                     Some(_) => return Err(Error::unsupported("candidate targets that are not a list")),
                 };
                 if !listed {
@@ -883,7 +887,7 @@ pub fn edges_from_dispatch_tree<'e>(
                     Out::Object(vec![
                         ("site", Out::Text(Cow::Borrowed(site))),
                         ("target", Out::opt_text(target.function.as_deref())),
-                        ("slot", Out::Value(&dispatch_sites[site.as_str()].slot)),
+                        ("slot", Out::Value(&dispatch_sites[site].slot)),
                         ("receiver_class", class),
                         (
                             "basis",
@@ -915,8 +919,8 @@ mod tests {
             seq: Some(seq),
             frame: Key::Int(frame),
             phase: Some(phase.into()),
-            role: json!("main"),
-            thread_gen: Key::Int(thread),
+            role: json!("main").into(),
+            thread_gen: Key::Int(thread).into(),
             function: Some(site.into()),
             stack: vec![],
             va: None,
@@ -1035,8 +1039,8 @@ mod tests {
             seq: None,
             frame: Key::Int(frame),
             phase: None,
-            role: Value::Null,
-            thread_gen: Key::Null,
+            role: Value::Null.into(),
+            thread_gen: Key::Null.into(),
             function: Some(function.into()),
             stack: stack.iter().map(|s| (*s).to_owned()).collect(),
             va: Some(0x1000),
@@ -1177,7 +1181,7 @@ mod tests {
         let dispatch = |id: &str, function: &str, seq: i64, thread: i64| {
             let mut event = overload(id, function, &[], 0);
             event.seq = Some(seq);
-            event.thread_gen = Key::Int(thread);
+            event.thread_gen = Key::Int(thread).into();
             event.payload.insert("receiver", json!(0x40));
             event
         };

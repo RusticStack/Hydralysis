@@ -18,6 +18,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySet, PyString, PyTuple};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 fn as_dict<'py>(obj: &Bound<'py, PyAny>, what: &str) -> PyResult<Bound<'py, PyDict>> {
     obj.clone()
@@ -241,6 +242,54 @@ fn usable(
     }
 }
 
+/// The values many events of a capture have in common, one copy of each.
+#[derive(Default)]
+struct Common {
+    text: HashMap<String, Arc<str>>,
+    roles: HashMap<String, Arc<Value>>,
+    threads: HashMap<Key, Arc<Key>>,
+}
+
+impl Common {
+    fn text(&mut self, obj: &Bound<'_, PyAny>) -> PyResult<Option<Arc<str>>> {
+        if obj.is_none() {
+            return Ok(None);
+        }
+        let text = obj
+            .cast::<PyString>()
+            .map_err(|_| fallback("text expected"))?;
+        let text = or_fallback(text.to_str())?;
+        if let Some(known) = self.text.get(text) {
+            return Ok(Some(Arc::clone(known)));
+        }
+        let shared: Arc<str> = Arc::from(text);
+        self.text.insert(text.to_owned(), Arc::clone(&shared));
+        Ok(Some(shared))
+    }
+
+    fn role(&mut self, value: Value) -> Arc<Value> {
+        let Value::String(text) = &value else {
+            return Arc::new(value);
+        };
+        if let Some(known) = self.roles.get(text) {
+            return Arc::clone(known);
+        }
+        let text = text.clone();
+        let shared = Arc::new(value);
+        self.roles.insert(text, Arc::clone(&shared));
+        shared
+    }
+
+    fn thread(&mut self, key: Key) -> Arc<Key> {
+        if let Some(known) = self.threads.get(&key) {
+            return Arc::clone(known);
+        }
+        let shared = Arc::new(key.clone());
+        self.threads.insert(key, Arc::clone(&shared));
+        shared
+    }
+}
+
 /// `normalize_event(row)`, reading only FIELDS of the row and the wanted keys of the payload.
 fn extract_event<'py>(
     row: &Bound<'py, PyDict>,
@@ -248,6 +297,7 @@ fn extract_event<'py>(
     names: &Names<'py>,
     fields: Fields,
     of_field: bool,
+    common: &mut Common,
 ) -> PyResult<Event> {
     let mut copied = Payload::with_capacity(names.wanted.len());
     if of_field {
@@ -285,10 +335,10 @@ fn extract_event<'py>(
     };
     let function = if fields.function {
         match present(row, &names.function)? {
-            Some(f) if f.is_truthy()? => opt_text(&f)?,
+            Some(f) if f.is_truthy()? => common.text(&f)?,
             _ => match &static_dict {
                 Some(s) => match present(s, &names.function)? {
-                    Some(f) => opt_text(&f)?,
+                    Some(f) => common.text(&f)?,
                     None => None,
                 },
                 None => None,
@@ -361,7 +411,7 @@ fn extract_event<'py>(
         },
         kind: if fields.kind {
             match present(row, &names.kind)? {
-                Some(v) => opt_text(&v)?,
+                Some(v) => common.text(&v)?,
                 None => None,
             }
         } else {
@@ -371,18 +421,18 @@ fn extract_event<'py>(
         frame,
         phase: if fields.phase {
             match present(row, &names.phase)? {
-                Some(v) => opt_text(&v)?,
+                Some(v) => common.text(&v)?,
                 None => None,
             }
         } else {
             None
         },
-        role,
-        thread_gen: if fields.thread_gen {
+        role: common.role(role),
+        thread_gen: common.thread(if fields.thread_gen {
             key_field(&names.thread_gen)?
         } else {
             Key::Null
-        },
+        }),
         function,
         stack,
         va,
@@ -404,6 +454,7 @@ fn extract_events<'py>(
         .map_err(|_| fallback("events is not a list"))?;
     let of_field = matches!(rows, Rows::StateOf(_) | Rows::WritesOf(_));
     let mut out = Vec::new();
+    let mut common = Common::default();
     for row in list.iter() {
         let row = row
             .cast::<PyDict>()
@@ -416,6 +467,7 @@ fn extract_events<'py>(
                 &names,
                 fields,
                 of_field,
+                &mut common,
             )?);
         }
     }
@@ -438,6 +490,7 @@ fn over_events<'py, T>(
         .map_err(|_| fallback("events is not a list"))?;
     let of_field = matches!(rows, Rows::StateOf(_) | Rows::WritesOf(_));
     let mut failure = None;
+    let mut common = Common::default();
     let mut each = list.iter().filter_map(|row| {
         let read = (|| -> PyResult<Option<Event>> {
             let row = row
@@ -447,7 +500,7 @@ fn over_events<'py, T>(
             if !usable(row, payload.as_ref(), rows, &names)? {
                 return Ok(None);
             }
-            extract_event(row, payload.as_ref(), &names, fields, of_field).map(Some)
+            extract_event(row, payload.as_ref(), &names, fields, of_field, &mut common).map(Some)
         })();
         match read {
             Ok(found) => found.map(Ok),
