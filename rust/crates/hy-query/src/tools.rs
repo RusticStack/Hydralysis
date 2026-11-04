@@ -124,6 +124,7 @@ pub fn disasm(img: &Image, rva: i64, count: i64) -> Result<String> {
     let insns = md.decode(blob, rva as u64, count as usize).map_err(|e| PeError::Value(e.to_string()))?;
     if insns.is_empty() {
         lines.push(format!("(no instructions at {})", hex(i128::from(rva))));
+        lines.push("next: these bytes do not decode; start on an instruction boundary: strings, xrefs, sigscan and fingerprint detail=functions print them".to_string());
     }
     for i in &insns {
         let note = rip_note(img, i.address, i.size, &i.op_str);

@@ -173,16 +173,16 @@ Hooks require the module's full hash and **matching exact live bytes** before in
 
 | MCP tools | Purpose |
 | --- | --- |
-| `fingerprint`, `imports` | Identity, packing triage and tables (imports with their IAT slots); fingerprint `detail=sections|exports` |
+| `fingerprint`, `imports` | Identity, packing triage and tables (imports with their IAT slots); fingerprint `detail=sections\|exports\|functions` |
 | `inspect`, `disasm`, `function`, `bytes`, `strings`, `xrefs`, `callers`, `callees` | Cheap PE evidence |
 | `sigscan`, `prologue` | Locate candidates and verify bytes/tables |
 | `evidence_add`, `evidence_list` | Claims with mandatory sources, attributed to their client, grouped by subsystem, superseded rather than deleted |
 | `backend`, `prepare`, `job` | Setup, adoption, explicit analysis once, progress and recovery |
 | `ghidra_query`, `ghidra_run` | Saved analysis, overlays, diffs, exports and deliberate scripts |
 | `runtime` | Controlled local runtime sessions |
-| `trace` | Ask what a program did, from a recorded or live semantic trace: bounded, cited answers with revision and coverage gaps; capture itself is `runtime` |
+| `trace` | Ask what a program did, from a recorded or live semantic trace: bounded, cited answers with revision and coverage gaps; `start` and `stop` capture through `runtime` |
 
-The CLI retains `sections`, `exports`, `ghidra-scripts` and `ghidra-jobs` aliases. They are not advertised as additional MCP tools. The catalog has regression budgets for tool count, total JSON bytes and individual schemas: 21 tools in about 13 KB of schema (12,915 bytes as the catalog test counts them; the limit is 13,312). `tests/test_claims.py` checks these numbers against the catalog. [Client setup](docs/clients.md) explains registration, the terminal path and the Python API (`hydralysis.client`, `hydralysis call <tool> --args`). No client configuration or other MCP registration is changed automatically.
+The CLI retains `sections`, `exports`, `ghidra-scripts` and `ghidra-jobs` aliases. They are not advertised as additional MCP tools. The catalog has regression budgets for tool count, total JSON bytes and individual schemas: 21 tools in about 13 KB of schema (12,915 bytes as the catalog test counts them; the limit is 13,312). `tests/test_claims.py` checks these numbers against the catalog. Listings say whether more exists and where to continue, and a refusal names the next call ([what an agent can rely on](docs/tool-mapping.md#what-an-agent-can-rely-on)). [Client setup](docs/clients.md) explains registration, the terminal path and the Python API (`hydralysis.client`, `hydralysis call <tool> --args`). No client configuration or other MCP registration is changed automatically.
 
 `ghidra-run` is an escape hatch for deliberate trusted local scripts. The script is staged into Hydralysis's script folder and runs contained on the warm engine: its changes are rolled back and never saved, but while it runs, other clients can see them. Scripts that use the headless API run unchanged; extensions that need an interactive window do not apply. Engine containment does not stop a script from writing other files. Use the query actions for routine work.
 

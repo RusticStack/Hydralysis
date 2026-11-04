@@ -267,6 +267,7 @@ class Image:
                 break
         if shown == 0:
             lines.append("(no instructions at %#x)" % rva)
+            lines.append("next: these bytes do not decode; start on an instruction boundary: strings, xrefs, sigscan and fingerprint detail=functions print them")
         return "\n".join(lines)
 
     def callers(self, target: int, limit: int = 50, cursor: int = 0) -> str:

@@ -759,6 +759,8 @@ def _workflow(name: str, args: dict) -> str:
 
 def _with_next(record: dict) -> dict:
     """A prepare job's record with the call to make next: poll it while it runs, query the target once it is ready."""
+    if isinstance(record, dict) and record.get("kind") == "prepare" and record.get("reused") and record.get("target"):
+        return {**record, "next": {"tool": "ghidra_query", "arguments": {"target": record["target"], "action": "functions"}}}
     if not isinstance(record, dict) or record.get("kind") != "prepare" or not record.get("job_id"):
         return record
     if record.get("state") in ("queued", "running", "cancelling", "starting"):

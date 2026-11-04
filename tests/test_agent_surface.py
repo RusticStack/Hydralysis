@@ -120,6 +120,13 @@ class Listings(unittest.TestCase):
         follow = re.search(r"continue at (rva:0x[0-9a-f]+)", text).group(1)
         self.assertTrue(api.call("disasm", {"exe": self.exe, "address": follow, "count": 1}))
 
+    def test_a_start_that_does_not_decode_says_where_to_start(self):
+        # 0x06 is no instruction in 64-bit code; sigscan finds one inside an instruction.
+        reply = api.call("sigscan", {"exe": self.exe, "pattern": "06"})
+        rva = next(line for line in reply.splitlines() if line.startswith("rva:"))
+        text = api.call("disasm", {"exe": self.exe, "address": rva, "count": 1})
+        self.assertIn("(no instructions at %#x)\nnext: " % int(rva[4:], 16), text)
+
     def test_function_outside_pdata_says_what_reads_it(self):
         self.assertIn("disasm reads it", api.call("function", {"exe": self.exe, "address": "rva:0x1000"}))
 
@@ -290,6 +297,8 @@ class PrepareNext(unittest.TestCase):
         self.assertEqual(running["next"], {"tool": "job", "arguments": {"id": "prepare-1"}})
         done = api._with_next({"kind": "prepare", "job_id": "prepare-1", "state": "done", "target": "t"})
         self.assertEqual(done["next"], {"tool": "ghidra_query", "arguments": {"target": "t", "action": "functions"}})
+        reused = api._with_next({"kind": "prepare", "state": "configured", "reused": True, "target": "t"})
+        self.assertEqual(reused["next"]["tool"], "ghidra_query")
         failed = {"kind": "prepare", "job_id": "prepare-1", "state": "failed"}
         self.assertEqual(api._with_next(failed), failed)
         other = {"kind": "export", "job_id": "e", "state": "running"}
@@ -325,6 +334,115 @@ class TraceStop(unittest.TestCase):
             reply = trace._ingest_segment(self.Client(fail=True), "s", "cap", "C:/x.seg", "id")
         self.assertEqual(reply["segment"], "C:/x.seg")
         self.assertIn("engine gone", reply["error"])
+
+
+def skill_calls(text: str) -> list[tuple[str, dict, list[str]]]:
+    """The worked examples of a SKILL.md: (tool, arguments, pasted reply lines) of each `> tool key=value` line in a text block."""
+    calls = []
+    for block in re.findall(r"```text\n(.*?)```", text, re.S):
+        for chunk in re.split(r"^> ", block, flags=re.M)[1:]:
+            line, _, reply = chunk.partition("\n")
+            calls.append((*parse_call(line), reply.splitlines()))
+    return calls
+
+
+def parse_call(line: str) -> tuple[str, dict]:
+    """`tool key=value key="a b" key={"json":1}`, the form the skills and `next:` lines write calls in."""
+    tool, _, rest = line.partition(" ")
+    arguments, at = {}, 0
+    decoder = json.JSONDecoder()
+    while at < len(rest):
+        key = re.compile(r"\s*(\w+)=").match(rest, at)
+        assert key, (line, rest[at:])
+        at = key.end()
+        if rest[at] in '{["':
+            value, at = decoder.raw_decode(rest, at)
+        else:
+            end = rest.find(" ", at)
+            end = len(rest) if end < 0 else end
+            value = rest[at:end]
+            at = end
+            value = {"true": True, "false": False}.get(value, int(value) if value.isdigit() else value)
+        arguments[key.group(1)] = value
+    return tool, arguments
+
+
+def matches_pasted(actual: list[str], pasted: list[str]) -> str:
+    """"" when the pasted lines appear in order and exactly, `...` standing for any number of lines; else what differs."""
+    position, skipping = 0, False
+    for line in pasted:
+        if line == "...":
+            skipping = True
+            continue
+        if skipping:
+            while position < len(actual) and actual[position] != line:
+                position += 1
+        if position >= len(actual) or actual[position] != line:
+            return "expected %r at line %d of %r" % (line, position, actual[:position + 2])
+        position, skipping = position + 1, False
+    if not skipping and position != len(actual):
+        return "unexpected %r" % actual[position]
+    return ""
+
+
+class Skills(unittest.TestCase):
+    """Every call a skill shows is a real call; the file tools' examples reproduce their pasted reply on the checked-in fixture.
+    (The engine, runtime and trace examples were run on the same fixtures when written: they need an engine to re-run.)"""
+
+    FILE_TOOLS = ("fingerprint", "imports", "strings", "inspect", "function", "xrefs", "sigscan", "prologue", "disasm", "bytes")
+    SKILLS = sorted((REPOSITORY / "skills").glob("*/SKILL.md"))
+
+    def test_calls_use_real_tools_and_real_arguments(self):
+        tables = {tool["name"]: tool["inputSchema"]["properties"] for tool in api.tool_table()}
+        seen = 0
+        for path in self.SKILLS:
+            for tool, arguments, _ in skill_calls(path.read_text(encoding="utf-8")):
+                seen += 1
+                with self.subTest(skill=path.parent.name, tool=tool, arguments=arguments):
+                    self.assertIn(tool, tables)
+                    self.assertLessEqual(set(arguments), set(tables[tool]))
+                    action = arguments.get("action")
+                    allowed = tables[tool].get("action", {}).get("enum")
+                    if action and allowed:
+                        self.assertIn(action, allowed)
+        self.assertGreater(seen, 25)
+
+    def test_every_skill_says_when_to_trigger_and_how_to_call(self):
+        for path in self.SKILLS:
+            with self.subTest(skill=path.parent.name):
+                text = path.read_text(encoding="utf-8")
+                description = re.search(r"^description: (.*)$", text, re.M).group(1)
+                self.assertIn("Use ", description)
+                self.assertIn("hydralysis call <tool> --args", text)
+                self.assertTrue(skill_calls(text), "a worked example")
+
+    @unittest.skipUnless(FLOW.is_file(), "flow_fixture.exe is not in this checkout")
+    def test_the_file_tool_examples_reproduce_their_pasted_replies(self):
+        checked = 0
+        for path in self.SKILLS:
+            for tool, arguments, pasted in skill_calls(path.read_text(encoding="utf-8")):
+                if tool not in self.FILE_TOOLS:
+                    continue
+                checked += 1
+                with self.subTest(skill=path.parent.name, tool=tool, arguments=arguments):
+                    self.assertEqual(arguments.pop("exe"), "D:/re/flow_fixture.exe")
+                    call = {"exe": str(FLOW), **arguments}
+                    try:
+                        text = api.call(tool, call)
+                    except Exception as exc:  # noqa: BLE001 - a refusal is pasted too
+                        text = api.refusal_text(tool, call, exc)
+                    actual = text.replace(str(FLOW), "D:/re/flow_fixture.exe").splitlines()
+                    self.assertEqual(matches_pasted(actual, pasted), "")
+        self.assertGreaterEqual(checked, 10)
+
+    def test_the_shell_form_the_skills_name_works(self):
+        import contextlib, io
+        from hydralysis import cli
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["call", "fingerprint", "--args", json.dumps({"exe": str(FLOW), "detail": "sections"})])
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(out.getvalue())["ok"])
 
 
 class CommandLine(unittest.TestCase):
