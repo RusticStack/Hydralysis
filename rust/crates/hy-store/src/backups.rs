@@ -245,7 +245,7 @@ fn sidecar_path(folder: &Path) -> Option<PathBuf> {
     found.into_iter().next()
 }
 
-fn rewrite_sidecar(folder: &Path, changes: &[(&str, Value)]) -> Result<Value> {
+pub fn rewrite_sidecar(folder: &Path, changes: &[(&str, Value)]) -> Result<Value> {
     let (path, mut record) = match sidecar_path(folder) {
         Some(path) => {
             let record =

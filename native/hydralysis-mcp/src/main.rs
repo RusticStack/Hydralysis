@@ -25,6 +25,10 @@ fn main() {
             println!("hydralysis-mcp {}", catalog::Catalog::load().version);
             return;
         }
+        Some("publish-job") => {
+            let path = std::env::args().nth(2).unwrap_or_default();
+            std::process::exit(hy_host::jobs::publish_main(std::path::Path::new(&path)));
+        }
         Some("--help") | Some("-h") => {
             println!("hydralysis-mcp: stdio MCP server for Hydralysis (see hydralysis/mcp.py). No arguments.");
             return;
