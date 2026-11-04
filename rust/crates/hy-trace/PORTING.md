@@ -12,11 +12,16 @@ always did. `HYDRALYSIS_NATIVE=0` turns the routing off again. Windows x64 only.
 | `trace_hashes`: `fnv`, `crc_generic`, `murmur3_32`, `Algorithm`, `Dictionary` (add, resolve, collisions, digest), `annotate_constants`, `interpretation`, `interpret_events`, `scan_constants` | `hashes.rs`, `pyfmt.rs`; binding `native/src/trace/hashes.rs` | yes |
 | `trace_reports`: `write_survival`, `observed_edges`, `hook_bypass`, `discovery_report`, `field_writers`, `edges_from_dispatch`, `from_engine_rows` | `reports.rs`; binding `native/src/trace/reports.rs` | held back, see Measurements |
 | `trace_watchdog`: `Unwinder`, `_walk`, `capture_stacks`, `modules`, `thread_ids` | `unwind.rs`, `capture.rs` (the only `unsafe`, FFI to Win32); binding `native/src/trace/watchdog.rs` | yes (`capture_stacks`) |
-| `trace_watchdog.FrameStallWatchdog`, `counter_reader` | not ported | The watchdog is a polling thread over Python callbacks and an injectable clock; the work it triggers (`capture_stacks`) is the ported part. |
+| `trace_watchdog.FrameStallWatchdog`, `write_stall` | `stall.rs` | no binding yet |
+| `trace_watchdog.counter_reader` | not ported | A progress source that reads an integer from the target through `pe.Image` and process memory; not part of this step. |
+| `profiles/loader.py`, `verify.py`, `queries.py`, `probes.py` | `profile/` (`mod.rs`, `validate.rs`, `verify.rs`, `queries.rs`, `probes.rs`), `pyvalue.rs` | no binding yet |
+| `trace_hashes.Registry.add_codec` | `hashes.rs` `Registry` | no binding yet |
+| `trace_footprint` | `footprint.rs` (the registry walk is the only `unsafe`, FFI to Win32) | no binding yet |
+| `trace_etw.EtwConsumer` | `etw.rs` | no binding yet |
 | `trace.read_jsonl` (clean files), `trace_schema.validate_event` (the yes answer), `trace_canon.canonical_bytes` (as `check`) | `jsonl.rs`, `schema.rs`, `canon.rs`; binding `native/src/trace/importer.rs` | yes |
 | `trace.shape` (with `_collect_ids`, `_size`) | `shape.rs` | held back, see Measurements |
 | `trace.py` client layer, argument handling, actions, `offline_verify`, `run_tool` | not ported | Orchestration over the engine connection, files and subprocesses; no pure hot path. `trace_canon.scan` is already Rust for the pump (`native::scan_chain`). |
-| `trace_pairing`, `trace_corpus_diff`, `trace_footprint`, `trace_bindings`, `trace_dumps`, `trace_etw` | not ported | Small per-session data, floating point least squares (exactness risk) or file and process plumbing; nothing for the Rust to win. |
+| `trace_pairing`, `trace_corpus_diff`, `trace_bindings`, `trace_dumps` | not ported | Small per-session data, floating point least squares (exactness risk) or file and process plumbing; nothing for the Rust to win. |
 
 `trace_wire`, `trace_capture`, `trace_keys` and `trace_pump` were already Rust (`native/src/trace*.rs`) and are untouched. `runtime_*.py` is untouched.
 
@@ -29,7 +34,8 @@ with `HYDRALYSIS_IMPL` unset and `=rust`). The Rust tests keep one test per orig
 |---|---|
 | `HashRegistry.test_builtin_vectors_all_reproduce` | `hashes::tests::builtin_vectors_all_reproduce` |
 | `HashRegistry.test_known_values` | `hashes::tests::known_values` |
-| `HashRegistry.test_a_profile_codec_needs_vectors_it_reproduces`, `test_corpus_names_feed_the_dictionary` | no Rust twin: `Registry` (profile codec validation with vectors) and `corpus_names` stay Python and use the ported hashes; both tests run in both modes |
+| `HashRegistry.test_a_profile_codec_needs_vectors_it_reproduces` | `hashes::tests::a_codec_is_accepted_only_with_vectors_it_reproduces`, `codec_refusals_have_the_python_codes_and_texts`, `seeded_and_parameterised_codecs_hash_from_their_params` |
+| `HashRegistry.test_corpus_names_feed_the_dictionary` | no Rust twin: `corpus_names` stays Python and uses the ported hashes; the test runs in both modes |
 | `HashRegistry.test_a_custom_basis_and_a_seeded_murmur` | `hashes::tests::the_unmasked_basis_survives_empty_input_and_widths_are_checked`, `a_case_folded_codec_hashes_the_folded_text` |
 | `HashRegistry.test_entries_record_their_sources_and_resolve` | `hashes::tests::entries_record_their_sources_and_resolve` |
 | `HashRegistry.test_a_deliberate_collision_is_ambiguous_and_never_resolved` | `hashes::tests::a_deliberate_collision_is_ambiguous_and_never_resolved` |
@@ -146,6 +152,65 @@ of a scan per mirror event (same answer, no longer quadratic).
 Not modelled (the Rust raises `TraceFallback` and the Python answers or raises as before): numeric text in `t_mono_ns`, integers
 beyond 2^53, float or boolean keys and sequence numbers, a payload that is not a dict, a thread generation that is a pair, an RVA
 that is not `int(text[4:], 16)` text, any missing required field (the Python raises `KeyError`; the fallback reproduces that).
+
+## Profiles, footprint, ETW and the stall watchdog (h8)
+
+Twins without PyO3: nothing routes to them yet. `Value` replies keep the Python's keys and key order (`preserve_order`).
+
+API additions to the Python shape: `profile::verify_profile_at` takes `(module, Image, path)` because `hy_pe::Image` has no path and
+the fixtures `.map` is read beside the image (`verify_profile` without a path finds no map); `pyvalue` holds `repr`, `str`, truthiness,
+`==` and the JSON layouts of the Python.
+
+Tests, one per Python test under its name where it can be, `test_` prefix kept:
+
+| Python tests | Rust tests |
+|---|---|
+| `test_trace_profiles.py` Loading, Codecs, Verification, Queries | `profile::tests::*`, same names; plus shapes of the error, wrong-typed values, limits, probes |
+| `test_trace_profiles.py` BaselineAgainstTheRealFixtures | same names over a synthetic `frameloop.exe` with its `.map`: the real MSVC frames stay Python tests |
+| `test_the_limitation_code_is_a_trace_limitation`, `test_the_fixture_functions_are_internal_not_exports` | no twin: they read `trace.LIMITATIONS` and a real fixture |
+| `test_trace_footprint.py` RegistrySnapshot | `footprint::tests::*`, same names, on a live HKCU scratch key |
+| `test_trace_footprint.py` FixtureRoundTrips | `test_trace_app_registry_value_is_seen_while_the_run_is_in_progress` as a value in a scratch key; the fixture runs stay Python tests |
+| `test_trace_extras.py` `test_diff_classify_and_round_trip` | `footprint::tests`, same name |
+| `test_trace_extras.py` EtwSupervisor | `etw::tests`, same names, over stand-in `.cmd` tools (`verify_segment` is the Python's) |
+| `test_trace_extras.py` Watchdog | `stall::tests`, same names, on a live `ping` |
+| `test_trace_stall.py` loop never started, keeps advancing, deadlock | `stall::tests`, same names, with an injected progress closure and a live target |
+| `test_trace_stall.py` blocked function named by the map, suspending handler, VEH freeze | no twin: they run compiled fixtures through the Python trace |
+
+Differential: `tests/profile_diff.rs` drives `RusticRE\.venv` under `HYDRALYSIS_IMPL=python` and compares JSON text: the baseline (`data`,
+`files`, `sha256`, `session_record`, kinds, builds), 59 manifests (`errors` lists in order), 12 verifications with probe specs and fault
+policy, 9 queries, a file snapshot, a registry snapshot of every value type, 2 footprint reports, the stall file. It skips with a message
+when that Python is absent.
+
+Deliberate differences:
+
+* **TOML reader.** `toml` crate, not `tomllib`. The text after `not valid TOML: ` differs for a syntax error (the code `profile_unreadable`
+  is the same); bad UTF-8 and a BOM give the Python's text. Pinned in `the_toml_differences_are_the_documented_ones`:
+  * An integer past i64 is a syntax error, so `profile_unreadable`. The Python reads it, and a `const` or a codec `output` written as a bare
+    `0xcbf29ce484222325` loads there and not here. Write it as a string, which both accept.
+  * `nan` and `inf` have no JSON form: `profile_unreadable` here, `profile_invalid` or accepted by the validator there.
+  * A date or time becomes its RFC 3339 text. A `const` of a date is refused by the Python and kept as a string here. Where the Python keeps
+    the date (`note`), it would crash its own `json.dumps` later; the Rust holds a string, with a `T` where `str(datetime)` has a space, and
+    `repr` quotes it where the Python prints `datetime.date(...)`.
+* **The Python raises, the Rust refuses.** Where a wrong-typed value reaches a set lookup or an attribute (`TypeError`, `AttributeError`: a
+  list or table as a hook's event, an identity value, a role, phase, binding or query reference, a scalar `payload`), the Rust adds the
+  ordinary refusal. Pinned on both sides in `python_raises`. An unreadable module file is "does not exist", where the Python raises `OSError`.
+* **Integers and text.** Non-ASCII digits in `int(x, 0)` are invalid; a digit string beyond i128 is "is not a hash", not the range message;
+  case mapping is Rust's; `repr` treats unassigned code points as printable; `OSError` text is exact for Errno 2 and 13 and the system's
+  otherwise. Big integers in a module's JSON reply become floats. Lone surrogates in registry strings are lossy.
+* **`run_module`** kills the whole tree on timeout (a venv launcher has a child) and waits at most 5 s more for the pipes, where the Python
+  would wait for them.
+* **ETW.** A second `stop` after a failed one answers `failed` with an empty stderr where the Python raises `ValueError`; a failed `start` is
+  an `io::Error`.
+* **Stall.** A progress or capture error is a `String` holding `Type: message` whole. `load_baseline().directory` is `None`, the manifest
+  being inside the binary. `snapshot` keys come in `read_dir` order (the Python's `rglob` order may differ; `diff` sorts).
+
+Preserved quirks:
+
+* `_rows` names a bad section by its bare key (`builds`, not `target.builds`).
+* A hook without an id reports `hooks[N].id:  is declared twice` when a second one lacks it too.
+* `bitness = 32.0` passes (`32.0 in (32, 64)`), and `1 == 1.0 == True` holds wherever the Python compares values (`values_round_trip`).
+* `$` in the name patterns accepts one trailing newline, so `"h\n"` is a valid id.
+* `_map_rva` and `_export_rva` are ported as they are.
 
 ## Trace pump (`native/src/trace/`, already Rust)
 
