@@ -4,9 +4,11 @@
 #![allow(clippy::result_large_err)]
 
 pub mod candidate;
+pub mod commit;
 pub mod copies;
 pub mod host;
 pub mod jobs;
 pub mod link;
 pub mod proof;
+pub mod run;
 pub mod targets;

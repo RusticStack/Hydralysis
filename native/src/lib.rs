@@ -6,6 +6,7 @@
 use pyo3::prelude::*;
 
 mod engine;
+mod hosted;
 mod hyapi;
 mod pe;
 mod session;
@@ -71,6 +72,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     pe::register(module)?;
     session::register(module)?;
     views::register(module)?;
+    hosted::register(module)?;
     static_plane::register(module)?;
     submodule(module, "rs", hy_py::register)?;
     submodule(module, "rt", hy_rt_py::register)?;

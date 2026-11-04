@@ -6,7 +6,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -195,13 +194,16 @@ fn not_connected(command: &str, message: String) -> EngineError {
     EngineError { code: NOT_CONNECTED.into(), message: message.clone(), details: Map::new(), command: command.into(), text: message }
 }
 
+/// Asked while a request is in flight: true ends it.
+pub type Cancel = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// A handle on the connection of one (root, role, lane).
 #[derive(Clone)]
 pub struct Link {
     settings: Settings,
     start: bool,
     key: String,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: Option<Cancel>,
 }
 
 impl Link {
@@ -224,9 +226,9 @@ impl Link {
         Self::new(settings, "writer", target_key, start)
     }
 
-    /// This handle's calls end when FLAG is set: the engine is told to cancel the request.
+    /// This handle's calls end when FLAG says so: the engine is told to cancel the request.
     #[must_use]
-    pub fn cancelled_by(mut self, flag: Arc<AtomicBool>) -> Self {
+    pub fn cancelled_by(mut self, flag: Cancel) -> Self {
         self.cancel = Some(flag);
         self
     }
@@ -297,6 +299,7 @@ impl Link {
         if let Some(session) = session {
             session.close_ref();
         }
+        crate::copies::forget(self);
     }
 
     /// `Engine.hello` without the token.
@@ -386,7 +389,7 @@ impl Link {
                 let error = response.get("error").cloned().unwrap_or(Value::Null);
                 return Err(hydra_client::SessionError::from_error_object(&error).into());
             }
-            if !told && flag.load(Ordering::SeqCst) {
+            if !told && flag() {
                 told = true;
                 let mut cancel = labels.clone();
                 cancel.insert("target".into(), json!(rid));

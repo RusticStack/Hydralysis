@@ -1624,7 +1624,7 @@ _SEAMS = {name: globals()[name] for name in (
     "_directory", "_state", "_store_record", "SYNC_LOCK_S", "MAX_HISTORY_BYTES", "MAX_CORPUS_BYTES", "STORE_VERSION",
     "MAX_CHANGESETS")}
 
-from hydralysis.viewnative import hosted as _hosted, routed as _routed  # noqa: E402
+from hydralysis.viewnative import engine_routed as _engine_routed, hosted as _hosted, routed as _routed  # noqa: E402
 
 base_master_gpr = _routed("workcopy_base_master_gpr", base_master_gpr)
 read_gpr = _routed("workcopy_read_gpr", read_gpr)
@@ -1635,3 +1635,9 @@ _replayable = _routed("workcopy_replayable", _replayable)
 revert = _hosted("workcopy_revert", revert)
 edit = _hosted("workcopy_edit", edit)
 add_proposals = _hosted("workcopy_add_proposals", add_proposals)
+# The engine paths, on the native `Host` (`hy_host`), which has its own connections: nothing of these runs in Python in Rust mode.
+revert = _engine_routed("workcopy_revert", revert)
+edit = _engine_routed("workcopy_edit", edit)
+add_proposals = _engine_routed("workcopy_add_proposals", add_proposals)
+repair = _engine_routed("workcopy_repair", repair)
+_sync = _engine_routed("workcopy_sync", _sync)

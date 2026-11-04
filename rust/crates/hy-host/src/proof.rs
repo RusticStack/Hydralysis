@@ -312,7 +312,7 @@ pub fn explained_by(before: &str, after: &str, mapping: &[(String, String)]) -> 
     new == out
 }
 
-enum Shown {
+pub enum Shown {
     /// `(?<![A-Za-z0-9_])name(?![A-Za-z0-9_])`.
     Word(String),
     /// `_0*<hex>(?![0-9A-Fa-f])`, ignoring case.
@@ -320,7 +320,8 @@ enum Shown {
 }
 
 impl Shown {
-    fn found_in(&self, text: &str) -> bool {
+    #[must_use]
+    pub fn found_in(&self, text: &str) -> bool {
         match self {
             Shown::Word(name) => text.match_indices(name.as_str()).any(|(at, _)| {
                 !text[..at].chars().next_back().is_some_and(word_char) && !text[at + name.len()..].chars().next().is_some_and(word_char)
@@ -338,8 +339,12 @@ impl Shown {
 
 const SHOWN_NOT_NAMES: [&str; 5] = ["signature", "type", "existence", "body", "definition"];
 
+/// `commits._SHOWN_ELSEWHERE`: effect kinds that change how other functions decompile.
+pub const SHOWN_ELSEWHERE: [&str; 7] = ["name", "label", "signature", "type", "existence", "body", "definition"];
+
 /// `commits._shown_names`, narrowed to `kinds`: what the decompile of an untouched function would print differently.
-fn shown_names(committing: &[Value], listing: &[Value], kinds: &[&str]) -> Vec<Shown> {
+#[must_use]
+pub fn shown_names(committing: &[Value], listing: &[Value], kinds: &[&str]) -> Vec<Shown> {
     let mut names: BTreeSet<String> = BTreeSet::new();
     let mut addresses: BTreeSet<u128> = BTreeSet::new();
     let by_address = listing_names(listing);

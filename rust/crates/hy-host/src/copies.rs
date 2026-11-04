@@ -68,7 +68,7 @@ fn registry() -> &'static Registry {
     REGISTRY.get_or_init(Registry::new)
 }
 
-/// `query.forget`: the rows of a connection that was reset.
+/// `query.forget`: the rows of a connection that was reset. (`Link::reset` does this itself.)
 pub fn forget(link: &Link) {
     registry().forget(link.key());
 }
@@ -244,7 +244,7 @@ pub fn probe(
 }
 
 /// `workcopy._marker`: the overlay state the program object holds now.
-fn marker(settings: &Settings, link: &Link, key: &str) -> Result<Option<Value>> {
+pub fn marker(settings: &Settings, link: &Link, key: &str) -> Result<Option<Value>> {
     let (response, _) = script(settings, link, key, &request("overlay_state", 10), 10, 0)?;
     match response.get("overlay_state").and_then(Value::as_str).filter(|t| !t.is_empty()) {
         Some(text) => Ok(Some(serde_json::from_str(text).map_err(|e| Error::value(e.to_string()))?)),

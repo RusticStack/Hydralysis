@@ -2,6 +2,11 @@
 
 `fakewire` puts the fake daemon behind the wire `hydra-client` speaks, so what runs here is the code a real daemon gets: leader
 election, kills, crash recovery and the durable commit point of a publish, in a process that has no Python in it.
+
+Two kinds of test:
+- `Processes` is `test_views.Processes` with `hydralysis-mcp publish-job` in place of the Python worker.
+- The `*Native` classes are the same-named classes of `test_views` and `test_commit` with their world on the socket and the engine
+  fake flagged `native_path`: `views.rebase`, `workcopy.edit`, `commits.run_commit` and the rest take their native route.
 """
 
 from __future__ import annotations
@@ -13,16 +18,26 @@ import time
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
+import fakehydra
 import fakewire
-from hydralysis import lineage, overlayjobs
+import test_commit
+import test_views
+from hydralysis import _mode, lineage, overlayjobs, viewnative
 from hydralysis.backends import read_json, write_json
+from test_commit import A
 from test_mcp_native import BINARY, needs_binary
-from test_views import ENV_FAULT, Processes as PythonProcesses
+
+
+class WiredEngine(fakehydra.FakeEngine):
+    """What Python holds while the native path talks to the same daemon over the socket."""
+
+    native_path = True
 
 
 class Wired:
-    """Mix in after a `World`: the world's fake daemon also answers on a socket, under this root's own endpoint file."""
+    """Mix in before a `World`: the world's fake daemon also answers on a socket, under this root's own endpoint file."""
 
     def setUp(self):
         super().setUp()
@@ -30,12 +45,24 @@ class Wired:
         self.settings["hydra_dir"] = str(install)
         self.wire = fakewire.WireDaemon(Path(self.settings["root"]), install)
         self.addCleanup(self.wire.close)
+        patcher = patch("hydralysis.hydra.Engine", WiredEngine)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class Routed(Wired):
+    """The native route is the one taken: a test of this class that fell back to Python would prove nothing."""
+
+    def setUp(self):
+        if not _mode.rust():
+            self.skipTest("the native route needs Rust mode")
+        super().setUp()
+        self.assertIsNotNone(viewnative.native_engine(self.settings), "the native engine path is not taken")
 
 
 @needs_binary
-class Processes(Wired, PythonProcesses):
-    """`test_views.Processes` with `hydralysis-mcp publish-job` in place of the Python worker: the storm, the leader kills and each
-    exit point. A killed worker is the process itself: the host has no launcher."""
+class Processes(Wired, test_views.Processes):
+    """The storm, the leader kills and each exit point. A killed worker is the process itself: the host has no launcher."""
 
     def setUp(self):
         super().setUp()
@@ -50,7 +77,7 @@ class Processes(Wired, PythonProcesses):
                           "options": {"csid": sealed["csid"], "lineage": sealed["lineage"]}, "state": "queued", "created_at": time.time()})
         write_json(path.parent / "settings.json", self.settings)
         env = dict(os.environ)
-        for name in ENV_FAULT:
+        for name in test_views.ENV_FAULT:
             env.pop(name, None)
         env.pop("HYDRALYSIS_LAUNCH_PYTHON", None)
         if fault:
@@ -84,8 +111,7 @@ class Processes(Wired, PythonProcesses):
         process.kill()
 
     def test_no_python_touched_the_publish(self):
-        """Every client on the wire is the native worker: its label names its pid, and the worker has no child."""
-        from test_commit import A
+        """Every client on the wire is the native worker: its label names its pid."""
         self.edit("Mine", A, view="one")
         sealed = self.seal("one")
         process = self.spawn(sealed, "one")
@@ -96,7 +122,29 @@ class Processes(Wired, PythonProcesses):
         self.assertTrue(lineage.verify_head(self.settings, self.lineage_id())["ok"])
 
 
-del PythonProcesses
+def _routed(module, name):
+    """`module.name` with its world on the socket and the native route on, as a class of this module."""
+    source = getattr(module, name)
+    return type(name + "Native", (Routed, source), {"__module__": __name__, "__doc__": source.__doc__})
+
+
+for _module, _names in ((test_views, ("Publish", "Queue", "Batch", "PublishRecovery", "VerifyBeforeHead", "Recovery", "Rebase", "Merge",
+                                      "VerificationCanFail", "MergedFrom", "Guards", "LateRecords", "DeadEnds", "Storm")),
+                        (test_commit, ("Preconditions", "HappyPath", "Subsets", "ReferenceSnapshot", "Revert", "Archival", "Stale", "Busy",
+                                       "Abort", "AfterPublish", "LineageCreation", "Sealing", "Tamper", "LineageLog"))):
+    for _name in _names:
+        _class = _routed(_module, _name)
+        globals()[_class.__name__] = _class
+del _module, _names, _name, _class
+
+
+# The Python classes these derive from must not run a second time under this module's name.
+def load_tests(loader, tests, pattern):
+    suite = unittest.TestSuite()
+    for name, value in sorted(globals().items()):
+        if isinstance(value, type) and issubclass(value, unittest.TestCase) and value.__module__ == __name__:
+            suite.addTests(loader.loadTestsFromTestCase(value))
+    return suite
 
 
 if __name__ == "__main__":

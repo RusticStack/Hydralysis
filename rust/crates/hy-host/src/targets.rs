@@ -221,7 +221,10 @@ mod tests {
 
     #[test]
     fn a_plain_target_resolves_to_its_project_and_key() {
-        let dir = tempfile::Builder::new().prefix("hyhost").tempdir_in(std::env::temp_dir()).expect("a temp dir");
+        let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/hy-host-tests");
+        fs::create_dir_all(&scratch).expect("a scratch folder");
+        // the machine's temp folder may be under a dot-prefixed directory, which a project path refuses
+        let dir = tempfile::Builder::new().prefix("t").tempdir_in(&scratch).expect("a temp dir");
         let gpr = dir.path().join("p.gpr");
         let found =
             resolve(&settings(dir.path(), json!({"t": {"sha256": DIGEST, "program": "/a.exe", "gpr": gpr.to_string_lossy()}})), "t")

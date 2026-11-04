@@ -624,6 +624,7 @@ dependencies = [
  "crc32fast",
  "hmac",
  "hy-engine",
+ "hy-host",
  "hy-py",
  "hy-query",
  "hy-rt-py",

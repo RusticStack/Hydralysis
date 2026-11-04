@@ -88,6 +88,11 @@ def _raise(failure: dict, error=None):
     if kind == "view":
         detail = {key: item for key, item in failure["payload"].items() if key not in ("error", "message")}
         raise (error or _view_error())(failure["code"], failure["message"], **detail)
+    if kind == "engine":
+        from hydralysis.hydra import EngineError
+        details = failure.get("details") or {}
+        raise EngineError(failure["code"], failure["message"], details, failure.get("command") or "",
+                          retry_after_ms=details.get("retryAfterMs"), next=details.get("next"))
     if kind == "runtime":
         raise RuntimeError(failure["message"])
     if kind == "io":
@@ -162,6 +167,64 @@ def save_store(settings: dict, target: dict, store: dict) -> bool:
     if not reply.startswith('{"ok":'):
         _raise(json.loads(reply)["err"])
     return True
+
+
+class EngineHost:
+    """What the native engine path (`hy_host::NativeHost`) asks of this process: who the caller is, and the read-only rows this
+    process holds on a working copy that is about to be discarded (the native path has its own connections and rows)."""
+
+    def __init__(self, settings: dict):
+        self.settings = settings
+
+    def attribution(self) -> str:
+        from hydralysis import workcopy
+        return json.dumps(workcopy._attribution())
+
+    def close_readers(self, text: str) -> None:
+        from hydralysis import workcopy
+        workcopy._close_reader_rows(self.settings, {workcopy._norm(gpr) for gpr in json.loads(text)})
+
+
+def native_engine(settings: dict):
+    """The native module when the engine-driven functions run in Rust: Rust mode, no Python seam replaced, and an install this
+    process could reach. A test's fake engine answers in this process, so its calls stay in Python unless the fake says it is
+    also on a socket (`native_path`, tests/fakewire.py)."""
+    native = native_views()
+    if native is None or not hasattr(native, "engine_call_rs"):
+        return None
+    from hydralysis import hydra
+    engine = hydra.Engine
+    if not getattr(engine, "native_path", engine.__module__ == "hydralysis.hydra"):
+        return None
+    install = (settings or {}).get("hydra_dir")
+    if not install or not os.path.isfile(os.path.join(str(install), "Ghidra", "Features", "HeadlessSession", "lib", "HeadlessSession.jar")):
+        return None
+    # The daemon's launcher belongs to the engine release and is Python: a native call that has to start a daemon runs it here.
+    os.environ.setdefault("HYDRALYSIS_LAUNCH_PYTHON", sys.executable)
+    return native
+
+
+def engine_routed(name: str, python_function, drop: tuple[str, ...] = ("engine",), error=None, unless=None):
+    """PYTHON_FUNCTION answered by the native engine path when `native_engine` allows it. The parameters named in DROP do not
+    cross (the native path has its own connections); UNLESS (the bound arguments) keeps a call in Python."""
+    signature = inspect.signature(python_function)
+
+    @functools.wraps(python_function)
+    def wrapper(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        settings = next(iter(bound.arguments.values()), None)
+        native = native_engine(settings) if isinstance(settings, dict) else None
+        if native is None or (unless is not None and unless(bound.arguments)):
+            return python_function(*args, **kwargs)
+        values = [value for key, value in bound.arguments.items() if key not in drop]
+        reply = json.loads(native.engine_call_rs(name, json.dumps(values, default=str), EngineHost(settings)))
+        if "ok" in reply:
+            return reply["ok"]
+        _raise(reply["err"], error)
+
+    wrapper.python_function = python_function
+    return wrapper
 
 
 class WorkcopyHost:

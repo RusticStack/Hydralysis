@@ -321,8 +321,7 @@ fn build(
                     .with("candidate", json!(shown));
                 return Err(refused.into());
             }
-            Err(ApplyError::Refused(Error::Engine(engine))) => return Err(Error::Engine(engine).into()),
-            Err(ApplyError::Refused(error @ (Error::Runtime(_) | Error::Core(hy_core::Error::Value(_))))) => {
+            Err(ApplyError::Refused(error @ (Error::Runtime(_) | Error::Engine(_) | Error::Core(hy_core::Error::Value(_))))) => {
                 let refused = failure("candidate_failed", format!("the engine refused the replay: {error}"))
                     .with_csid(&csid)
                     .with("candidate", json!(shown));

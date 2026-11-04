@@ -105,6 +105,87 @@ pub fn publish_job_of(settings: &Settings, csid: &str) -> Option<Value> {
     status(&path).ok().map(Value::Object)
 }
 
+/// `overlayjobs.start(settings, name, "sync", view)`: rebuild the view's working copy as a job, in this binary. A sync that is
+/// already running is reused.
+pub fn start_sync(settings: &Settings, target: &hy_views::store::Target) -> Result<Map<String, Value>> {
+    let root = root_path(settings);
+    let name = target.get("name").and_then(Value::as_str).unwrap_or_default();
+    let view = target.get("view").and_then(Value::as_str).filter(|v| *v != "shared").unwrap_or_default();
+    let lock = root.join("overlay-jobs").join(".start.lock");
+    let _guard =
+        locked(&lock, 30.0, "overlay jobs").map_err(|busy| Error::Core(hy_core::Error::lock_busy("overlay jobs", &lock, busy.waited_s)))?;
+    for path in newest_jobs(settings) {
+        let Ok(mut record) = status(&path) else {
+            continue;
+        };
+        let same = record.get("target").and_then(Value::as_str) == Some(name)
+            && record.get("view").and_then(Value::as_str).unwrap_or_default() == view
+            && record.get("state").and_then(Value::as_str).is_some_and(|s| ACTIVE.contains(&s));
+        if same {
+            if record.get("kind").and_then(Value::as_str) == Some("sync") {
+                record.insert("reused".into(), json!(true));
+                return Ok(record);
+            }
+            break;
+        }
+    }
+    let id = format!("overlay-{}", crate::copies::random_hex(6));
+    let folder = root.join("overlay-jobs").join(&id);
+    std::fs::create_dir_all(&folder)?;
+    let path = folder.join("job.json");
+    let log_path = folder.join("worker.log");
+    let (client, harness) = crate::link::identity();
+    let mut token = [0u8; 16];
+    getrandom::fill(&mut token).map_err(|e| Error::Runtime(e.to_string()))?;
+    let hash = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(hex::encode(token).as_bytes()));
+    let record = json!({"id": id, "kind": "sync", "target": name, "view": view, "address": "", "options": {}, "state": "queued", "created_at": now_f64(),
+                        "by": {"client": client, "harness": harness}, "log_path": log_path.to_string_lossy(),
+                        "owner": {"client": client, "harness": harness, "token_sha256": hash}});
+    write_json(&path, &record).map_err(Error::Core)?;
+    const KEYS: [&str; 22] = [
+        "root",
+        "hydra_dir",
+        "hydra_client",
+        "java_home",
+        "hydra_idle_s",
+        "hydra_keep_warm_s",
+        "hydra_max_heap",
+        "hydra_allow_unpinned",
+        "hydra",
+        "fork_mode",
+        "fork_max_copy_mb",
+        "forbidden_drives",
+        "targets",
+        "expected_agents",
+        "generations_root",
+        "tmp_dir",
+        "backup_roots",
+        "backup_min_verified",
+        "backup_min_independent",
+        "backup_confirm_gb",
+        "backup_root_warn_gb",
+        "tampered_cache_s",
+    ];
+    let kept: Map<String, Value> =
+        KEYS.iter().filter_map(|key| settings.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect();
+    write_json(&folder.join("settings.json"), &Value::Object(kept)).map_err(Error::Core)?;
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(&log_path)?;
+    let child = std::process::Command::new(std::env::current_exe()?)
+        .arg("overlay-job")
+        .arg(&path)
+        .env("HYDRALYSIS_HARNESS", &harness)
+        .stdin(std::process::Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .spawn()?;
+    let pid = child.id();
+    let current = read_json(&path).map_err(Error::Core)?;
+    if current.get("state").and_then(Value::as_str) == Some("queued") && current.get("worker_pid").is_none() {
+        update(&path, &[("worker_pid", json!(pid)), ("worker_started_ms", json!(process_start_ms(pid)))])?;
+    }
+    status(&path)
+}
+
 /// What the watcher thread does when `cancel.request` appears.
 fn watch_cancel(path: PathBuf, cancelled: &'static str, stop: Arc<AtomicBool>) {
     std::thread::spawn(move || {
@@ -133,7 +214,8 @@ fn mark_running(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn python_type(error: &Error) -> &'static str {
+#[must_use]
+pub fn python_type(error: &Error) -> &'static str {
     match error {
         Error::Runtime(_) => "RuntimeError",
         Error::Engine(_) => "EngineError",
@@ -141,7 +223,8 @@ fn python_type(error: &Error) -> &'static str {
         Error::Core(hy_core::Error::Io(_)) => "OSError",
         Error::Core(hy_core::Error::LockBusy { .. }) => "LockBusy",
         Error::Core(hy_core::Error::StoreCorrupt { .. }) => "StoreCorrupt",
-        Error::Core(_) | Error::View(_) => "Error",
+        Error::View(_) => "ViewError",
+        Error::Core(_) => "Error",
     }
 }
 
@@ -193,6 +276,66 @@ pub fn run_publish(path: &Path) -> Result<()> {
         }
         Err(Error::Core(hy_core::Error::FaultInjected(message))) => Err(Error::Core(hy_core::Error::FaultInjected(message))),
         Err(error) => record_failure(path, &error),
+    }
+}
+
+/// `overlayjobs.run` for the kinds with a native body (`edit`, `commit`, `sync`; a `diff` stays in its Python worker).
+pub fn run_overlay(path: &Path) -> Result<()> {
+    let record = read_json(path).map_err(Error::Core)?;
+    let settings = read_json(&path.parent().unwrap_or(Path::new("")).join("settings.json")).map_err(Error::Core)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    watch_cancel(path.to_path_buf(), "cancelled; the engine discards the uncommitted change when this worker exits", Arc::clone(&stop));
+    mark_running(path)?;
+    let outcome = (|| -> Result<Value> {
+        let host = NativeHost::new(&settings);
+        let name = record.get("target").and_then(Value::as_str).unwrap_or_default();
+        let view = record.get("view").and_then(Value::as_str).unwrap_or_default();
+        let selected = with_view(&host.resolve_target(&settings, name)?, view)?;
+        let options = record.get("options").cloned().unwrap_or_else(|| json!({}));
+        match record.get("kind").and_then(Value::as_str).unwrap_or_default() {
+            "edit" => {
+                let address = record.get("address").and_then(Value::as_str).unwrap_or_default();
+                hy_views::workcopy::edit(&host, &settings, &selected, address, options, TIMEOUT_S)
+            }
+            "commit" => crate::commit::run_commit(&host, &settings, &selected, &options, TIMEOUT_S, None),
+            "sync" => host.copies().repair(&settings, &selected, TIMEOUT_S),
+            other => Err(Error::value(format!("the native worker has no body for a {other} job"))),
+        }
+    })();
+    stop.store(true, Ordering::SeqCst);
+    match outcome {
+        Ok(result) => {
+            update(path, &[("state", json!("done")), ("result", result), ("finished_at", json!(now_f64()))])?;
+            Ok(())
+        }
+        Err(Error::Core(hy_core::Error::FaultInjected(message))) => Err(Error::Core(hy_core::Error::FaultInjected(message))),
+        // `overlayjobs.run` gives only a commit's refusal its payload; the others are `type: text`.
+        Err(Error::View(view)) if record.get("kind").and_then(Value::as_str) != Some("commit") => {
+            update(
+                path,
+                &[("state", json!("failed")), ("error", json!(format!("ViewError: {}", view.message))), ("finished_at", json!(now_f64()))],
+            )?;
+            Ok(())
+        }
+        Err(error) => record_failure(path, &error),
+    }
+}
+
+/// The overlay job worker's entry point.
+pub fn overlay_main(path: &Path) -> i32 {
+    match run_overlay(path) {
+        Ok(()) => 0,
+        Err(error) => {
+            let _ = update(
+                path,
+                &[
+                    ("state", json!("failed")),
+                    ("error", json!(format!("{}: {error}", python_type(&error)))),
+                    ("finished_at", json!(now_f64())),
+                ],
+            );
+            1
+        }
     }
 }
 

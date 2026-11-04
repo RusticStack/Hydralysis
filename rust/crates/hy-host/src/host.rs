@@ -25,6 +25,7 @@ pub struct NativeHost {
     copies: Copies,
     link: Link,
     jobs: JobStore,
+    who: Option<Value>,
 }
 
 /// `views.publish_job_of`.
@@ -39,13 +40,23 @@ impl JobLookup for JobStore {
 impl NativeHost {
     #[must_use]
     pub fn new(settings: &Settings) -> Self {
-        Self { settings: settings.clone(), copies: Copies::default(), link: Link::reader(settings), jobs: JobStore }
+        Self { settings: settings.clone(), copies: Copies::default(), link: Link::reader(settings), jobs: JobStore, who: None }
     }
 
     /// A process that keeps its own program rows has them closed before a copy is discarded.
     #[must_use]
     pub fn with_readers(mut self, hook: ReaderHook) -> Self {
         self.copies.readers = Some(hook);
+        self
+    }
+
+    /// The caller's identity (`{client, harness}`), when the process knows better than this crate's own label.
+    #[must_use]
+    pub fn with_attribution(mut self, who: Value) -> Self {
+        if let Some(harness) = who.get("harness").and_then(Value::as_str) {
+            hy_views::records::set_harness(harness);
+        }
+        self.who = Some(who);
         self
     }
 
@@ -138,6 +149,13 @@ impl Host for NativeHost {
         written.insert("retired".into(), json!(retired));
         hy_core::sealed::write_sealed_default(&directory(settings, selected).join("state.json"), &Value::Object(written))?;
         Ok(())
+    }
+
+    fn attribution(&self) -> Value {
+        self.who.clone().unwrap_or_else(|| {
+            let (client, harness) = crate::link::identity();
+            json!({"client": client, "harness": harness})
+        })
     }
 
     fn jobs(&self) -> &dyn JobLookup {
