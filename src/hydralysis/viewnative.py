@@ -165,7 +165,7 @@ def save_store(settings: dict, target: dict, store: dict) -> bool:
 
 class WorkcopyHost:
     """What the Rust `edit`, `revert` and `add_proposals` ask of Python: the engine-bound steps and the caller's identity.
-    Each method takes one JSON array text and answers one JSON text; an exception propagates to the caller unchanged. The
+    Each method takes one JSON array text and answers one JSON text; an exception propagates to the caller. The
     functions are looked up on `workcopy` at the moment of the call, so a replaced `heal` or `_sync` is the one that runs."""
 
     def heal(self, text: str) -> str:
@@ -175,9 +175,13 @@ class WorkcopyHost:
 
     def sync(self, text: str) -> str:
         from hydralysis import workcopy
+        from hydralysis.locks import LockBusy
         settings, target, store, timeout_s, extra, sweep = json.loads(text)
         extras = {} if sweep else {"sweep": False}
-        state = workcopy._sync(settings, target, store, timeout_s, extra=extra, **extras)
+        try:
+            state = workcopy._sync(settings, target, store, timeout_s, extra=extra, **extras)
+        except LockBusy as busy:  # Rust calls this under the view lock; `workcopy.view_lock` turns a busy inside it into this error
+            raise RuntimeError(json.dumps(busy.payload())) from busy
         return json.dumps(state, default=str)
 
     def attribution(self, text: str) -> str:
@@ -190,18 +194,13 @@ _HOST = WorkcopyHost()
 
 def hosted(name: str, python_function, drop: tuple[str, ...] = ("engine",), finish=None):
     """Like `routed`, for the functions whose engine-bound steps Rust asks `WorkcopyHost` for. The parameters named in DROP
-    (the engine handle) do not cross.
-
-    Opt-in (`HYDRALYSIS_ROUTE_HOSTED=1`, besides `HYDRALYSIS_IMPL=rust`): measured on a 3000-record view
-    (benchmarks/bench_workcopy.py -w edit), the Rust edit, revert and add_proposals cost about the CPU of the Python ones
-    (4.5 s against 5.0 s) but a peak of 164 MiB against 87 MiB, because the store crosses as JSON text in every call; the
-    default rust route (Rust `load_store` and `save_store`, Python `edit`/`revert`) is 119 MiB, so by default the hosted ones
-    stay Python. The Rust code is tested against Python."""
+    (the engine handle) do not cross. The store is held parsed in Rust between mutations (`hy_views::store::OpenStore`), so a
+    mutation neither reads nor re-validates the whole history; it crosses to Python only for `_sync`."""
     signature = inspect.signature(python_function)
 
     @functools.wraps(python_function)
     def wrapper(*args, **kwargs):
-        native = native_views() if os.environ.get("HYDRALYSIS_ROUTE_HOSTED") == "1" else None
+        native = native_views()
         if native is None or not hasattr(native, "workcopy_host_call_rs"):
             return python_function(*args, **kwargs)
         bound = signature.bind(*args, **kwargs)

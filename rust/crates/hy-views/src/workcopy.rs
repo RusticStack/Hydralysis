@@ -21,8 +21,8 @@ use crate::records::truthy;
 use crate::revisions;
 use crate::settle::{py_dumps, view_lock};
 use crate::store::{
-    self, MAX_OVERLAYS, Store, Target, committed_ids, default_base, digest_of, load_store, rebase_next, save_store, stale_reason,
-    store_path, working_state,
+    self, MAX_OVERLAYS, Store, Target, committed_ids, default_base, digest_of, load_store, rebase_next, stale_reason, store_path,
+    working_state,
 };
 use crate::views::{Host, rebase_report, reconcile, refuse_stale};
 use hy_core::sealed;
@@ -580,13 +580,14 @@ pub fn revert(host: &dyn Host, settings: &Settings, target: &Target, ids: &[Stri
     host.heal(settings, target)?;
     let expect = require_revision(settings, target, expect, "revert")?;
     let _lock = view_lock(settings, target, None)?;
-    let mut store = load_store(settings, target)?;
-    refuse_stale(&store, target, "revert", Some(settings))?;
-    let mut dropped = selected(&store, ids);
+    let mut open = store::open_store(settings, target)?;
+    let store = open.store();
+    refuse_stale(store, target, "revert", Some(settings))?;
+    let mut dropped = selected(store, ids);
     if dropped.is_empty() {
         return Err(Error::value(format!("no overlay record or batch matches {}", ids.join(", "))));
     }
-    let committed = committed_ids(&store);
+    let committed = committed_ids(store);
     let current = store["revision"].clone();
     let held: Vec<&str> = dropped.iter().map(id_of).filter(|i| committed.contains(*i)).collect();
     if !held.is_empty() {
@@ -595,9 +596,9 @@ pub fn revert(host: &dyn Host, settings: &Settings, target: &Target, ids: &[Stri
             "suggest": "a committed record is history: undo it with a new inverse edit, or revert the commit",
         }))));
     }
-    let edits: Vec<Value> = store["edits"].as_array().cloned().unwrap_or_default();
+    let edits: &[Value] = store["edits"].as_array().map_or(&[], Vec::as_slice);
     let dropped_set: BTreeSet<String> = dropped.iter().map(|e| id_of(e).to_string()).collect();
-    let later = revisions::dependents(&edits, &dropped_set, &committed);
+    let later = revisions::dependents(edits, &dropped_set, &committed);
     if !later.is_empty() && !cascade {
         return Err(Error::Runtime(py_dumps(&json!({
             "error": "has_dependents", "ids": later, "reverting": dropped.iter().map(id_of).collect::<Vec<_>>(),
@@ -610,7 +611,7 @@ pub fn revert(host: &dyn Host, settings: &Settings, target: &Target, ids: &[Stri
         dropped.extend(edits.iter().filter(|e| later_set.contains(id_of(e))).cloned());
         // A batch always goes whole.
         let batches: Vec<String> = dropped.iter().filter_map(|e| e.get("batch").and_then(Value::as_str)).map(str::to_string).collect();
-        let more: Vec<Value> = selected(&store, &batches).into_iter().filter(|e| !dropped.contains(e)).collect();
+        let more: Vec<Value> = selected(store, &batches).into_iter().filter(|e| !dropped.contains(e)).collect();
         dropped.extend(more);
     }
     let dropped_ids: BTreeSet<String> = dropped.iter().map(|e| id_of(e).to_string()).collect();
@@ -623,24 +624,33 @@ pub fn revert(host: &dyn Host, settings: &Settings, target: &Target, ids: &[Stri
             "suggest": "a commit is working on these records; retry when it finishes, or commit_abort it first",
         }))));
     }
-    let kept: Vec<Value> = edits.iter().filter(|e| !dropped_ids.contains(id_of(e))).cloned().collect();
     let removed: Vec<String> = edits.iter().map(id_of).filter(|i| dropped_ids.contains(*i)).map(str::to_string).collect();
     let subjects = subjects_of_all(&dropped);
-    let decision = reconcile(&store, expect, &subjects)?;
+    let decision = reconcile(store, expect, &subjects)?;
     let who = host.attribution();
     let now = now_f64();
-    store.insert("edits".into(), Value::Array(kept));
-    store.insert("revision".into(), json!(expect_plus_one(&store)));
-    let mut reverted = store.get("reverted").and_then(Value::as_array).cloned().unwrap_or_default();
-    reverted.push(json!({"ids": removed, "by": who, "at": now}));
-    store.insert("reverted".into(), Value::Array(reverted));
-    let journal = store["journal"].as_array().cloned().unwrap_or_default();
-    let revision = store["revision"].as_i64().unwrap_or(0);
-    store.insert(
-        "journal".into(),
-        Value::Array(revisions::append(&journal, revisions::journal_entry(revision, "revert", &subjects, Some(&who), now))),
-    );
-    save_store(settings, target, &store)?;
+    let revision = expect_plus_one(store);
+    let journal_len = journal_len(store);
+    let entry = revisions::journal_entry(revision, "revert", &subjects, Some(&who), now);
+    // As `storelog::diff` sees it: no record left sets the list, the oldest records gone is a shift of it, and anything else
+    // drops all of it and pushes what is kept (which the row takes, not a copy of it).
+    let total = edits.len();
+    let head = edits.iter().take_while(|e| dropped_ids.contains(id_of(e))).count();
+    let reverted = json!({"ids": removed, "by": who, "at": now});
+    let mut lists = Vec::with_capacity(3);
+    let mut emptied = None;
+    if removed.len() == total {
+        emptied = Some(Vec::new());
+    } else if head == removed.len() {
+        lists.push(("edits", list_change(head, Vec::new())));
+    } else {
+        let mut kept = open.take_edits();
+        kept.retain(|e| !dropped_ids.contains(id_of(e)));
+        lists.push(("edits", list_change(total, kept)));
+    }
+    lists.push(("reverted", list_change(0, vec![reverted])));
+    lists.push(("journal", journal_change(journal_len, vec![entry])));
+    open.commit(settings, target, row_body(revision, emptied, lists))?;
     let mut out = Map::new();
     out.insert("ok".into(), json!(true));
     out.insert("reverted".into(), json!(removed.len()));
@@ -657,6 +667,53 @@ pub fn revert(host: &dyn Host, settings: &Settings, target: &Target, ids: &[Stri
 
 fn expect_plus_one(store: &Store) -> i64 {
     store["revision"].as_i64().unwrap_or(0) + 1
+}
+
+fn journal_len(store: &Store) -> usize {
+    store["journal"].as_array().map_or(0, Vec::len)
+}
+
+/// A list field's part of a log row: drop DROP from the head, then push PUSH.
+fn list_change(drop: usize, push: Vec<Value>) -> Value {
+    let mut change = Map::new();
+    change.insert("drop".into(), json!(drop));
+    change.insert("push".into(), Value::Array(push));
+    Value::Object(change)
+}
+
+/// `revisions.append` of ENTRIES to a journal of OLD entries, as a list change: the journal keeps the last `MAX_JOURNAL`.
+fn journal_change(old: usize, mut entries: Vec<Value>) -> Value {
+    let over = (old + entries.len()).saturating_sub(revisions::MAX_JOURNAL);
+    if over > old {
+        entries.drain(..over - old);
+    }
+    list_change(over.min(old), entries)
+}
+
+/// The `set` and `lists` of the log row of a mutation, what `storelog::diff` gives for it: a mutation sets the revision and
+/// comes before any list in the store's field order, so `set` is first.
+fn row_body(revision: i64, edits: Option<Vec<Value>>, lists: Vec<(&str, Value)>) -> Map<String, Value> {
+    let mut set = Map::new();
+    set.insert("revision".into(), json!(revision));
+    if let Some(edits) = edits {
+        set.insert("edits".into(), Value::Array(edits));
+    }
+    let mut changes = Map::new();
+    for (field, change) in lists {
+        changes.insert(field.into(), change);
+    }
+    let mut body = Map::new();
+    body.insert("set".into(), Value::Object(set));
+    if !changes.is_empty() {
+        body.insert("lists".into(), Value::Object(changes));
+    }
+    body
+}
+
+/// Position and `seq` of the record that follows the store's last one, for `clean_record`.
+fn tail_of(store: &Store) -> (usize, i64) {
+    let edits = store["edits"].as_array().map_or(&[][..], Vec::as_slice);
+    (edits.len(), edits.last().and_then(|e| e["seq"].as_i64()).unwrap_or(0))
 }
 
 /// `workcopy._summary`: the import report's counts; the full report stays in its file.
@@ -733,14 +790,15 @@ pub fn edit(host: &dyn Host, settings: &Settings, target: &Target, address: &str
     clean.insert("by".into(), host.attribution());
     clean.insert("at".into(), json!(now_f64()));
     let _lock = view_lock(settings, target, None)?;
-    let mut store = load_store(settings, target)?;
-    refuse_stale(&store, target, "type_edit", Some(settings))?;
+    let open = store::open_store(settings, target)?;
+    let store = open.store();
+    refuse_stale(store, target, "type_edit", Some(settings))?;
     let subjects = revisions::subjects_of(address, &clean["options"]);
-    let decision = reconcile(&store, expect, &subjects)?;
+    let decision = reconcile(store, expect, &subjects)?;
     if store["edits"].as_array().map_or(0, Vec::len) >= MAX_OVERLAYS {
         return Err(Error::value("overlay history limit reached; export/review it before adding more edits"));
     }
-    let state = host.sync(settings, target, &store, timeout_s, Some(&[Value::Object(clean.clone())]), true)?;
+    let state = host.sync(settings, target, store, timeout_s, Some(&[Value::Object(clean.clone())]), true)?;
     // The subject record: what this edit changed and what was there before. An engine whose script does not report effects
     // leaves the record without them (`before_unknown`): it still replays, it cannot be drift-checked.
     let id = clean["id"].as_str().unwrap_or_default().to_string();
@@ -749,21 +807,13 @@ pub fn edit(host: &dyn Host, settings: &Settings, target: &Target, address: &str
     if effects.is_none() {
         clean.insert("before_unknown".into(), json!(true));
     }
-    let revision = store["revision"].as_i64().unwrap_or(0) + 1;
-    store.insert("revision".into(), json!(revision));
-    clean.insert("seq".into(), json!(next_seq(&store, revision)));
-    let mut edits = store["edits"].as_array().cloned().unwrap_or_default();
-    edits.push(Value::Object(clean.clone()));
-    store.insert("edits".into(), Value::Array(edits));
-    let journal = store["journal"].as_array().cloned().unwrap_or_default();
-    store.insert(
-        "journal".into(),
-        Value::Array(revisions::append(
-            &journal,
-            revisions::journal_entry(revision, "edit", &subjects, clean.get("by"), clean["at"].as_f64().unwrap_or(0.0)),
-        )),
-    );
-    save_store(settings, target, &store)?;
+    let revision = expect_plus_one(store);
+    clean.insert("seq".into(), json!(next_seq(store, revision)));
+    let (position, previous) = tail_of(store);
+    let stored = store::clean_record(&Value::Object(clean.clone()), position, previous)?;
+    let entry = revisions::journal_entry(revision, "edit", &subjects, clean.get("by"), clean["at"].as_f64().unwrap_or(0.0));
+    let lists = vec![("edits", list_change(0, vec![stored])), ("journal", journal_change(journal_len(store), vec![entry]))];
+    open.commit(settings, target, row_body(revision, None, lists))?;
     let report = state.get("last_sync").filter(|l| truthy(l)).and_then(|l| l.get("import_report")).filter(|r| truthy(r));
     let mut out = Map::new();
     out.insert("ok".into(), json!(true));
@@ -827,44 +877,48 @@ pub fn add_proposals(
         .into_iter()
         .collect();
     let _lock = view_lock(settings, target, None)?;
-    let mut store = load_store(settings, target)?;
-    refuse_stale(&store, target, "import_bundle", Some(settings))?;
-    let decision = reconcile(&store, expect, &subjects)?;
+    let open = store::open_store(settings, target)?;
+    let store = open.store();
+    refuse_stale(store, target, "import_bundle", Some(settings))?;
+    let decision = reconcile(store, expect, &subjects)?;
     if store["edits"].as_array().map_or(0, Vec::len) + clean.len() > MAX_OVERLAYS {
         return Err(Error::value("overlay history limit reached; export/review it before adding more edits"));
     }
     let extra: Vec<Value> = clean.iter().cloned().map(Value::Object).collect();
-    let state = host.sync(settings, target, &store, timeout_s, Some(&extra), true)?;
-    for item in &mut clean {
+    let state = host.sync(settings, target, store, timeout_s, Some(&extra), true)?;
+    let (start, mut previous) = tail_of(store);
+    let mut revision = expect_plus_one(store) - 1;
+    let mut top = next_seq(store, 0) - 1;
+    let mut stored = Vec::with_capacity(clean.len());
+    let mut entries = Vec::with_capacity(clean.len());
+    for (offset, item) in clean.iter_mut().enumerate() {
         let id = item["id"].as_str().unwrap_or_default().to_string();
         let effects = effects_for(&state, &id)?;
         item.insert("effects".into(), effects.as_ref().map_or(Value::Null, |e| json!(e)));
         if effects.is_none() {
             item.insert("before_unknown".into(), json!(true));
         }
-        let revision = store["revision"].as_i64().unwrap_or(0) + 1;
-        store.insert("revision".into(), json!(revision));
-        item.insert("seq".into(), json!(next_seq(&store, revision)));
-        let mut edits = store["edits"].as_array().cloned().unwrap_or_default();
-        edits.push(Value::Object(item.clone()));
-        store.insert("edits".into(), Value::Array(edits));
+        revision += 1;
+        let seq = revision.max(top + 1);
+        top = seq;
+        item.insert("seq".into(), json!(seq));
+        stored.push(store::clean_record(&Value::Object(item.clone()), start + offset, previous)?);
+        previous = seq;
         let own = revisions::subjects_of(item["address"].as_str().unwrap_or_default(), &item["options"]);
-        let journal = store["journal"].as_array().cloned().unwrap_or_default();
-        store.insert(
-            "journal".into(),
-            Value::Array(revisions::append(
-                &journal,
-                revisions::journal_entry(revision, "edit", &own, item.get("by"), item["at"].as_f64().unwrap_or(0.0)),
-            )),
-        );
+        entries.push(revisions::journal_entry(revision, "edit", &own, item.get("by"), item["at"].as_f64().unwrap_or(0.0)));
     }
-    save_store(settings, target, &store)?;
-    let revision = store["revision"].clone();
+    let body = if stored.is_empty() {
+        Map::new()
+    } else {
+        let journal = journal_change(journal_len(store), entries);
+        row_body(revision, None, vec![("edits", list_change(0, stored)), ("journal", journal)])
+    };
+    open.commit(settings, target, body)?;
     let mut out = Map::new();
     out.insert("ok".into(), json!(true));
     out.insert("added".into(), json!(clean.iter().map(|i| i["id"].clone()).collect::<Vec<_>>()));
-    out.insert("revision".into(), revision.clone());
-    out.insert("view_revision".into(), revision);
+    out.insert("revision".into(), json!(revision));
+    out.insert("view_revision".into(), json!(revision));
     out.extend(rebase_report(expect, &decision));
     out.insert("working_copy".into(), state.get("fork_gpr").cloned().ok_or_else(|| Error::Runtime("'fork_gpr'".into()))?);
     out.insert("sync".into(), state.get("last_sync").cloned().unwrap_or(Value::Null));

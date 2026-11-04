@@ -278,11 +278,12 @@ struct PyHost {
 
 impl PyHost {
     fn call(&self, method: &str, args: &[Value]) -> hy_views::Result<Value> {
+        self.call_text(method, Value::Array(args.to_vec()).to_string())
+    }
+
+    fn call_text(&self, method: &str, args: String) -> hy_views::Result<Value> {
         Python::attach(|py| -> PyResult<Value> {
-            let reply = self
-                .object
-                .bind(py)
-                .call_method1(method, (Value::Array(args.to_vec()).to_string(),))?;
+            let reply = self.object.bind(py).call_method1(method, (args,))?;
             from_text(&reply.extract::<String>()?)
         })
         .map_err(remember)
@@ -350,17 +351,10 @@ impl Host for PyHost {
         extra: Option<&[Value]>,
         sweep: bool,
     ) -> hy_views::Result<Value> {
-        self.call(
-            "sync",
-            &[
-                Value::Object(settings.clone()),
-                Value::Object(target.clone()),
-                Value::Object(store.clone()),
-                json!(timeout_s),
-                extra.map_or(Value::Null, |e| Value::Array(e.to_vec())),
-                json!(sweep),
-            ],
-        )
+        // Written from the tree as it is: the store is thousands of records, and only Python needs a copy of it.
+        let args = serde_json::to_string(&(settings, target, store, timeout_s, extra, sweep))
+            .map_err(|e| Error::value(e.to_string()))?;
+        self.call_text("sync", args)
     }
 
     fn abandon_copy(&self, _: &Map<String, Value>, _: &Map<String, Value>, _: Option<&Value>) {}
