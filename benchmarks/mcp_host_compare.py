@@ -6,8 +6,9 @@ Each round measures both servers, one after the other, and the order swaps every
 
 * `initialize`: process start to the initialize reply, with no earlier client (a cold server, warm file cache);
 * each native tool: warm calls on one running server, the first call of each tool discarded;
-* private memory per agent (`PrivateUsage`, the server plus any child): 1 and 16 servers side by side, after initialize
-  and after a session that calls every native tool once.
+* private memory per agent (`PrivateUsage`, the server's whole process tree, which for a venv's python.exe is its launcher
+  plus the interpreter): 1 and 16 servers side by side, after initialize and after a session that calls every native tool
+  once.
 
 Everything reported is measured on this machine. Not covered: delegated tools (their body is the same Python in both),
 engine calls, a client's own overhead, a cold file cache, and a `hydralysis mcp` launcher process beside the binary.
@@ -41,14 +42,56 @@ class _Memory(ctypes.Structure):
                 ("PeakPagefileUsage", ctypes.c_size_t), ("PrivateUsage", ctypes.c_size_t)]
 
 
-def private_bytes(process: subprocess.Popen) -> int:
+class _Entry(ctypes.Structure):
+    _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                ("szExeFile", ctypes.c_wchar * 260)]
+
+
+def _parents() -> dict[int, int]:
+    """Process id to parent id, for every process."""
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    snapshot = kernel.CreateToolhelp32Snapshot(2, 0)
+    entry = _Entry()
+    entry.dwSize = ctypes.sizeof(entry)
+    found = {}
+    more = kernel.Process32FirstW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
+    while more:
+        found[entry.th32ProcessID] = entry.th32ParentProcessID
+        more = kernel.Process32NextW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
+    kernel.CloseHandle(wintypes.HANDLE(snapshot))
+    return found
+
+
+def _private_of(pid: int) -> int:
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.restype = wintypes.HANDLE
     psapi = ctypes.WinDLL("psapi")
     psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Memory), wintypes.DWORD]
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return 0
     memory = _Memory()
     memory.cb = ctypes.sizeof(memory)
-    if not psapi.GetProcessMemoryInfo(wintypes.HANDLE(int(process._handle)), ctypes.byref(memory), memory.cb):
-        raise OSError("GetProcessMemoryInfo failed")
-    return memory.PrivateUsage
+    done = psapi.GetProcessMemoryInfo(handle, ctypes.byref(memory), memory.cb)
+    kernel.CloseHandle(wintypes.HANDLE(handle))
+    return memory.PrivateUsage if done else 0
+
+
+def private_bytes(process: subprocess.Popen) -> int:
+    """`PrivateUsage` summed over the process and its descendants."""
+    parents = _parents()
+    tree = {process.pid}
+    grew = True
+    while grew:
+        grew = False
+        for pid, parent in parents.items():
+            if parent in tree and pid not in tree:
+                tree.add(pid)
+                grew = True
+    return sum(_private_of(pid) for pid in tree)
 
 
 class Server:
@@ -120,7 +163,10 @@ def measure_initialize(kind: str, binary: str, env: dict, cwd: Path, spawns: int
 
 
 def measure_tools(kind: str, binary: str, env: dict, cwd: Path, exe: str, calls: int) -> dict:
-    db = str(cwd / ("%s-latency.db" % kind))
+    db = cwd / ("%s-latency.db" % kind)
+    for stale in cwd.glob(db.name + "*"):
+        stale.unlink()
+    db = str(db)
     server = Server(kind, binary, env, cwd)
     server.initialize()
     results = {}

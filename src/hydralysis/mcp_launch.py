@@ -1,7 +1,7 @@
 """Start the native MCP host (`hydralysis-mcp`) when it is installed, else the Python server.
 
 `hydralysis mcp` calls `run_native()` first. The native host answers the same stdio MCP with a few megabytes resident
-instead of a Python interpreter; the tools it does not port run in a short-lived `python -m hydralysis.worker`
+instead of a Python interpreter; the tools it does not answer itself run in a short-lived `python -m hydralysis.worker`
 (see native/hydralysis-mcp and docs/clients.md).
 
 HYDRALYSIS_MCP selects the server: `python` always uses the Python server, `native` requires the binary (exit 2 when it

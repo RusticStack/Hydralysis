@@ -89,7 +89,16 @@ a PE that pefile would read in its own way (unaligned sections, for example), a 
 failure. `native/hydralysis-mcp/PORTING.md` has the exact list. `tests/test_mcp_differential.py` holds both servers to the
 same reply bytes.
 
-Build it with `python tools/build_mcp_host.py` (needs a Rust toolchain; it copies the binary to `src/hydralysis/bin/`,
+Measured against the Python server on one machine (`benchmarks/mcp_host_compare.py`, 5 rounds with the order swapped each
+round, kernel32.dll as the fixture, NTFS): process start to the `initialize` reply 9 ms against 120 ms (medians, n=75 each);
+a warm `imports` 2.1 ms against 16.7 ms, `strings` 5.4 ms against 19.8 ms, `disasm` 1.8 ms against 2.8 ms; `evidence_add` is
+about 117 ms in both, because the durable write dominates it. Private memory per agent, process tree included, with 1 and
+with 16 agents side by side: 1.1 MiB against 14.5 MiB after `initialize`, 2 MiB against 29 MiB after a session that calls each
+native tool once (2 MiB against 80 MiB on shell32.dll). Delegated tools cost the same Python as before, plus the host. Not
+covered: engine calls, a cold file cache, a client's own overhead, and the Python launcher `hydralysis mcp` keeps beside the
+binary.
+
+Building it needs a C compiler as well as Rust: the tools link capstone and SQLite. Build it with `python tools/build_mcp_host.py` (needs a Rust toolchain; it copies the binary to `src/hydralysis/bin/`,
 which the wheel ships). `hydralysis mcp` then starts the binary and keeps the Python server as the fallback when it is
 missing; `HYDRALYSIS_MCP=python` forces the Python server and `HYDRALYSIS_MCP=native` requires the binary. For the
 smallest resident footprint register the binary itself (`<checkout>/src/hydralysis/bin/hydralysis-mcp.exe`, with
