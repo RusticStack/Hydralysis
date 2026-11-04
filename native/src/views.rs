@@ -12,6 +12,7 @@ use hy_views::views::Host;
 use hy_views::{generations, gens, lifecycle, options, queue, userscripts, workcopy, Error};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyString;
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -282,8 +283,11 @@ impl PyHost {
     }
 
     fn call_text(&self, method: &str, args: String) -> hy_views::Result<Value> {
-        Python::attach(|py| -> PyResult<Value> {
-            let reply = self.object.bind(py).call_method1(method, (args,))?;
+        Python::attach(move |py| -> PyResult<Value> {
+            // Python takes its own copy of the text: this one is not kept while the store is parsed there.
+            let text = PyString::new(py, &args);
+            drop(args);
+            let reply = self.object.bind(py).call_method1(method, (text,))?;
             from_text(&reply.extract::<String>()?)
         })
         .map_err(remember)
