@@ -315,7 +315,7 @@ class TraceMixin:
         self.publish()
         ready = self.trace_info.get("ready") or {}
         return {"started": True, "script_id": script_id, "probes": ready.get("installed"), "refusals": refusals,
-                "fault_context": ready.get("context"), "fault_policy": policy, "segment": str(self.trace.path),
+                "fault_context": ready.get("context"), "fault_policy": policy, "segment": str(self.trace.path), "segment_id": self.trace.segment_id,
                 "scope": {"name": self.trace.scope, "key_id": self.trace.key_id}, "producer_gen": gen,
                 "overhead_note": "install pauses per probe are in `probes[].install_ms`"}
 

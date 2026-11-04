@@ -241,11 +241,17 @@ impl Image {
         if let Some(text) = format_error(image.data()) {
             return Err(OpenError::Format(text));
         }
-        image.layout.plain.map_err(OpenError::Unsure)?;
-        image.pefile_version().map_err(OpenError::Unsure)?;
-        image.pefile_imports().map_err(OpenError::Unsure)?;
-        image.pefile_exports().map_err(OpenError::Unsure)?;
+        image.pefile_exact().map_err(OpenError::Unsure)?;
         Ok(image)
+    }
+
+    /// Whether every reading of this image is pefile's: the layout, and the version, import and export walks.
+    pub fn pefile_exact(&self) -> Checked<()> {
+        self.layout.plain?;
+        self.pefile_version()?;
+        self.pefile_imports()?;
+        self.pefile_exports()?;
+        Ok(())
     }
 
     /// FileVersion, else ProductVersion, of the version resource: `pe._file_version`, or the lenient reading of an image

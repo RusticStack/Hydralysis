@@ -18,14 +18,14 @@ Counts are not capability. REA's surface includes Android, JADX, ADB, apktool, J
 
 | Tool | Purpose |
 | --- | --- |
-| `fingerprint`, `imports` | Identity, packing triage, tables; fingerprint `detail=sections\|exports` |
+| `fingerprint`, `imports` | Identity, packing triage, tables; fingerprint `detail=sections\|exports\|functions` |
 | `inspect`, `disasm`, `function`, `bytes`, `strings`, `xrefs`, `callers`, `callees` | Cheap PE evidence, no engine |
 | `sigscan`, `prologue` | Locate hook candidates and verify bytes |
 | `evidence_add`, `evidence_list` | Claims with mandatory sources |
 | `backend`, `prepare`, `job` | Setup, adoption, one-time analysis, progress |
 | `ghidra_query`, `ghidra_run` | Saved analysis (decompile, xrefs, types, trace, edits, export, diff) and deliberate scripts |
 | `runtime` | Controlled local runtime sessions |
-| `trace` | Semantic traces: cited, bounded answers about what a program did (query, diff, explain, check, export); capture is `runtime` |
+| `trace` | Semantic traces: cited, bounded answers about what a program did (query, diff, explain, check, export); `start` and `stop` capture through `runtime`, and `stop` moves the events into the store |
 
 ## GhidraMCP (30) to Hydralysis
 
@@ -34,11 +34,11 @@ Counts are not capability. REA's surface includes Android, JADX, ADB, apktool, J
 | GhidraMCP tool | Hydralysis equivalent | Status |
 | --- | --- | --- |
 | `get_program_info` | `fingerprint` (PE identity); `ghidra_query` replies carry the image base and full executable hash | Partial; to verify |
-| `list_functions` | `ghidra_query --action functions` (paged, `--cursor`) | Covered |
+| `list_functions` | `ghidra_query --action functions` (paged, `--cursor`); without an engine, `fingerprint detail=functions` lists x64 pdata bounds, no names and no leaf functions | Covered |
 | `list_methods` | `ghidra_query --action functions` | To verify |
 | `search_functions_by_name` | `ghidra_query --action functions --contains <text>` | Covered |
-| `list_classes` | None found; `types` and `vtables` are related, not the same | Gap; to verify |
-| `list_namespaces` | None found | Gap; to verify |
+| `list_classes` | None; `types` and `vtables` are related, not the same. A listing needs a new engine query action | Gap |
+| `list_namespaces` | None. A listing needs a new engine query action | Gap |
 | `list_segments` | `fingerprint detail=sections` (PE sections, CLI `sections`); not Ghidra memory blocks | Partial; to verify |
 | `list_imports` | `imports` | Covered |
 | `list_exports` | `fingerprint detail=exports` (CLI `exports`) | Covered |
@@ -47,7 +47,7 @@ Counts are not capability. REA's surface includes Android, JADX, ADB, apktool, J
 | `get_function_by_address` | `function`, `ghidra_query --action function` | Covered |
 | `get_current_address` | None: GUI-only | Out of scope |
 | `get_current_function` | None: GUI-only | Out of scope |
-| `decompile_function` (by name) | `ghidra_query` by address; names resolve only through an imported address map (`name:<name>`) | Partial |
+| `decompile_function` (by name) | `ghidra_query address=name:<name>`: an imported address map first, then the exact analysed name in the caller's view (ambiguous names are refused) | Covered |
 | `decompile_function_by_address` | `ghidra_query <address>` | Covered |
 | `disassemble_function` | `disasm`, `inspect` | Covered |
 | `get_xrefs_to` | `xrefs`, `ghidra_query --action xrefs` | Covered |
@@ -63,6 +63,18 @@ Counts are not capability. REA's surface includes Android, JADX, ADB, apktool, J
 | `set_decompiler_comment`, `set_disassembly_comment` | `type_edit` kind `comment` | To verify whether the two comment kinds are distinguished |
 
 Hydralysis operations with no GhidraMCP counterpart: `trace`, `pcode`, `vtables`, `vcalls`, `writes`, `orphans`, `diff`, `import_types`, `import_archive`, `export`, `sigscan`, `prologue`, `evidence_add`, `runtime`.
+
+## What an agent can rely on
+
+Catalog epoch 6 and later. `tests/test_agent_surface.py` holds these for Python and Rust, `tests/test_rust_parity.py` compares the two on real PEs, and `tests/test_mcp_native.py` compares the native host to them.
+
+- Every description says when to use the tool, what it costs, its limits and what comes next.
+- A PE listing is complete unless it ends with `[limit reached; results may be incomplete] truncated=true next_cursor=N`; `cursor=N` continues it. `limit` is at most 200.
+- An MCP refusal ends with `next: <call>` when one is known (`api.ERROR_HINTS`). A refusal that is a JSON object carries its own `next` or `suggest`. Error types and first lines are unchanged, and in-process callers (`api.call`, `hydralysis.client`, the CLI) see the exception text alone.
+- `backend action=help options={"topic":"<name>"}` returns one section of the help.
+- Every call the skills show is checked against the tool schemas, and the file tools' examples against their pasted replies, on a checked-in fixture.
+
+What does not get smaller: every `ghidra_query` reply carries about 400 bytes of envelope (build, view, agent, timing), and the catalog grew from 9,049 to about 13 KB (roughly 1,000 tokens more per session) to say the above.
 
 ## REA (207) to Hydralysis
 

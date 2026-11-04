@@ -38,8 +38,8 @@ Masks (applied to every recorded reply; each one is a fixed token so a recording
 Tool replies whose text is JSON are recorded as the parsed value (key order and whitespace are not compared); other
 texts are recorded verbatim after the masks. tools/list is recorded verbatim with its catalog hash and byte size.
 
-Exit codes: 0 ok; 1 difference (compare) or a failed contract (record: catalog epoch != 5, or the tool table
-is not under the 9216-byte budget, or initialize and tools/list disagree); 2 usage or harness error.
+Exit codes: 0 ok; 1 difference (compare) or a failed contract (record: catalog epoch != 6, or the tool table
+is not under the 13312-byte budget, or initialize and tools/list disagree); 2 usage or harness error.
 """
 
 from __future__ import annotations
@@ -65,8 +65,8 @@ CORPUS = HERE / "data" / "tool_golden"
 REQUESTS = CORPUS / "requests.json"
 FORMAT = "hydralysis-tool-golden/1"
 PROTOCOL = "2025-11-25"
-CATALOG_EPOCH = 5
-CATALOG_BUDGET = 9216
+CATALOG_EPOCH = 6
+CATALOG_BUDGET = 13312
 DEFAULT_ENGINE = "C:/dev-overflow/hydra-engines/final2b/ghidra_12.3_DEV"
 DEFAULT_DATA = "D:/Projects/Hydra/_data/h7-toolgolden"
 JOB_PREFIXES = ("prepare-", "decompile-", "export-", "overlay-", "job-")
@@ -328,7 +328,9 @@ def record(out: Path, data: Path, engine: str, keep: bool, server: list[str]) ->
     env["HYDRALYSIS_ROOT"] = str(run / "root")
     if not server:
         env["PYTHONPATH"] = str(REPO / "src") + os.pathsep + os.environ.get("PYTHONPATH", "")
-        server = [sys.executable, "-m", "hydralysis", "mcp"]
+        # the reference recording is the Python server; with no switch `hydralysis mcp` starts the native host when it is built
+        env["HYDRALYSIS_IMPL"] = "python"
+        server =[sys.executable, "-m", "hydralysis", "mcp"]
     plan = json.loads(REQUESTS.read_text(encoding="utf-8"))
     placeholders = build_placeholders(run, engine, sysroot)
     paths = None

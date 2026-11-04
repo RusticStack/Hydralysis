@@ -12,9 +12,10 @@ use hy_pe::{Image, OpenError, PeError};
 use hy_query::prologue;
 use hy_store::config::{self, py_path_str, py_str, py_truthy};
 use hy_store::evidence::{self, Claim, Ctx, EvidenceError, Filter};
-use regex::Regex;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
+
+use crate::pyregex::{self, Reading};
 
 /// What the host does with one call.
 pub enum Outcome {
@@ -94,6 +95,19 @@ impl From<hy_core::Error> for Stop {
     }
 }
 
+/// `api.refusal_text`: the refusal DETAIL (`Type: message`), then `next: ` and the call to make when one is known.
+pub fn refusal_text(tool: &str, detail: &str, arguments: Option<&Value>) -> String {
+    let message = detail
+        .split_once(": ")
+        .map_or(detail, |(_, message)| message);
+    let hint = api::refusal_next(tool, message, arguments.and_then(Value::as_object));
+    if hint.is_empty() {
+        detail.to_string()
+    } else {
+        format!("{detail}\nnext: {hint}")
+    }
+}
+
 /// `str(name)` of a tool name that is not a known string.
 pub fn shown(name: Option<&Value>) -> String {
     name.map_or_else(|| "None".to_string(), py_str)
@@ -147,25 +161,105 @@ fn image_of(args: &Map<String, Value>) -> Step<Image> {
         return Err(value_error(format!("exe not found: {shown}")));
     }
     Image::open_checked(path).map_err(|failure| match failure {
-        // str(PEFormatError) is the repr of its value
-        OpenError::Format(message) => Stop::Refused(format!("PEFormatError: '{message}'")),
+        OpenError::Format(message) => value_error(format!("{shown} is not a PE file: {message}")),
         OpenError::Value(message) => value_error(message),
         OpenError::Unsure(_) | OpenError::Io(_) => Stop::Delegate,
     })
 }
 
-/// `api._addr` for an address the image can answer alone; a `name:` or `hash:` one reads the address map through
-/// `_settings()`, which needs the engine client.
-fn address_of(image: &Image, address: Option<&Value>) -> Step<i64> {
+/// `api._cursor`: how many rows to skip. An integer past half of `i64` is Python's, the paging arithmetic must not wrap.
+fn cursor_of(args: &Map<String, Value>) -> Step<i64> {
+    let refused =
+        || value_error("cursor must be the next_cursor of the page before, a non-negative integer");
+    let shown = match args.get("cursor") {
+        None | Some(Value::Null) => return Ok(0),
+        Some(Value::String(value)) if value.is_empty() => return Ok(0),
+        Some(Value::Bool(_)) => return Err(refused()),
+        Some(value) => py_str(value),
+    };
+    if shown.is_empty() || !shown.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(refused());
+    }
+    match shown.parse::<i64>() {
+        Ok(value) if value <= i64::MAX / 2 => Ok(value),
+        _ => Err(Stop::Delegate),
+    }
+}
+
+/// The `min_length` of `strings`: an integer, bools refused, as `api.call` checks it.
+fn min_length_of(args: &Map<String, Value>) -> Step<i64> {
+    match args.get("min_length") {
+        None => Ok(4),
+        Some(value) => value
+            .as_i64()
+            .filter(|number| (1..=4096).contains(number))
+            .ok_or_else(|| value_error("min_length must be 1..4096")),
+    }
+}
+
+/// Whether the store holds an address map for this build: `address_maps.resolve` would read it, and only Python checks its provenance.
+fn address_maps_exist(digest: &str) -> Step<bool> {
+    let directory = config::root_path(&settings()?)?
+        .join("address-maps")
+        .join(digest);
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(_) => return Err(Stop::Delegate),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|_| Stop::Delegate)?;
+        let file = entry.file_name();
+        if file
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .ends_with(".json")
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// `api._exported_name` for `name:<export>`, when no address map can answer first: the RVA and the evidence for the header.
+/// `resolve` raises for every build with no map (the engine state only changes the words), so a name the file exports has one
+/// answer; a `hash:`, a build with maps and a name it does not export are Python's.
+fn exported_address(image: &Image, text: &str) -> Step<(i64, String)> {
+    let name = text
+        .strip_prefix("name:")
+        .filter(|name| !name.is_empty())
+        .ok_or(Stop::Delegate)?;
+    let digest = &image.fingerprint().sha256;
+    if address_maps_exist(digest)? {
+        return Err(Stop::Delegate);
+    }
+    let found = image
+        .exports()
+        .into_iter()
+        .find(|item| item.name.as_deref() == Some(name))
+        .ok_or(Stop::Delegate)?;
+    let selector = pytext::dumps(&Value::String(text.to_string()), Dumps::Spaced);
+    let rva = hy_query::tools::hex(i128::from(found.address));
+    let evidence = format!(
+        "{{\"selector\": {selector}, \"sha256\": \"{digest}\", \"rva\": \"{rva}\", \"evidence\": [{{\"source\": \"PE export table\"}}]}}"
+    );
+    Ok((i64::from(found.address), evidence))
+}
+
+/// `api._addr`: the RVA and, for a resolved name, the evidence the reply's header cites.
+fn resolve_address(image: &Image, address: Option<&Value>) -> Step<(i64, Option<String>)> {
     let Some(address) = address else {
         return Err(value_error("address is required"));
     };
     let text = py_str(address);
     match api::parse_address(&text, image.base)? {
-        api::Address::Mapped => Err(Stop::Delegate),
+        api::Address::Mapped => {
+            let (rva, evidence) = exported_address(image, pytext::py_strip(&text))?;
+            Ok((rva, Some(evidence)))
+        }
         api::Address::Parsed { rva, bare } => {
             let Some(value) = bare.filter(|value| *value >= i128::from(image.base)) else {
-                return Ok(rva);
+                return Ok((rva, None));
             };
             let value = i64::try_from(value).map_err(|_| Stop::Delegate)?;
             let raw_mapped = image.rva_to_offset(value).is_some();
@@ -176,100 +270,62 @@ fn address_of(image: &Image, address: Option<&Value>) -> Step<i64> {
                     rva,
                 )));
             }
-            Ok(if raw_mapped { value } else { rva })
+            Ok((if raw_mapped { value } else { rva }, None))
         }
     }
 }
 
-/// A pattern whose Python `re` and Rust `regex` meanings agree: plain ASCII with the common operators. Everything else
-/// (lookaround, backreferences, named groups, flags, set operations, exotic escapes, an invalid pattern) is Python's.
-fn simple_regex(pattern: &str) -> Option<Regex> {
-    if !pattern.is_ascii()
-        || pattern.contains("(?")
-        || pattern.contains("[[")
-        || pattern.contains("&&")
-        || pattern.contains("~~")
-        || pattern.contains("--")
-    {
-        return None;
-    }
-    let bytes = pattern.as_bytes();
-    let mut in_class = false;
-    let mut index = 0;
-    while index < bytes.len() {
-        match bytes[index] {
-            b'\\' => {
-                let next = *bytes.get(index + 1)?;
-                let class_escape = matches!(next, b'd' | b'w' | b's' | b'D' | b'W' | b'S');
-                let boundary = matches!(next, b'b' | b'B');
-                let literal = matches!(
-                    next,
-                    b'.' | b'\\'
-                        | b'+'
-                        | b'*'
-                        | b'?'
-                        | b'('
-                        | b')'
-                        | b'['
-                        | b']'
-                        | b'{'
-                        | b'}'
-                        | b'|'
-                        | b'^'
-                        | b'$'
-                        | b'/'
-                );
-                if !(class_escape
-                    || (boundary && !in_class)
-                    || literal
-                    || (next == b'-' && in_class))
-                {
-                    return None;
-                }
-                index += 2;
-                continue;
-            }
-            b'[' if !in_class => in_class = true,
-            b']' if in_class => in_class = false,
-            byte if byte < 0x20 || byte == 0x7f => return None,
-            _ => {}
-        }
-        index += 1;
-    }
-    if in_class {
-        return None;
-    }
-    Regex::new(pattern).ok()
+/// `resolve_address`, keeping the evidence on the image as `_addr` does.
+fn address_of(image: &mut Image, address: Option<&Value>) -> Step<i64> {
+    let (rva, evidence) = resolve_address(image, address)?;
+    image.address_resolution = evidence;
+    Ok(rva)
 }
 
+/// `api._regex`: the pattern, refused in `re`'s words. What only Python reads goes to the worker.
 fn pattern_of(args: &Map<String, Value>) -> Step<String> {
     let pattern = text(args, "pattern");
-    simple_regex(&pattern).ok_or(Stop::Delegate)?;
-    Ok(pattern)
+    match pyregex::read(&pattern) {
+        Reading::Same => Ok(pattern),
+        Reading::Refused(message) => Err(value_error(format!(
+            "pattern is not a valid regular expression: {message}"
+        ))),
+        Reading::PythonOnly => Err(Stop::Delegate),
+    }
 }
 
 fn fingerprint(args: &Map<String, Value>) -> Step<String> {
-    if args.contains_key("limit") || args.contains_key("pattern") {
-        return Err(Stop::Delegate);
-    }
+    use hy_query::tools;
     let image = image_of(args)?;
     match args.get("detail").map_or(Some("header"), Value::as_str) {
-        Some("sections") => Ok(hy_query::tools::sections_text(&image)),
-        Some("exports") => Ok(hy_query::tools::exports_text(&image, 200)),
-        Some("functions") => Err(Stop::Delegate),
+        Some("sections") => Ok(tools::sections_text(&image)),
+        Some("exports") => {
+            let limit = count(args, "limit", 200)?;
+            let cursor = cursor_of(args)?;
+            Ok(tools::exports_text(
+                &image,
+                limit,
+                cursor,
+                &pattern_of(args)?,
+            )?)
+        }
+        Some("functions") => {
+            let limit = count(args, "limit", 80)?;
+            Ok(tools::functions_text(&image, limit, cursor_of(args)?)?)
+        }
         Some("header") => {
             let json = pytext::dumps(&prologue::fingerprint_json(&image), Dumps::Indent2);
             Ok(format!("{}\n{json}", image.header()))
         }
         _ => Err(value_error(
-            "fingerprint detail must be header, sections or exports",
+            "fingerprint detail must be header, sections, exports or functions",
         )),
     }
 }
 
 /// The checks of `api.call`'s `prologue` branch, then the table or the single pattern.
 fn prologue_tool(args: &Map<String, Value>) -> Step<String> {
-    let image = image_of(args)?;
+    let mut image = image_of(args)?;
     if let Some(wanted) = args.get("sha256") {
         if api::prologue_sha256(wanted)? != image.fingerprint().sha256 {
             return Err(value_error(
@@ -295,15 +351,17 @@ fn prologue_tool(args: &Map<String, Value>) -> Step<String> {
         let mut delegate = false;
         let mut resolve = |row: &str| {
             let address = Value::String(row.to_string());
-            address_of(&image, Some(&address)).map_err(|stop| match stop {
-                Stop::Refused(text) if text.starts_with("ValueError: ") => {
-                    text["ValueError: ".len()..].to_string()
-                }
-                _ => {
-                    delegate = true;
-                    String::new()
-                }
-            })
+            resolve_address(&image, Some(&address))
+                .map(|(rva, _)| rva)
+                .map_err(|stop| match stop {
+                    Stop::Refused(text) if text.starts_with("ValueError: ") => {
+                        text["ValueError: ".len()..].to_string()
+                    }
+                    _ => {
+                        delegate = true;
+                        String::new()
+                    }
+                })
         };
         let table = prologue::compare_table(&image, checks, &mut resolve);
         if delegate {
@@ -325,7 +383,7 @@ fn prologue_tool(args: &Map<String, Value>) -> Step<String> {
     if expected.len() > 4096 {
         return Err(value_error("expect must be at most 4096 bytes"));
     }
-    let rva = address_of(&image, args.get("address"))?;
+    let rva = address_of(&mut image, args.get("address"))?;
     let data = image.read_rva(rva, expected.len() as i64)?;
     let result = format!("{}\n{}", image.header(), prologue::compare(data, &expect)?);
     if result.contains("PROLOGUE MISMATCH") {
@@ -407,14 +465,32 @@ fn settings() -> Step<Value> {
     Ok(config::load()?)
 }
 
-/// The reply of `backend action=help`, generated from `workflow_help.py` by tools/gen_mcp_help.py.
-fn backend_help(component: &str) -> Step<String> {
+/// The reply of `backend action=help`, generated from `workflow_help.py` by tools/gen_mcp_help.py. `options.topic` is one section.
+fn backend_help(component: &str, options: &Map<String, Value>) -> Step<String> {
     let help: Value =
         serde_json::from_str(include_str!("../help.json")).map_err(|_| Stop::Delegate)?;
-    help[component]
+    let shown = |value: &Value| {
+        value
+            .as_str()
+            .map(ToString::to_string)
+            .ok_or(Stop::Delegate)
+    };
+    let Some(topic) = options.get("topic") else {
+        return shown(&help[component]);
+    };
+    // the refusal quotes the topic with repr()
+    let name = topic
         .as_str()
-        .map(ToString::to_string)
-        .ok_or(Stop::Delegate)
+        .filter(|name| name.is_ascii())
+        .ok_or(Stop::Delegate)?;
+    if let Some(reply) = help["topics"][component].get(name) {
+        return shown(reply);
+    }
+    Err(value_error(format!(
+        "no help topic {}; topics: {}",
+        config::py_repr(topic),
+        shown(&help["topic_names"][component])?
+    )))
 }
 
 fn backend(args: &Map<String, Value>) -> Step<String> {
@@ -431,7 +507,7 @@ fn backend(args: &Map<String, Value>) -> Step<String> {
             api::backups_op(&options)?;
             Err(Stop::Delegate)
         }
-        Some("help") => backend_help(component),
+        Some("help") => backend_help(component, &options),
         Some("status" | "stop") if component != "analysis" => Err(value_error(
             "status/stop apply to the shared analysis engine",
         )),
@@ -492,50 +568,55 @@ fn job(args: &Map<String, Value>) -> Step<String> {
 
 fn body(name: &str, args: &Map<String, Value>, harness: Option<&str>) -> Step<String> {
     use hy_query::tools;
-    // Paging and listing arguments the Rust bodies do not read: only Python knows what they mean.
-    if args.contains_key("cursor") || args.contains_key("min_length") {
-        return Err(Stop::Delegate);
-    }
     match name {
         "fingerprint" => fingerprint(args),
         "imports" => {
+            let image = image_of(args)?;
             let limit = count(args, "limit", 80)?;
             let pattern = pattern_of(args)?;
-            Ok(tools::imports_text(&image_of(args)?, limit, &pattern)?)
+            Ok(tools::imports_text(
+                &image,
+                limit,
+                &pattern,
+                cursor_of(args)?,
+            )?)
         }
         "disasm" => {
-            let image = image_of(args)?;
-            let rva = address_of(&image, args.get("address"))?;
+            let mut image = image_of(args)?;
+            let rva = address_of(&mut image, args.get("address"))?;
             Ok(tools::disasm(&image, rva, count(args, "count", 40)?)?)
         }
         "inspect" => {
-            let image = image_of(args)?;
-            let rva = address_of(&image, args.get("address"))?;
+            let mut image = image_of(args)?;
+            let rva = address_of(&mut image, args.get("address"))?;
             Ok(tools::inspect(&image, rva)?)
         }
         "xrefs" => {
-            let image = image_of(args)?;
-            let rva = address_of(&image, args.get("address"))?;
-            Ok(tools::xrefs(&image, rva, count(args, "limit", 40)?)?)
+            let mut image = image_of(args)?;
+            let rva = address_of(&mut image, args.get("address"))?;
+            let limit = count(args, "limit", 40)?;
+            Ok(tools::xrefs(&image, rva, limit, cursor_of(args)?)?)
         }
         "callers" => {
-            let image = image_of(args)?;
-            let rva = address_of(&image, args.get("address"))?;
-            Ok(tools::callers(&image, rva, count(args, "limit", 50)?)?)
+            let mut image = image_of(args)?;
+            let rva = address_of(&mut image, args.get("address"))?;
+            let limit = count(args, "limit", 50)?;
+            Ok(tools::callers(&image, rva, limit, cursor_of(args)?)?)
         }
         "callees" => {
-            let image = image_of(args)?;
-            let rva = address_of(&image, args.get("address"))?;
-            Ok(tools::callees(&image, rva, count(args, "limit", 30)?)?)
+            let mut image = image_of(args)?;
+            let rva = address_of(&mut image, args.get("address"))?;
+            let limit = count(args, "limit", 30)?;
+            Ok(tools::callees(&image, rva, limit, cursor_of(args)?)?)
         }
         "function" => {
-            let image = image_of(args)?;
-            let rva = address_of(&image, args.get("address"))?;
+            let mut image = image_of(args)?;
+            let rva = address_of(&mut image, args.get("address"))?;
             Ok(tools::function_of(&image, rva)?)
         }
         "bytes" => {
-            let image = image_of(args)?;
-            let rva = address_of(&image, args.get("address"))?;
+            let mut image = image_of(args)?;
+            let rva = address_of(&mut image, args.get("address"))?;
             let data = image.read_rva(rva, count(args, "size", 32)?)?;
             Ok(format!(
                 "{}\n{}",
@@ -544,17 +625,23 @@ fn body(name: &str, args: &Map<String, Value>, harness: Option<&str>) -> Step<St
             ))
         }
         "strings" => {
+            let minimum = min_length_of(args)?;
+            let image = image_of(args)?;
             let limit = count(args, "limit", 30)?;
             let pattern = pattern_of(args)?;
-            Ok(tools::find_strings(&image_of(args)?, &pattern, limit)?)
+            Ok(tools::find_strings(
+                &image,
+                &pattern,
+                limit,
+                cursor_of(args)?,
+                minimum,
+            )?)
         }
         "sigscan" => {
+            let image = image_of(args)?;
             let limit = count(args, "limit", 20)?;
-            Ok(tools::sigscan(
-                &image_of(args)?,
-                &text(args, "pattern"),
-                limit,
-            )?)
+            let pattern = text(args, "pattern");
+            Ok(tools::sigscan(&image, &pattern, limit, cursor_of(args)?)?)
         }
         "prologue" => prologue_tool(args),
         "evidence_add" => evidence_add(args, harness),
@@ -572,6 +659,7 @@ fn body(name: &str, args: &Map<String, Value>, harness: Option<&str>) -> Step<St
 
 /// One `tools/call` of a tool in the catalog. HARNESS is the client's label from `initialize`, when it set one.
 pub fn native_call(name: &str, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
+    let refused = |detail: String| Outcome::Refused(refusal_text(name, &detail, arguments));
     let arguments = arguments.unwrap_or(&Value::Null);
     if let Err(failure) = api::validate_call(
         &Value::String(name.to_string()),
@@ -579,7 +667,7 @@ pub fn native_call(name: &str, arguments: Option<&Value>, harness: Option<&str>)
         &[name.to_string()],
     ) {
         return match Stop::from(failure) {
-            Stop::Refused(text) => Outcome::Refused(text),
+            Stop::Refused(text) => refused(text),
             Stop::Delegate => Outcome::Delegate,
         };
     }
@@ -587,7 +675,7 @@ pub fn native_call(name: &str, arguments: Option<&Value>, harness: Option<&str>)
     let args = arguments.as_object().unwrap_or(&empty);
     match body(name, args, harness) {
         Ok(text) => Outcome::Reply(text),
-        Err(Stop::Refused(text)) => Outcome::Refused(text),
+        Err(Stop::Refused(text)) => refused(text),
         Err(Stop::Delegate) => Outcome::Delegate,
     }
 }
@@ -606,17 +694,6 @@ mod tests {
     }
 
     #[test]
-    fn simple_patterns_compile_and_exotic_ones_are_left_to_python() {
-        assert!(simple_regex("Suffix|Wide").is_some());
-        assert!(simple_regex("^kernel32\\.dll$").is_some());
-        assert!(simple_regex("(?i)abc").is_none());
-        assert!(simple_regex("(a)\\1").is_none());
-        assert!(simple_regex("[[:alpha:]]").is_none());
-        assert!(simple_regex("caf\u{e9}").is_none());
-        assert!(simple_regex("a(b").is_none());
-    }
-
-    #[test]
     fn the_checks_before_a_tool_are_refused_without_python() {
         assert_eq!(
             refused("imports", json!([])),
@@ -624,15 +701,31 @@ mod tests {
         );
         assert_eq!(
             refused("imports", json!({"limit": true})),
-            "ValueError: limit must be 1..200"
+            "ValueError: limit must be 1..200\nnext: use limit=200 at most and continue with cursor=<next_cursor> from the reply"
         );
         assert_eq!(
             refused("disasm", json!({"count": 0})),
-            "ValueError: count must be 1..200"
+            "ValueError: count must be 1..200\nnext: use count=200 at most; the last line of a disasm reply says where to continue"
         );
         assert_eq!(
             refused("bytes", json!({"size": 70000})),
-            "ValueError: size must be 1..65536"
+            "ValueError: size must be 1..65536\nnext: use size=65536 at most and read the rest from the next address"
+        );
+    }
+
+    #[test]
+    fn a_refusal_quotes_the_call_arguments_in_its_next_call() {
+        assert_eq!(
+            refusal_text("prologue", "ValueError: expect is required for a single prologue", Some(&json!({"exe": "a.exe", "address": "rva:0x10"}))),
+            "ValueError: expect is required for a single prologue\nnext: read the bytes first: function exe=a.exe address=rva:0x10, then prologue exe=a.exe address=rva:0x10 expect=\"<hex bytes>\""
+        );
+        assert_eq!(
+            refusal_text("fingerprint", "ValueError: exe is required", None),
+            "ValueError: exe is required\nnext: fingerprint exe=<absolute path of a PE>"
+        );
+        assert_eq!(
+            refusal_text("x", "TypeError: nothing known", None),
+            "TypeError: nothing known"
         );
     }
 

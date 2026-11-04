@@ -1,4 +1,4 @@
-"""Write native/hydralysis-mcp/help.json: the reply of `backend action=help` for each component.
+"""Write native/hydralysis-mcp/help.json: the reply of `backend action=help` for each component, and of each `options.topic`.
 
 The native host answers that action from this file, so the text is exactly the Python server's. Run it whenever
 workflow_help.py, OPTION_BAGS or the catalog change; tests/test_mcp_differential.py fails when the file is stale.
@@ -19,8 +19,14 @@ TARGET = ROOT / "native" / "hydralysis-mcp" / "help.json"
 
 
 def build() -> dict:
-    from hydralysis import api
-    return {component: api.call("backend", {"action": "help", "component": component}) for component in ("analysis", "runtime")}
+    from hydralysis import api, workflow_help
+    components = ("analysis", "runtime")
+    help_for = {component: api.call("backend", {"action": "help", "component": component}) for component in components}
+    names = {component: sorted(workflow_help.help_topics(component, api.OPTION_BAGS)) for component in components}
+    topics = {component: {name: api.call("backend", {"action": "help", "component": component, "options": {"topic": name}})
+                          for name in names[component]}
+              for component in components}
+    return {**help_for, "topics": topics, "topic_names": {component: ", ".join(names[component]) for component in components}}
 
 
 def text() -> str:

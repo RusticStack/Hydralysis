@@ -10,6 +10,7 @@ mod catalog;
 mod env;
 mod pyerror;
 mod pyjson;
+mod pyregex;
 mod server;
 mod tools;
 mod wire;

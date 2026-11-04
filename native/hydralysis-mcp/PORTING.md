@@ -11,7 +11,8 @@ requests to the Python server and to the host and compares reply bytes.
 | `mcp.Server.handle`, `serve`, `_read_envelope` | `server.rs`, `wire.rs` |
 | the `json.loads` and UTF-8 error texts of a bad message | `pyerror.rs` |
 | `api._check_call` | `hy_engine::api::validate_call` |
-| `api._image`, `_addr` | `tools::image_of`, `address_of` |
+| `api._image`, `_addr`, `_exported_name` | `tools::image_of`, `resolve_address`, `exported_address` |
+| `api._cursor`, `_regex`, `refusal_text` | `tools::cursor_of`, `pyregex.rs`, `tools::refusal_text` |
 | `api.call` PE branches | `hy_query::tools`, `hy_query::prologue` through `tools::body` |
 | `api.call` evidence branches | `hy_store::evidence` through `tools::evidence_add`, `evidence_list` |
 | `api._workflow` checks, `backend action=help`, script job records | `tools::backend`, `prepare`, `job`, `help.json` |
@@ -39,11 +40,17 @@ Delegated, with what is missing in Rust:
 | `prepare` plan, start, adopt | `preparation.py` |
 | `job` listing, status and cancel of prepare, export, decompile and overlay jobs | `preparation`, `exporting`, `decompile_job`, `overlayjobs` |
 
-Corners of the native tools that also go to Python, so the reply stays the reference: a `name:` or `hash:` address (needs
-`_settings()`), `prologue` with a runtime `session`, a `cursor` or `min_length` argument, a regex outside the common subset
-(lookaround, flags, backreferences, exotic escapes, an invalid one), an image `hy-pe` calls `Unsure`, a UNC or
-drive-relative path, an address with `_` or non-ASCII digits or quotes, a configuration that cannot be read, and any I/O or
+Corners of the native tools that also go to Python, so the reply stays the reference: a `hash:` address, a `name:` address on a
+build with an address map (Python checks its provenance) or one the file does not export (the refusal's words depend on the engine
+state), `prologue` with a runtime `session`, a regex outside the common subset (`pyregex.rs`: extensions, possessive repeats,
+backreferences, exotic escapes, a bad range), a non-text help topic, a `cursor` past half of `i64`, an image `hy-pe` calls `Unsure`,
+a UNC or drive-relative path, an address with `_` or non-ASCII digits or quotes, a configuration that cannot be read, and any I/O or
 SQLite failure.
+
+`cursor`, `truncated=true next_cursor=N`, `min_length`, `fingerprint limit/pattern/detail=functions`, `name:<export>`, every `next:`
+line of a refusal (`api.refusal_next` in `hy_engine`, from the catalog's table) and `options.topic` are native. Not part of the host:
+`_with_next` shapes `prepare` and `job` records, which are Python's bodies, and the trace ingest at `stop` stays with trace
+orchestration.
 
 ## Deliberate differences
 
@@ -55,6 +62,9 @@ SQLite failure.
 
 ## Preserved quirks
 
+- `resolve` failing for any reason falls back to the export table, so a `name:` the file exports needs no engine. The host assumes
+  that failure when the build has no map; `backends.resolved` raising something other than `ValueError` on a broken engine install
+  would be an error in Python and an answer here.
 - A tool's limits accept what `int()` takes: `"5"` and `5.9` pass, `true` is refused, `null` is a `TypeError`.
 - `PEFormatError: 'text'`: `str()` of that exception is the `repr` of its value.
 - A VA-looking bare address that maps both ways is refused as ambiguous.

@@ -38,6 +38,7 @@ def build() -> dict:
         "long_slots": mcp.LONG_SLOTS,
         "engine_slots_min": mcp.ENGINE_SLOTS_MIN,
         "engine_slots_max": mcp.ENGINE_SLOTS_MAX,
+        "error_hints": [list(row) for row in api.ERROR_HINTS],
         "tools": api.tool_table(),
     }
 

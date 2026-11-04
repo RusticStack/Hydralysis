@@ -84,7 +84,7 @@ comes before a tool body runs. A session of those tools starts no `python.exe`, 
 The rest runs in `python -m hydralysis.worker`, a Python process the host starts on the first such call and closes after
 `HYDRALYSIS_WORKER_IDLE_S` (default 30) idle seconds: `ghidra_query`, `ghidra_run`, `runtime`, `trace`, and the `backend`,
 `prepare` and `job` actions that reach the engine or a job. A native tool also hands a call to the worker when only Python
-can answer it exactly: a `name:` or `hash:` address, `prologue` with a runtime session, a regex beyond the common subset,
+can answer it exactly: a `hash:` address, a `name:` the file does not export or on a build with an address map, `prologue` with a runtime session, a regex beyond the common subset,
 a PE that pefile would read in its own way (unaligned sections, for example), a path in UNC form, or an I/O or SQLite
 failure. `native/hydralysis-mcp/PORTING.md` has the exact list. `tests/test_mcp_differential.py` holds both servers to the
 same reply bytes.

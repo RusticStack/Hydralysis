@@ -6,6 +6,14 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
+- Catalog epoch 6, so restart the MCP harness once. No tool or field is renamed or removed. Every description now says when to use the tool, its cost, its limits and what comes next; the catalog grew from 9,049 to about 13 KB.
+- PE listings (`imports`, `strings`, `sigscan`, `xrefs`, `callers`, `callees`, exports, functions) take `cursor` and mark `truncated=true next_cursor=N` only when more exists; before, a page that fit exactly also said `[limit reached]`, and exports stopped at 200. `disasm` says where it stopped.
+- New: `fingerprint detail=functions` (x64 pdata bounds, no engine), a `pattern` for exports, `strings min_length`, and `name:` addresses that resolve the PE's exports and, on `ghidra_query`, the analysed names of the caller's view. `backend action=help options.topic` returns one section; the `trace` tool's options are in the help for the first time.
+- Changed replies: PE text output lost its third header line (`# instruction/reference/string addresses are RVAs; ...`, 96 bytes per reply) and `inspect` its repeated header. `strings` lists data sections before code, so the same pattern can return other rows first. `xrefs` recognizes rip-relative operands of every decoded opcode, including `call [slot]`: it now finds the callers of an import slot, and can return more candidates. `callees` of a leaf stops at its int3 padding instead of reporting its neighbours' calls. `decompile` of an address outside any function is refused instead of starting a job that fails. An invalid regex or a non-PE file is a `ValueError` naming the problem.
+- MCP refusals end with `next: <call>` when one is known. The first line and error type are unchanged; in-process callers see only the exception text. A client that compares a whole error reply must allow the second line.
+- `prepare` and `job` replies gain `next`.
+- `trace` through MCP works end to end. `stop` was refused (it sent the trace cap as the runtime session's owner), and nothing moved the capture into the store, so `query` answered zero events; `stop` now ingests the segment and reports `ingested`. A failed `start` no longer leaves the program suspended. `start` and `stop` replies gain `next`.
+- The skills are rewritten around worked examples run on a fixture; `tests/test_agent_surface.py` checks every call they show.
 - **Rust is the default.** `pip install` of the Windows wheel (`cp313-abi3-win_amd64`, built with maturin) gives one extension inside
   the package (`hydralysis._native`, replacing the top-level `hydralysis_native`, `hydralysis_rs` and `hydralysis_rt`), with
   `hy_agent_dll.dll` and `hydralysis-mcp.exe` in `hydralysis/bin/`. One resolver (`hydralysis._mode`) decides: `HYDRALYSIS_IMPL=python`

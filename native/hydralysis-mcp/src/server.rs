@@ -219,7 +219,15 @@ impl Server {
                 let shown = tools::shown(other);
                 return ok(
                     id,
-                    self.result_of(&format!("ValueError: unknown tool {shown}"), true, None),
+                    self.result_of(
+                        &tools::refusal_text(
+                            &shown,
+                            &format!("ValueError: unknown tool {shown}"),
+                            params.get("arguments"),
+                        ),
+                        true,
+                        None,
+                    ),
                 );
             }
         };

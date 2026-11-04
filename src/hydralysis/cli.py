@@ -23,12 +23,13 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("fingerprint", "sections", "imports", "exports"):
         command = sub.add_parser(name)
         command.add_argument("--exe", required=True)
-        if name in ("imports", "exports"):
-            command.add_argument("--limit", type=int, default=80)
-        if name == "imports":
-            command.add_argument("--pattern", default="", help="case-insensitive regex over 'DLL name'")
+        if name != "sections":
+            command.add_argument("--limit", type=int, default=None if name == "fingerprint" else 80)
+            command.add_argument("--cursor", type=int, default=0, help="continue a listing: its next_cursor")
+            command.add_argument("--pattern", default="", help="case-insensitive regex over 'DLL name'" if name == "imports"
+                                 else "case-insensitive regex over the export name")
         if name == "fingerprint":
-            command.add_argument("--detail", choices=("header", "sections", "exports"), default="header")
+            command.add_argument("--detail", choices=("header", "sections", "exports", "functions"), default="header")
 
     for name in ("disasm", "inspect", "xrefs", "callers", "callees", "function", "bytes"):
         command = sub.add_parser(name)
@@ -38,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
             command.add_argument("--count", type=int, default=40)
         if name in ("xrefs", "callers", "callees"):
             command.add_argument("--limit", type=int, default=40)
+            command.add_argument("--cursor", type=int, default=0, help="continue a listing: its next_cursor")
         if name == "bytes":
             command.add_argument("--size", type=int, default=32)
 
@@ -46,6 +48,9 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--exe", required=True)
         command.add_argument("pattern")
         command.add_argument("--limit", type=int, default=30)
+        command.add_argument("--cursor", type=int, default=0, help="continue a listing: its next_cursor")
+        if name == "strings":
+            command.add_argument("--min-length", type=int, default=4, help="shortest string, in characters")
 
     prologue = sub.add_parser("prologue")
     prologue.add_argument("--exe", required=True)
@@ -256,15 +261,22 @@ def _pair(args: argparse.Namespace) -> tuple[str, dict]:
         return command, {}
     if command in ("fingerprint", "sections", "imports", "exports"):
         payload = {"exe": args.exe}
-        if hasattr(args, "limit"):
+        if getattr(args, "limit", None) is not None:
             payload["limit"] = args.limit
-        if command == "imports" and args.pattern:
+        if getattr(args, "cursor", 0):
+            payload["cursor"] = args.cursor
+        if getattr(args, "pattern", ""):
             payload["pattern"] = args.pattern
         if command == "fingerprint":
             payload["detail"] = args.detail
         return command, payload
     if command in ("strings", "sigscan"):
-        return command, {"exe": args.exe, "pattern": args.pattern, "limit": args.limit}
+        payload = {"exe": args.exe, "pattern": args.pattern, "limit": args.limit}
+        if args.cursor:
+            payload["cursor"] = args.cursor
+        if command == "strings" and args.min_length != 4:
+            payload["min_length"] = args.min_length
+        return command, payload
     if command == "prologue":
         if args.checks_file:
             if args.address or args.expect:
@@ -278,6 +290,8 @@ def _pair(args: argparse.Namespace) -> tuple[str, dict]:
         payload["count"] = args.count
     if hasattr(args, "limit"):
         payload["limit"] = args.limit
+    if getattr(args, "cursor", 0):
+        payload["cursor"] = args.cursor
     if hasattr(args, "size"):
         payload["size"] = args.size
     return command, payload

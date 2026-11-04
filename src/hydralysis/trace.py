@@ -64,6 +64,7 @@ _LIST_KEYS = ("rows", "groups", "nodes", "edges", "boundaries", "results", "sess
 _NESTED = ("diff", "aligned", "symbols", "decoded")   # reply members that hold lists of their own
 _TOKENS: dict[str, str] = {}      # session -> the writer capability (`cap`) this process was given by trace_open
 _LINKS: dict[str, str] = {}       # trace session -> the runtime session capturing into it
+_SEGMENTS: dict[str, tuple[str, str]] = {}   # trace session -> the (path, id) of the segment its capture writes
 
 # TRACE-1 section 15: the wire codes are hyphenated; evidence stores the same code with underscores.
 LIMITATIONS = {code: evidence.LIMITATIONS[code.replace("-", "_")][1] for code in (
@@ -646,6 +647,7 @@ def _start(client: TraceClient, session: str | None, options: dict, settings: di
         action = str(launch.get("action") or "spawn")
         if action not in ("spawn", "attach"):
             raise ValueError("options.launch.action must be spawn or attach")
+        runtime_session = ""
         try:
             started = runner.call(action, {key: value for key, value in launch.items() if key != "action"})
             runtime_session = str(started.get("session") or "")
@@ -657,9 +659,19 @@ def _start(client: TraceClient, session: str | None, options: dict, settings: di
                 client.close(name, cap=_TOKENS.pop(name, None))
             except Exception:  # noqa: BLE001
                 pass
+            if runtime_session:      # a spawned program would otherwise stay suspended, with no session that names it
+                try:
+                    runner.call("detach", {"session": runtime_session})
+                except Exception:  # noqa: BLE001
+                    pass
             raise
         _LINKS[name] = runtime_session
+        recorded = (capture or {}).get("trace") or {}
+        if recorded.get("segment") and recorded.get("segment_id"):
+            _SEGMENTS[name] = (str(recorded["segment"]), str(recorded["segment_id"]))
         result.update(runtime={"session": runtime_session, "started": started, "capture": capture})
+        if isinstance(started, dict) and started.get("state") == "spawn_paused":
+            result["next"] = {"tool": "runtime", "arguments": {"action": "resume", "options": {"session": runtime_session}}}
     return result
 
 
@@ -669,14 +681,37 @@ def _stop(client: TraceClient, session: str, options: dict, settings: dict) -> d
     if runtime_session:
         from hydralysis.runtime import RuntimeRunner
         runner = RuntimeRunner(settings)
+        # Two tokens: the runtime session's owner (its spawn/attach token: this process remembers it, a later one passes
+        # options.owner) and the trace lease's cap, which the capture checks.
+        owner = {"owner": options["owner"]} if options.get("owner") else {}
         result["runtime"] = {"session": runtime_session, "capture": runner.call(
-            "capture", {"op": "stop", "session": runtime_session, "owner": options.get("cap") or _TOKENS.get(session)})}
+            "capture", {"op": "stop", "session": runtime_session, "trace_cap": options.get("cap") or _TOKENS.get(session), **owner})}
         if options.get("detach", True):
-            result["runtime"]["detach"] = runner.call("detach", {"session": runtime_session})
-    result["closed"] = client.close(session, cap=options.get("cap") or _TOKENS.get(session))
+            result["runtime"]["detach"] = runner.call("detach", {"session": runtime_session, **owner})
+    cap = options.get("cap") or _TOKENS.get(session)
+    segment = _SEGMENTS.pop(session, None)
+    if segment is not None:
+        result["ingested"] = _ingest_segment(client, session, cap, *segment)
+    result["closed"] = client.close(session, cap=cap)
     _TOKENS.pop(session, None)
     _LINKS.pop(session, None)
+    result["next"] = {"tool": "trace", "arguments": {"action": "query", "session": session, "options": {"group_by": "kind"}}}
     return result
+
+
+def _ingest_segment(client: TraceClient, session: str, cap, path: str, segment_id: str) -> dict:
+    """What the recorder wrote, into the engine's store, so that `query` answers from it. A failure is reported beside the
+    segment's path, which keeps the data; the session still closes."""
+    from hydralysis import trace_capture
+    try:
+        lines, omitted = trace_capture.export_jsonl(Path(path), segment_id, for_import=True)
+        events = [json.loads(line) for line in lines]
+        accepted = 0
+        for start in range(0, len(events), BATCH_EVENTS):
+            accepted += int(client.append(session, events[start:start + BATCH_EVENTS], cap=cap).get("accepted", 0))
+        return {"events": len(events), "accepted": accepted, "payload_refs_omitted": omitted}
+    except Exception as exc:  # noqa: BLE001 - the capture itself succeeded; the segment is still on disk
+        return {"error": "%s: %s" % (type(exc).__name__, exc), "segment": path, "segment_id": segment_id}
 
 
 _FILTER_KEYS = ("resource_key", "state_key", "corr", "process_gen")

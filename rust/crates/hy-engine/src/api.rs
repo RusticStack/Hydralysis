@@ -23,6 +23,8 @@ pub struct Catalog {
     pub instructions: String,
     pub tool_names: Vec<String>,
     pub tools: Value,
+    /// `api.ERROR_HINTS`: (tool or `*`, text the error contains, the next call).
+    pub error_hints: Vec<(String, String, String)>,
 }
 
 /// The embedded catalog, parsed once.
@@ -41,6 +43,14 @@ pub fn catalog() -> &'static Catalog {
                 .map(|names| names.iter().filter_map(|n| n.as_str().map(str::to_string)).collect())
                 .unwrap_or_default(),
             tools: value["tools"].clone(),
+            error_hints: value["error_hints"]
+                .as_array()
+                .map(|rows| {
+                    rows.iter()
+                        .filter_map(|row| Some((row[0].as_str()?.to_string(), row[1].as_str()?.to_string(), row[2].as_str()?.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     })
 }
@@ -66,23 +76,32 @@ pub fn tool_table_json() -> &'static str {
     TEXT.get_or_init(|| pytext::dumps(&catalog().tools, Dumps::CompactAscii))
 }
 
-/// `api.instructions()` for the package VERSION.
+/// `api.instructions()` for the package VERSION: the catalog's text, which has one source (`api.py`), under that version.
 pub fn instructions(version: &str) -> String {
-    format!(
-        "Hydralysis {version}. Twenty-one tools for any PE you own. prepare adopts an analysed project in place, \
-or imports/analyses a new executable exactly once as a durable job, and registers its build; \
-backend discovers/installs the engines, never their MCPs. job reports progress. \
-runtime manages verified debugging/instrumentation sessions. inspect is the function \
-picture (bounds, prologue, instructions, callers) and does not start a JVM. \
-sigscan and prologue are how a hook site is found and checked. ghidra_run \
-runs one of your scripts contained, so it cannot change the project. \
-Prefer ghidra_query for bounded address-based decompilation and references; \
-one warm engine serves CLI, MCP and script clients; export writes bulk artifacts as a job. \
-Addresses there are VAs or explicit rva:/va:. \
-For PE addresses use rva:0x... or va:0x... when the interpretation is ambiguous. \
-trace records and queries what a program did (cited, bounded, with coverage gaps); capture itself is runtime. \
-Do not re-import the binary. evidence_add stores a claim only with a source."
-    )
+    let catalog = catalog();
+    catalog.instructions.replacen(&format!("Hydralysis {}.", catalog.version), &format!("Hydralysis {version}."), 1)
+}
+
+/// The arguments a next-call hint can quote (`api._HINT_FIELDS`).
+const HINT_FIELDS: [&str; 7] = ["exe", "address", "target", "session", "id", "action", "pattern"];
+
+/// `api.refusal_next`: the next call for the refusal MESSAGE of TOOL, or `""`. A reply that is a JSON object carries its own.
+pub fn refusal_next(tool: &str, message: &str, args: Option<&Map<String, Value>>) -> String {
+    if message.starts_with('{') {
+        return String::new();
+    }
+    for (scope, needle, hint) in &catalog().error_hints {
+        if (scope == "*" || scope == tool) && message.contains(needle.as_str()) {
+            let mut text = hint.clone();
+            for field in HINT_FIELDS {
+                let value = args.and_then(|map| map.get(field)).and_then(Value::as_str).filter(|value| !value.is_empty());
+                let shown = value.map_or_else(|| format!("<{field}>"), str::to_string);
+                text = text.replace(&format!("{{{field}}}"), &shown);
+            }
+            return text;
+        }
+    }
+    String::new()
 }
 
 /// `api.not_available(capability, message, **detail)`: the reply of a carrier whose capability is not there yet.

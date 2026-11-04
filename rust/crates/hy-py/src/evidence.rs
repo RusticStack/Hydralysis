@@ -34,7 +34,12 @@ fn raise(py: Python<'_>, error: EvidenceError) -> PyErr {
                 }
             })
         }
-        EvidenceError::Sqlite(e) => build(py, "sqlite3", "OperationalError", &[e.to_string()], |_| {}),
+        EvidenceError::Sqlite(e) => {
+            // rusqlite appends the path to this one; sqlite3 does not
+            let text = e.to_string();
+            let text = if text.starts_with("unable to open database file: ") { "unable to open database file".to_string() } else { text };
+            build(py, "sqlite3", "OperationalError", &[text], |_| {})
+        }
         EvidenceError::Io(e) => PyErr::from(e),
         EvidenceError::Core(e) => convert(py, e),
     }

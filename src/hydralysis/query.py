@@ -640,6 +640,9 @@ class QueryRunner:
             try:
                 return self._query(target, action, address, limit, cursor, contains, timeout_s, options)
             except DeferDecompile as deferred:
+                if "no analysed function contains" in str(deferred):
+                    # no engine path can decompile an address outside every function: a job would only fail later
+                    raise ValueError("no analysed function contains %s" % address) from None
                 if self.inline:
                     raise
                 from hydralysis import decompile_job

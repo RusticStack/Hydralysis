@@ -1,26 +1,102 @@
 ---
 name: trace
-description: Ask what a program did, from a recorded or live semantic trace: bounded, cited answers with revision and coverage gaps. Capture itself is runtime.
+description: Find out what a program did when it ran, or compare two runs, with bounded answers citing event ids and coverage gaps. Use when asked which files, registry keys or plugins a run touched, why two configurations behave differently, or to assert a sequence happened. Direct control of a process (reads, probes, breakpoints) is the runtime tool.
 ---
 
-# Trace
+# Trace: record a behaviour and ask about it
 
-`trace` answers from the engine's store of semantic events. It never replaces `runtime` (which controls the target) and never
-returns raw traces: replies hold counts, groups, a few representative events, event ids as citations, the `revision` they were
-read at, the coverage revision and the gaps that matter, and what was cut.
+Calls are written `tool key=value`, the arguments of the MCP tool. From a shell: `hydralysis call <tool> --args "<json>"`. `trace` answers from the engine's store of semantic events and never returns a raw trace: replies hold counts, groups, a few events, event ids as citations, the `revision` they were read at, the coverage and what was cut. Its options go in `options`, `limit` included. All options: `backend action=help options={"topic":"trace"}`.
 
-1. Record: `trace action=start options={profile, images, program, launch:{action:"spawn", ...runtime options}}`. A build-bound
-   profile is verified against the exact images first; a required hook that does not match refuses the session, an optional one
-   is recorded as a coverage limitation. `trace action=stop session=<id>` ends capture and detaches. Or `action=import` a JSONL
-   file (a damaged file imports its valid prefix and says where it stopped).
-2. Look: `query` (kinds, filter {resource_key, state_key, corr, process_gen}, group_by, cursor, up_to), then `explain` (options.event_id, depth, direction) to walk what
-   led to an event, `mark` (label, phase) to label a moment (a write needs the `cap` that `start` returned; this process remembers it), `status` for sessions and capture health.
-3. Compare: `diff` (options.against, group_by). Output classes are `only_a`, `only_b`, `different_under_matched_coverage` and
-   `not_comparable`. Absence in one run is not unreachability.
-4. Assert: `check` (options.assertions, each {type, name, ...}: cardinality, forbidden, request_completion, ordered_transitions and the rest of TRACE-1 section 14.8) returns pass, fail or unknown. Zero eligible cases, a missing observer or an overlapping gap is `unknown`.
-5. Keep: `export` (the engine writes `<session>/export/<name>`; you do not choose the folder), `resymbolize`, `reprocess` (decode event bytes under a corrected codec as a new revision; `query decoded=true` reads it, unconsumed bytes stay visible), `relations op=materialize`, `evict` and `import` are long requests; `bundle path=...` says whether an export can still be reproduced. Cite a finding with `evidence_add` and
-   `from_trace={session, events, revision}`; an evidence bundle then carries `traces/<session>.json` with the pinned revision
-   and authorized artifact ranges, or lists what cannot be reproduced.
+## 1. Record
 
-Read gaps before conclusions. A zero-loss counter with no active observer is not coverage, and a replay that cannot be
-reproduced is said so. With no daemon, `options.offline=true` runs `op` verify, import, rebuild or export on files.
+A capture needs something to record: a profile (`options.profile`, the absolute path of your profile; `baseline` is the profile of the Hydralysis test fixtures) verified against the exact `options.images` before anything runs, or `options.capture_options={"builtin":["driver-boundary"]}`. A required hook that does not match refuses the session (`required_hook_refused`, listing each hook and why); an optional one is recorded as a coverage limitation. The program starts suspended, so resume it, as the reply's `next` says. `stop` ends capture, detaches, and moves the events into the store.
+
+```text
+> trace action=start session=runA options={"profile":"baseline","images":{"trace_app.exe":"D:/re/trace_app.exe"},"launch":{"action":"spawn","exe":"D:/re/trace_app.exe","sha256":"<sha256 from fingerprint>","argv":["D:/re/work","A"],"cwd":"D:/re/work"}}
+{
+  "session": "runA",
+  ...
+  "cap": "cap_...",
+  "runtime": {
+    "session": "394226a2e00749168e6b60b0acc2bffe",
+  ...
+  "next": {"tool": "runtime", "arguments": {"action": "resume", "options": {"session": "394226a2e00749168e6b60b0acc2bffe"}}}
+}
+> runtime action=resume options={"session":"394226a2e00749168e6b60b0acc2bffe"}
+{"state": "running", "pid": 33272}
+> trace action=stop session=runA
+{
+  "session": "runA",
+  ...
+  "ingested": {"events": 27, "accepted": 27, "payload_refs_omitted": 0},
+  ...
+}
+```
+
+The replies to `start` and `stop` run to 6 and 8 KB. A call from another process than the one that started the capture passes `options.cap`, `options.owner` and `options.runtime_session` from the `start` reply. Or skip capture: `trace action=import session=<name> options={"input":"<absolute path.jsonl>"}`; a damaged file imports its valid prefix and says where it stopped.
+
+## 2. Look
+
+Group first, then read a few events, then walk back from the one that matters:
+
+```text
+> trace action=query session=runA options={"group_by":"kind"}
+{
+  "group_by": "kind",
+  "groups": [
+    {"count": 1, "first_event": "ev_runA_15", "key": "app.feature"},
+    ...
+    {"count": 2, "first_event": "ev_runA_16", "key": "core.resource.write"}
+  ],
+  "revision": 1,
+  "coverage": {"revision": 1, "gaps": [], "reported": true},
+  ...
+}
+> trace action=query session=runA options={"kinds":["app.feature"],"limit":1}
+{
+  "rows": [
+    {"event_id": "ev_runA_15", "kind": "app.feature", "payload": "{\"call\":\"0:2\",\"enabled\":true,...}", ...}
+  ],
+  ...
+}
+> trace action=explain session=runA options={"event_id":"ev_runA_15"}
+{"direction": "upstream", "edges": [], "nodes": [{"depth": 0, "event_id": "ev_runA_15", ...}], "paths": 1, "revision": 1, ...}
+```
+
+`query` also takes `filter` (`resource_key`, `state_key`, `corr`, `process_gen`), `cursor` and `up_to`. `mark` (`label`, `phase`) labels a moment; a write needs the `cap` that `start` returned, which this process remembers. `status` lists sessions and capture health. No events means nothing only when coverage says the observer was there.
+
+## 3. Compare
+
+Record the other run the same way, then:
+
+```text
+> trace action=diff session=runA options={"against":"runB","group_by":"kind"}
+{
+  "diff": {
+    "entries": [
+      {"class": "same", "count_a": 1, "count_b": 1, "key": "app.feature", ...},
+      {"class": "different_under_matched_coverage", "count_a": 2, "count_b": 3, "first_a": "ev_runA_17", "first_b": "ev_runB_18", "key": "core.resource.read"},
+      ...
+```
+
+Classes are `same`, `only_a`, `only_b`, `different_under_matched_coverage` and `not_comparable`. Absence in one run is not unreachability.
+
+## 4. Assert
+
+```text
+> trace action=check session=runA options={"assertions":[{"type":"cardinality","name":"one-feature-read","kind":"app.feature","min":1,"max":1}]}
+{
+  "results": [
+    {"assertion": "one-feature-read/1", "checked": 1, "coverage": "complete", "verdict": "pass", ...}
+  ],
+  ...
+}
+```
+
+Other types include `forbidden`, `request_completion` and `ordered_transitions` (TRACE-1 section 14.8). A verdict is pass, fail or unknown; zero eligible cases, a missing observer or an overlapping gap is `unknown`.
+
+## 5. Keep
+
+`export` (`options.name`; the engine writes `<session>/export/<name>`, you do not choose the folder), `resymbolize`, `reprocess` (decode event bytes under a corrected codec as a new revision; `query` with `decoded=true` reads it, unconsumed bytes stay visible), `relations` with `op=materialize`, `evict` and `import` are long requests. `bundle` with `path=` says whether an export can still be reproduced. Cite a finding with `evidence_add` and `from_trace={session, events, revision}`; an evidence bundle then carries `traces/<session>.json` with the pinned revision and authorized artifact ranges, or lists what cannot be reproduced.
+
+Read gaps before conclusions. A zero-loss counter with no active observer is not coverage, and a replay that cannot be reproduced is said so. With no daemon, `options.offline=true` runs `op` verify, import, rebuild or export on files.

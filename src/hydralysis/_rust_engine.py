@@ -173,6 +173,14 @@ def install_api(module) -> None:
 
     _replace(module, "_hex", hex_bytes)
 
+    def refusal_next(tool, message, args=None):
+        if isinstance(tool, str) and isinstance(message, str) and (args is None or isinstance(args, dict)):
+            hinted = {key: args[key] for key in module._HINT_FIELDS if key in args} if args else None
+            return tool, message, hinted
+        return None
+
+    _wrap(module, "refusal_next", "refusal_next", refusal_next)
+
     # `_job_listing` stays Python: a list of job dicts crosses the FFI as JSON twice, which costs ten times what the sort and
     # projection save (measured); the Rust twin is kept and compared by the parity test
     _wrap(module, "_sha256_arg", "prologue_sha256", lambda value: (value,))

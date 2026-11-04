@@ -136,7 +136,9 @@ class Pipe:
 
 
 def python_server(env: dict, cwd: Path) -> Pipe:
-    return Pipe([sys.executable, "-X", "utf8", "-P", "-c", "from hydralysis.mcp import Server; Server().serve()"], env, cwd)
+    # the reference is the Python implementation; with no switch this server would run the Rust bodies too
+    return Pipe([sys.executable, "-X", "utf8", "-P", "-c", "from hydralysis.mcp import Server; Server().serve()"],
+                {**env, "HYDRALYSIS_IMPL": "python"}, cwd)
 
 
 def native_host(env: dict, cwd: Path) -> Pipe:
@@ -243,6 +245,7 @@ def native_cases(root: Path) -> list:
         ("prologue checks bad expect", "prologue", {"exe": plain, "checks": [{"name": "a", "address": "rva:0x1000", "expect": "zz"}]}),
         ("prologue checks unmapped", "prologue", {"exe": plain, "checks": [{"name": "a", "address": "rva:0x900000", "expect": "48"}]}),
     ]
+    cases += surface_cases(root)
     claim = {"db": db, "game": "g", "build": "b", "kind": "function", "name": "n", "note": "a note", "source": "ghidra"}
     cases += [
         ("evidence_list empty", "evidence_list", {"db": db}),
@@ -302,12 +305,65 @@ def native_cases(root: Path) -> list:
     return cases
 
 
+def surface_cases(root: Path) -> list:
+    """The agent surface the host answers itself: paging, listing options, regex refusals, exported names, help topics."""
+    plain = str(root / "plain.exe")
+    cases: list = []
+    listings = [("imports", {}), ("strings", {"pattern": "."}), ("sigscan", {"pattern": "48"}), ("xrefs", {"address": "rva:0x2000"}),
+                ("callers", {"address": "rva:0x1100"}), ("callees", {"address": "rva:0x1000"}),
+                ("fingerprint", {"detail": "exports"}), ("fingerprint", {"detail": "functions"})]
+    for tool, base in listings:
+        for cursor in (0, 1, "1", "", None, 1000, True, False, -1, "x", 1.5, "\u0663", [], {}):
+            cases.append(("%s %s cursor=%r" % (tool, base, cursor), tool, {"exe": plain, **base, "limit": 1, "cursor": cursor}))
+    for value in (1, 12, 4096, 0, 4097, True, False, "4", None, 4.0, []):
+        cases.append(("strings min_length=%r" % (value,), "strings", {"exe": plain, "pattern": ".", "min_length": value}))
+    cases.append(("strings min_length before exe", "strings", {"min_length": 0}))
+    cases += [
+        ("fingerprint exports limit", "fingerprint", {"exe": plain, "detail": "exports", "limit": 1}),
+        ("fingerprint exports pattern", "fingerprint", {"exe": plain, "detail": "exports", "pattern": "^zzz$"}),
+        ("fingerprint exports bad pattern", "fingerprint", {"exe": plain, "detail": "exports", "pattern": "("}),
+        ("fingerprint exports cursor before pattern", "fingerprint", {"exe": plain, "detail": "exports", "pattern": "(", "cursor": "x"}),
+        ("fingerprint functions", "fingerprint", {"exe": plain, "detail": "functions"}),
+        ("fingerprint functions limit", "fingerprint", {"exe": plain, "detail": "functions", "limit": 1}),
+        ("fingerprint header ignores limit", "fingerprint", {"exe": plain, "limit": 1, "pattern": "("}),
+        ("fingerprint sections ignore limit", "fingerprint", {"exe": plain, "detail": "sections", "limit": 1, "cursor": "x"}),
+    ]
+    for pattern in ("a(", "(a(b)", "a)", "[", "[]", "x[^]", "*a", "a|?", "(*)", "^*", "$+", "\\b*", "a**", "a+*", "a{2}{3}", "a*??",
+                    "a\\", "\\q", "a\\yb", "{2}", "a{1}"):
+        for tool in ("strings", "imports"):
+            cases.append(("%s pattern %r" % (tool, pattern), tool, {"exe": plain, "pattern": pattern}))
+    cases.append(("strings bad pattern, exe first", "strings", {"exe": str(root / "gone.exe"), "pattern": "("}))
+    system = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "kernel32.dll"
+    if system.is_file():
+        exe = str(system)
+        for tool in ("disasm", "inspect", "xrefs", "callers", "callees", "function", "bytes"):
+            cases.append(("%s name:Sleep" % tool, tool, {"exe": exe, "address": "name:Sleep", **({"count": 3} if tool == "disasm" else {})}))
+        cases.append(("spaced name", "bytes", {"exe": exe, "address": "  name:Sleep  ", "size": 4}))
+        cases.append(("prologue name, single", "prologue", {"exe": exe, "address": "name:Sleep", "expect": "48"}))
+        cases.append(("prologue name, checks", "prologue", {"exe": exe, "checks": [{"name": "a", "address": "name:Sleep", "expect": "48"}]}))
+        cases.append(("kernel32 exports page", "fingerprint", {"exe": exe, "detail": "exports", "limit": 5, "cursor": 5, "pattern": "^create"}))
+        cases.append(("kernel32 functions page", "fingerprint", {"exe": exe, "detail": "functions", "limit": 5, "cursor": 5}))
+        cases.append(("kernel32 strings", "strings", {"exe": exe, "pattern": "Kernel", "limit": 3, "cursor": 1, "min_length": 8}))
+    for component in ("analysis", "runtime"):
+        for topic in ("trace", "runtime", "actions", "type_edit", "decompile", "nope", "a'b", 'q"', "ghidra_query"):
+            cases.append(("help %s topic %r" % (component, topic), "backend", {"action": "help", "component": component, "options": {"topic": topic}}))
+    return cases
+
+
 def delegated_cases(root: Path) -> list:
     plain = str(root / "plain.exe")
     cases = [
         ("strings exotic pattern", "strings", {"exe": plain, "pattern": "(?i)hello"}),
-        ("strings invalid pattern", "strings", {"exe": plain, "pattern": "a("}),
-        ("imports invalid pattern", "imports", {"exe": plain, "pattern": "["}),
+        ("strings possessive", "strings", {"exe": plain, "pattern": "a*+"}),
+        ("strings possessive then a repeat", "strings", {"exe": plain, "pattern": "a?+*"}),
+        ("strings brace with no minimum", "strings", {"exe": plain, "pattern": "a{,2}x"}),
+        ("imports brace with no minimum", "imports", {"exe": plain, "pattern": "a{,2}x"}),
+        ("strings lookahead", "strings", {"exe": plain, "pattern": "H(?=ello)"}),
+        ("strings invalid range", "strings", {"exe": plain, "pattern": "[z-a]"}),
+        ("help topic not text", "backend", {"action": "help", "options": {"topic": 3}}),
+        ("disasm hash address", "disasm", {"exe": plain, "address": "hash:0x12"}),
+        ("disasm name: alone", "disasm", {"exe": plain, "address": "name:"}),
+        ("cursor past the arithmetic", "imports", {"exe": plain, "cursor": str(2 ** 80)}),
         ("disasm name address", "disasm", {"exe": plain, "address": "name:nope"}),
         ("disasm underscore address", "disasm", {"exe": plain, "address": "0x1_000"}),
         ("disasm quoted address", "disasm", {"exe": plain, "address": "rva:'"}),
