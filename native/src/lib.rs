@@ -1,6 +1,11 @@
 //! Optional native helpers for Hydralysis. Every function has a pure-Python twin in `hydralysis.durable` that gives
 //! identical results; tests/test_native.py compares the two. The trace helpers are in `trace.rs` (twin: `hydralysis.trace_wire`).
 
+/// The trees of JSON values and small strings this extension builds and frees are the worst case of the Windows heap: a header
+/// per block, and freed blocks that stay in the working set. See PORT-STATUS.md for what this measured.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use pyo3::prelude::*;
 
 mod engine;
@@ -51,6 +56,10 @@ fn frame_lines(data: &Bound<'_, PyBytes>, start: usize) -> Vec<(usize, usize, bo
 
 #[pymodule]
 fn hydralysis_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    // Memory that is free goes back to the OS at once: the peak of a process counts, not the speed of the next allocation.
+    // One millisecond rather than none: a small call that frees a few pages does not pay a system call for each.
+    // SAFETY: only sets an option of the allocator; `mi_option_purge_delay` is 15 in the bundled mimalloc 2 (`mimalloc.h`).
+    unsafe { libmimalloc_sys::mi_option_set_default(15, 1) };
     module.add_function(wrap_pyfunction!(frame_lines, module)?)?;
     trace::register(module)?;
     engine::register(module)?;
