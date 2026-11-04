@@ -105,6 +105,10 @@ import sys, winreg
 key = sys.argv[1]
 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key + "\\Child")
 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+try:
+    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key.rpartition("\\")[0])
+except OSError:
+    pass  # another run of this test still has its key there
 "#;
 
 fn python_at(python: &Path, script: &str, args: &[&Path]) -> String {
