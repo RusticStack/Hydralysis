@@ -390,6 +390,20 @@ prologue = "{prologue}"
         self.assertIn("ingested", stopped)
         self.assertEqual(stopped["next"]["arguments"]["action"], "query")
 
+    def test_a_later_process_names_the_segment_it_stops_and_ingests(self):
+        started, _ = self._capture_cycle()
+        self.assertEqual(started["runtime"]["capture"]["segment_id"], "seg/agent/1")
+        engine = FakeEngine({"trace_close": {"revision": 1}})
+        with workdir("trace-segment") as folder:
+            path = Path(folder) / "agent.seg"
+            body = json.dumps({"kind": "core.marker", "n": 0, "hash": "h"}).encode()
+            import zlib
+            path.write_bytes(b"%08x " % zlib.crc32(body) + body + b"\n")
+            reply, _ = run("stop", "later", {"segment": str(path), "segment_id": "later/agent/1", "cap": "tok"}, engine=engine)
+        self.assertEqual(engine.commands(), ["trace_append", "trace_close"])
+        self.assertEqual(reply["ingested"]["events"], 1)
+        self.assertEqual(engine.calls[0][1]["events"], [{"kind": "core.marker", "n": 0}])
+
     def test_options_detail_answers_in_full(self):
         started, stopped = self._capture_cycle({"detail": True}, {"detail": True})
         self.assertEqual(started["opened"]["symbols"]["functions"], 3)

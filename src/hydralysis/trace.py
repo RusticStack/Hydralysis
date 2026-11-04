@@ -693,6 +693,8 @@ def _stop(client: TraceClient, session: str, options: dict, settings: dict) -> d
             result["runtime"]["detach"] = runner.call("detach", {"session": runtime_session, **owner})
     cap = options.get("cap") or _TOKENS.get(session)
     segment = _SEGMENTS.pop(session, None)
+    if segment is None and options.get("segment") and options.get("segment_id"):      # another process started the capture
+        segment = (str(options["segment"]), str(options["segment_id"]))
     if segment is not None:
         result["ingested"] = _ingest_segment(client, session, cap, *segment)
     result["closed"] = client.close(session, cap=cap)
@@ -713,7 +715,8 @@ def _compact_capture_start(capture) -> dict:
     recorded = capture.get("trace") if isinstance(capture.get("trace"), dict) else {}
     probes = recorded.get("probes")
     out = {"capture": capture.get("capture"), "state": capture.get("state"), "probes": len(probes) if isinstance(probes, list) else probes,
-           "refusals": recorded.get("refusals") or [], "fault_policy": recorded.get("fault_policy"), "segment": recorded.get("segment")}
+           "refusals": recorded.get("refusals") or [], "fault_policy": recorded.get("fault_policy"), "segment": recorded.get("segment"),
+           "segment_id": recorded.get("segment_id")}
     return {key: item for key, item in out.items() if item is not None}
 
 
