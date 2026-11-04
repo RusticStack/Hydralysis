@@ -42,12 +42,24 @@ def copy_exact(built: Path, destination: Path) -> None:
     print(destination)
 
 
-def build(profile: str = "release", *, fixtures: bool = False, target_dir: str | None = None, offline: bool = False,
-          jobs: int | None = None, extension: bool = True) -> None:
-    env = dict(os.environ)
+def cargo_env(target_dir: str | None = None) -> dict[str, str]:
+    """The environment for building these crates.
+
+    The host and the extension link capstone and SQLite, which cc-rs compiles from C. A compiler wrapper from a machine's cargo
+    config (rustc-wrapper, CC_KNOWN_WRAPPER_CUSTOM) cannot take cl.exe, so the build runs without one; an empty variable overrides
+    the config.
+    """
+    env = dict(os.environ, RUSTC_WRAPPER="", CC_KNOWN_WRAPPER_CUSTOM="")
     if target_dir:
         env["CARGO_TARGET_DIR"] = target_dir
+    return env
+
+
+def build(profile: str = "release", *, fixtures: bool = False, target_dir: str | None = None, offline: bool = False,
+          jobs: int | None = None, extension: bool = True) -> None:
+    env = cargo_env(target_dir)
     subprocess.run([sys.executable, str(ROOT / "tools" / "gen_mcp_catalog.py")], check=True)
+    subprocess.run([sys.executable, str(ROOT / "tools" / "gen_mcp_help.py")], check=True)
     command = ["cargo", "build", "--locked", "--profile", profile, "--manifest-path", str(ROOT / "Cargo.toml")]
     for crate in (CRATES if extension else CRATES[1:]):
         command += ["-p", crate]

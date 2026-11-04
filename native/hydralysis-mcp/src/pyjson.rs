@@ -1,8 +1,7 @@
 //! JSON text exactly as Python's `json.dumps` writes it.
 //!
-//! The wire form (`dumps`) uses `", "` and `": "` separators and `ensure_ascii=False`; `dumps_indent` is
-//! `json.dumps(value, indent=2)` with the default `ensure_ascii=True`. Object keys keep their insertion order
-//! (serde_json's `preserve_order`), like a Python dict.
+//! The wire form (`dumps`) uses `", "` and `": "` separators and `ensure_ascii=False`. Object keys keep their insertion
+//! order (serde_json's `preserve_order`), like a Python dict.
 
 use serde_json::Value;
 
@@ -68,48 +67,6 @@ fn write(value: &Value, out: &mut String) {
     }
 }
 
-/// `json.dumps(value, indent=2)`.
-pub fn dumps_indent(value: &Value) -> String {
-    let mut out = String::new();
-    write_indent(value, &mut out, 0);
-    out
-}
-
-fn write_indent(value: &Value, out: &mut String, depth: usize) {
-    match value {
-        Value::Array(items) if !items.is_empty() => {
-            out.push_str("[\n");
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(",\n");
-                }
-                out.push_str(&" ".repeat(2 * (depth + 1)));
-                write_indent(item, out, depth + 1);
-            }
-            out.push('\n');
-            out.push_str(&" ".repeat(2 * depth));
-            out.push(']');
-        }
-        Value::Object(map) if !map.is_empty() => {
-            out.push_str("{\n");
-            for (index, (key, item)) in map.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(",\n");
-                }
-                out.push_str(&" ".repeat(2 * (depth + 1)));
-                escape(key, out, true);
-                out.push_str(": ");
-                write_indent(item, out, depth + 1);
-            }
-            out.push('\n');
-            out.push_str(&" ".repeat(2 * depth));
-            out.push('}');
-        }
-        Value::String(text) => escape(text, out, true),
-        other => write(other, out),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,15 +78,6 @@ mod tests {
         assert_eq!(
             dumps(&value),
             "{\"a\": [1, 2], \"b\": \"é\\n\\u0001\", \"c\": {}, \"d\": []}"
-        );
-    }
-
-    #[test]
-    fn indent_form_matches_python() {
-        let value = json!({"a": [1, "é"], "b": [], "c": {"d": null}});
-        assert_eq!(
-            dumps_indent(&value),
-            "{\n  \"a\": [\n    1,\n    \"\\u00e9\"\n  ],\n  \"b\": [],\n  \"c\": {\n    \"d\": null\n  }\n}"
         );
     }
 }

@@ -8,4 +8,5 @@ pub mod config;
 pub mod events;
 pub mod evidence;
 pub mod lineage;
+pub mod paths;
 pub mod storelog;

@@ -457,6 +457,7 @@ version = "0.1.0"
 dependencies = [
  "hy-core",
  "hy-query",
+ "hy-store",
  "memchr",
  "regex",
  "serde",
@@ -587,9 +588,13 @@ dependencies = [
 name = "hydralysis-mcp"
 version = "0.1.0"
 dependencies = [
+ "hy-core",
+ "hy-engine",
+ "hy-pe",
+ "hy-query",
+ "hy-store",
  "regex",
  "serde_json",
- "sha2",
 ]
 
 [[package]]

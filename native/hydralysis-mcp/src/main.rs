@@ -1,15 +1,14 @@
 //! hydralysis-mcp: the native MCP host for Hydralysis.
 //!
 //! Speaks the same stdio MCP as `hydralysis mcp` (hydralysis/mcp.py) with a resident footprint of a few megabytes: the
-//! catalog, lanes, output cap and the offline PE tools are native; every other tool body is run by a short-lived
-//! Python worker (`python -m hydralysis.worker`) that is started on demand and closed when idle.
+//! catalog, lanes, output cap and every tool with a Rust body are native; the other tool bodies run in a short-lived
+//! Python worker (`python -m hydralysis.worker`), started on the first delegated call and closed when idle.
 //!
-//! Environment: HYDRALYSIS_PYTHON (the interpreter of the worker, default `python`), HYDRALYSIS_WORKER_IDLE_S (default 30),
-//! HYDRALYSIS_MCP_ENV_TTL_S (default 300, 0 = never cache the environment report).
+//! Environment: HYDRALYSIS_PYTHON (the interpreter of the worker, default `python`), HYDRALYSIS_WORKER_IDLE_S (default 30).
 
 mod catalog;
 mod env;
-mod pe;
+mod pyerror;
 mod pyjson;
 mod server;
 mod tools;

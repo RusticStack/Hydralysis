@@ -6,6 +6,7 @@
 
 pub mod address_map;
 pub mod api;
+pub mod environment;
 pub mod failure;
 pub mod hydra;
 pub mod integrity;

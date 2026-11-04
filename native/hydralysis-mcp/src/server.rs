@@ -1,9 +1,10 @@
 //! The MCP server: mcp.py's `Server.handle` and `Server.serve` (JSON-RPC over stdio, three lanes, cancellation, output
-//! cap), with the native tools answered here and the rest delegated to the Python worker.
+//! cap), with the native tools answered here and the rest delegated to the Python worker, which starts on the first
+//! delegated call and not before.
 
 use crate::catalog::{granted_cpus, lane_sizes, Catalog, Lane, LaneSize};
 use crate::env::{self, EnvSlot};
-use crate::tools;
+use crate::tools::{self, Outcome};
 use crate::worker::{CallState, Worker};
 use crate::{pyjson, wire};
 use serde_json::{json, Map, Value};
@@ -38,6 +39,7 @@ pub struct Server {
     running_fast: (Mutex<usize>, Condvar),
     accepted: (Mutex<usize>, Condvar),
     environment: Arc<EnvSlot>,
+    harness: Mutex<Option<String>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -129,6 +131,7 @@ impl Server {
             running_fast: (Mutex::new(0), Condvar::new()),
             accepted: (Mutex::new(0), Condvar::new()),
             environment,
+            harness: Mutex::new(None),
         })
     }
 
@@ -179,6 +182,7 @@ impl Server {
                         .iter()
                         .any(|key| std::env::var(key).is_ok_and(|value| !value.is_empty()));
                     if truthy && !preset {
+                        *lock(&self.harness) = tools::harness_label(name);
                         self.worker.set_harness(name.clone());
                     }
                 }
@@ -209,19 +213,25 @@ impl Server {
 
     /// One `tools/call`: the native tool, or the worker's answer.
     fn tool_call(&self, id: &Value, params: &Map<String, Value>, state: &CallState) -> String {
-        if let Some(Value::String(name)) = params.get("name") {
-            if !self.catalog.tool_names.contains(name) {
+        let name = match params.get("name") {
+            Some(Value::String(name)) if self.catalog.tool_names.contains(name) => name,
+            other => {
+                let shown = tools::shown(other);
                 return ok(
                     id,
-                    self.result_of(&format!("ValueError: unknown tool {name}"), true, None),
+                    self.result_of(&format!("ValueError: unknown tool {shown}"), true, None),
                 );
             }
-            // A panic in a native read is a bug in this host, not in the call: the worker answers it instead.
-            let attempt =
-                std::panic::catch_unwind(|| tools::native_call(name, params.get("arguments")));
-            if let Ok(Some(text)) = attempt {
-                return ok(id, self.result_of(&text, false, None));
-            }
+        };
+        let harness = lock(&self.harness).clone();
+        // A panic in a native read is a bug in this host, not in the call: the worker answers it instead.
+        let attempt = std::panic::catch_unwind(|| {
+            tools::native_call(name, params.get("arguments"), harness.as_deref())
+        });
+        match attempt {
+            Ok(Outcome::Reply(text)) => return ok(id, self.result_of(&text, false, None)),
+            Ok(Outcome::Refused(text)) => return ok(id, self.result_of(&text, true, None)),
+            Ok(Outcome::Delegate) | Err(_) => {}
         }
         match self.worker.call(&Value::Object(params.clone()), state) {
             Ok(reply) => {

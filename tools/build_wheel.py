@@ -72,8 +72,8 @@ def main(argv: list[str]) -> int:
             command += ["--jobs", str(args.jobs)]
         if args.offline:
             command.append("--offline")
-        subprocess.run(command, check=True, cwd=ROOT)
-        built = sorted(out.glob("hydralysis-*.whl"), key=lambda path: path.stat().st_mtime)[-1:]
+        subprocess.run(command, check=True, cwd=ROOT, env=build_native.cargo_env())
+        built =sorted(out.glob("hydralysis-*.whl"), key=lambda path: path.stat().st_mtime)[-1:]
         if not args.no_sdist:
             subprocess.run(common + ["sdist", "--out", str(out)], check=True, cwd=ROOT)
             built += sorted(out.glob("hydralysis-*.tar.gz"), key=lambda path: path.stat().st_mtime)[-1:]

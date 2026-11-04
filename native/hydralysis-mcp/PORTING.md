@@ -1,0 +1,65 @@
+# hydralysis-mcp porting notes
+
+The host answers the same stdio MCP as `hydralysis/mcp.py`. `src/tools.rs` follows `hydralysis.api.call`, on `hy-pe`,
+`hy-query`, `hy-store` and `hy-engine`. `tests/test_mcp_differential.py` is the definition of "same": it sends the same
+requests to the Python server and to the host and compares reply bytes.
+
+## API mapping
+
+| Python | Rust |
+| --- | --- |
+| `mcp.Server.handle`, `serve`, `_read_envelope` | `server.rs`, `wire.rs` |
+| the `json.loads` and UTF-8 error texts of a bad message | `pyerror.rs` |
+| `api._check_call` | `hy_engine::api::validate_call` |
+| `api._image`, `_addr` | `tools::image_of`, `address_of` |
+| `api.call` PE branches | `hy_query::tools`, `hy_query::prologue` through `tools::body` |
+| `api.call` evidence branches | `hy_store::evidence` through `tools::evidence_add`, `evidence_list` |
+| `api._workflow` checks, `backend action=help`, script job records | `tools::backend`, `prepare`, `job`, `help.json` |
+| `environment.describe`, `banner`, `announce` | `hy_engine::environment`, `env.rs` |
+| `hydra.set_harness` | `tools::harness_label` |
+
+## Native and delegated
+
+Fully native for ordinary calls: `fingerprint`, `imports`, `disasm`, `inspect`, `xrefs`, `callers`, `callees`, `function`,
+`bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`.
+
+Partly native: `backend` (help and every refusal), `prepare` (refusals), `job` (refusals, `job-<12 hex>` records),
+`ghidra_run` (a non-object `options`). Every tool's `_check_call` refusals are native.
+
+Delegated, with what is missing in Rust:
+
+| What | Missing |
+| --- | --- |
+| `ghidra_query` | `QueryRunner` and target selection, view routing (`query.py`); `hy-static` is only reachable through it |
+| `ghidra_run` | `views.identify`, `userscripts.run` and the engine client |
+| `ghidra_scripts`, `ghidra_jobs` (CLI names, not in the MCP catalog) | not called through MCP |
+| `runtime` | the runtime worker orchestration (`runtime.py`) |
+| `trace` | the trace orchestration (`trace.py`) |
+| `backend` inspect, status, stop, doctor, backups, install | `hydra.load_client`, `inspect_engine` with `_settings`, the engine client, `preparation.start_install`, `backups.handle` |
+| `prepare` plan, start, adopt | `preparation.py` |
+| `job` listing, status and cancel of prepare, export, decompile and overlay jobs | `preparation`, `exporting`, `decompile_job`, `overlayjobs` |
+
+Corners of the native tools that also go to Python, so the reply stays the reference: a `name:` or `hash:` address (needs
+`_settings()`), `prologue` with a runtime `session`, a `cursor` or `min_length` argument, a regex outside the common subset
+(lookaround, flags, backreferences, exotic escapes, an invalid one), an image `hy-pe` calls `Unsure`, a UNC or
+drive-relative path, an address with `_` or non-ASCII digits or quotes, a configuration that cannot be read, and any I/O or
+SQLite failure.
+
+## Deliberate differences
+
+- A request holding a lone surrogate escape or the literals `NaN` and `Infinity` is a -32700 parse error: serde_json does
+  not take them, Python does. A lone surrogate is also the only way to reach Python's `-32603`: its reply cannot be encoded
+  as UTF-8. No client sends these.
+- The launch report is no longer cached in the temp folder: computing it natively takes less time than reading the cache
+  did, so `HYDRALYSIS_MCP_ENV_TTL_S` is gone. It costs nothing to keep setting it.
+
+## Preserved quirks
+
+- A tool's limits accept what `int()` takes: `"5"` and `5.9` pass, `true` is refused, `null` is a `TypeError`.
+- `PEFormatError: 'text'`: `str()` of that exception is the `repr` of its value.
+- A VA-looking bare address that maps both ways is refused as ambiguous.
+
+## Verification
+
+`python tools/run_tests.py -k test_mcp`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`.
+`NORMALISED` in the differential test lists what is normalised: the process id and the time in a claim.

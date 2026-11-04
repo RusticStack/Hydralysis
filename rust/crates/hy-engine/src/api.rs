@@ -399,6 +399,10 @@ pub fn parse_address(text: &str, base: u64) -> Res<Address> {
     if text.contains('_') || !text.is_ascii() {
         return Err(Failure::fallback("underscore or non-ASCII digits in an address"));
     }
+    // a repr with escapes in the refusal, or an integer past what the reader holds
+    if text.bytes().any(|b| matches!(b, b'\'' | b'"' | b'\\') || b < 0x20 || b == 0x7f) || text.len() > 30 {
+        return Err(Failure::fallback("an address whose refusal text is not modelled"));
+    }
     let rva = hy_query::prologue::parse_rva(text, base).map_err(|e| match e {
         hy_query::PeError::Value(message) => Failure::value(message),
         other => Failure::fallback(format!("{other:?}")),

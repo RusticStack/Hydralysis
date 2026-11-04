@@ -297,7 +297,7 @@ class Wire(unittest.TestCase):
             self.assertEqual(json.loads(host.request("ping"))["result"], {})
 
     def test_framed_input_gets_a_framed_reply(self):
-        env = dict(os.environ, HYDRALYSIS_PYTHON=sys.executable, HYDRALYSIS_MCP_ENV_TTL_S="0", PYTHONPATH=str(SOURCE))
+        env = dict(os.environ, HYDRALYSIS_PYTHON=sys.executable, PYTHONPATH=str(SOURCE))
         process = subprocess.Popen([BINARY], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         try:
             body = b'{"jsonrpc":"2.0","id":3,"method":"ping"}'
@@ -481,10 +481,9 @@ class WorkerLifecycle(unittest.TestCase):
 
     def test_native_calls_never_start_a_worker_and_a_delegated_call_starts_one_that_idles_out(self):
         with Host(self.env, self.fake) as host:
-            # The environment report is asked at launch (the one worker use of a pure native session).
-            self.assertTrue(self.wait_for(lambda: any(item.startswith("environment") for item in self.entries())))
-            self.assertTrue(self.wait_for(lambda: self.entries()[-1:] == ["exit"], 20.0), self.entries())
-            starts = len([item for item in self.entries() if item.startswith("start")])
+            # Nothing starts Python before a delegated call: not initialize, not the launch report.
+            starts = 0
+            self.assertIn("hydralysis/environment", json.loads(host.request("initialize"))["result"]["_meta"])
             for _ in range(3):
                 self.assertEqual(json.loads(host.request("ping"))["result"], {})
             self.assertEqual(len([item for item in self.entries() if item.startswith("start")]), starts)
@@ -513,8 +512,8 @@ class WorkerLifecycle(unittest.TestCase):
             held = mcp.LONG_SLOTS
             for number in range(held):
                 host.send({"jsonrpc": "2.0", "id": 100 + number, "method": "tools/call",
-                           "params": {"name": "prepare", "arguments": {"hold": 2.0}}})
-            host.send({"jsonrpc": "2.0", "id": 200, "method": "tools/call", "params": {"name": "prepare", "arguments": {}}})
+                           "params": {"name": "prepare", "arguments": {"exe": "x.exe", "hold": 2.0}}})
+            host.send({"jsonrpc": "2.0", "id": 200, "method": "tools/call", "params": {"name": "prepare", "arguments": {"exe": "x.exe"}}})
             reply = json.loads(host.line())
             self.assertEqual(reply["id"], 200)
             self.assertTrue(reply["result"]["isError"])

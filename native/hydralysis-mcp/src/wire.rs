@@ -60,6 +60,9 @@ pub fn read_envelope<R: BufRead>(input: &mut R) -> Result<Option<(Value, bool)>,
         Ok(Value::Null) => Ok(Some((Value::Array(Vec::new()), framed))),
         Ok(message) => Ok(Some((message, framed))),
         Err(error) => {
+            if let Some(worded) = crate::pyerror::message(&body) {
+                return Err(fail(worded));
+            }
             let text = error.to_string();
             let what = if text.starts_with("expected value") || text.starts_with("EOF") {
                 "Expecting value".to_string()

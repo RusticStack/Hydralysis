@@ -29,7 +29,8 @@ pub fn py_int0(text: &str) -> Option<i128> {
     } else {
         (10, lower.as_str())
     };
-    if digits.is_empty() || digits.starts_with('_') || digits.ends_with('_') || digits.contains("__") {
+    // from_str_radix would take a second sign
+    if digits.is_empty() || digits.starts_with(['+', '-']) || digits.starts_with('_') || digits.ends_with('_') || digits.contains("__") {
         return None;
     }
     // base-prefixed literals may carry one underscore right after the prefix: "0x_ff"

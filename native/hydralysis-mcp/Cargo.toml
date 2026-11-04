@@ -3,7 +3,7 @@ name = "hydralysis-mcp"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Native MCP host for Hydralysis: stdio transport, catalog, lanes and the offline PE tools; the rest is delegated to a short-lived Python worker"
+description = "Native MCP host for Hydralysis: stdio transport, catalog, lanes and the tools with a Rust body; the rest is delegated to a short-lived Python worker"
 publish = false
 
 [[bin]]
@@ -12,8 +12,12 @@ path = "src/main.rs"
 
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
-sha2 = "0.10"
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
+hy-core = { path = "../../rust/crates/hy-core" }
+hy-engine = { path = "../../rust/crates/hy-engine" }
+hy-pe = { path = "../../rust/crates/hy-pe" }
+hy-query = { path = "../../rust/crates/hy-query" }
+hy-store = { path = "../../rust/crates/hy-store" }
 
 [lints.rust]
 unsafe_code = "forbid"

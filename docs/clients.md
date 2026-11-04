@@ -73,16 +73,32 @@ if (-not $answer.ok) { throw $answer.error }
 
 ## Native MCP host (optional)
 
-`native/hydralysis-mcp` is a Rust build of this server's transport. It speaks the same stdio MCP (initialize, `tools/list`,
+`native/hydralysis-mcp` is a Rust build of this server. It speaks the same stdio MCP (initialize, `tools/list`,
 `tools/call`, ping, cancellation, the fast/engine/long lanes, the 128 KiB output cap and the error envelopes of
-`hydralysis/mcp.py`), advertises the same catalog (epoch, hash and bytes come from `native/hydralysis-mcp/catalog.json`,
-which `tools/gen_mcp_catalog.py` writes from `api.py`), and answers `fingerprint`, `imports`, `function`, `bytes`,
-`strings`, `sigscan`, `callers` and `xrefs` itself for well-formed PE images. Everything else (the engine tools,
-`disasm`/`inspect`/`callees`, the evidence store, `trace`, `runtime`) is run by `python -m hydralysis.worker`, a Python
-process the host starts on the first such call and closes after `HYDRALYSIS_WORKER_IDLE_S` (default 30) idle seconds. A
-call the native code is not certain about (an argument of an unusual type, a PE pefile might read differently, any error)
-is also handed to the worker, so the reply and the error text are always the Python ones.
+`hydralysis/mcp.py`) and advertises the same catalog (epoch, hash and bytes come from `native/hydralysis-mcp/catalog.json`,
+which `tools/gen_mcp_catalog.py` writes from `api.py`). `initialize`, `tools/list` and these 14 tools run with no Python at
+all: `fingerprint`, `imports`, `disasm`, `inspect`, `xrefs`, `callers`, `callees`, `function`, `bytes`, `strings`, `sigscan`,
+`prologue`, `evidence_add` and `evidence_list`. So do `backend action=help`, `job` on a script job, and every refusal that
+comes before a tool body runs. A session of those tools starts no `python.exe`, and needs none installed.
 
+The rest runs in `python -m hydralysis.worker`, a Python process the host starts on the first such call and closes after
+`HYDRALYSIS_WORKER_IDLE_S` (default 30) idle seconds: `ghidra_query`, `ghidra_run`, `runtime`, `trace`, and the `backend`,
+`prepare` and `job` actions that reach the engine or a job. A native tool also hands a call to the worker when only Python
+can answer it exactly: a `name:` or `hash:` address, `prologue` with a runtime session, a regex beyond the common subset,
+a PE that pefile would read in its own way (unaligned sections, for example), a path in UNC form, or an I/O or SQLite
+failure. `native/hydralysis-mcp/PORTING.md` has the exact list. `tests/test_mcp_differential.py` holds both servers to the
+same reply bytes.
+
+Measured against the Python server on one machine (`benchmarks/mcp_host_compare.py`, 5 rounds with the order swapped each
+round, kernel32.dll as the fixture, NTFS): process start to the `initialize` reply 9 ms against 120 ms (medians, n=75 each);
+a warm `imports` 2.1 ms against 16.7 ms, `strings` 5.4 ms against 19.8 ms, `disasm` 1.8 ms against 2.8 ms; `evidence_add` is
+about 117 ms in both, because the durable write dominates it. Private memory per agent, process tree included, with 1 and
+with 16 agents side by side: 1.1 MiB against 14.5 MiB after `initialize`, 2 MiB against 29 MiB after a session that calls each
+native tool once (2 MiB against 80 MiB on shell32.dll). Delegated tools cost the same Python as before, plus the host. Not
+covered: engine calls, a cold file cache, a client's own overhead, and the Python launcher `hydralysis mcp` keeps beside the
+binary.
+
+Building it needs a C compiler as well as Rust: the tools link capstone and SQLite.
 The wheel ships it in `hydralysis/bin/`; in a checkout `python tools/build_native.py` (needs a Rust toolchain) puts it in
 `src/hydralysis/bin/`. `hydralysis mcp` then starts the binary and keeps the Python server as the fallback when it is
 missing; `HYDRALYSIS_MCP=python` or `HYDRALYSIS_IMPL=python` forces the Python server and `HYDRALYSIS_MCP=native` requires the
@@ -97,4 +113,3 @@ Python launcher process alive beside it. The `rusticre` command starts the same 
 | `HYDRALYSIS_MCP_BIN` | the binary to start |
 | `HYDRALYSIS_PYTHON` | the interpreter of the worker (set by `hydralysis mcp`; default `python`) |
 | `HYDRALYSIS_WORKER_IDLE_S` | seconds of idleness before the worker is closed (default 30) |
-| `HYDRALYSIS_MCP_ENV_TTL_S` | seconds the launch environment report is cached in the temp folder (default 300; 0 = off) |
