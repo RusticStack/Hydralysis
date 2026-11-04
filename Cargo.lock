@@ -555,6 +555,8 @@ version = "0.1.0"
 dependencies = [
  "crc32fast",
  "fancy-regex",
+ "hmac",
+ "itoa",
  "memchr",
  "serde_json",
  "sha2",

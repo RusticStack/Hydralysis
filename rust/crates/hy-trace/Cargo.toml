@@ -13,6 +13,8 @@ sha2.workspace = true
 crc32fast.workspace = true
 thiserror.workspace = true
 memchr = "2"
+hmac = "0.12"
+itoa = "1"
 fancy-regex = "0.20.0"
 
 [target.'cfg(windows)'.dependencies]

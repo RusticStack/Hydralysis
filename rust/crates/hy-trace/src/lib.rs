@@ -18,6 +18,8 @@ pub mod reports;
 pub mod schema;
 pub mod shape;
 pub mod unwind;
+pub mod wire;
+pub mod writer;
 
 /// Why a call did not produce an answer.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
