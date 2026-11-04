@@ -31,7 +31,11 @@ module-name = "hydralysis._native"
 manifest-path = "native/Cargo.toml"
 features = ["pyo3/extension-module"]
 # Built by tools/build_wheel.py into this folder, which .gitignore hides from maturin.
-include = [{ path = "src/hydralysis/bin/*", format = "wheel" }]
+include = [
+  { path = "src/hydralysis/bin/*", format = "wheel" },
+  # hy-engine embeds it, and the host crate is not a dependency of the extension.
+  { path = "native/hydralysis-mcp/catalog.json", format = "sdist" },
+]
 # The development copy of the extension; the wheel gets the one maturin builds. The crates' tests and test data stay out of the sdist.
 exclude = [
   { path = "src/hydralysis/_native*.pyd", format = "wheel" },
