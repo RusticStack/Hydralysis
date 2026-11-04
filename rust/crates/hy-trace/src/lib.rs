@@ -10,6 +10,8 @@ pub mod bindings;
 pub mod canon;
 #[cfg(windows)]
 pub mod capture;
+pub mod etw;
+pub mod footprint;
 pub mod hashes;
 pub mod jsonl;
 pub mod pairing;
@@ -19,6 +21,7 @@ pub mod pyvalue;
 pub mod reports;
 pub mod schema;
 pub mod shape;
+pub mod stall;
 pub mod unwind;
 pub mod wire;
 pub mod writer;
