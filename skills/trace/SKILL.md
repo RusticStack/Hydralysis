@@ -5,7 +5,7 @@ description: Find out what a program did when it ran, or compare two runs, with 
 
 # Trace: record a behaviour and ask about it
 
-Calls are written `tool key=value`, the arguments of the MCP tool. From a shell: `hydralysis call <tool> --args "<json>"`. `trace` answers from the engine's store of semantic events and never returns a raw trace: replies hold counts, groups, a few events, event ids as citations, the `revision` they were read at, the coverage and what was cut. Its options go in `options`, `limit` included. All options: `backend action=help options={"topic":"trace"}`.
+Calls are written `tool key=value`, the arguments of the MCP tool. From a shell: `hydralysis call <tool> --args "<json>"`. `trace` answers from the engine's store of semantic events and never returns a raw trace: replies hold counts, groups, a few events, event ids as citations, the `revision` they were read at, the coverage and what was cut. Its options go in `options`; `limit` also works beside them. All options: `backend action=help options={"topic":"trace"}`.
 
 ## 1. Record
 

@@ -21,7 +21,7 @@ TARGET = ROOT / "native" / "hydralysis-mcp" / "catalog.json"
 
 
 def build() -> dict:
-    from hydralysis import __version__, api, mcp
+    from hydralysis import __version__, api, hydra, mcp
     return {
         "version": __version__,
         "epoch": api.CATALOG_EPOCH,
@@ -38,6 +38,9 @@ def build() -> dict:
         "long_slots": mcp.LONG_SLOTS,
         "engine_slots_min": mcp.ENGINE_SLOTS_MIN,
         "engine_slots_max": mcp.ENGINE_SLOTS_MAX,
+        "hydra_release": hydra.RELEASE,
+        "hydra_protocol": hydra.PROTOCOL,
+        "hydra_protocol_min": hydra.PROTOCOL_MIN,
         "error_hints": [list(row) for row in api.ERROR_HINTS],
         "tools": api.tool_table(),
     }

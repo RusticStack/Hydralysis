@@ -21,7 +21,7 @@ always did. `HYDRALYSIS_NATIVE=0` turns the routing off again. Windows x64 only.
 | `trace.read_jsonl` (clean files), `trace_schema.validate_event` (the yes answer), `trace_canon.canonical_bytes` (as `check`) | `jsonl.rs`, `schema.rs`, `canon.rs`; binding `native/src/trace/importer.rs` | yes |
 | `trace.shape` (with `_collect_ids`, `_size`) | `shape.rs` | held back, see Measurements |
 | `trace.py` client layer, argument handling, actions, `offline_verify`, `run_tool` | not ported | Orchestration over the engine connection, files and subprocesses; no pure hot path. `trace_canon.scan` is already Rust for the pump (`native::scan_chain`). |
-| `trace_pairing`, `trace_corpus_diff`, `trace_bindings`, `trace_dumps` | not ported | Small per-session data, floating point least squares (exactness risk) or file and process plumbing; nothing for the Rust to win. |
+| `trace_pairing`, `trace_bindings` | not ported | Small per-session data, floating point least squares (exactness risk) or file and process plumbing; nothing for the Rust to win. |
 
 `trace_wire`, `trace_capture`, `trace_keys` and `trace_pump` were already Rust (`native/src/trace*.rs`) and are untouched. `runtime_*.py` is untouched.
 
@@ -240,3 +240,21 @@ Where equality is tested:
 Measuring: `python benchmarks/trace_pump_bench.py --label NAME --out FILE` (synthetic batches through `TraceSource.on_batch`, no Frida).
 
 Known limits: the native crate has no Rust unit tests; equality is proven from Python against the Python twin.
+
+## The tool itself: `action`, `action_offline`, `segment` (h8)
+
+`trace.handle_action` and `_offline` as `hy_trace::action::Tool`, over two traits the host implements: `Engine` (the daemon) and
+`Runtime` (the recorder). `native/hydralysis-mcp/src/trace_tool.rs` is the only caller. `action_tests.rs` ports `tests/test_trace.py`
+(same test names); `tests/test_trace_native.py` compares every action byte for byte with the Python server, including the engine
+requests, over a fake daemon on the real wire.
+
+Stops with `Stop::Delegate`, so Python answers the whole call: `options.report` builders, `mode=pair`, an import file that is not clean
+(Python words the damage), a 32-bit target, and arguments only exotic input can reach (`str()` of a nested value).
+
+Deliberate differences:
+
+- An offline import hands `hydra-trace` the canonical bytes of each event, where Python wrote `json.dumps(sort_keys=True,
+  ensure_ascii=False)`. The tool reads the same events.
+- `scan` reads a segment line with `serde_json` and strict hex for the CRC. Python's `int(text, 16)` also takes `+1234567` and spaces,
+  and `json.loads` takes `NaN` and integers past 64 bits. Those lines are `corrupt` or `torn_tail` here. The engine never writes them.
+- `run_tool` starts a tool that does not start (an empty file) through Python, which words the `OSError`.

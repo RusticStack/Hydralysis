@@ -1,0 +1,170 @@
+"""`trace` over MCP in the native host against the real engine and a real x64 target: live events and no Python.
+
+Runs when HYDRALYSIS_INTEGRATION_ENGINE and HYDRALYSIS_INTEGRATION_CLIENT name a Hydra install with the `trace` capability, and
+HYDRA_TRACE_EXE its `hydra-trace.exe`. The daemon is started beforehand by this test (the launcher is Python until the engine
+ships its own), and the host's interpreter does not exist: any path that needed Python would fail the session.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures"))
+
+import trace_fixtures as tf
+from test_mcp_differential import INITIALIZE, Workspace, children_of, native_host, request_line
+from test_mcp_native import needs_binary
+
+ENGINE = os.environ.get("HYDRALYSIS_INTEGRATION_ENGINE") or os.environ.get("RUSTICRE_INTEGRATION_ENGINE")
+CLIENT = os.environ.get("HYDRALYSIS_INTEGRATION_CLIENT") or os.environ.get("RUSTICRE_INTEGRATION_CLIENT")
+TOOL = os.environ.get("HYDRA_TRACE_EXE", "")
+HAVE = bool(ENGINE and CLIENT and TOOL and Path(TOOL).is_file() and sys.platform == "win32" and tf.msvc_available())
+JDK = os.environ.get("JAVA_HOME", "")
+PYTHON_NAMES = ("python.exe", "pythonw.exe", "py.exe")
+
+
+def process_alive(pid: int) -> bool:
+    handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return False
+    code = ctypes.c_ulong()
+    ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+    ctypes.windll.kernel32.CloseHandle(handle)
+    return code.value == 259
+
+
+@needs_binary
+@unittest.skipUnless(HAVE and JDK, "set HYDRALYSIS_INTEGRATION_ENGINE/CLIENT, HYDRA_TRACE_EXE and JAVA_HOME, on Windows with MSVC")
+class LiveTrace(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from hydralysis import hydra
+        cls.hydra = hydra
+        cls.temp = tempfile.mkdtemp(prefix="hydralysis-trace-live-")
+        cls.root = Path(cls.temp) / "w"
+        cls.workspace = Workspace(cls.root)
+        cls.fx = tf.build_group("frameloop", Path(cls.temp) / "fx", ("x64",))["x64"]["dir"]
+        cls.exe = cls.fx / "frameloop.exe"
+        cls.data = cls.root / "data"
+        cls.settings = {"hydra_dir": ENGINE, "hydra_client": CLIENT, "java_home": JDK, "hydra_idle_s": 600}
+        if os.environ.get("HYDRALYSIS_INTEGRATION_UNPINNED"):
+            cls.settings["hydra_allow_unpinned"] = True
+        (cls.data / "backend.json").write_text(json.dumps(cls.settings), encoding="utf-8")
+        cls.engine_settings = {**cls.settings, "root": str(cls.data)}
+        cls.engine = hydra.Engine(cls.engine_settings)
+        if not hydra.supports(cls.engine, "trace"):
+            cls.tearDownClass()
+            raise unittest.SkipTest("this engine does not advertise the trace capability")
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            cls.engine.stop(force=True)
+            daemon = cls.engine.module().Daemon(str(cls.engine.engine_dir), str(cls.hydra.state_dir(cls.engine_settings)), cls.hydra.INSTANCE)
+            if daemon.jvm_alive() or daemon.read_endpoint():
+                daemon.kill()
+        finally:
+            shutil.rmtree(cls.temp, ignore_errors=True)
+
+    def setUp(self):
+        env = self.workspace.environment()
+        env["HYDRALYSIS_PYTHON"] = str(self.root / "no-python.exe")
+        env["HYDRA_TRACE_EXE"] = TOOL
+        if os.environ.get("HYDRALYSIS_INTEGRATION_UNPINNED"):
+            env["HYDRALYSIS_INTEGRATION_UNPINNED"] = "1"
+        self.server = native_host(env, self.root)
+        self.addCleanup(self.server.close)
+        self.next_id = 10
+        self.assertIn(b'"result"', self.server.ask(INITIALIZE))
+
+    def ask(self, tool: str, arguments: dict) -> dict:
+        self.next_id += 1
+        reply = json.loads(self.server.ask(request_line(self.next_id, tool, arguments)))
+        text = reply["result"]["content"][0]["text"]
+        self.assertFalse(reply["result"].get("isError"), text)
+        return json.loads(text)
+
+    def trace(self, action: str, session: str | None = None, **options) -> dict:
+        arguments: dict = {"action": action, "options": options}
+        if session:
+            arguments["session"] = session
+        return self.ask("trace", arguments)
+
+    def assert_no_python(self):
+        found = [name for name in children_of(self.server.process.pid) if name.lower() in PYTHON_NAMES]
+        self.assertEqual([], found, "no Python under the host")
+
+    def start(self, session: str, frames: int, spin_us: int = 1000) -> dict:
+        digest = hashlib.sha256(self.exe.read_bytes()).hexdigest()
+        started = self.trace("start", session, profile="baseline", images={"frameloop.exe": str(self.exe)},
+                             launch={"action": "spawn", "exe": str(self.exe), "sha256": digest, "argv": ["--frames=%d" % frames, "--spin-us=%d" % spin_us], "cwd": str(self.fx)})
+        self.assertEqual(started["session"], session, started)
+        self.assertTrue(started["cap"].startswith("cap_"), started)
+        return started
+
+    def test_a_whole_session_with_live_events_and_no_python(self):
+        started = self.start("live1", 200)
+        self.assertLess(len(json.dumps(started)), 2000, "start is compact by default")
+        hint = started["next"]
+        self.assertEqual(hint["tool"], "runtime", started)
+        resumed = self.ask("runtime", hint["arguments"])
+        self.assert_no_python()
+        self.assertEqual(resumed["state"], "running", resumed)
+        pid = resumed["pid"]
+        self.addCleanup(lambda: process_alive(pid) and os.kill(pid, 9))
+
+        deadline = time.monotonic() + 30
+        while process_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertFalse(process_alive(pid), "frameloop finished its frames")
+
+        stopped = self.trace("stop", "live1")
+        self.assertLess(len(json.dumps(stopped)), 2000, "stop is compact by default")
+        self.assertGreater(stopped["ingested"]["events"], 200, stopped)
+        self.assertEqual(stopped["ingested"]["events"], stopped["ingested"]["accepted"], stopped)
+        self.assert_no_python()
+
+        groups = self.trace("query", "live1", group_by="kind")
+        kinds = {group["key"]: group["count"] for group in groups["groups"]}
+        self.assertEqual(kinds.get("app.frame.begin", kinds.get("fx.frame.begin", 200)), 200, kinds)
+        rows = self.trace("query", "live1", limit=3)
+        self.assertEqual(len(rows["rows"]), 3, rows)
+        explained = self.trace("explain", "live1", event_id=rows["rows"][0]["event_id"])
+        self.assertEqual(explained["nodes"][0]["event_id"], rows["rows"][0]["event_id"], explained)
+        checked = self.trace("check", "live1", assertions=[{"type": "cardinality", "name": "some", "kind": rows["rows"][0]["kind"], "min": 1}])
+        self.assertIn(checked["results"][0]["verdict"], ("pass", "unknown"), checked)
+        self.assert_no_python()
+
+    def test_a_bad_start_leaves_no_session_behind_and_no_python(self):
+        before = self.trace("status")
+        with self.assertRaises(AssertionError):
+            self.trace("start", "bad1", launch={"action": "spawn", "exe": str(self.root / "gone.exe"), "sha256": "0" * 64})
+        after = self.trace("status")
+        self.assertEqual(before.get("count"), after.get("count"), "no orphan lease")
+        self.assert_no_python()
+
+    def test_a_stop_while_it_runs(self):
+        started = self.start("live2", 100000)
+        resumed = self.ask("runtime", started["next"]["arguments"])
+        pid = resumed["pid"]
+        self.addCleanup(lambda: process_alive(pid) and os.kill(pid, 9))
+        time.sleep(1)
+        marked = self.trace("mark", "live2", label="mid-run")
+        self.assertEqual(marked["accepted"], 1, marked)
+        stopped = self.trace("stop", "live2", detail=True)
+        self.assertGreater(stopped["ingested"]["events"], 0, stopped)
+        self.assertIn("runtime", stopped)
+        self.assert_no_python()
+
+
+if __name__ == "__main__":
+    unittest.main()

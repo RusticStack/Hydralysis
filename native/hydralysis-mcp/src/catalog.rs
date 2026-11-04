@@ -21,6 +21,10 @@ pub struct Catalog {
     pub long_slots: usize,
     pub engine_slots_min: usize,
     pub engine_slots_max: usize,
+    /// `hydra.RELEASE`, `hydra.PROTOCOL` and `hydra.PROTOCOL_MIN`: what a joined daemon must be.
+    pub hydra_release: String,
+    pub hydra_protocol: i64,
+    pub hydra_protocol_min: i64,
     /// The tool table; serialised with the Python separators it is the `tools/list` result.
     pub tools: Value,
 }
@@ -57,6 +61,9 @@ impl Catalog {
             long_slots: count("long_slots"),
             engine_slots_min: count("engine_slots_min"),
             engine_slots_max: count("engine_slots_max"),
+            hydra_release: value["hydra_release"].as_str().unwrap_or("").to_string(),
+            hydra_protocol: value["hydra_protocol"].as_i64().unwrap_or(0),
+            hydra_protocol_min: value["hydra_protocol_min"].as_i64().unwrap_or(0),
             tools: value["tools"].clone(),
         }
     }

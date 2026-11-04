@@ -118,8 +118,8 @@ Sizes are bytes of the file, in kB. "Hot" is a judgment from the call graph; no 
 |---|---|
 | `runtime_agents` (62 kB, Frida JS templates), `runtime` (48), `runtime_memory` (32), `runtime_capture` (31), `runtime_worker` (28), `runtime_trace` (26), `runtime_actions` (20) | Live Frida session code. Their time is mostly Frida RPC and the target's; the event decode and the device are already covered by hy-runtime / hy-rt-py (`tests/test_rust_runtime_live.py`). |
 | `workcopy` (93), `userscripts` (18), `viewpool` (21), `views` (139), `commits` (99), `hydra` (86) | Orchestration around the routed leaves: engine IPC, heal, sync, publish. The engine does the work in these, so a Rust port is expected to move little CPU or memory (estimate, not measured). |
-| `trace` (63), `trace_reports` (29, ported, held back) | Command dispatch and report builders. |
-| Cold tooling: `annotations` (18), `trace_corpus_diff` (18; no caller in `src`, tests only), `trace_footprint` (10), `trace_dumps` (10), `trace_etw` (5), `environment`, `preparation*`, `workflow_help`, `cli`, `paths`, `targets` | Not on a request path. `mcp` is served by the native host when present. |
+| `trace` (63, also ported: `hy_trace::action`, what the native host runs), `trace_reports` (29, ported, held back) | Command dispatch and report builders. Python stays for `HYDRALYSIS_IMPL=python`, 32-bit targets and what the host's `trace` delegates (`native/hydralysis-mcp/PORTING.md`). |
+| Cold tooling: `annotations` (18), `trace_footprint` (10), `trace_etw` (5), `environment`, `preparation*`, `workflow_help`, `cli`, `paths`, `targets` | Not on a request path. `mcp` is served by the native host when present. |
 
 ## Remaining after the default flip
 
