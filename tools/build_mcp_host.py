@@ -28,6 +28,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--no-install", action="store_true", help="build only; do not copy into src/hydralysis/bin")
     args = parser.parse_args(argv)
     subprocess.run([sys.executable, str(ROOT / "tools" / "gen_mcp_catalog.py")], check=True)
+    subprocess.run([sys.executable, str(ROOT / "tools" / "gen_mcp_help.py")], check=True)
     env = dict(os.environ)
     if args.target_dir:
         env["CARGO_TARGET_DIR"] = args.target_dir

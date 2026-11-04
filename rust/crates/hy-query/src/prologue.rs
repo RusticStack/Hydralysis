@@ -257,28 +257,10 @@ pub fn parse_rva(text: &str, image_base: u64) -> Result<i64> {
         }
         None => ("", lower.as_str()),
     };
-    // Python int(text, 0): 0x/0o/0b prefixes, decimal otherwise, optional sign and underscores
-    let rest = rest.trim();
-    let (neg, digits) = match rest.strip_prefix('-') {
-        Some(d) => (true, d),
-        None => (false, rest.strip_prefix('+').unwrap_or(rest)),
-    };
-    let digits = digits.replace('_', "");
-    let parsed = if let Some(h) = digits.strip_prefix("0x") {
-        i128::from_str_radix(h, 16)
-    } else if let Some(o) = digits.strip_prefix("0o") {
-        i128::from_str_radix(o, 8)
-    } else if let Some(b) = digits.strip_prefix("0b") {
-        i128::from_str_radix(b, 2)
-    } else {
-        digits.parse::<i128>()
-    };
-    let Ok(mut value) = parsed else {
+    // int(text, 0): the message shows the text as it was split, spaces included
+    let Some(value) = crate::decompile::py_int0(rest) else {
         return err(format!("invalid literal for int() with base 0: '{rest}'"));
     };
-    if neg {
-        value = -value;
-    }
     if value < 0 {
         return err("address must be non-negative");
     }
@@ -300,4 +282,31 @@ pub fn parse_rva(text: &str, image_base: u64) -> Result<i64> {
         }
     };
     i64::try_from(out).map_err(|_| PeError::Value("address out of range".into()))
+}
+
+#[cfg(test)]
+mod parse_rva_tests {
+    use super::parse_rva;
+
+    fn refused(text: &str) -> String {
+        match parse_rva(text, 0x1000).expect_err(text) {
+            hy_pe::PeError::Value(message) => message,
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn follows_int_base_zero() {
+        assert_eq!(parse_rva("0x10", 0x1000).expect("hex"), 0x10);
+        assert_eq!(parse_rva("RVA:0X10", 0x1000).expect("prefix"), 0x10);
+        assert_eq!(parse_rva("rva: 0x10", 0x1000).expect("spaces after the prefix"), 0x10);
+        assert_eq!(parse_rva("va:0x1010", 0x1000).expect("va"), 0x10);
+        assert_eq!(parse_rva("00", 0x1000).expect("zeros"), 0);
+        assert_eq!(refused("010"), "invalid literal for int() with base 0: '010'");
+        assert_eq!(refused("--1"), "invalid literal for int() with base 0: '--1'");
+        assert_eq!(refused("rva: zz"), "invalid literal for int() with base 0: ' zz'");
+        assert_eq!(refused("-1"), "address must be non-negative");
+        assert_eq!(refused("va:0x10"), "VA is below this image's base");
+        assert_eq!(refused("x:1"), "address prefix must be rva: or va:");
+    }
 }

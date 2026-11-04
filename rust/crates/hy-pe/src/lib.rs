@@ -7,6 +7,7 @@
 mod fingerprint;
 mod imports;
 mod ordlookup;
+mod pefile;
 mod version;
 
 use std::fs::File;
@@ -16,6 +17,7 @@ use memmap2::Mmap;
 
 pub use fingerprint::Fingerprint;
 pub use imports::{Export, Import};
+pub use pefile::{OpenError, Unsure};
 
 /// Errors. `Value` carries the exact `ValueError` text the Python tools raise.
 #[derive(Debug, thiserror::Error)]
@@ -88,6 +90,7 @@ pub struct Image {
     dirs: Vec<(u32, u32)>,
     fingerprint: std::sync::OnceLock<Fingerprint>,
     relocs: std::sync::OnceLock<Vec<(u32, u8)>>,
+    layout: pefile::Layout,
     /// JSON text of `_address_resolution` evidence (set by the caller; printed in the header).
     pub address_resolution: Option<String>,
 }
@@ -161,6 +164,10 @@ impl Image {
             }
         }
         let sec_table = opt + opt_size;
+        let layout = pefile::Layout::read(
+            d,
+            pefile::Headers { lfanew: e_lfanew, optional: opt, optional_size: opt_size, magic, count: nsec, table: sec_table },
+        );
         let mut sections = Vec::with_capacity(nsec);
         for i in 0..nsec.min(96) {
             let o = sec_table + i * 40;
@@ -199,6 +206,7 @@ impl Image {
             dirs,
             fingerprint: std::sync::OnceLock::new(),
             relocs: std::sync::OnceLock::new(),
+            layout,
             address_resolution: None,
         })
     }

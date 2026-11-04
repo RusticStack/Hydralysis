@@ -92,7 +92,7 @@ impl Image {
                 machine: format!("{:#x}", self.machine),
                 bits: self.bits,
                 entry_point_rva: format!("{:#x}", self.entry_point_rva),
-                file_version: self.file_version().filter(|v| !v.is_empty()),
+                file_version: self.version_text().filter(|v| !v.is_empty()),
                 entry_point_section: entry_section.map(|i| self.sections[i].name.clone()),
                 analysis_warnings: warnings,
                 packing_status: packing_status.to_string(),

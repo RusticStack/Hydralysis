@@ -447,6 +447,7 @@ version = "0.1.0"
 dependencies = [
  "hy-core",
  "hy-query",
+ "hy-store",
  "memchr",
  "regex",
  "serde",

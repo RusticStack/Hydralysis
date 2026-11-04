@@ -23,6 +23,31 @@ pub fn py_str(value: &Value) -> String {
     }
 }
 
+/// `str(Path(text))` on Windows. `None` for the forms pathlib reads in its own way (UNC and device paths, drive-relative
+/// paths, a NUL or a further colon), and off Windows.
+pub fn py_path_str(text: &str) -> Option<String> {
+    if !cfg!(windows) || text.contains('\0') {
+        return None;
+    }
+    let unified = text.replace('/', "\\");
+    if unified.starts_with("\\\\") {
+        return None;
+    }
+    let bytes = unified.as_bytes();
+    let (drive, rest) =
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' { unified.split_at(2) } else { ("", unified.as_str()) };
+    if rest.contains(':') || (!drive.is_empty() && !rest.starts_with('\\')) {
+        return None;
+    }
+    let anchor = if rest.starts_with('\\') { "\\" } else { "" };
+    let parts: Vec<&str> = rest.split('\\').filter(|part| !part.is_empty() && *part != ".").collect();
+    let body = parts.join("\\");
+    if drive.is_empty() && anchor.is_empty() && body.is_empty() {
+        return Some(".".into());
+    }
+    Some(format!("{drive}{anchor}{body}"))
+}
+
 /// `repr(value)`.
 pub fn py_repr(value: &Value) -> String {
     match value {

@@ -1,5 +1,5 @@
-//! The bridge to the Python worker (`python -m hydralysis.worker`): spawned on the first delegated call, closed after an
-//! idle period, restarted on the next call. The protocol is one JSON object per line (see hydralysis/worker.py).
+//! The bridge to the Python worker (`python -m hydralysis.worker`): spawned on the first delegated call (nothing of it,
+//! not even its reaper thread, exists before that), closed after an idle period, restarted on the next call. The protocol is one JSON object per line (see hydralysis/worker.py).
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once, Weak};
 use std::time::{Duration, Instant};
 
 type Pending = Arc<Mutex<HashMap<u64, Sender<Value>>>>;
@@ -38,6 +38,8 @@ pub struct Worker {
     python: String,
     idle: Duration,
     next_id: AtomicU64,
+    reaper: Once,
+    this: Weak<Worker>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -57,7 +59,7 @@ impl Worker {
             .and_then(|text| text.parse::<f64>().ok())
             .filter(|seconds| *seconds >= 0.0)
             .unwrap_or(30.0);
-        let worker = Arc::new(Worker {
+        Arc::new_cyclic(|this| Worker {
             inner: Mutex::new(Inner {
                 proc: None,
                 harness: None,
@@ -65,20 +67,26 @@ impl Worker {
             python,
             idle: Duration::from_secs_f64(idle),
             next_id: AtomicU64::new(1),
+            reaper: Once::new(),
+            this: this.clone(),
+        })
+    }
+
+    fn start_reaper(&self) {
+        self.reaper.call_once(|| {
+            let weak = self.this.clone();
+            std::thread::Builder::new()
+                .name("worker-reaper".into())
+                .spawn(move || {
+                    let tick = Duration::from_millis(250);
+                    loop {
+                        std::thread::sleep(tick);
+                        let Some(worker) = weak.upgrade() else { return };
+                        worker.reap();
+                    }
+                })
+                .ok();
         });
-        let weak = Arc::downgrade(&worker);
-        std::thread::Builder::new()
-            .name("worker-reaper".into())
-            .spawn(move || {
-                let tick = Duration::from_millis(250);
-                loop {
-                    std::thread::sleep(tick);
-                    let Some(worker) = weak.upgrade() else { return };
-                    worker.reap();
-                }
-            })
-            .ok();
-        worker
     }
 
     fn spawn(&self, harness: Option<&Value>) -> Result<Proc, String> {
@@ -168,6 +176,7 @@ impl Worker {
                 }
             }
             if inner.proc.is_none() {
+                self.start_reaper();
                 let harness = inner.harness.clone();
                 inner.proc = Some(self.spawn(harness.as_ref())?);
             }

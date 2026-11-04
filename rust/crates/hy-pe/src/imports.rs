@@ -33,6 +33,10 @@ fn valid_dos_filename(s: &[u8]) -> bool {
 impl Image {
     /// Imports in directory order. Descriptors without usable entries are skipped like pefile does.
     pub fn imports(&self) -> Vec<Import> {
+        self.pefile_imports().unwrap_or_else(|_| self.imports_lenient())
+    }
+
+    fn imports_lenient(&self) -> Vec<Import> {
         let (dir_rva, _size) = self.data_directory(1);
         let mut out = Vec::new();
         if dir_rva == 0 {
@@ -115,6 +119,10 @@ impl Image {
 
     /// Exports: named entries in name-table order, then unnamed ordinals (pefile order).
     pub fn exports(&self) -> Vec<Export> {
+        self.pefile_exports().unwrap_or_else(|_| self.exports_lenient())
+    }
+
+    fn exports_lenient(&self) -> Vec<Export> {
         let (rva, _size) = self.data_directory(0);
         let mut out = Vec::new();
         if rva == 0 {
