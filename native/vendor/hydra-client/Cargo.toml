@@ -16,3 +16,7 @@ path = "src/lib.rs"
 
 [dependencies]
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+
+# Vendored source, not changed for lints: the error type is the original's.
+[lints.clippy]
+result_large_err = "allow"

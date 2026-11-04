@@ -32,7 +32,8 @@ def run_mcp(command: list[str], env: dict, cwd: str, target: str) -> dict:
          "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "smoke", "version": "0"}}},
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "fingerprint", "arguments": {"path": target}}},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "fingerprint", "arguments": {"exe": target}}},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "backend", "arguments": {"action": "help"}}},
     ]
     text = "".join(json.dumps(request) + "\n" for request in requests)
     done = subprocess.run(command, input=text, env=env, cwd=cwd, capture_output=True, text=True, timeout=120, check=False)
@@ -41,7 +42,8 @@ def run_mcp(command: list[str], env: dict, cwd: str, target: str) -> dict:
         message = json.loads(line)
         replies[message.get("id")] = message
     return {"exit": done.returncode, "server": replies[1]["result"]["serverInfo"], "tools": len(replies[2]["result"]["tools"]),
-            "read_ok": replies[3]["result"].get("isError") is False, "read": json.dumps(replies[3]["result"])[:200], "stderr": done.stderr[-400:]}
+            "read_ok": replies[3]["result"].get("isError") is False, "read": json.dumps(replies[3]["result"])[:200],
+            "delegated_ok": replies[4]["result"].get("isError") is False, "stderr": done.stderr[-400:]}
 
 
 def main(argv: list[str]) -> int:
@@ -73,7 +75,7 @@ def main(argv: list[str]) -> int:
         for name, variables in (("rust-host", {}), ("python-server", {"HYDRALYSIS_IMPL": "python"})):
             result = run_mcp([cli, "mcp"], {**env, **variables}, cwd, python)
             print(json.dumps({name: result}))
-            if not result["read_ok"] or result["tools"] < 1:
+            if not result["read_ok"] or not result["delegated_ok"] or result["tools"] < 1:
                 failures.append("%s: %s" % (name, result))
         print(json.dumps({"failures": failures}))
         return 1 if failures else 0

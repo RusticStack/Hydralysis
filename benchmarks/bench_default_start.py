@@ -9,7 +9,9 @@ Variants, rotated within each round so that drift hits them evenly:
     previous  the old tree's src/ on PYTHONPATH, which has no extension and no MCP host: what a plain `pip install` ran before
 
 Rows:
-    cli       `hydralysis tools` as `python -c` of the console script's entry: process start to exit; peak working set
+    cli       `hydralysis tools` as `python -c` of the console script's entry: process start to exit; peak working set. The base
+              interpreter runs with the venv's site-packages on PYTHONPATH: a venv's python.exe is a redirector that starts the real
+              one as a child, so its own peak says nothing, and it and the console script's launcher add about the same to all variants.
     mcp       `hydralysis mcp`: process start to the reply to tools/list; then the working set of the whole process tree
               (launcher and host, or the Python server) while idle, and its peak
 
@@ -87,8 +89,9 @@ def tree(root: int) -> list[int]:
     return out
 
 
-CLI = "import sys; from hydralysis.cli import main; sys.exit(main(['tools']))"
-MCP = "import sys; from hydralysis.cli import main; sys.exit(main(['mcp']))"
+# What the console script does; the previous tree has no _entry and its script called the command line directly.
+ENTRY = "import sys\ntry:\n    from hydralysis._entry import main\nexcept ImportError:\n    from hydralysis.cli import main\nsys.exit(main(%r))"
+CLI, MCP = ENTRY % ["tools"], ENTRY % ["mcp"]
 REQUESTS = [
     {"jsonrpc": "2.0", "id": 1, "method": "initialize",
      "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "bench", "version": "0"}}},
@@ -144,9 +147,14 @@ def main() -> int:
     parser.add_argument("--out")
     args = parser.parse_args()
     base = {k: v for k, v in os.environ.items() if not k.startswith(("HYDRALYSIS_", "RUSTICRE_")) and k not in ("PYTHONPATH", "PYTHONHOME")}
+    home = Path(args.python).resolve().parent.parent
+    config = dict(line.split(" = ", 1) for line in (home / "pyvenv.cfg").read_text().splitlines() if " = " in line)
+    args.python = str(Path(config["home"]) / "python.exe")
+    site = str(home / "Lib" / "site-packages")
+    base["PYTHONPATH"] = site
     with tempfile.TemporaryDirectory(prefix="bench-default-") as cwd:
         base["HYDRALYSIS_ROOT"] = str(Path(cwd) / "root")
-        variants = {"rust": base, "python": {**base, "HYDRALYSIS_IMPL": "python"}, "previous": {**base, "PYTHONPATH": args.previous_src}}
+        variants = {"rust": base, "python": {**base, "HYDRALYSIS_IMPL": "python"}, "previous": {**base, "PYTHONPATH": args.previous_src + os.pathsep + site}}
         names = list(variants)
         rows: dict = {(n, r): [] for n in names for r in ("cli", "mcp")}
         for name in names:      # warm the OS cache and the bytecode of every variant first; these runs do not count

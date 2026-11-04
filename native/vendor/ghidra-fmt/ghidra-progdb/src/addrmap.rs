@@ -266,7 +266,11 @@ impl AddressMap {
             .bases
             .iter()
             .position(|b| b.space == default.name && b.offset == base_offset)?;
-        Some(((RELOCATABLE_ADDR_TYPE << ADDR_TYPE_SHIFT) | ((index as u64) << ADDR_OFFSET_SIZE) | (normalized & ADDR_OFFSET_MASK)) as i64)
+        Some(
+            ((RELOCATABLE_ADDR_TYPE << ADDR_TYPE_SHIFT)
+                | ((index as u64) << ADDR_OFFSET_SIZE)
+                | (normalized & ADDR_OFFSET_MASK)) as i64,
+        )
     }
 
     /// `AddressMapDB.decodeAddress(long)`: the address a key stands for.

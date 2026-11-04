@@ -12,9 +12,9 @@ dependencies = [
 ]
 
 [project.scripts]
-hydralysis = "hydralysis.cli:main"
+hydralysis = "hydralysis._entry:main"
 # Compatibility alias for one release: existing MCP registrations and scripts call `rusticre`.
-rusticre = "hydralysis.cli:main"
+rusticre = "hydralysis._entry:main"
 
 [project.optional-dependencies]
 dev = []
@@ -30,6 +30,8 @@ python-source = "src"
 module-name = "hydralysis._native"
 manifest-path = "native/Cargo.toml"
 features = ["pyo3/extension-module"]
+# Built by tools/build_wheel.py into this folder, which .gitignore hides from maturin.
+include = [{ path = "src/hydralysis/bin/*", format = "wheel" }]
 # The development copy of the extension; the wheel gets the one maturin builds. The crates' tests and test data stay out of the sdist.
 exclude = [
   { path = "src/hydralysis/_native*.pyd", format = "wheel" },

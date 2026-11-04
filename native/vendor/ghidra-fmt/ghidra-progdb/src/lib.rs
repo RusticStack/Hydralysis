@@ -297,12 +297,18 @@ impl<S: BufferStore> ProgramDb<S> {
     /// HYDRALYSIS ADDITION (not in the engine): the references to one default-space address
     /// (`ReferenceManager.getReferencesTo(Address)`), in stored order, by key lookup.
     pub fn references_to_at(&self, to: &Address) -> Result<Vec<Reference>> {
-        Ok(references::read_one(&self.db, &self.address_map, "TO REFS", false, to)?.unwrap_or_default())
+        Ok(
+            references::read_one(&self.db, &self.address_map, "TO REFS", false, to)?
+                .unwrap_or_default(),
+        )
     }
 
     /// HYDRALYSIS ADDITION (not in the engine): the references from one default-space address, by key lookup.
     pub fn references_from_at(&self, from: &Address) -> Result<Vec<Reference>> {
-        Ok(references::read_one(&self.db, &self.address_map, "FROM REFS", true, from)?.unwrap_or_default())
+        Ok(
+            references::read_one(&self.db, &self.address_map, "FROM REFS", true, from)?
+                .unwrap_or_default(),
+        )
     }
 
     /// Rows of "Instructions" in key order.

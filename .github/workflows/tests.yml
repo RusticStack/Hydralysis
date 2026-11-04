@@ -43,8 +43,16 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Build the test targets
         run: cargo build --locked --release --workspace
+      - name: Build the frameloop fixture of the live runtime tests
+        run: python tests/fixtures/build_fixtures.py "${{ runner.temp }}\fx" --arch x64 --only frameloop
       - name: Tests
-        run: cargo test --locked --workspace
+        env:
+          # Without these the differential tests look for C:\Python315 and quietly return when it is absent.
+          HY_PYTHON: ${{ env.pythonLocation }}\python.exe
+          HYDRALYSIS_PYTHON: ${{ env.pythonLocation }}\python.exe
+          HY_FIXTURES: ${{ runner.temp }}\fx\x64
+        # The vendored ghidra-fmt crates keep unit tests that read the engine's testdata, which VENDORED.md leaves out; hy-static tests that reader.
+        run: cargo test --locked --workspace --exclude ghidra-fmt-btree --exclude ghidra-fmt-chain --exclude ghidra-fmt-db --exclude ghidra-fmt-gbf --exclude ghidra-progdb
 
   unit:
     # Hydralysis targets Windows PEs on Windows hosts. This job needs no engine, no JDK and no game data:

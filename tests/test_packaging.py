@@ -33,6 +33,9 @@ class ReleaseContents(unittest.TestCase):
         for path in ("rust/crates/*/tests/**", "native/**/tests/**", "**/tests.rs"):
             self.assertIn((path, "sdist"), patterns)
 
+    def test_the_console_scripts_use_the_lean_entry(self):
+        self.assertEqual(pyproject()["project"]["scripts"], {"hydralysis": "hydralysis._entry:main", "rusticre": "hydralysis._entry:main"})
+
     def test_the_wheel_is_built_from_src_only(self):
         self.assertEqual(pyproject()["tool"]["maturin"]["python-source"], "src")
         self.assertFalse((ROOT / "MANIFEST.in").exists())

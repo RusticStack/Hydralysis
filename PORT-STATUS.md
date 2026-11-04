@@ -95,6 +95,21 @@ script listing 0.297 s to 0.109 s, viewpool no difference beyond the 16 ms clock
 1.26x, 1.3x and 2.4x for these; they do not match that table and are not repeated.) Report builders and `trace.shape` measured
 about 0.7x to 0.9x with more memory (`rust/crates/hy-trace/PORTING.md`), which is why they are held back.
 
+`benchmarks/bench_default_start.py` (2026-11-04, measured; same window, variants rotated in 6 rounds of 5, medians of 30, shared machine; log
+`E:\Projects\Hydra\_archive\h8-evidence\default\start.json`). The installed wheel with no variable, against the old tree's `src/` with no extension and no
+host, which is what a plain `pip install` ran before. "Cold" is a new process with the files in the OS cache, not a first run after a reboot.
+The console script's own launcher and the venv redirector are not counted. No delegated tool is called: a session that uses one also pays for the
+Python worker while it lives.
+
+| Row | Previous | Rust default | `IMPL=python` |
+|---|---|---|---|
+| `hydralysis tools` start to exit | 121.6 ms, 22.3 MB peak | 126.6 ms, 23.5 MB peak | 120.8 ms, 22.4 MB peak |
+| `hydralysis mcp` start to the `tools/list` reply | 139.8 ms | 88.3 ms | 132.3 ms |
+| `hydralysis mcp` idle, working set of the process tree | 24.9 MB (1 process) | 21.2 MB (2: launcher and host) | 25.0 MB (1 process) |
+
+So the CLI gets about 5 ms and 1 MB slower (it loads the extension and gains nothing on a command this small), and MCP start gets 1.6x faster with
+3.7 MB less. The wheel is 7.6 MB, of which `_native.pyd` is 17.9 MB unpacked, the host 2.0 MB and the agent 0.5 MB.
+
 ## Not routed (Python only)
 
 Sizes are bytes of the file, in kB. "Hot" is a judgment from the call graph; no module was profiled.

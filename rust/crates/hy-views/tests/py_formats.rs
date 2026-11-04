@@ -27,7 +27,14 @@ fn src() -> String {
 }
 
 fn run_py(py: &str, code: &str, args: &[&str]) -> String {
-    let out = Command::new(py).args(["-c", code]).args(args).env("PYTHONPATH", src()).env("PYTHONIOENCODING", "utf-8").env("HYDRALYSIS_IMPL", "python").output().unwrap();
+    let out = Command::new(py)
+        .args(["-c", code])
+        .args(args)
+        .env("PYTHONPATH", src())
+        .env("PYTHONIOENCODING", "utf-8")
+        .env("HYDRALYSIS_IMPL", "python")
+        .output()
+        .unwrap();
     assert!(out.status.success(), "python failed: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }

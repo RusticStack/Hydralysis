@@ -132,6 +132,17 @@ class TheMatrixRunsWhatItAsked(unittest.TestCase):
         self.assertEqual(durable.atomic_write.__module__ != "hydralysis.durable", rust)
 
 
+class Entry(unittest.TestCase):
+    def test_the_mcp_launcher_does_not_import_the_command_line(self):
+        code = "import sys, hydralysis._entry, hydralysis.mcp_launch; print([m for m in ('hydralysis.cli', 'hydralysis.api', 'hydralysis._native') if m in sys.modules])"
+        self.assertEqual(child(code).stdout.strip(), "[]")
+
+    def test_other_commands_reach_the_command_line(self):
+        done = child("import hydralysis._entry as e, sys; sys.exit(e.main(['tools']))", HYDRALYSIS_IMPL="python")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("fingerprint", done.stdout)
+
+
 class ThirtyTwoBit(unittest.TestCase):
     """The Rust agent is x64 only: 32-bit targets go to the optional Frida binding, or are refused with the reason."""
 
