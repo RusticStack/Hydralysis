@@ -462,6 +462,7 @@ dependencies = [
  "memmap2",
  "rayon",
  "regex",
+ "serde",
  "serde_json",
  "sha2",
  "thiserror",

@@ -295,11 +295,8 @@ fn export_code_sha256_rs(package: &str, names: Vec<String>) -> PyResult<String> 
 /// is not in the shape the Rust code reads (Python answers).
 #[pyfunction]
 fn crossbuild_match_rs(source: &str, destination: &str) -> PyResult<Option<String>> {
-    use hy_query::crossbuild::{match_builds, rows_from_json};
-    let (Some(s), Some(d)) = (
-        rows_from_json(&parse_json(source)?),
-        rows_from_json(&parse_json(destination)?),
-    ) else {
+    use hy_query::crossbuild::{match_builds, rows_from_text};
+    let (Some(s), Some(d)) = (rows_from_text(source), rows_from_text(destination)) else {
         return Ok(None);
     };
     let pairs = match_builds(&s, &d);

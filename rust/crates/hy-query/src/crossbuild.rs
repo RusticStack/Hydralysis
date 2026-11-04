@@ -276,6 +276,38 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
     pairs
 }
 
+/// Parse JSON text of rva -> row, one row at a time: a build's rows never exist as a whole JSON tree beside what `match` keeps
+/// of them. None when the text is not such an object or any row is not in the shape `match` reads.
+pub fn rows_from_text(text: &str) -> Option<Rows> {
+    struct RowsOf;
+    impl<'de> serde::de::Visitor<'de> for RowsOf {
+        type Value = Option<Rows>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("an object of function rows")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Option<Rows>, A::Error> {
+            let mut rows = Some(Rows::with_capacity(map.size_hint().unwrap_or(0)));
+            while let Some(key) = map.next_key::<String>()? {
+                let row: Value = map.next_value()?;
+                rows = match (rows, Row::from_json(&row)) {
+                    (Some(mut rows), Some(row)) => {
+                        rows.insert(key, row);
+                        Some(rows)
+                    }
+                    _ => None,
+                };
+            }
+            Ok(rows)
+        }
+    }
+    let mut parser = serde_json::Deserializer::from_str(text);
+    let rows = serde::Deserializer::deserialize_map(&mut parser, RowsOf).ok()?;
+    parser.end().ok()?;
+    rows
+}
+
 /// Parse a JSON object of rva -> row; None when any row is not in the shape `match` reads.
 pub fn rows_from_json(v: &Value) -> Option<Rows> {
     let o = v.as_object()?;
