@@ -6,7 +6,7 @@
 use hy_query::{prologue, tools, Image, PeError};
 use pyo3::exceptions::{PyIOError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyDict, PyString};
 
 fn py(e: PeError) -> PyErr {
     match e {
@@ -291,20 +291,42 @@ fn export_code_sha256_rs(package: &str, names: Vec<String>) -> PyResult<String> 
         .map_err(|e| PyIOError::new_err(e.to_string()))
 }
 
-/// `crossbuild.match`: a JSON list of [source rva, destination rva, method] in Python's order; None when a row
-/// is not in the shape the Rust code reads (Python answers).
+/// The fields `match` reads of a Python dict of rva -> row; None when a row is not in the shape it reads.
+fn crossbuild_rows(rows: &Bound<'_, PyDict>) -> Option<hy_query::crossbuild::Rows> {
+    let mut out = hy_query::crossbuild::Rows::with_capacity(rows.len());
+    for (rva, row) in rows.iter() {
+        let row = row.cast::<PyDict>().ok()?;
+        let mut plain = true;
+        let parsed = hy_query::crossbuild::Row::from_fields(|name| {
+            let value = crate::trace::to_value(&row.get_item(name).ok()??);
+            plain &= value.is_ok();
+            value.ok()
+        });
+        out.insert(
+            rva.cast::<PyString>().ok()?.to_str().ok()?.to_owned(),
+            parsed.filter(|_| plain)?,
+        );
+    }
+    Some(out)
+}
+
+/// `crossbuild.match`: source rva -> (destination rva, method) in Python's order; None when a row is not in the shape the
+/// Rust code reads (Python answers).
 #[pyfunction]
-fn crossbuild_match_rs(source: &str, destination: &str) -> PyResult<Option<String>> {
-    use hy_query::crossbuild::{match_builds, rows_from_text};
-    let (Some(s), Some(d)) = (rows_from_text(source), rows_from_text(destination)) else {
+fn crossbuild_match_rs<'py>(
+    py: Python<'py>,
+    source: &Bound<'py, PyDict>,
+    destination: &Bound<'py, PyDict>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let (Some(s), Some(d)) = (crossbuild_rows(source), crossbuild_rows(destination)) else {
         return Ok(None);
     };
-    let pairs = match_builds(&s, &d);
-    let out: Vec<serde_json::Value> = pairs
-        .iter()
-        .map(|(k, (o, m))| serde_json::json!([k, o, m]))
-        .collect();
-    Ok(Some(serde_json::Value::Array(out).to_string()))
+    let pairs = py.detach(|| hy_query::crossbuild::match_builds(&s, &d));
+    let out = PyDict::new(py);
+    for (rva, (other, method)) in &pairs {
+        out.set_item(rva, (other, *method))?;
+    }
+    Ok(Some(out))
 }
 
 pyo3::create_exception!(

@@ -1560,6 +1560,7 @@ mod importer;
 mod keys;
 mod pairing;
 mod port;
+pub(crate) use port::to_value;
 mod pump;
 mod reports;
 mod segment;
