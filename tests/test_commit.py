@@ -908,6 +908,38 @@ class LineageCreation(World, unittest.TestCase):
         folders = [item.name for item in lineage.lineages_root(self.settings).iterdir() if item.name.startswith("L-")]
         self.assertEqual(folders, [found[0]])
 
+    def test_publishers_arriving_with_one_row_write_the_registry_once(self):
+        """The row is decided from a read outside the registry lock, so a burst of first publishers all bring the same row. One fsynced
+        write is enough: 24 of them, one after another under the lock, ran past its 5 s bound on a disk with a slow fsync."""
+        row = {**targets.registry(self.settings)["owned"], "lineage": {"id": "L-1", "origin_key": "k"}}
+        barrier = threading.Barrier(8)
+        written, errors = [], []
+        original = targets.write_json
+
+        def counted(path, value):
+            written.append(path)
+            original(path, value)
+
+        def bring():
+            try:
+                barrier.wait(30)
+                targets.register(self.settings, ["owned"], row)
+            except BaseException as error:  # noqa: BLE001 - the test reports whatever happened
+                errors.append(error)
+        with patch.object(targets, "write_json", counted):
+            threads = [threading.Thread(target=bring) for _ in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(60)
+            self.assertEqual(errors, [])
+            self.assertEqual(len(written), 1, "an identical row was written again")
+            self.assertEqual(targets.registry(self.settings)["owned"], row)
+            changed = {**row, "lineage": {"id": "L-2", "origin_key": "k"}}
+            targets.register(self.settings, ["owned"], changed)  # a different row still goes to disk
+            self.assertEqual(len(written), 2)
+        self.assertEqual(targets.registry(self.settings)["owned"], changed)
+
     def test_two_first_commits_from_two_threads_make_one_lineage(self):
         self.edit("One", A)
         barrier = threading.Barrier(2)
