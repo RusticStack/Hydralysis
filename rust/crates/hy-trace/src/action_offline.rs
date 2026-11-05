@@ -61,6 +61,13 @@ impl Ran {
         fields.into_iter().map(|(key, value)| (key.to_string(), value)).collect()
     }
 
+    /// `**{k: ran[k] for k in ("ok", "exit_code", "stderr")}`.
+    fn outcome_into(self, out: &mut Map<String, Value>) {
+        out.insert("ok".into(), Value::Bool(self.ok()));
+        out.insert("exit_code".into(), json!(self.exit_code));
+        out.insert("stderr".into(), Value::String(self.stderr));
+    }
+
     /// `_tool_json`: the last line of the output that is a JSON object, else `{}`.
     fn report(&self) -> Value {
         self.stdout
@@ -323,8 +330,7 @@ fn import(options: &Map<String, Value>, settings: &Value, store: &Path, name: &s
         if matches!(outcome.as_str(), Some("torn_tail" | "corrupt")) {
             out.insert("damage".into(), json!({"kind": outcome, "line": found("damage_line"), "reason": found("reason")}));
         }
-        let fields = ran.into_fields();
-        out.extend(fields.into_iter().filter(|(key, _)| matches!(key.as_str(), "ok" | "exit_code" | "stderr")));
+        ran.outcome_into(&mut out);
         return Ok(with_head("import", out));
     }
     if size.is_none() {
@@ -367,7 +373,7 @@ fn import(options: &Map<String, Value>, settings: &Value, store: &Path, name: &s
     let mut out = as_map(
         json!({"imported": imported, "report": report, "outcome": "clean", "lines": clean.lines, "damage": null, "lost_producers": lost}),
     );
-    out.extend(ran.into_fields().into_iter().filter(|(key, _)| matches!(key.as_str(), "ok" | "exit_code" | "stderr")));
+    ran.outcome_into(&mut out);
     Ok(with_head("import", out))
 }
 

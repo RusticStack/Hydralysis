@@ -616,7 +616,10 @@ dependencies = [
  "hy-engine",
  "hy-pe",
  "hy-query",
+ "hy-recorder",
  "hy-store",
+ "hy-trace",
+ "hydra-client",
  "regex",
  "serde_json",
 ]

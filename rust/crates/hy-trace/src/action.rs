@@ -1010,10 +1010,11 @@ fn verify(profile: &Profile, options: &Map<String, Value>) -> Step<Value> {
     let mut loaded = Vec::with_capacity(images.len());
     for (name, path) in images {
         // An image that does not open raises in Python with pefile's own words.
-        let image = hy_pe::Image::open(Path::new(&text_of(path)?)).map_err(|_| Stop::Delegate("an image the PE reader refuses"))?;
-        loaded.push((name.clone(), image));
+        let path = PathBuf::from(text_of(path)?);
+        let image = hy_pe::Image::open(&path).map_err(|_| Stop::Delegate("an image the PE reader refuses"))?;
+        loaded.push((name.clone(), image, path));
     }
-    profile::require(profile::verify_profile(profile, &loaded)).map_err(|refused| Stop::Answer(refused.payload()))
+    profile::require(profile::verify_profile_at(profile, &loaded)).map_err(|refused| Stop::Answer(refused.payload()))
 }
 
 /// `_watchdog_option`: the first frame phase of the profile names the hook whose hits are the frames.

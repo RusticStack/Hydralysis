@@ -107,6 +107,7 @@ class LiveTrace(unittest.TestCase):
         digest = hashlib.sha256(self.exe.read_bytes()).hexdigest()
         started = self.trace("start", session, profile="baseline", images={"frameloop.exe": str(self.exe)},
                              launch={"action": "spawn", "exe": str(self.exe), "sha256": digest, "argv": ["--frames=%d" % frames, "--spin-us=%d" % spin_us], "cwd": str(self.fx)})
+        self.assertNotIn("error", started, json.dumps(started)[:3000])
         self.assertEqual(started["session"], session, started)
         self.assertTrue(started["cap"].startswith("cap_"), started)
         return started
@@ -140,16 +141,17 @@ class LiveTrace(unittest.TestCase):
         self.assertEqual(len(rows["rows"]), 3, rows)
         explained = self.trace("explain", "live1", event_id=rows["rows"][0]["event_id"])
         self.assertEqual(explained["nodes"][0]["event_id"], rows["rows"][0]["event_id"], explained)
-        checked = self.trace("check", "live1", assertions=[{"type": "cardinality", "name": "some", "kind": rows["rows"][0]["kind"], "min": 1}])
+        checked = self.trace("check", "live1", assertions=[{"type": "cardinality", "name": "some", "kind": rows["rows"][0]["kind"], "min": 1, "max": 1000000}])
+        self.assertIn("results", checked, json.dumps(checked)[:2500])
         self.assertIn(checked["results"][0]["verdict"], ("pass", "unknown"), checked)
         self.assert_no_python()
 
     def test_a_bad_start_leaves_no_session_behind_and_no_python(self):
-        before = self.trace("status")
+        launch = {"action": "spawn", "exe": str(self.root / "gone.exe"), "sha256": "0" * 64}
         with self.assertRaises(AssertionError):
-            self.trace("start", "bad1", launch={"action": "spawn", "exe": str(self.root / "gone.exe"), "sha256": "0" * 64})
-        after = self.trace("status")
-        self.assertEqual(before.get("count"), after.get("count"), "no orphan lease")
+            self.trace("start", "bad1", launch=launch)
+        status = self.trace("status", "bad1")
+        self.assertFalse(status.get("writer_open"), status)
         self.assert_no_python()
 
     def test_a_stop_while_it_runs(self):

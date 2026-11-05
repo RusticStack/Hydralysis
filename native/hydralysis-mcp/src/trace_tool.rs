@@ -1,0 +1,678 @@
+//! The `trace` tool in the host: `hy_trace::action` over a native engine connection and the native recorder.
+//!
+//! A trace session of an x64 target runs with no Python. What still goes to the worker, always for the whole call: a damaged
+//! import file, `options.report`, `mode=pair`, an engine connection this host cannot make plainly (no daemon: the worker's
+//! `Engine` starts it, then the host joins it), and a 32-bit target, whose recorder is Frida in the Python runtime.
+
+use crate::catalog::Catalog;
+use crate::tools::{self, Outcome};
+use crate::worker::{CallState, Worker};
+use hy_engine::hydra::{engine_error_text, idempotent_command, ErrorParts};
+use hy_engine::pytext::{dumps, dumps_with, Dumps, Layout};
+use hy_recorder::{is_32bit_image, Runner};
+use hy_store::config;
+use hy_trace::action::{self, Engine, EngineFailure, Runtime, State, Stop, Tool};
+use hydra_client::error::{code, Error as ClientError};
+use hydra_client::{ConnectOptions, Endpoint, Session};
+use serde_json::{json, Map, Value};
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// `hydra.INSTANCE` and `hydra.ATTRIBUTION`.
+const INSTANCE: &str = "rusticre";
+const ATTRIBUTION: &str = "rusticre";
+/// `hydra.STALE_S`: after this idleness a `ping` goes before a call that may change something.
+const STALE: Duration = Duration::from_secs(30);
+/// How long a `hello` may take (`engine_client.HELLO_DEADLINE_S`).
+const HELLO_DEADLINE_S: f64 = 5.0;
+/// The runtime actions a host answers for a session of its own recorder.
+const NATIVE_RUNTIME_ACTIONS: [&str; 7] = [
+    "resume", "status", "detach", "modules", "threads", "read", "capture",
+];
+/// What a later `stop` of a Python-recorded session needs from its `start` reply.
+const REMEMBERED_FOR_STOP: [&str; 5] = ["cap", "owner", "runtime_session", "segment", "segment_id"];
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+struct Link {
+    session: Arc<Session>,
+    used: Instant,
+}
+
+/// What the host keeps between `trace` calls.
+pub struct TraceHost {
+    state: State,
+    link: Mutex<Option<Link>>,
+    runner: Mutex<Option<Arc<Runner>>>,
+    native_runtime: Mutex<HashSet<String>>,
+    /// Trace sessions a Python runtime records (a 32-bit target), with what their `stop` needs: the worker that started one may
+    /// have closed since, and took its memory with it.
+    python_sessions: Mutex<HashMap<String, Map<String, Value>>>,
+    worker: Arc<Worker>,
+    release: String,
+    protocol: (i64, i64),
+}
+
+fn pretty(value: &Value) -> String {
+    // json.dumps(result, indent=2, ensure_ascii=False)
+    dumps_with(value, Layout::Pretty(2), false, false)
+}
+
+fn python_path() -> PathBuf {
+    std::env::var_os("HYDRALYSIS_PYTHON")
+        .filter(|text| !text.is_empty())
+        .map_or_else(|| PathBuf::from("python"), PathBuf::from)
+}
+
+/// The engine folder when the install is plainly usable (what `backends.resolved` would accept: an engine, its client and a
+/// JDK), else `None`. Python answers before the tool runs when it is not, so the worker words that, before any argument check
+/// of the tool's own. The candidates it finds by scanning `<root>/backends` go to the worker too.
+fn plain_install(settings: &Value) -> Option<PathBuf> {
+    let named = |key: &str, env: &[&str]| -> Option<PathBuf> {
+        let from_settings = settings
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(PathBuf::from);
+        from_settings.or_else(|| {
+            env.iter().find_map(|name| {
+                std::env::var_os(name)
+                    .filter(|text| !text.is_empty())
+                    .map(PathBuf::from)
+            })
+        })
+    };
+    let engine = named("hydra_dir", &["HYDRALYSIS_HYDRA_DIR", "RUSTICRE_HYDRA_DIR"])?;
+    let installed = [
+        "Ghidra/application.properties",
+        "Ghidra/Framework/Utility/lib/Utility.jar",
+        "Ghidra/Features/HeadlessSession/lib/HeadlessSession.jar",
+    ];
+    if !installed
+        .iter()
+        .all(|relative| engine.join(relative).is_file())
+    {
+        return None;
+    }
+    let client = named("hydra_client", &[]).unwrap_or_else(|| {
+        engine.join("Ghidra/Features/HeadlessSession/support/ghidra_session.py")
+    });
+    let jdk = named("java_home", &["JAVA_HOME"])?;
+    (client.is_file() && jdk.join("bin/java.exe").is_file()).then_some(engine)
+}
+
+/// `str(Path(p).resolve())` compared the Windows way: the checks of `_install_ok` that pass silently.
+fn same_path(first: &Path, second: &Path) -> bool {
+    let shown = |path: &Path| {
+        std::fs::canonicalize(path)
+            .unwrap_or_else(|_| path.to_path_buf())
+            .to_string_lossy()
+            .to_lowercase()
+    };
+    shown(first) == shown(second)
+}
+
+impl TraceHost {
+    pub fn new(worker: Arc<Worker>, catalog: &Catalog) -> TraceHost {
+        TraceHost {
+            state: State::default(),
+            link: Mutex::new(None),
+            runner: Mutex::new(None),
+            native_runtime: Mutex::new(HashSet::new()),
+            python_sessions: Mutex::new(HashMap::new()),
+            worker,
+            release: catalog.hydra_release.clone(),
+            protocol: (catalog.hydra_protocol_min, catalog.hydra_protocol),
+        }
+    }
+
+    /// Join the running daemon with no library, or `None` when anything is not plain: the worker then decides and says why.
+    fn join(&self, settings: &Value, harness: &str) -> Option<Arc<Session>> {
+        let engine_dir = plain_install(settings)?;
+        let root = config::root_path(settings).ok()?;
+        let endpoint = Endpoint::from_state(&root.join("hydra").join("state"), INSTANCE).ok()?;
+        if let Some(their) = endpoint
+            .value
+            .get("install")
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+        {
+            if !same_path(Path::new(their), &engine_dir) {
+                return None;
+            }
+        }
+        let allow_unpinned = settings
+            .get("hydra_allow_unpinned")
+            .is_some_and(config::py_truthy);
+        let mut options =
+            ConnectOptions::new(format!("{ATTRIBUTION}:{}", std::process::id()), harness);
+        options.hello_deadline = Some(HELLO_DEADLINE_S);
+        options.keep_raw = false;
+        let session = Session::connect(endpoint, &options).ok()?;
+        let hello = session.hello();
+        let pinned =
+            hello.get("hydraVersion").and_then(Value::as_str) == Some(self.release.as_str());
+        let protocol = hello.get("protocol").and_then(Value::as_i64);
+        let compatible =
+            protocol.is_none_or(|found| (self.protocol.0..=self.protocol.1).contains(&found));
+        if !(pinned || allow_unpinned) || !compatible {
+            session.close();
+            return None;
+        }
+        Some(Arc::new(session))
+    }
+
+    fn connection(
+        &self,
+        settings: &Value,
+        harness: &str,
+        may_start: Option<&CallState>,
+    ) -> Option<Arc<Session>> {
+        {
+            let guard = lock(&self.link);
+            if let Some(link) = guard.as_ref().filter(|link| !link.session.is_closed()) {
+                return Some(Arc::clone(&link.session));
+            }
+        }
+        let mut session = self.join(settings, harness);
+        if session.is_none() {
+            if let Some(state) = may_start {
+                // Nothing to join: the worker's Engine starts the daemon (the launcher is Python until the engine ships its Rust
+                // one), and this host joins what it started.
+                let start = json!({"name": "trace", "arguments": {"action": "status"}});
+                if self.worker.call(&start, state).is_ok() {
+                    session = self.join(settings, harness);
+                }
+            }
+        }
+        let session = session?;
+        *lock(&self.link) = Some(Link {
+            session: Arc::clone(&session),
+            used: Instant::now(),
+        });
+        Some(session)
+    }
+
+    fn reset(&self) {
+        if let Some(link) = lock(&self.link).take() {
+            link.session.close_ref();
+        }
+    }
+
+    fn runner(&self, settings: &Value) -> Result<Arc<Runner>, Stop> {
+        let mut guard = lock(&self.runner);
+        if let Some(found) = guard.as_ref() {
+            return Ok(Arc::clone(found));
+        }
+        let exe = std::env::current_exe()
+            .map_err(|_| Stop::Delegate("the host cannot name its own executable"))?;
+        let settings = settings
+            .as_object()
+            .ok_or(Stop::Delegate("settings that are not an object"))?;
+        let made = Arc::new(Runner::new(settings, exe).map_err(|failure| Stop::Raise {
+            kind: failure.kind,
+            message: failure.message,
+        })?);
+        *guard = Some(Arc::clone(&made));
+        Ok(made)
+    }
+
+    /// The `trace` tool. `Outcome::Delegate` goes to the worker with [`TraceHost::delegated_params`].
+    pub fn call(
+        &self,
+        arguments: Option<&Value>,
+        harness: Option<&str>,
+        state: &CallState,
+    ) -> Outcome {
+        let refused =
+            |detail: String| Outcome::Refused(tools::refusal_text("trace", &detail, arguments));
+        if let Some(early) = tools::argument_check("trace", arguments) {
+            return early;
+        }
+        let Ok(mut settings) = config::load() else {
+            return Outcome::Delegate;
+        };
+        // `api._settings` raises before the tool's own checks; what it answers carries the resolved folders.
+        let (Some(engine_dir), Ok(root)) = (plain_install(&settings), config::root_path(&settings))
+        else {
+            return Outcome::Delegate;
+        };
+        if let Some(map) = settings.as_object_mut() {
+            map.insert(
+                "root".into(),
+                Value::String(root.to_string_lossy().into_owned()),
+            );
+            map.insert(
+                "hydra_dir".into(),
+                Value::String(engine_dir.to_string_lossy().into_owned()),
+            );
+        }
+        let bare = arguments.unwrap_or(&Value::Null);
+        let empty = Map::new();
+        let args = bare.as_object().unwrap_or(&empty);
+        let Some(action) = args.get("action").and_then(Value::as_str) else {
+            return refused(format!(
+                "ValueError: trace requires action: {}",
+                action::ACTIONS.join(", ")
+            ));
+        };
+        let mut options = match args.get("options") {
+            None | Some(Value::Null) => Map::new(),
+            Some(Value::Object(map)) => map.clone(),
+            Some(_) => return refused("ValueError: options must be an object".to_string()),
+        };
+        if let Some(limit) = args.get("limit").filter(|value| !value.is_null()) {
+            options.entry("limit").or_insert_with(|| limit.clone());
+        }
+        let session = args
+            .get("session")
+            .filter(|value| !matches!(value, Value::Null) && value.as_str() != Some(""));
+        if let Some(name) = session.and_then(Value::as_str) {
+            if let Some(known) = lock(&self.python_sessions).get(name) {
+                if action == "stop" {
+                    return Outcome::Delegate;
+                }
+                for (key, value) in known {
+                    if key == "cap" {
+                        options.entry(key.clone()).or_insert_with(|| value.clone());
+                    }
+                }
+            }
+        }
+        let engine = NativeEngine {
+            host: self,
+            settings: &settings,
+            harness: harness.map_or_else(
+                || std::env::var("HYDRALYSIS_HARNESS").unwrap_or_else(|_| "cli".to_string()),
+                str::to_string,
+            ),
+            state,
+            failed: Cell::new(false),
+        };
+        let runtime = NativeRuntime {
+            host: self,
+            settings: &settings,
+        };
+        let python = python_path();
+        let tool = Tool {
+            engine: &engine,
+            runtime: &runtime,
+            state: &self.state,
+            settings: &settings,
+            python: &python,
+        };
+        let answered = tool.handle(action, session, options);
+        if engine.failed.get() {
+            return Outcome::Delegate;
+        }
+        match answered {
+            Ok(reply) | Err(Stop::Answer(reply)) => Outcome::Reply(pretty(&reply)),
+            Err(Stop::Raise { kind, message }) => refused(format!("{kind}: {message}")),
+            Err(Stop::Delegate(_)) => Outcome::Delegate,
+        }
+    }
+
+    /// The params a delegated call goes to the worker with: a `stop` of a Python-recorded session carries what its `start` said.
+    pub fn delegated_params(&self, params: &Map<String, Value>) -> Value {
+        let arguments = params.get("arguments").and_then(Value::as_object);
+        let is_stop = arguments
+            .and_then(|args| args.get("action"))
+            .and_then(Value::as_str)
+            == Some("stop");
+        let name = arguments
+            .and_then(|args| args.get("session"))
+            .and_then(Value::as_str);
+        let known = name
+            .filter(|_| is_stop)
+            .and_then(|name| lock(&self.python_sessions).get(name).cloned());
+        let Some(known) = known else {
+            return Value::Object(params.clone());
+        };
+        let mut arguments = arguments.cloned().unwrap_or_default();
+        let mut options = arguments
+            .get("options")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        for (key, value) in known {
+            options.entry(key).or_insert(value);
+        }
+        arguments.insert("options".into(), Value::Object(options));
+        let mut out = params.clone();
+        out.insert("arguments".into(), Value::Object(arguments));
+        Value::Object(out)
+    }
+
+    /// After a delegated `trace` call: remember a session the Python runtime records; forget one that stopped.
+    pub fn note_delegated(&self, params: &Map<String, Value>, result: &Value) {
+        let Some(arguments) = params.get("arguments").and_then(Value::as_object) else {
+            return;
+        };
+        let action = arguments.get("action").and_then(Value::as_str);
+        if action == Some("stop") {
+            if let Some(name) = arguments.get("session").and_then(Value::as_str) {
+                lock(&self.python_sessions).remove(name);
+            }
+            return;
+        }
+        if action != Some("start") {
+            return;
+        }
+        let text = result
+            .pointer("/content/0/text")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let Ok(reply) = serde_json::from_str::<Value>(text) else {
+            return;
+        };
+        let (Some(name), Some(runtime)) = (
+            reply.get("session").and_then(Value::as_str),
+            reply.get("runtime"),
+        ) else {
+            return;
+        };
+        let capture = runtime.get("capture");
+        let pick = [
+            ("cap", reply.get("cap")),
+            ("owner", runtime.get("owner")),
+            ("runtime_session", runtime.get("session")),
+            ("segment", capture.and_then(|found| found.get("segment"))),
+            (
+                "segment_id",
+                capture.and_then(|found| found.get("segment_id")),
+            ),
+        ];
+        debug_assert!(pick
+            .iter()
+            .all(|(key, _)| REMEMBERED_FOR_STOP.contains(key)));
+        let known: Map<String, Value> = pick
+            .into_iter()
+            .filter_map(|(key, value)| {
+                value
+                    .filter(|found| !found.is_null())
+                    .map(|found| (key.to_string(), found.clone()))
+            })
+            .collect();
+        lock(&self.python_sessions).insert(name.to_string(), known);
+    }
+
+    /// The `runtime` tool for a session of this host's recorder (a trace's `next` hint is a `resume`); the worker answers the rest.
+    pub fn runtime_call(&self, arguments: Option<&Value>) -> Outcome {
+        let Some(args) = arguments.and_then(Value::as_object) else {
+            return Outcome::Delegate;
+        };
+        let Some(action) = args
+            .get("action")
+            .and_then(Value::as_str)
+            .filter(|action| NATIVE_RUNTIME_ACTIONS.contains(action))
+        else {
+            return Outcome::Delegate;
+        };
+        let Some(options) = args.get("options").and_then(Value::as_object) else {
+            return Outcome::Delegate;
+        };
+        let known = options
+            .get("session")
+            .and_then(Value::as_str)
+            .is_some_and(|session| lock(&self.native_runtime).contains(session));
+        if !known {
+            return Outcome::Delegate;
+        }
+        let Ok(settings) = config::load() else {
+            return Outcome::Delegate;
+        };
+        let Ok(runner) = self.runner(&settings) else {
+            return Outcome::Delegate;
+        };
+        match runner.call(action, options) {
+            Ok(reply) => Outcome::Reply(dumps(&reply, Dumps::Spaced)),
+            Err(failure) if failure.kind == "NotNative" => Outcome::Delegate,
+            Err(failure) => Outcome::Refused(tools::refusal_text(
+                "runtime",
+                &format!("{}: {}", failure.kind, failure.message),
+                arguments,
+            )),
+        }
+    }
+}
+
+struct NativeRuntime<'a> {
+    host: &'a TraceHost,
+    settings: &'a Value,
+}
+
+impl Runtime for NativeRuntime<'_> {
+    fn serves(&self, launch: &Map<String, Value>) -> bool {
+        match launch.get("exe").and_then(Value::as_str) {
+            // Attach, or a spawn the runtime refuses for its own reasons, is answered by the recorder (`NotNative` for a 32-bit process).
+            Some(exe) => is_32bit_image(Path::new(exe)) != Some(true),
+            None => true,
+        }
+    }
+
+    fn call(&self, action: &str, args: Map<String, Value>) -> Result<Value, Stop> {
+        let runner = self.host.runner(self.settings)?;
+        let reply = runner.call(action, &args).map_err(|failure| {
+            if failure.kind == "NotNative" {
+                Stop::Delegate("a target the recorder does not serve")
+            } else {
+                Stop::Raise {
+                    kind: failure.kind,
+                    message: failure.message,
+                }
+            }
+        })?;
+        if matches!(action, "spawn" | "attach") {
+            if let Some(session) = reply.get("session").and_then(Value::as_str) {
+                lock(&self.host.native_runtime).insert(session.to_string());
+            }
+        }
+        Ok(reply)
+    }
+}
+
+struct NativeEngine<'a> {
+    host: &'a TraceHost,
+    settings: &'a Value,
+    harness: String,
+    state: &'a CallState,
+    /// The connection could not be made: the worker answers this whole call.
+    failed: Cell<bool>,
+}
+
+fn refusal(error: &Value, command: &str, ambiguous: bool) -> EngineFailure {
+    let code_text = error
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or("failed")
+        .to_string();
+    let mut message = error
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let mut details = error
+        .get("details")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    if ambiguous {
+        details.insert("ambiguous".into(), Value::Bool(true));
+        message = format!("{message}; the connection ended while {command} was in flight, so the engine may or may not have applied it. Read the state back before sending it again");
+    }
+    let queue = error
+        .get("queue")
+        .filter(|value| !value.is_null())
+        .or_else(|| details.get("queue"));
+    let parts = ErrorParts {
+        code: &code_text,
+        message: &message,
+        details: &details,
+        command,
+        retry_after_ms: error.get("retryAfterMs"),
+        next: error.get("next"),
+        queue,
+    };
+    let text = engine_error_text(&parts).unwrap_or_else(|_| message.clone());
+    let details = (!details.is_empty()).then(|| Value::Object(details.clone()));
+    EngineFailure::Refused {
+        code: code_text,
+        text,
+        details,
+    }
+}
+
+impl NativeEngine<'_> {
+    fn session(&self) -> Option<Arc<Session>> {
+        let found = self
+            .host
+            .connection(self.settings, &self.harness, Some(self.state));
+        if found.is_none() {
+            self.failed.set(true);
+        }
+        found
+    }
+
+    fn labels(&self, mut fields: Map<String, Value>) -> Map<String, Value> {
+        fields.insert(
+            "client".into(),
+            Value::String(format!("{ATTRIBUTION}:{}", std::process::id())),
+        );
+        fields.insert("harness".into(), Value::String(self.harness.clone()));
+        fields.insert("parallel".into(), Value::Bool(true));
+        fields
+    }
+
+    /// `Engine._probe`: a connection idle for a while gets a `ping` before a call that may change something.
+    fn probed(&self, session: Arc<Session>) -> Option<Arc<Session>> {
+        let idle = lock(&self.host.link)
+            .as_ref()
+            .is_some_and(|link| link.used.elapsed() >= STALE);
+        if !idle || session.call("ping", self.labels(Map::new()), None).is_ok() {
+            return Some(session);
+        }
+        self.host.reset();
+        self.session()
+    }
+}
+
+impl Engine for NativeEngine<'_> {
+    fn capabilities(&self) -> Option<Map<String, Value>> {
+        let session = self.session()?;
+        let hello = session.hello();
+        if hello
+            .get("protocol")
+            .and_then(Value::as_i64)
+            .is_some_and(|protocol| protocol < 3)
+        {
+            return Some(Map::new());
+        }
+        let found = hello.get("capabilities").and_then(Value::as_object)?;
+        Some(
+            found
+                .iter()
+                .filter(|(_, value)| value.is_i64() || value.is_u64())
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+        )
+    }
+
+    fn call(&self, command: &str, fields: Map<String, Value>) -> Result<Value, EngineFailure> {
+        let retry = idempotent_command(command);
+        let unreachable = || EngineFailure::Other {
+            kind: "RuntimeError".into(),
+            message: "the engine connection could not be made".into(),
+        };
+        let mut attempt = 0;
+        loop {
+            let session = self.session().ok_or_else(unreachable)?;
+            let session = if !retry && attempt == 0 {
+                self.probed(session).ok_or_else(unreachable)?
+            } else {
+                session
+            };
+            if let Some(link) = lock(&self.host.link).as_mut() {
+                link.used = Instant::now();
+            }
+            let failure = match session.call_raw(command, self.labels(fields.clone()), None) {
+                Ok(reply) if reply.value.get("ok") == Some(&Value::Bool(true)) => {
+                    return reply.value.get("result").cloned().ok_or_else(|| {
+                        EngineFailure::Other {
+                            kind: "RuntimeError".into(),
+                            message: format!("the answer to {command} has no result"),
+                        }
+                    });
+                }
+                Ok(reply) => {
+                    let error = reply
+                        .value
+                        .get("error")
+                        .cloned()
+                        .unwrap_or_else(|| json!({}));
+                    if error.get("code").and_then(Value::as_str) != Some(code::CLOSED) {
+                        return Err(refusal(&error, command, false));
+                    }
+                    ClientError::closed()
+                }
+                Err(failure) => failure,
+            };
+            match &failure {
+                ClientError::Session(found) if found.code == code::CLOSED => {
+                    self.host.reset();
+                    if retry && attempt == 0 {
+                        attempt += 1;
+                        continue;
+                    }
+                    let error = json!({"code": found.code, "message": found.message, "details": found.details});
+                    return Err(refusal(&error, command, !retry));
+                }
+                ClientError::Session(found) => {
+                    let error = json!({"code": found.code, "message": found.message, "details": found.details});
+                    return Err(refusal(&error, command, false));
+                }
+                ClientError::Io(cause) => {
+                    self.host.reset();
+                    if retry && attempt == 0 {
+                        attempt += 1;
+                        continue;
+                    }
+                    if retry {
+                        return Err(EngineFailure::Other {
+                            kind: "OSError".into(),
+                            message: cause.to_string(),
+                        });
+                    }
+                    let message = format!("the connection to the engine failed while {command} was in flight ({cause}), so the engine may or may not have applied it. Read the state back before sending it again");
+                    let details = json!({"ambiguous": true, "cause": "OSError"});
+                    let parts = ErrorParts {
+                        code: "closed",
+                        message: &message,
+                        details: details.as_object().expect("an object"),
+                        command,
+                        retry_after_ms: None,
+                        next: None,
+                        queue: None,
+                    };
+                    return Err(EngineFailure::Refused {
+                        code: "closed".into(),
+                        text: engine_error_text(&parts).unwrap_or(message.clone()),
+                        details: Some(details),
+                    });
+                }
+                other => {
+                    return Err(EngineFailure::Other {
+                        kind: "RuntimeError".into(),
+                        message: other.message(),
+                    })
+                }
+            }
+        }
+    }
+}

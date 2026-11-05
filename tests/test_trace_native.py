@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -299,6 +300,8 @@ class Differential(unittest.TestCase):
             finally:
                 rig.close()
                 shutil.rmtree(self.root, ignore_errors=True)
+        # the tool reports its own memory use, which is not the same twice
+        replies = [[re.sub(rb'peak_working_set\\": \d+', b"peak_working_set", reply) for reply in side] for side in replies]
         self.assert_same([label for label, _ in listed], replies, [[], []])
         self.assertIn(b"accepted", replies[1][1])
 
