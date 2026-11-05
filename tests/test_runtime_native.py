@@ -83,6 +83,34 @@ def paths_apart(left, right, at: str = "") -> list[str]:
     return ["%s: python %s native %s" % (at, json.dumps(left)[:400], json.dumps(right)[:400])]
 
 
+def image_of(pid: int) -> str | None:
+    """The file a process runs from; None when it cannot be asked."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    kernel.QueryFullProcessImageNameW.argtypes = (ctypes.c_void_p, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD))
+    handle = kernel.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        size = wintypes.DWORD(32768)
+        text = ctypes.create_unicode_buffer(size.value)
+        return text.value if kernel.QueryFullProcessImageNameW(handle, 0, text, ctypes.byref(size)) else None
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def processes_of_this_test(root: Path) -> list[tuple[int, int, str]]:
+    """The process table without what runs from a known other folder: every test's target is called fixture.exe, and other tests run
+    at the same time. One whose file cannot be asked for stays in, so a target of this test is never left out."""
+    inside = os.path.normcase(os.path.realpath(root)) + os.sep
+
+    def elsewhere(pid):
+        image = image_of(pid)
+        return image is not None and not os.path.normcase(os.path.realpath(image)).startswith(inside)
+    return [row for row in snapshot_processes() if not (row[2].lower() == "fixture.exe" and elsewhere(row[0]))]
+
+
 def snapshot_processes() -> list[tuple[int, int, str]]:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
@@ -773,7 +801,7 @@ class AgentLibrary(unittest.TestCase):
             if not refused:
                 script.pids.add(value["pid"])
                 script.owned.append((value["session"], value["owner"]))
-            return refused, value, list(snapshot_processes())
+            return refused, value, processes_of_this_test(self.root)
         finally:
             script.finish()
             server.close()

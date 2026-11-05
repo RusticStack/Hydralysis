@@ -19,7 +19,7 @@ from pathlib import Path
 import test_runtime_native as native_tests
 from test_mcp_differential import INITIALIZE
 from test_runtime_native import (BINARY, HY_FIXTURE, PACKAGED_DLL, PYTHON_NAMES, SCENARIOS, Pipe, READY, Root, Script,
-                                 descendants, native, paths_apart, snapshot_processes)
+                                 descendants, native, paths_apart, processes_of_this_test, snapshot_processes)
 
 HY_FIXTURE32 = HY_FIXTURE.with_name("hy-fixture32.exe")
 PACKAGED_DLL32 = PACKAGED_DLL.with_name("hy_agent_dll32.dll")
@@ -316,7 +316,7 @@ class Library(Base):
             if not refused:
                 script.pids.add(value["pid"])
                 script.owned.append((value["session"], value["owner"]))
-            return refused, value, list(snapshot_processes())
+            return refused, value, processes_of_this_test(self.root)
         finally:
             script.finish()
             server.close()
