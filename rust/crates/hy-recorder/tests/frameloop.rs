@@ -88,6 +88,7 @@ struct Started {
     pid: u32,
     created_ms: i64,
     worker: (u32, i64),
+    directory: PathBuf,
 }
 
 impl Drop for Started {
@@ -106,7 +107,8 @@ impl Started {
         let session = reply["session"].as_str().unwrap().to_owned();
         let worker = (reply["worker"]["pid"].as_u64().unwrap() as u32, reply["worker"]["started_ms"].as_i64().unwrap());
         let (pid, created_ms) = (reply["pid"].as_u64().unwrap() as u32, reply["worker"]["target_created_ms"].as_i64().unwrap());
-        Self { runner, session, pid, created_ms, worker }
+        let directory = Path::new(reply["log"].as_str().unwrap()).parent().unwrap().to_path_buf();
+        Self { runner, session, pid, created_ms, worker, directory }
     }
 
     fn call(&self, action: &str, args: Value) -> Value {
@@ -126,11 +128,15 @@ impl Started {
 }
 
 fn spawn(name: &str, exe: &Path, argv: &[&str]) -> Started {
+    spawn_lingering(name, exe, argv, 600)
+}
+
+fn spawn_lingering(name: &str, exe: &Path, argv: &[&str], linger_ms: u32) -> Started {
     place_agent();
     let root = scratch(name);
     let runner = Runner::new(&map(json!({"root": root.to_string_lossy()})), PathBuf::from(WORKER)).unwrap();
     let digest = hy_trace::wire::hex(&Sha256::digest(std::fs::read(exe).unwrap()));
-    let args = json!({"exe": exe.to_string_lossy(), "sha256": digest, "argv": argv, "env": {"HYDRA_FX_LINGER_MS": "600"}});
+    let args = json!({"exe": exe.to_string_lossy(), "sha256": digest, "argv": argv, "env": {"HYDRA_FX_LINGER_MS": linger_ms.to_string()}});
     let reply = runner.call("spawn", &map(args)).unwrap();
     assert_eq!(reply["state"], "spawn_paused");
     assert_eq!(reply["arch"], "x64");
@@ -155,9 +161,14 @@ fn wait_until(what: &str, budget: Duration, mut done: impl FnMut() -> bool) {
 }
 
 fn capture_start(run: &Started, exe: &Path) -> Value {
+    capture_start_with(run, exe, json!({}))
+}
+
+fn capture_start_with(run: &Started, exe: &Path, extra: Value) -> Value {
     let hooks = ["frame-begin", "frame-end", "stage-begin"];
-    let started =
-        run.call("capture", json!({"op": "start", "name": "live", "trace": {"session": "live", "hooks": hooks, "probes": probes(exe)}}));
+    let mut trace = map(json!({"session": "live", "hooks": hooks, "probes": probes(exe)}));
+    trace.extend(map(extra));
+    let started = run.call("capture", json!({"op": "start", "name": "live", "trace": trace}));
     assert_eq!(started["state"], "open");
     let trace = &started["trace"];
     assert_eq!(trace["started"], true);
@@ -273,4 +284,106 @@ fn a_running_program_is_attached_and_recorded() {
     assert_eq!(trace["stopped"], true);
     assert_eq!(run.call("detach", json!({}))["state"], "detached");
     assert!(run.alive());
+}
+
+// test_a_deadlocked_frame_loop_is_captured_by_the_worker_watchdog: the loop ends and the process lingers, so the frame probe stops.
+#[test]
+fn a_stalled_frame_loop_is_captured_by_the_worker_watchdog() {
+    let Some(exe) = fixture() else { return };
+    let run = spawn_lingering("stall", &exe, &["--frames=30"], 6000);
+    capture_start_with(&run, &exe, json!({"watchdog": {"hook": "frame-begin", "stall_s": 0.5}}));
+    run.call("resume", json!({}));
+    let written =
+        || std::fs::read_dir(run.directory.join("trace")).unwrap().flatten().any(|f| f.file_name().to_string_lossy().starts_with("stall-"));
+    wait_until("the stall capture", Duration::from_secs(5), written);
+    let stopped = run.call("capture", json!({"op": "stop"}));
+    let summary = &stopped["trace"]["watchdog"];
+    assert!(summary["captures"].as_u64().unwrap() >= 1, "{summary}");
+    assert_eq!(summary["errors"], json!([]));
+    assert_eq!(summary["stall_s"], 0.5);
+    assert_eq!(summary["last"]["hook"], "frame-begin");
+    let written: Value = serde_json::from_slice(&std::fs::read(summary["last"]["file"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(written["hook"], "frame-begin");
+    assert!(written["stacks"]["threads"].as_array().is_some_and(|t| !t.is_empty()), "{written}");
+    assert_eq!(stopped["trace"]["etw"], Value::Null);
+    assert_eq!(run.call("detach", json!({}))["state"], "detached");
+}
+
+// test_etw_without_elevation_is_visible_as_missing_coverage; elevated, the consumer runs instead: either way the reply says which.
+#[test]
+fn an_etw_source_is_running_or_recorded_as_refused() {
+    let Some(exe) = fixture() else { return };
+    let run = spawn("etw", &exe, &["--frames=20"]);
+    let started = capture_start_with(&run, &exe, json!({"etw": true}));
+    let segment = PathBuf::from(started["trace"]["segment"].as_str().unwrap());
+    run.call("resume", json!({}));
+    wait_until("the target's exit", Duration::from_secs(90), || !run.alive());
+    let stopped = run.call("capture", json!({"op": "stop"}));
+    let etw = &stopped["trace"]["etw"];
+    let state = etw["start"]["state"].as_str().unwrap_or_default();
+    let refused: Vec<Value> =
+        events(&segment).into_iter().filter(|e| e["kind"] == "core.capture.source" && e["payload"]["source_type"] == "etw").collect();
+    if matches!(state, "running" | "starting") {
+        assert!(refused.is_empty(), "{refused:?}");
+        assert!(etw["stop"].is_object(), "{etw}");
+    } else {
+        assert_eq!(refused.len(), 1, "{etw}");
+        assert_eq!(refused[0]["payload"]["state"], "refused");
+        assert_eq!(etw["coverage"]["complete"], false, "{etw}");
+    }
+    assert_eq!(stopped["trace"]["health"]["verify"]["outcome"], "clean");
+    run.call("detach", json!({}));
+}
+
+// The other direction of the mailbox and wire: the native Runner drives a session whose worker is `hydralysis.runtime_worker`.
+// Only with `HY_RECORDER_PYTHON` naming an interpreter that has the built package's dependencies: every other test here has no Python.
+#[test]
+fn the_runner_drives_a_python_worker_session() {
+    let Some(exe) = fixture() else { return };
+    let Some(python) = std::env::var_os("HY_RECORDER_PYTHON") else {
+        println!("skipped: HY_RECORDER_PYTHON does not name an interpreter");
+        return;
+    };
+    let root = scratch("python");
+    let runner = Runner::new(&map(json!({"root": root.to_string_lossy()})), PathBuf::from(WORKER)).unwrap();
+    let session = uuid::Uuid::new_v4().simple().to_string();
+    let directory = root.join("runtime-sessions").join(&session);
+    std::fs::create_dir_all(&directory).unwrap();
+    let token = "t".repeat(32);
+    let digest = hy_trace::wire::hex(&Sha256::digest(std::fs::read(&exe).unwrap()));
+    let owner = json!({"client": "test", "harness": "test", "exe": exe.to_string_lossy(), "since": "now",
+        "token_sha256": hy_trace::wire::hex(&Sha256::digest(token.as_bytes()))});
+    hy_recorder::mailbox::write(&directory.join("owner.json"), &owner).unwrap();
+    let start = json!({"action": "spawn", "exe": exe.to_string_lossy(), "sha256": digest, "argv": ["--frames=10000000", "--sleep-ms=1"], "cwd": null,
+        "env": {}, "pid": 0, "session": session, "idle_s": 120});
+    hy_recorder::mailbox::write(&directory.join("start.json"), &start).unwrap();
+    let log = std::fs::File::create(directory.join("worker.log")).unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src");
+    let mut command = Command::new(python);
+    command.args(["-m", "hydralysis.runtime_worker"]).arg(&directory).env("PYTHONPATH", source);
+    let mut worker = command.stdout(log.try_clone().unwrap()).stderr(log).spawn().unwrap();
+    wait_until("the Python worker's ready record", Duration::from_secs(30), || directory.join("ready.json").exists());
+    let ready = hy_recorder::mailbox::read(&directory.join("ready.json")).unwrap();
+    assert_eq!(ready["ok"], true, "{ready:?}");
+    let run = Started {
+        runner,
+        session: session.clone(),
+        pid: ready["target"]["pid"].as_u64().unwrap() as u32,
+        created_ms: ready["target_created_ms"].as_i64().unwrap(),
+        worker: (worker.id(), ready["started_ms"].as_i64().unwrap()),
+        directory: directory.clone(),
+    };
+    let status = run.call("status", json!({}));
+    assert_eq!(status["worker_alive"], true);
+    assert_eq!(status["state"], "spawn_paused");
+    assert!(run.call("modules", json!({"limit": 200}))["modules"].as_array().unwrap().iter().any(|m| m["name"] == "frameloop.exe"));
+    let refused = run.try_call("detach", json!({})).unwrap_err();
+    assert_eq!(refused.kind, "PermissionError");
+    assert!(refused.message.contains("is owned by test (test) since now"), "{refused}");
+    assert_eq!(run.call("resume", json!({"owner": token}))["state"], "running");
+    let reply = run.call("detach", json!({"owner": token}));
+    assert_eq!(reply["state"], "detached");
+    assert_eq!(reply["target_state"], "unknown");
+    assert!(worker.wait().unwrap().success());
+    assert_eq!(run.call("status", json!({}))["worker_alive"], false);
 }

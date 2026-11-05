@@ -66,7 +66,7 @@ struct TraceInfo {
     refusals: Vec<Value>,
     etw: Option<EtwConsumer>,
     etw_start: Value,
-    watchdog: Option<(FrameStallWatchdog, f64)>,
+    watchdog: Option<(FrameStallWatchdog, f64, Arc<Mutex<Value>>)>,
     detach_failed: bool,
 }
 
@@ -1018,38 +1018,37 @@ impl Agent {
             let hook = hook.clone();
             Box::new(move || Ok(Some(source.hits(&hook))))
         };
+        let last = Arc::new(Mutex::new(Value::Null));
         let on_stall = {
             let hook = hook.clone();
+            let last = Arc::clone(&last);
             Box::new(move |result: &Value| {
-                let mut with_hook = result.clone();
-                if let Some(object) = with_hook.as_object_mut() {
+                // The file has the hook; the summary has the hook and the file, as Python's `result` gains them in that order.
+                let mut stall = result.clone();
+                if let Some(object) = stall.as_object_mut() {
                     object.insert("hook".into(), json!(hook));
                 }
-                let file = write_stall(&stall_dir, &with_hook).map_err(|e| e.to_string())?;
-                let _ = file;
+                let file = write_stall(&stall_dir, &stall).map_err(|e| e.to_string())?;
+                let field = |key: &str| stall.get(key).cloned().unwrap_or(Value::Null);
+                *last.lock().unwrap_or_else(|p| p.into_inner()) = json!({"stalled_for_s": field("stalled_for_s"), "progress": field("progress"),
+                    "file": file.to_string_lossy(), "hook": hook});
                 Ok(())
             })
         };
         let options = WatchdogOptions { after_s, ..WatchdogOptions::default() };
         let dog = FrameStallWatchdog::new(pid, progress, stall_s, on_stall, options).map_err(|e| RunnerError::value(e.to_string()))?;
-        self.lock().info.watchdog = Some((dog.start(), stall_s));
+        self.lock().info.watchdog = Some((dog.start(), stall_s, last));
         Ok(())
     }
 
     fn watchdog_summary(&self) -> Value {
-        let Some((mut dog, stall_s)) = self.lock().info.watchdog.take() else {
+        let Some((mut dog, stall_s, last)) = self.lock().info.watchdog.take() else {
             return Value::Null;
         };
         dog.stop();
-        let last = dog.last().map_or(Value::Null, |last| {
-            let row: Map<String, Value> = ["stalled_for_s", "progress", "file", "hook"]
-                .iter()
-                .map(|k| ((*k).to_owned(), last.get(k).cloned().unwrap_or(Value::Null)))
-                .collect();
-            Value::Object(row)
-        });
-        let summary = json!({"captures": dog.captures(), "errors": dog.errors(), "stall_s": stall_s, "last": last});
-        self.lock().info.watchdog = Some((dog, stall_s));
+        let recorded = last.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let summary = json!({"captures": dog.captures(), "errors": dog.errors(), "stall_s": stall_s, "last": recorded});
+        self.lock().info.watchdog = Some((dog, stall_s, last));
         summary
     }
 

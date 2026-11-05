@@ -236,8 +236,8 @@ pub struct RecorderDefaults {
 }
 
 impl RecorderDefaults {
-    /// The checks at the head of `trace_start`; the rest of its `parameters`. Python reads these after the plan, so a request
-    /// wrong in both says the plan's refusal there; the settings refusal here.
+    /// The ring checks at the head of `trace_start` and the rest of its `parameters`. Python checks the latter after the plan; a
+    /// request wrong in both says a different thing first here (`PORTING.md`).
     pub fn read(args: &Map<String, Value>) -> Result<Self> {
         let ring_bytes = py::int_or(args, "ring_bytes", DEFAULT_RING_BYTES)?;
         if !(RING_BYTES.0..=RING_BYTES.1).contains(&ring_bytes) || ring_bytes & (ring_bytes - 1) != 0 {

@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use windows_sys::Win32::Foundation::SYSTEMTIME;
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 const ACTION_NAMES: [&str; 24] = [
     "setup",
@@ -64,7 +66,10 @@ fn sha256_hex(data: &[u8]) -> String {
 
 /// `time.strftime("%Y-%m-%dT%H:%M:%S")`: local time as the C runtime gives it.
 fn local_now() -> String {
-    hy_store::config::now_iso()
+    let mut now = SYSTEMTIME { wYear: 0, wMonth: 0, wDayOfWeek: 0, wDay: 0, wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0 };
+    // SAFETY: the pointer is to a live SYSTEMTIME the call fills in.
+    unsafe { GetLocalTime(&mut now) };
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond)
 }
 
 /// `dict(ready, without ipc)`: authentication material belongs only in the worker's local ready record.
@@ -592,6 +597,13 @@ mod tests {
             r.external_lock("spawn", Path::new("a.exe")).unwrap_err().message,
             "runtime_lock_check must be a command as a list of strings"
         );
+    }
+
+    #[test]
+    fn since_is_the_local_time_with_no_zone() {
+        let text = local_now();
+        assert_eq!(text.len(), 19, "{text}");
+        assert_eq!((&text[4..5], &text[10..11], &text[13..14]), ("-", "T", ":"));
     }
 
     #[test]
