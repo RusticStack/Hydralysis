@@ -111,6 +111,19 @@ Python worker while it lives.
 So the CLI gets about 5 ms and 1 MB slower (it loads the extension and gains nothing on a command this small), and MCP start gets 1.6x faster with
 3.7 MB less. The wheel is 7.6 MB, of which `_native.pyd` is 17.9 MB unpacked, the host 2.0 MB and the agent 0.5 MB.
 
+### `hy_publish` on the native leader (2026-11-05)
+
+Measured, same window, rotated pairs on a real engine (`h7-scope`, stamped DEV), 8 agents publishing at once on the fx fixture, 3 bursts per run, 4 runs per side
+(`publish_bench.py`, `E:\Projects\Hydra\_archive\h8-evidence\views\publish2`). Base is h8/integration 66972db, the warm Python worker. The op is `multiagent_bench.py`'s, with its 250 ms poll.
+
+| | p50 ms | p99 ms | Over 1 s |
+|---|---|---|---|
+| Base | 937 | 1,419 | 36 of 96 |
+| Native leader | 865 | 1,910 (one run; the other three 914 to 1,041) | 16 of 96 |
+
+One publish alone (3 runs, 18 samples, 20 ms poll): 643 against 691 ms p50, so about 48 ms more for the group-commit step; p99 1,481 against 884 ms. Not covered: the 16-agent mix of
+the hydra.5 figure (p50 1,034 ms), whose KotOR input is no longer on this machine, so that figure cannot be compared with this table. The machine ran other builds meanwhile. The 1 s rule is met at p50 here, not at p99.
+
 ## Not routed (Python only)
 
 Sizes are bytes of the file, in kB. "Hot" is a judgment from the call graph; no module was profiled.

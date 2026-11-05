@@ -139,7 +139,8 @@ fn dispatch(host: &NativeHost, name: &str, args: &[Value]) -> Result<Value, Erro
 /// `{"ok": value}` or `{"err": ...}` as in `views_call_rs`.
 #[pyfunction]
 fn hosted_call_rs(py: Python<'_>, name: &str, args: &str, host: Py<PyAny>) -> PyResult<String> {
-    let parsed: Value = serde_json::from_str(args).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let parsed: Value =
+        serde_json::from_str(args).map_err(|e| PyValueError::new_err(e.to_string()))?;
     let list = parsed.as_array().cloned().unwrap_or_default();
     let settings = list
         .first()
@@ -147,7 +148,8 @@ fn hosted_call_rs(py: Python<'_>, name: &str, args: &str, host: Py<PyAny>) -> Py
         .cloned()
         .unwrap_or_default();
     let who: String = host.bind(py).call_method0("attribution")?.extract()?;
-    let who: Value = serde_json::from_str(&who).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let who: Value =
+        serde_json::from_str(&who).map_err(|e| PyValueError::new_err(e.to_string()))?;
     let hook_host = host.clone_ref(py);
     let hook: ReaderHook = Arc::new(move |gprs: &[String]| {
         Python::attach(|py| {

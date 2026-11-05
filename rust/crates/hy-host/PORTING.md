@@ -28,6 +28,8 @@ functions to it when `viewnative.native_engine(settings)` says the engine is the
 | `test_views.Processes` (the 24-publisher storm with leaders killed, exit at each stage) | `test_native_host.Processes`: same tests, `hydralysis-mcp publish-job` is the publisher, no Python on the wire (`test_no_python_touched_the_publish`) |
 | `test_views`: Publish, Queue, Batch, PublishRecovery, VerifyBeforeHead, Recovery, Rebase, Merge, VerificationCanFail, MergedFrom, Guards, LateRecords, DeadEnds, Storm | `test_native_host.<Name>Native` |
 | `test_commit`: Preconditions, HappyPath, Subsets, ReferenceSnapshot, Revert, Archival, Stale, Busy, Abort, AfterPublish, LineageCreation, Sealing, Tamper, LineageLog | `test_native_host.<Name>Native` |
+| `test_commit.FaultMatrix` (every exit point, torn publish and intent lines) | `test_native_host.FaultMatrixNative`: the commit is `hydralysis-mcp overlay-job` in its own process, and an exit is a real one |
+| The tests that replace a Python function to reach a moment (`commits.Intent.write`, `_backup`, `_verify_candidate`, `_decompile`, `views._build_rebased_copy`) | The same-named test in `test_native_host`, the moment planted on the wire (`fakewire` `hooks`, `before`, `rewrites`) or in a job stopped at a fault point (`pause:<folder>`). `AfterPublishNative.test_a_finalize_that_fails...` is skipped: it is the path of `test_a_lock_failure_in_finalize...`. `test_the_reference_is_the_working_copy...` only checks the outcome, not the reference's contents |
 | `test_userscripts`, `api` `ghidra_run` | `test_native_host.GhidraRunDifferential` (each reply and refusal, what the engine was asked, the job record, against the Python server on the same world); `GhidraRunStartsNoPython` |
 
 The wire is `tests/fakewire.py`: `fakehydra` behind the socket `hydra-client` speaks, so what runs is what a real daemon gets.
@@ -36,6 +38,9 @@ The wire is `tests/fakewire.py`: `fakehydra` behind the socket `hydra-client` sp
 
 - **The native worker is one process per job, not a warm pool.** `viewpool` keeps warm Python interpreters because starting one costs
   more than the publish; `hydralysis-mcp` starts in milliseconds. `viewpool` is not used on this path.
+- **A new leader gathers a burst before its first build** (`hy_views::publish::gather`: 40 ms steps, at most 4, while the queue grows). A
+  warm Python worker took long enough to start that a burst had sealed by then; a native worker built alone and the others waited for a
+  second build (p99 1,733 ms in `publish1-before`). A publish with nobody behind it pays one step. The outcome of each changeset is decided as before.
 - **A cold daemon goes to Python.** Starting the daemon takes the engine's Python launcher (`HYDRALYSIS_LAUNCH_PYTHON`, `<py> <hydra_client>
   ensure`). `ghidra_run` with no daemon to join answers through the Python worker; a publish worker uses that launcher itself. When the
   engine ships a native launcher this goes.
@@ -57,4 +62,5 @@ The wire is `tests/fakewire.py`: `fakehydra` behind the socket `hydra-client` sp
 
 ## Verification
 
-See `PORT-STATUS.md` and the lane report (`E:\Projects\Hydra\_archive\h8-evidence\views`).
+`tests/test_native_host.py` in Rust mode; `cargo fmt`, `clippy` and `test` on this crate. Publish measurements: `PORT-STATUS.md`, evidence in
+`E:\Projects\Hydra\_archive\h8-evidence\views`.

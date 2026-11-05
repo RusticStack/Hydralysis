@@ -674,7 +674,7 @@ fn ghidra_run(
     if let Some(harness) = harness {
         hy_views::records::set_harness(harness);
     }
-    let who = hy_views::records::identify(&mut options).map_err(|e| value_error(e))?;
+    let who = hy_views::records::identify(&mut options).map_err(value_error)?;
     if !options.is_empty() {
         let isolation = options.get("isolation").filter(|value| !value.is_null());
         if isolation.is_some_and(|value| {

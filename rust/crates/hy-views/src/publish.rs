@@ -70,6 +70,28 @@ impl PublishError {
     }
 }
 
+/// How long a new leader looks for more of a burst of publishes: one step more while the queue still grows.
+const GATHER_STEP: std::time::Duration = std::time::Duration::from_millis(40);
+const GATHER_STEPS: usize = 4;
+
+/// Group commit. A native worker starts in milliseconds, so without this the first publisher of a burst builds alone and the others wait
+/// for a second build. A publish with nobody behind it pays one step.
+fn gather(settings: &Settings, lineage_id: &str, mut queue: Vec<String>) -> Result<Vec<String>> {
+    for _ in 0..GATHER_STEPS {
+        if queue.len() >= batch_max(settings) {
+            break;
+        }
+        std::thread::sleep(GATHER_STEP);
+        let now = outstanding(settings, lineage_id)?;
+        let grew = now.len() > queue.len();
+        queue = now;
+        if !grew {
+            break;
+        }
+    }
+    Ok(queue)
+}
+
 /// One changeset of a batch, decided against the head.
 #[derive(Debug, Clone)]
 pub struct Decided {
@@ -580,10 +602,14 @@ pub fn drain(
     // Every acquisition repairs a torn CURRENT.log tail before any append (4.1), then settles what a dead leader left.
     current_log(settings, lineage_id)?.repair(false)?;
     reconcile(settings, lineage_id)?;
+    let mut first = true;
     loop {
-        let queue = outstanding(settings, lineage_id)?;
+        let mut queue = outstanding(settings, lineage_id)?;
         if queue.is_empty() || stop_after.is_some_and(|s| !s.is_empty() && !queue.iter().any(|q| q == s)) {
             break;
+        }
+        if std::mem::take(&mut first) {
+            queue = gather(settings, lineage_id, queue)?;
         }
         let batch: Vec<String> = queue.into_iter().take(batch_max(settings)).collect();
         let step = match build(host, settings, lineage_id, &batch, timeout_s) {
