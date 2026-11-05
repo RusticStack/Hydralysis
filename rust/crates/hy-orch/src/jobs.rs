@@ -1,0 +1,252 @@
+//! The status and cancel side of the other job kinds (`exporting`, `decompile_job`, `overlayjobs`) and the job listing of `api._workflow`.
+//! Starting those jobs is not here: a record any worker wrote is read natively.
+
+use std::path::{Path, PathBuf};
+
+use hy_query::decompile_job::{self, JobError, Processes, Store};
+use hy_store::config::{py_str, read_json, root_path, unix_now, write_json};
+use hy_views::jobowner;
+use hy_views::locks::{held, locked};
+use serde_json::{Map, Value, json};
+
+use crate::fail::{Fail, round2};
+use crate::preparation::{self, ACTIVE, merge, newest_jobs, tail_of};
+
+type Res<T> = Result<T, Fail>;
+
+fn hex12(text: &str) -> bool {
+    text.len() == 12 && text.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn job_file(settings: &Value, job_id: &str, prefix: &str, folder: &str, kind: &str) -> Res<PathBuf> {
+    if !job_id.strip_prefix(prefix).is_some_and(hex12) {
+        return Err(Fail::value(format!("invalid {kind} job id")));
+    }
+    Ok(root_path(settings)?.join(folder).join(job_id).join("job.json"))
+}
+
+fn is_active(record: &Map<String, Value>) -> bool {
+    record.get("state").and_then(Value::as_str).is_some_and(|state| ACTIVE.contains(&state))
+}
+
+/// `int(record.get(key, 0))`.
+fn int_field(record: &Map<String, Value>, key: &str) -> Res<i64> {
+    match record.get(key) {
+        None => Ok(0),
+        Some(value) => Ok(hy_engine::pytext::py_int_value(value)?),
+    }
+}
+
+fn without(record: &Map<String, Value>, keys: &[&str]) -> Map<String, Value> {
+    record.iter().filter(|(key, _)| !keys.contains(&key.as_str())).map(|(key, value)| (key.clone(), value.clone())).collect()
+}
+
+fn start_matches(pid: i64, started: i64) -> bool {
+    pid > 0 && started > 0 && u32::try_from(pid).is_ok_and(|pid| preparation::process_start_ms(pid) == started)
+}
+
+// ---- export ------------------------------------------------------------------------------------------------------------
+
+fn export_path(settings: &Value, job_id: &str) -> Res<PathBuf> {
+    job_file(settings, job_id, "export-", "exports", "export")
+}
+
+fn export_update(path: &Path, changes: Vec<(&str, Value)>) -> Res<Map<String, Value>> {
+    merge(path, &path.with_extension("meta.lock"), "job/target registry", changes)
+}
+
+/// `exporting.status`.
+///
+/// # Errors
+/// `ValueError` for a bad or unknown id.
+pub fn export_status(settings: &Value, job_id: &str) -> Res<Map<String, Value>> {
+    let path = export_path(settings, job_id)?;
+    let mut record = read_json(&path)?;
+    if record.is_empty() {
+        return Err(Fail::value(format!("no export job {job_id}")));
+    }
+    let queued = record.get("queued_at").or_else(|| record.get("created_at")).and_then(Value::as_f64);
+    let queued = queued.ok_or_else(|| Fail::delegate("an export record without created_at"))?;
+    if is_active(&record) && unix_now() - queued > 5.0 {
+        let alive = start_matches(int_field(&record, "worker_pid")?, int_field(&record, "worker_started_ms")?);
+        let folder = path.parent().ok_or_else(|| Fail::delegate("a job path without a folder"))?;
+        if !alive && !held(&folder.join(".run.lock")) {
+            record = export_update(&path, vec![
+                ("state", json!("interrupted")),
+                ("stage", json!("interrupted")),
+                ("error", json!("export worker exited; output preserved; resume this id to continue")),
+            ])?;
+        }
+    }
+    // Worker settings are internal configuration, not part of every MCP reply.
+    let mut result = jobowner::public(&without(&record, &["settings"]));
+    let log = record.get("log_path").map(py_str).ok_or_else(|| Fail::delegate("an export record without log_path"))?;
+    let log = PathBuf::from(log);
+    if log.is_file() {
+        result.insert("log_tail".to_owned(), json!(tail_of(&log, 2000)?));
+    }
+    Ok(result)
+}
+
+/// `exporting.cancel`.
+///
+/// # Errors
+/// `PermissionError` when OWNER is not the job's; what [`export_status`] raises.
+pub fn export_cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<String, Value>> {
+    let path = export_path(settings, job_id)?;
+    jobowner::check(&read_json(&path)?, owner)?;
+    let record = export_status(settings, job_id)?;
+    let state = record.get("state").and_then(Value::as_str).unwrap_or_default().to_owned();
+    if ACTIVE.contains(&state.as_str()) {
+        export_update(&path, vec![
+            ("cancel_requested", json!(true)),
+            ("state", json!("cancelling")),
+            ("stage", json!("waiting for the current bounded query")),
+        ])?;
+    } else if matches!(state.as_str(), "paused" | "interrupted") {
+        // No worker is running: nothing will observe a flag, so the job is closed here, under the control lock that also
+        // serialises a resume. The output stays for a later resume; the cancel is not lost.
+        let folder = path.parent().ok_or_else(|| Fail::delegate("a job path without a folder"))?;
+        let _guard = locked(&folder.join(".control.lock"), 5.0, "job/target registry")?;
+        let current = read_json(&path)?;
+        let still = current.get("state").and_then(Value::as_str).is_some_and(|now| matches!(now, "paused" | "interrupted"));
+        if !held(&folder.join(".run.lock")) && still {
+            export_update(&path, vec![
+                ("state", json!("cancelled")),
+                ("stage", json!(format!("cancelled while {state}"))),
+                ("cancel_requested", json!(false)),
+                ("complete", json!(false)),
+                ("all_succeeded", json!(false)),
+            ])?;
+        }
+    }
+    export_status(settings, job_id)
+}
+
+// ---- overlay -----------------------------------------------------------------------------------------------------------
+
+fn overlay_path(settings: &Value, job_id: &str) -> Res<PathBuf> {
+    job_file(settings, job_id, "overlay-", "overlay-jobs", "overlay")
+}
+
+fn overlay_update(path: &Path, changes: Vec<(&str, Value)>) -> Res<Map<String, Value>> {
+    merge(path, &path.with_extension("lock"), "overlay job", changes)
+}
+
+/// `overlayjobs.status`.
+///
+/// # Errors
+/// `ValueError` for a bad or unknown id.
+pub fn overlay_status(settings: &Value, job_id: &str) -> Res<Map<String, Value>> {
+    let path = overlay_path(settings, job_id)?;
+    let mut record = read_json(&path)?;
+    if record.is_empty() {
+        return Err(Fail::value(format!("no overlay job {job_id}")));
+    }
+    let created = record.get("created_at").and_then(Value::as_f64);
+    if is_active(&record) && unix_now() - created.unwrap_or(0.0) > 10.0 {
+        let pid = u32::try_from(int_field(&record, "worker_pid")?).unwrap_or(0);
+        if !hy_query::proc::identity(pid, int_field(&record, "worker_started_ms")?) {
+            record = overlay_update(&path, vec![
+                ("state", json!("interrupted")),
+                ("error", json!("worker exited; the engine rolled back its uncommitted work")),
+                ("finished_at", json!(unix_now())),
+            ])?;
+        }
+    }
+    let created = created.ok_or_else(|| Fail::delegate("an overlay record without created_at"))?;
+    let until = record.get("finished_at").and_then(Value::as_f64).unwrap_or_else(unix_now);
+    record.insert("elapsed_s".to_owned(), json!(round2(until - created)));
+    Ok(jobowner::public(&record))
+}
+
+/// `overlayjobs.cancel`.
+///
+/// # Errors
+/// `PermissionError` when OWNER is not the job's; what [`overlay_status`] raises.
+pub fn overlay_cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<String, Value>> {
+    let path = overlay_path(settings, job_id)?;
+    jobowner::check(&read_json(&path)?, owner)?;
+    let record = overlay_status(settings, job_id)?;
+    if !is_active(&record) {
+        return Ok(record);
+    }
+    let folder = path.parent().ok_or_else(|| Fail::delegate("a job path without a folder"))?;
+    // written in text mode by Python
+    std::fs::write(folder.join("cancel.request"), "cancel\r\n")?;
+    overlay_update(&path, vec![("state", json!("cancelling"))])
+}
+
+// ---- decompile ---------------------------------------------------------------------------------------------------------
+
+struct Records;
+
+impl Store for Records {
+    fn read(&self, path: &Path) -> Result<Map<String, Value>, JobError> {
+        read_json(path).map_err(|error| JobError::Store(error.to_string()))
+    }
+
+    fn write(&self, path: &Path, value: &Map<String, Value>) -> Result<(), JobError> {
+        write_json(path, &Value::Object(value.clone())).map_err(|error| JobError::Store(error.to_string()))
+    }
+}
+
+struct Live;
+
+impl Processes for Live {
+    fn start_ms(&self, pid: i64) -> i64 {
+        u32::try_from(pid).map_or(0, preparation::process_start_ms)
+    }
+}
+
+/// `decompile_job.status`.
+///
+/// # Errors
+/// `ValueError` for a bad or unknown id.
+pub fn decompile_status(settings: &Value, job_id: &str) -> Res<Value> {
+    decompile_job::status(&Records, &Live, &root_path(settings)?, job_id, unix_now()).map_err(|error| match error {
+        JobError::Value(message) => Fail::value(message),
+        JobError::Store(message) if message.starts_with("store_corrupt") => Fail::raise("StoreCorrupt", message),
+        other => Fail::delegate(other.to_string()),
+    })
+}
+
+// ---- the listing -------------------------------------------------------------------------------------------------------
+
+/// The job records `job` lists without an id, each kind's newest LIMIT, as `api._workflow` collects them.
+///
+/// # Errors
+/// As each kind's status; a job folder whose name is no job id is refused, as in Python.
+pub fn listing(settings: &Value, limit: i64) -> Res<String> {
+    if !(1..=100).contains(&limit) {
+        return Err(Fail::value("job limit must be 1..100"));
+    }
+    let count = usize::try_from(limit).unwrap_or(100);
+    let root = PathBuf::from(py_str(settings.get("root").ok_or_else(|| Fail::delegate("settings without a root"))?));
+    let mut records = preparation::status_all(settings, limit)?;
+    for (_, name) in newest_jobs(&root.join("exports"), "export-").into_iter().take(count) {
+        records.push(Value::Object(export_status(settings, &name)?));
+    }
+    let mut scripts = Vec::new();
+    for entry in std::fs::read_dir(root.join("jobs")).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if name.starts_with("job-") && name.ends_with(".json") {
+            if let Ok(stat) = std::fs::metadata(entry.path()) {
+                scripts.push((crate::backends::mtime_ns(&stat), entry.path()));
+            }
+        }
+    }
+    scripts.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in scripts.into_iter().take(count) {
+        records.push(Value::Object(read_json(&path)?));
+    }
+    for (_, name) in newest_jobs(&root.join("decompile-jobs"), "decompile-").into_iter().take(count) {
+        let found = decompile_status(settings, &name)?;
+        let Value::Object(found) = found else { return Err(Fail::delegate("a decompile status that is not an object")) };
+        records.push(Value::Object(without(&found, &["result"])));
+    }
+    for (_, name) in newest_jobs(&root.join("overlay-jobs"), "overlay-").into_iter().take(count) {
+        records.push(Value::Object(overlay_status(settings, &name)?));
+    }
+    Ok(hy_engine::api::job_listing(&records, count)?)
+}
