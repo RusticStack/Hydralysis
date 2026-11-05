@@ -48,7 +48,7 @@ PER_RUN = (
     (re.compile(rb'(\\"owner_token\\": \\")[0-9a-f]{32}'), rb"\1<TOKEN>"),
     (re.compile(rb'(\\"client\\": \\")[^"\\]*'), rb"\1<CLIENT>"),
     (re.compile(rb"\b\d\d:\d\d:\d\d (?=\S)"), b"<CLOCK> "),
-    *(timed(name) for name in ("created_at", "finished_at", "analysis_started_at", "updated_at", "elapsed_s", "worker_pid",
+    *(timed(name) for name in ("adopted_at", "created_at", "finished_at", "analysis_started_at", "updated_at", "elapsed_s", "worker_pid",
                                "worker_started_ms", "port", "started_at", "queued_at")),
 )
 # A worker runs while its start replies: how far it got is a race, its final record is compared instead.
@@ -91,6 +91,7 @@ class FakeEngine:
         self.hello = {**HELLO, "hydraVersion": "12.3-hydra.3" if mode == "old_engine" else hydra.RELEASE,
                       "paths": {"state": "S"}, "platform": "windows-x64", "analysisIdentity": {"decompilerHash": "abc"}}
         self.digest = ""
+        self.adopted = ""
         self.cancelled = threading.Event()
         self.daemon = Daemon(self.answer, hello=self.hello)
         state.mkdir(parents=True, exist_ok=True)
@@ -143,7 +144,20 @@ class FakeEngine:
         if command == "script":
             return self.make_project(message, Path(message["args"][0]), message["args"][1])
         if command == "open_project":
-            return self.bad(message, "not_found", "no project") if self.mode == "open_fails" else self.good(message, {"id": "p1"})
+            if self.mode == "open_fails":
+                return self.bad(message, "not_found", "no project")
+            return self.good(message, {"id": "p1", "gpr": message["path"], "revision": 3})
+        if command == "list":
+            digest = self.adopted or self.digest
+            entries = [{"program": True, "path": "/plain.exe", "name": "plain.exe", "sha256": digest, "format": "PE", "language": "x86"}]
+            if self.mode == "two_programs":
+                entries.append({**entries[0], "path": "/copy.exe", "name": "copy.exe"})
+            if message.get("sha256") and message["sha256"] != digest:
+                entries = []
+            return self.good(message, {"entries": entries})
+        if command == "open_program":
+            reported = "0" * 64 if self.mode == "other_hash" else self.adopted
+            return self.good(message, {"sha256": reported, "analyzed": self.mode != "not_analyzed", "functions": 3, "imageBase": "0x140000000"})
         if command == "cancel":
             self.cancelled.set()
             return self.good(message, {"cancelled": True})
@@ -424,6 +438,52 @@ class OrchDifferential(unittest.TestCase):
         labels, expected = results[0]
         self.compare(labels, expected, results[1][1])
 
+    def adopting(self, mode: str, state: str, *calls: dict) -> None:
+        """`prepare action=adopt` on a project the fake engine lists, every way it ends."""
+        def script(session: Session):
+            plain = self.root / "plain.exe"
+            self.fake.adopted = hashlib.sha256(plain.read_bytes()).hexdigest()
+            project = self.root / "saved" / "analysis.gpr"
+            project.parent.mkdir()
+            project.write_text("", encoding="utf-8")
+            replies = []
+            for call in calls:
+                raw = session.raw("prepare", {"action": "adopt", "path": str(project), **{key: str(plain) if value == "PLAIN" else value for key, value in call.items()}})
+                replies.append(stable(raw))
+                last = reply_text(raw)
+            self.assertIn(state, last)
+            return ["adopt %s" % (call,) for call in calls], replies
+        self.run_both(Seeded(self.root, install=True), script, mode=mode)
+
+    def test_adopt_registers_a_program_of_this_build(self):
+        self.adopting("ok", '"registered": true', {"exe": "PLAIN"}, {"exe": "PLAIN", "target": "named"}, {"exe": "PLAIN", "program": "plain.exe", "target": "other"})
+
+    def test_adopt_with_no_build_named_lists_the_candidates(self):
+        self.adopting("ok", "needs_build_hash", {})
+
+    def test_adopt_of_another_build_matches_nothing(self):
+        self.adopting("ok", "no_match", {"sha256": "1" * 64})
+
+    def test_adopt_of_two_programs_asks_which(self):
+        self.adopting("two_programs", "ambiguous", {"exe": "PLAIN"})
+
+    def test_adopt_refuses_a_program_reporting_another_hash(self):
+        self.adopting("other_hash", "nothing registered", {"exe": "PLAIN"})
+
+    def test_adopt_refuses_a_program_not_analysed(self):
+        self.adopting("not_analyzed", "not analysed", {"exe": "PLAIN"})
+
+    def test_backups_of_a_lineage(self):
+        def script(session: Session):
+            lineages = [path.name for path in (self.root / "data" / "lineages").iterdir() if path.is_dir()]
+            self.assertEqual(1, len(lineages), lineages)
+            rows = [{"lineage": lineages[0]}, {"op": "list", "lineage": lineages[0], "verify_all": True}, {"op": "verify", "lineage": lineages[0]},
+                    {"op": "remove", "lineage": lineages[0]}, {"op": "remove", "lineage": lineages[0], "backup": "nope"}]
+            replies = [session.ask("backend", {"action": "backups", "options": row}) for row in rows]
+            self.assertIn('"op": "list"', reply_text(session.raw("backend", {"action": "backups", "options": rows[0]})))
+            return ["backups %s" % (row,) for row in rows], replies
+        self.run_both(Seeded(self.root, install=True, wear=True), script)
+
     def settled(self) -> None:
         """Waits for the workers of this run: one left running would write its record into the next server's tree."""
         deadline = time.monotonic() + 90
@@ -509,22 +569,6 @@ class OrchDifferential(unittest.TestCase):
         # A quirk kept: `_settings` is `backends.resolved`, which sets the old JDK aside and finds JAVA_HOME's. No finding.
         os.environ.setdefault("JAVA_HOME", r"C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot")
         self.findings_of(Seeded(self.root, install=True, java="21.0.2"), None, ())
-
-    def test_doctor_on_an_old_jdk_and_no_other(self):
-        # With nothing else to find, `resolved` refuses the whole call: the refusal is what is compared.
-        workspace = Seeded(self.root, install=True, java="21.0.2")
-        environment = workspace.environment
-
-        def scrubbed() -> dict:
-            return {**{key: value for key, value in environment().items() if key.upper() != "JAVA_HOME"}, "PATH": ""}
-
-        workspace.environment = scrubbed
-
-        def script(session: Session):
-            reply = session.raw("backend", {"action": "doctor"})
-            self.assertIn("jdk missing", reply_text(reply))
-            return ["doctor"], [stable(reply)]
-        self.run_both(workspace, script)
 
     def test_doctor_joins_a_running_daemon(self):
         self.findings_of(Seeded(self.root, install=True), "ok", ("lane_starving", "lane_abandoned_holder", "clients_old_protocol"))

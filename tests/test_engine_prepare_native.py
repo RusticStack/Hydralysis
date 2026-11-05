@@ -175,6 +175,29 @@ class CreateProject(unittest.TestCase):
                 root.engine().call("create_project", directory=str(probe), name="analysis")
             self.assertEqual(expected, caught.exception.code)
 
+    def test_status_adopt_doctor_and_stop_of_a_real_daemon(self):
+        root = Root(NEW)
+        self.addCleanup(root.close)
+        agent = root.host()
+        self.addCleanup(agent.close)
+        self.assertEqual("not_running", agent.record("backend", {"action": "status"})["daemon"], "status starts nothing")
+        job = agent.record("prepare", {"exe": str(QUICK), "target": "made"})
+        done = agent.until_ended(job["job_id"])
+        self.assertEqual("done", done["state"], json.dumps(done)[:1500])
+        status = agent.record("backend", {"action": "status"})
+        self.assertEqual("running", status["daemon"])
+        self.assertTrue(status["ghidraVersion"])
+        report = agent.record("backend", {"action": "doctor", "options": {"verbose": True}})
+        self.assertEqual("running", report["sections"]["daemon"]["daemon"], report["sections"]["daemon"])
+        self.assertTrue(report["sections"]["daemon"]["attached"])
+        self.assertTrue(report["sections"]["engine"].get("hydraVersion"), report["sections"]["engine"])
+        adopted = agent.record("prepare", {"action": "adopt", "path": done["project"]["gpr"], "exe": str(QUICK), "target": "adopted"})
+        self.assertEqual("registered", adopted["state"], adopted)
+        self.assertEqual((False, False), (adopted["copied"], adopted["imported"]), adopted)
+        self.assertEqual("/" + QUICK.name, adopted["program"])
+        agent.record("backend", {"action": "stop"})
+        self.assertEqual("not_running", agent.record("backend", {"action": "status"})["daemon"])
+
     def test_the_engine_with_the_command(self):
         self.run_on(NEW, expected=None)
 

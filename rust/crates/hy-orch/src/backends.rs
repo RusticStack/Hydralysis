@@ -67,12 +67,7 @@ pub fn client_asset() -> Asset {
 /// The pins `hy_engine::hydra` takes.
 #[must_use]
 pub fn pins() -> pure::Pins {
-    pure::Pins {
-        release: RELEASE.to_owned(),
-        protocol: PROTOCOL,
-        protocol_min: PROTOCOL_MIN,
-        client_version: CLIENT_VERSION.to_owned(),
-    }
+    pure::Pins { release: RELEASE.to_owned(), protocol: PROTOCOL, protocol_min: PROTOCOL_MIN, client_version: CLIENT_VERSION.to_owned() }
 }
 
 /// `backends.sha256`.
@@ -281,7 +276,8 @@ fn find_jdk(
         let release = system::properties(&path.join("release"));
         let version = release.get("JAVA_VERSION").cloned();
         let major = java_major(version.as_deref().unwrap_or(""));
-        let tools = system::native_compatible(&path.join("bin").join("java.exe")) && system::native_compatible(&path.join("bin").join("javac.exe"));
+        let tools =
+            system::native_compatible(&path.join("bin").join("java.exe")) && system::native_compatible(&path.join("bin").join("javac.exe"));
         if tools && major >= minimum && maximum.is_none_or(|top| major <= top) {
             return Ok(Some(json!({"path": path.to_string_lossy(), "version": version, "major": major})));
         }
@@ -345,12 +341,8 @@ fn stamped_parts() -> Vec<PathBuf> {
 /// `backends._stamp`: `None` when the report left failures out, so it cannot be told what to watch.
 fn stamp(settings: &Value, report: Option<&Value>) -> Res<Option<Stamp>> {
     let root = root_path(settings)?;
-    let mut paths = vec![
-        root.join("backend.json"),
-        root.join("backend.json.bak"),
-        root.join("backends"),
-        program_files().join("Eclipse Adoptium"),
-    ];
+    let mut paths =
+        vec![root.join("backend.json"), root.join("backend.json.bak"), root.join("backends"), program_files().join("Eclipse Adoptium")];
     if let Some(report) = report {
         let checks = report["checks"].as_array().map_or(&[][..], Vec::as_slice);
         if checks.len() >= 12 {
@@ -359,7 +351,11 @@ fn stamp(settings: &Value, report: Option<&Value>) -> Res<Option<Stamp>> {
         let chosen: Vec<&str> = ["engine", "client", "jdk"].iter().filter_map(|name| report[*name]["path"].as_str()).collect();
         let judged = chosen.iter().copied().chain(checks.iter().filter_map(|check| check["path"].as_str()));
         for item in judged {
-            paths.extend(stamped_parts().iter().map(|part| if part.as_os_str().is_empty() { PathBuf::from(item) } else { Path::new(item).join(part) }));
+            paths.extend(
+                stamped_parts()
+                    .iter()
+                    .map(|part| if part.as_os_str().is_empty() { PathBuf::from(item) } else { Path::new(item).join(part) }),
+            );
         }
         if let Some(first) = chosen.first() {
             let native: PathBuf = [first, &"Ghidra", &"Features", &"Decompiler", &"os"].iter().collect();
@@ -405,10 +401,8 @@ pub fn resolved(settings: &Value) -> Res<Value> {
     {
         return Ok(Value::Object(known.answer));
     }
-    let started = i128::try_from(
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos()),
-    )
-    .unwrap_or(i128::MAX);
+    let started = i128::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos()))
+        .unwrap_or(i128::MAX);
     let report = inspect(settings)?;
     if report["ready"] != Value::Bool(true) {
         let missing: Vec<&str> = ["engine", "client", "jdk"].into_iter().filter(|name| report[*name].is_null()).collect();

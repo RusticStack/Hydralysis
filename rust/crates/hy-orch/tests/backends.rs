@@ -62,7 +62,8 @@ fn installed(root: &Path, release: Option<&str>, client_release: &str) -> Value 
     let native = engine.join("Ghidra/Features/Decompiler/os/win_x86_64/decompile.exe");
     std::fs::create_dir_all(native.parent().expect("a parent")).expect("folders");
     std::fs::write(&native, pe_stub()).expect("the decompiler");
-    std::fs::write(engine.join("Ghidra/application.properties"), "application.version=12.3\napplication.java.min=25\n").expect("properties");
+    std::fs::write(engine.join("Ghidra/application.properties"), "application.version=12.3\napplication.java.min=25\n")
+        .expect("properties");
     let lib = engine.join("Ghidra/Features/HeadlessSession/lib");
     std::fs::create_dir_all(&lib).expect("folders");
     if let Some(release) = release {
@@ -70,7 +71,11 @@ fn installed(root: &Path, release: Option<&str>, client_release: &str) -> Value 
     }
     let client = root.join("client").join("ghidra_session.py");
     std::fs::create_dir_all(client.parent().expect("a parent")).expect("folders");
-    std::fs::write(&client, format!("PROTOCOL = {PROTOCOL}\nCLIENT_VERSION = \"{CLIENT_VERSION}\"\nHYDRA_RELEASE = \"{client_release}\"\n")).expect("the client");
+    std::fs::write(
+        &client,
+        format!("PROTOCOL = {PROTOCOL}\nCLIENT_VERSION = \"{CLIENT_VERSION}\"\nHYDRA_RELEASE = \"{client_release}\"\n"),
+    )
+    .expect("the client");
     std::fs::create_dir_all(java.join("bin")).expect("folders");
     for name in ["java.exe", "javac.exe"] {
         std::fs::write(java.join("bin").join(name), pe_stub()).expect("the JDK");
@@ -146,7 +151,13 @@ fn stock_ghidra_given_as_the_engine_is_rejected() {
     let report = inspect(&installed(temp.path(), None, RELEASE)).expect("inspect");
     assert_eq!(report["ready"], json!(false));
     assert_eq!(report["engine"], Value::Null);
-    assert!(report["checks"].as_array().expect("checks").iter().any(|item| item["reason"].as_str().unwrap_or_default().contains("stock Ghidra")));
+    assert!(
+        report["checks"]
+            .as_array()
+            .expect("checks")
+            .iter()
+            .any(|item| item["reason"].as_str().unwrap_or_default().contains("stock Ghidra"))
+    );
 }
 
 #[test]
@@ -163,7 +174,8 @@ fn stock_ghidra_settings_are_ignored_and_change_nothing() {
     set(&mut named, "ghidra_dir", json!(bogus));
     let observed = inspect(&named).expect("inspect");
     assert_eq!(observed["ready"], json!(true), "{observed}");
-    let mut seen: Vec<&str> = observed["ignored"].as_array().expect("ignored").iter().map(|item| item["setting"].as_str().expect("a name")).collect();
+    let mut seen: Vec<&str> =
+        observed["ignored"].as_array().expect("ignored").iter().map(|item| item["setting"].as_str().expect("a name")).collect();
     seen.sort_unstable();
     assert_eq!(seen, ["GHIDRA_INSTALL_DIR", "ghidra_dir"]);
     for item in observed["ignored"].as_array().expect("ignored") {
@@ -216,8 +228,8 @@ fn resolved_names_what_is_missing_and_never_installs() {
     }
     let temp = workdir();
     let mut settings = installed(temp.path(), Some(RELEASE), RELEASE);
-    // The Python test also takes the JDK away by patching discovery. This machine's own JDK is found in Program Files, so the
-    // client is what goes missing here; `jdk missing` is compared through both servers in test_mcp_differential_orch.
+    // The Python test takes the JDK away by patching discovery, which Rust has no seam for: a machine with a JDK in Program Files
+    // always finds it, so the client is what goes missing here. The words `jdk missing` are not reached on such a machine.
     set(&mut settings, "hydra_client", json!(temp.path().join("no-client.py").to_string_lossy()));
     let failure = resolved(&settings).expect_err("no client");
     assert!(message(&failure).contains("client missing"), "{}", message(&failure));
@@ -312,10 +324,15 @@ fn asset(body: &[u8], digest: String) -> Asset {
 fn download_checks_digest_before_archive_can_be_used() {
     let temp = workdir();
     let body = b"not a matching backend archive";
-    let failure = download(&asset(body, "0".repeat(64)), temp.path(), &never, &Body(body.to_vec(), Arc::default())).expect_err("a bad digest");
+    let failure =
+        download(&asset(body, "0".repeat(64)), temp.path(), &never, &Body(body.to_vec(), Arc::default())).expect_err("a bad digest");
     assert!(message(&failure).contains("SHA256"), "{}", message(&failure));
     assert!(!temp.path().join("backend.zip").exists());
-    let parts = std::fs::read_dir(temp.path()).expect("a folder").flatten().filter(|item| item.file_name().to_string_lossy().ends_with(".part")).count();
+    let parts = std::fs::read_dir(temp.path())
+        .expect("a folder")
+        .flatten()
+        .filter(|item| item.file_name().to_string_lossy().ends_with(".part"))
+        .count();
     assert_eq!(parts, 1, "the partial download is kept");
 }
 
@@ -392,7 +409,8 @@ fn the_pinned_assets_are_the_ones_python_names() {
     for (found, source) in [(jdk_asset(), setup), (engine_asset(), hydra), (client_asset(), hydra)] {
         assert!(source.contains(&found.sha256), "{} is not pinned in Python", found.sha256);
         let size = found.size.to_string();
-        let spaced = size.as_bytes().rchunks(3).rev().map(|group| String::from_utf8_lossy(group).into_owned()).collect::<Vec<_>>().join("_");
+        let spaced =
+            size.as_bytes().rchunks(3).rev().map(|group| String::from_utf8_lossy(group).into_owned()).collect::<Vec<_>>().join("_");
         assert!(source.contains(&size) || source.contains(&spaced), "the size {size} is not in Python");
     }
     assert!(hydra.contains(&format!("RELEASE = \"{RELEASE}\"")));

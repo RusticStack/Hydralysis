@@ -27,7 +27,7 @@ pub enum Outcome {
 
 /// The tools that never need the worker for an ordinary call.
 #[cfg(test)]
-const NATIVE_TOOLS: [&str; 14] = [
+const NATIVE_TOOLS: [&str; 17] = [
     "fingerprint",
     "imports",
     "disasm",
@@ -42,6 +42,9 @@ const NATIVE_TOOLS: [&str; 14] = [
     "prologue",
     "evidence_add",
     "evidence_list",
+    "prepare",
+    "job",
+    "backend",
 ];
 
 /// Why a body stopped before its reply.
@@ -782,7 +785,7 @@ mod tests {
 
     #[test]
     fn exactly_the_listed_tools_have_no_worker_only_body() {
-        assert_eq!(NATIVE_TOOLS.len(), 14);
+        assert_eq!(NATIVE_TOOLS.len(), 17);
         for tool in ["ghidra_query", "trace", "runtime"] {
             assert!(!NATIVE_TOOLS.contains(&tool));
             assert!(matches!(

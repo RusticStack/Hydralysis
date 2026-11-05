@@ -369,7 +369,8 @@ impl Engine {
     /// The engine's refusal, as [`EngineError`].
     pub fn wait(session: &Session, rid: u64, command: &str) -> Result<Value, EngineError> {
         let refused = |error: &ClientError| {
-            let closed = matches!(error, ClientError::Session(found) if found.code == code::CLOSED) || !matches!(error, ClientError::Session(_));
+            let closed =
+                matches!(error, ClientError::Session(found) if found.code == code::CLOSED) || !matches!(error, ClientError::Session(_));
             client_failure(error, command, closed && !pure::idempotent_command(command))
         };
         // `Session::wait` gives the whole answer, unlike the library's `wait`: its `ok` is still to be looked at.
@@ -442,8 +443,7 @@ fn build_error(
     retry_after_ms: Option<&Value>,
     next: Option<&Value>,
 ) -> EngineError {
-    let parts =
-        pure::ErrorParts { code, message, details: &details, command, retry_after_ms, next, queue: details.get("queue") };
+    let parts = pure::ErrorParts { code, message, details: &details, command, retry_after_ms, next, queue: details.get("queue") };
     let text = pure::engine_error_text(&parts)
         .unwrap_or_else(|_| json!({"engine_error": code, "message": message, "command": command}).to_string());
     EngineError { code: code.to_owned(), message: message.to_owned(), details, command: command.to_owned(), text }
@@ -482,13 +482,7 @@ fn connect_error(error: &ConnectError, command: &str) -> EngineError {
     };
     let mut details = Map::new();
     details.insert("kind".to_owned(), Value::String(kind.to_owned()));
-    EngineError {
-        code: CONNECT_FAILED.to_owned(),
-        message: message.clone(),
-        details,
-        command: command.to_owned(),
-        text: message.clone(),
-    }
+    EngineError { code: CONNECT_FAILED.to_owned(), message: message.clone(), details, command: command.to_owned(), text: message.clone() }
 }
 
 /// `hydra.idempotent`: whether sending COMMAND again after a lost reply cannot do harm.

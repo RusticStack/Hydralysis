@@ -60,7 +60,8 @@ fn world() -> World {
     stub.extend(64u32.to_le_bytes());
     stub.extend(b"PE\0\0\x64\x86");
     std::fs::write(&native, &stub).expect("the decompiler");
-    std::fs::write(engine.join("Ghidra/application.properties"), "application.version=12.3\napplication.java.min=25\n").expect("properties");
+    std::fs::write(engine.join("Ghidra/application.properties"), "application.version=12.3\napplication.java.min=25\n")
+        .expect("properties");
     let lib = engine.join("Ghidra/Features/HeadlessSession/lib");
     std::fs::create_dir_all(&lib).expect("folders");
     let mut jar = zip::ZipWriter::new(std::fs::File::create(lib.join("HeadlessSession.jar")).expect("a jar"));
@@ -68,7 +69,8 @@ fn world() -> World {
     jar.write_all(format!("hydra.version={RELEASE}\n").as_bytes()).expect("its body");
     jar.finish().expect("the jar");
     let client = root.join("client.py");
-    std::fs::write(&client, format!("PROTOCOL = {PROTOCOL}\nCLIENT_VERSION = \"{CLIENT_VERSION}\"\nHYDRA_RELEASE = \"{RELEASE}\"\n")).expect("the client");
+    std::fs::write(&client, format!("PROTOCOL = {PROTOCOL}\nCLIENT_VERSION = \"{CLIENT_VERSION}\"\nHYDRA_RELEASE = \"{RELEASE}\"\n"))
+        .expect("the client");
     let java = root.join("jdk");
     std::fs::create_dir_all(java.join("bin")).expect("folders");
     for name in ["java.exe", "javac.exe"] {
@@ -124,7 +126,11 @@ fn completed_hash_reuses_saved_analysis_and_registers_alias_without_launch() {
     std::fs::write(&gpr, "saved").expect("a project");
     let digest = backends::sha256(Path::new(&world.exe)).expect("a digest");
     let item = json!({"gpr": gpr.to_string_lossy(), "program": "/fresh.exe", "sha256": digest, "exe": world.exe});
-    prep::update_job(&job_file(&world.settings, &id_of(&record)), vec![("state", json!("done")), ("finished_at", json!(unix_now())), ("project", item)]).expect("an update");
+    prep::update_job(
+        &job_file(&world.settings, &id_of(&record)),
+        vec![("state", json!("done")), ("finished_at", json!(unix_now())), ("project", item)],
+    )
+    .expect("an update");
     let result = prep::prepare(&world.settings, &world.exe, "second", 3600, false, &launcher).expect("reused");
     assert_eq!(launcher.calls.get(), 1);
     assert_eq!(result["reused"], json!(true));
@@ -239,7 +245,8 @@ fn fast_worker_identity_is_not_replaced_by_the_launcher_pid() {
     let launcher = Counted {
         calls: Cell::new(0),
         during: Some(|job| {
-            prep::update_job(job, vec![("state", json!("running")), ("worker_pid", json!(2222)), ("worker_started_ms", json!(999))]).expect("an update");
+            prep::update_job(job, vec![("state", json!("running")), ("worker_pid", json!(2222)), ("worker_started_ms", json!(999))])
+                .expect("an update");
         }),
     };
     let record = prep::start_install(&world.settings, "analysis", &launcher).expect("a job");
@@ -261,7 +268,10 @@ fn plan_never_creates_job_registry_download_or_import() {
 fn configured_or_aliased_analysis_is_never_reimported() {
     let world = world();
     let mut settings = world.settings.clone();
-    settings.as_object_mut().expect("an object").insert("targets".to_owned(), json!({"existing": {"gpr": "saved/analysis.gpr", "program": "fresh.exe", "exe": world.exe}}));
+    settings
+        .as_object_mut()
+        .expect("an object")
+        .insert("targets".to_owned(), json!({"existing": {"gpr": "saved/analysis.gpr", "program": "fresh.exe", "exe": world.exe}}));
     let launcher = Counted::new();
     let proposed = prep::plan(&settings, &world.exe, "", 3600, false).expect("a plan");
     let known = prep::prepare(&settings, &world.exe, "existing", 3600, false, &launcher).expect("configured");
@@ -297,7 +307,10 @@ fn cancelled_queued_setup_never_starts_installation() {
 fn dot_root_is_refused_before_any_job_or_launch() {
     let world = world();
     let mut settings = world.settings.clone();
-    settings.as_object_mut().expect("an object").insert("root".to_owned(), json!(world.temp.path().join(".hidden").join("data").to_string_lossy()));
+    settings
+        .as_object_mut()
+        .expect("an object")
+        .insert("root".to_owned(), json!(world.temp.path().join(".hidden").join("data").to_string_lossy()));
     let launcher = Counted::new();
     let failure = prep::prepare(&settings, &world.exe, "fresh", 3600, false, &launcher).expect_err("a dot root");
     assert!(text(&failure).contains("dot-prefixed"), "{}", text(&failure));

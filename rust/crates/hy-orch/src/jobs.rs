@@ -71,11 +71,14 @@ pub fn export_status(settings: &Value, job_id: &str) -> Res<Map<String, Value>> 
         let alive = start_matches(int_field(&record, "worker_pid")?, int_field(&record, "worker_started_ms")?);
         let folder = path.parent().ok_or_else(|| Fail::delegate("a job path without a folder"))?;
         if !alive && !held(&folder.join(".run.lock")) {
-            record = export_update(&path, vec![
-                ("state", json!("interrupted")),
-                ("stage", json!("interrupted")),
-                ("error", json!("export worker exited; output preserved; resume this id to continue")),
-            ])?;
+            record = export_update(
+                &path,
+                vec![
+                    ("state", json!("interrupted")),
+                    ("stage", json!("interrupted")),
+                    ("error", json!("export worker exited; output preserved; resume this id to continue")),
+                ],
+            )?;
         }
     }
     // Worker settings are internal configuration, not part of every MCP reply.
@@ -98,11 +101,14 @@ pub fn export_cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<Str
     let record = export_status(settings, job_id)?;
     let state = record.get("state").and_then(Value::as_str).unwrap_or_default().to_owned();
     if ACTIVE.contains(&state.as_str()) {
-        export_update(&path, vec![
-            ("cancel_requested", json!(true)),
-            ("state", json!("cancelling")),
-            ("stage", json!("waiting for the current bounded query")),
-        ])?;
+        export_update(
+            &path,
+            vec![
+                ("cancel_requested", json!(true)),
+                ("state", json!("cancelling")),
+                ("stage", json!("waiting for the current bounded query")),
+            ],
+        )?;
     } else if matches!(state.as_str(), "paused" | "interrupted") {
         // No worker is running: nothing will observe a flag, so the job is closed here, under the control lock that also
         // serialises a resume. The output stays for a later resume; the cancel is not lost.
@@ -111,13 +117,16 @@ pub fn export_cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<Str
         let current = read_json(&path)?;
         let still = current.get("state").and_then(Value::as_str).is_some_and(|now| matches!(now, "paused" | "interrupted"));
         if !held(&folder.join(".run.lock")) && still {
-            export_update(&path, vec![
-                ("state", json!("cancelled")),
-                ("stage", json!(format!("cancelled while {state}"))),
-                ("cancel_requested", json!(false)),
-                ("complete", json!(false)),
-                ("all_succeeded", json!(false)),
-            ])?;
+            export_update(
+                &path,
+                vec![
+                    ("state", json!("cancelled")),
+                    ("stage", json!(format!("cancelled while {state}"))),
+                    ("cancel_requested", json!(false)),
+                    ("complete", json!(false)),
+                    ("all_succeeded", json!(false)),
+                ],
+            )?;
         }
     }
     export_status(settings, job_id)
@@ -147,11 +156,14 @@ pub fn overlay_status(settings: &Value, job_id: &str) -> Res<Map<String, Value>>
     if is_active(&record) && unix_now() - created.unwrap_or(0.0) > 10.0 {
         let pid = u32::try_from(int_field(&record, "worker_pid")?).unwrap_or(0);
         if !hy_query::proc::identity(pid, int_field(&record, "worker_started_ms")?) {
-            record = overlay_update(&path, vec![
-                ("state", json!("interrupted")),
-                ("error", json!("worker exited; the engine rolled back its uncommitted work")),
-                ("finished_at", json!(unix_now())),
-            ])?;
+            record = overlay_update(
+                &path,
+                vec![
+                    ("state", json!("interrupted")),
+                    ("error", json!("worker exited; the engine rolled back its uncommitted work")),
+                    ("finished_at", json!(unix_now())),
+                ],
+            )?;
         }
     }
     let created = created.ok_or_else(|| Fail::delegate("an overlay record without created_at"))?;
@@ -230,13 +242,14 @@ pub fn listing(settings: &Value, limit: i64) -> Res<String> {
     let mut scripts = Vec::new();
     for entry in std::fs::read_dir(root.join("jobs")).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().to_lowercase();
-        if name.starts_with("job-") && name.ends_with(".json") {
-            if let Ok(stat) = std::fs::metadata(entry.path()) {
-                scripts.push((crate::backends::mtime_ns(&stat), entry.path()));
-            }
+        if name.starts_with("job-")
+            && name.ends_with(".json")
+            && let Ok(stat) = std::fs::metadata(entry.path())
+        {
+            scripts.push((crate::backends::mtime_ns(&stat), entry.path()));
         }
     }
-    scripts.sort_by(|a, b| b.0.cmp(&a.0));
+    scripts.sort_by_key(|item| std::cmp::Reverse(item.0));
     for (_, path) in scripts.into_iter().take(count) {
         records.push(Value::Object(read_json(&path)?));
     }

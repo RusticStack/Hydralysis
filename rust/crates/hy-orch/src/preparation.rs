@@ -70,7 +70,8 @@ pub fn process_start_ms(pid: u32) -> i64 {
 /// `ValueError` for an id that is not a preparation job's.
 pub fn job_path(settings: &Value, job_id: &str) -> Res<PathBuf> {
     let body = job_id.strip_prefix("prepare-").or_else(|| job_id.strip_prefix("setup-"));
-    let valid = body.is_some_and(|rest| rest.len() == 12 && rest.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+    let valid =
+        body.is_some_and(|rest| rest.len() == 12 && rest.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
     if !valid {
         return Err(Fail::value("invalid preparation job id"));
     }
@@ -109,7 +110,7 @@ pub(crate) fn newest_jobs(folder: &Path, prefix: &str) -> Vec<(i128, String)> {
             found.push((mtime_ns(&stat), name));
         }
     }
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|item| std::cmp::Reverse(item.0));
     found
 }
 
@@ -152,11 +153,19 @@ pub fn status(settings: &Value, job_id: &str) -> Res<Map<String, Value>> {
         let alive = pid != 0 && started != 0 && u32::try_from(pid).is_ok_and(|pid| process_start_ms(pid) == started);
         if !alive {
             // The engine cancels a request whose client went away; nothing is left running.
-            record = update_job(&path, vec![
-                ("state", json!("interrupted")),
-                ("stage", json!("failed")),
-                ("error", json!("preparation worker exited before a terminal result; the engine cancelled its request; inspect the retained log, then prepare again")),
-            ])?;
+            record = update_job(
+                &path,
+                vec![
+                    ("state", json!("interrupted")),
+                    ("stage", json!("failed")),
+                    (
+                        "error",
+                        json!(
+                            "preparation worker exited before a terminal result; the engine cancelled its request; inspect the retained log, then prepare again"
+                        ),
+                    ),
+                ],
+            )?;
         }
     }
     let log = record.get("log_path").map(py_str).ok_or_else(|| Fail::delegate("a job record without log_path"))?;
@@ -253,18 +262,23 @@ fn launch(settings: &Value, record: &Map<String, Value>, launcher: &dyn Launcher
     let job_id = record.get("job_id").map(py_str).unwrap_or_default();
     let path = job_path(settings, &job_id)?;
     let folder = path.parent().ok_or_else(|| Fail::delegate("a job path without a folder"))?;
-    std::fs::create_dir(folder).or_else(|error| {
-        if error.kind() == std::io::ErrorKind::NotFound {
-            std::fs::create_dir_all(folder)
-        } else {
-            Err(error)
-        }
-    })?;
+    std::fs::create_dir(folder)
+        .or_else(|error| if error.kind() == std::io::ErrorKind::NotFound { std::fs::create_dir_all(folder) } else { Err(error) })?;
     write_json(&path, &Value::Object(record.clone()))?;
     let mut runtime = Map::new();
     for key in [
-        "root", "hydra_dir", "hydra_client", "java_home", "hydra_idle_s", "hydra_keep_warm_s", "hydra_max_heap", "hydra_allow_unpinned", "hydra",
-        "fork_mode", "fork_max_copy_mb", "forbidden_drives",
+        "root",
+        "hydra_dir",
+        "hydra_client",
+        "java_home",
+        "hydra_idle_s",
+        "hydra_keep_warm_s",
+        "hydra_max_heap",
+        "hydra_allow_unpinned",
+        "hydra",
+        "fork_mode",
+        "fork_max_copy_mb",
+        "forbidden_drives",
     ] {
         if let Some(value) = settings.get(key) {
             runtime.insert(key.to_owned(), value.clone());
@@ -277,7 +291,15 @@ fn launch(settings: &Value, record: &Map<String, Value>, launcher: &dyn Launcher
     let pid = match started {
         Ok(pid) => pid,
         Err(error) => {
-            update_job(&path, vec![("state", json!("failed")), ("stage", json!("launch")), ("finished_at", json!(unix_now())), ("error", json!(error.to_string()))])?;
+            update_job(
+                &path,
+                vec![
+                    ("state", json!("failed")),
+                    ("stage", json!("launch")),
+                    ("finished_at", json!(unix_now())),
+                    ("error", json!(error.to_string())),
+                ],
+            )?;
             return Err(Fail::raise("OSError", error.to_string()));
         }
     };
@@ -403,7 +425,12 @@ fn subject(exe: &str, target: &str, timeout_s: i64) -> Res<Subject> {
         if observed.sha256 != digest {
             return Err(Fail::value("binary changed during preflight; use a stable build"));
         }
-        wrappers = image.sections.iter().filter(|section| WRAPPERS.contains(&section.name.to_ascii_lowercase().as_str())).map(|section| section.name.clone()).collect();
+        wrappers = image
+            .sections
+            .iter()
+            .filter(|section| WRAPPERS.contains(&section.name.to_ascii_lowercase().as_str()))
+            .map(|section| section.name.clone())
+            .collect();
         preflight = json!({"format": "PE", "bits": image.bits, "packing_status": observed.packing_status,
                            "warnings": observed.analysis_warnings, "wrapper_sections": wrappers});
     }
@@ -418,7 +445,8 @@ fn same_file(a: &Path, b: &Path) -> bool {
 fn known(settings: &Value, source: &Path, digest: &str) -> Res<Option<(String, Value)>> {
     for (name, item) in targets::configured(settings)? {
         let expected = item.get("sha256").filter(|value| py_truthy(value)).map(py_str).unwrap_or_default().to_lowercase();
-        let same = item.get("exe").filter(|value| py_truthy(value)).is_some_and(|exe| same_file(&resolve_path(Path::new(&py_str(exe))), source));
+        let same =
+            item.get("exe").filter(|value| py_truthy(value)).is_some_and(|exe| same_file(&resolve_path(Path::new(&py_str(exe))), source));
         if expected == digest || (same && expected.is_empty()) {
             return Ok(Some((name, item)));
         }
@@ -456,23 +484,32 @@ pub fn plan(settings: &Value, exe: &str, target: &str, timeout_s: i64, install: 
 ///
 /// # Errors
 /// `ValueError` for a refusal, `LockBusy`.
-pub fn prepare(settings: &Value, exe: &str, target: &str, timeout_s: i64, install: bool, launcher: &dyn Launcher) -> Res<Map<String, Value>> {
+pub fn prepare(
+    settings: &Value,
+    exe: &str,
+    target: &str,
+    timeout_s: i64,
+    install: bool,
+    launcher: &dyn Launcher,
+) -> Res<Map<String, Value>> {
     let found = subject(exe, target, timeout_s)?;
     let (digest, target) = (&found.digest, &found.target);
     let root = root_path(settings)?;
     let _guard = locked(&root.join(".preparation.lock"), 5.0)?;
     if let Some(existing) = targets::configured(settings)?.get(target).filter(|item| py_truthy(item)) {
         let mut existing_hash = existing.get("sha256").filter(|value| py_truthy(value)).map(py_str).unwrap_or_default().to_lowercase();
-        if existing_hash.is_empty() {
-            if let Some(exe) = existing.get("exe").filter(|value| py_truthy(value)) {
-                existing_hash = targets::exe_sha256(settings, &py_str(exe))?;
-            }
+        if existing_hash.is_empty()
+            && let Some(exe) = existing.get("exe").filter(|value| py_truthy(value))
+        {
+            existing_hash = targets::exe_sha256(settings, &py_str(exe))?;
         }
         if existing_hash != *digest {
             return Err(Fail::value(format!("target {target} already exists for another build; choose a new build-specific target")));
         }
-        return Ok(object(json!({"kind": "prepare", "state": "configured", "started": false, "reused": true, "target": target, "sha256": digest,
-            "project": existing, "reason": "target already names this build; queries verify the saved program before answering"})));
+        return Ok(object(
+            json!({"kind": "prepare", "state": "configured", "started": false, "reused": true, "target": target, "sha256": digest,
+            "project": existing, "reason": "target already names this build; queries verify the saved program before answering"}),
+        ));
     }
     let index_path = root.join("preparation").join("index.json");
     let mut index = read_json(&index_path)?;
@@ -509,8 +546,10 @@ pub fn prepare(settings: &Value, exe: &str, target: &str, timeout_s: i64, instal
         }
     }
     if let Some((name, item)) = known(settings, &found.source, digest)? {
-        return Ok(object(json!({"kind": "prepare", "state": "configured", "started": false, "reused": true, "target": name, "requested_target": target,
-            "sha256": digest, "project": item, "reason": "this build already has a target; query the returned one. No alias or import was created."})));
+        return Ok(object(
+            json!({"kind": "prepare", "state": "configured", "started": false, "reused": true, "target": name, "requested_target": target,
+            "sha256": digest, "project": item, "reason": "this build already has a target; query the returned one. No alias or import was created."}),
+        ));
     }
     if found.wrappers.is_empty() && !install && inspect(settings)?["ready"] != Value::Bool(true) {
         return Err(Fail::value("analysis engine is missing; run backend install (or prepare with install=true)"));

@@ -232,7 +232,8 @@ fn run_backups(options: &Map<String, Value>) -> Res<String> {
         match found.get("lineage").filter(|value| py_truthy(value)) {
             Some(link) => py_str(&link["id"]),
             None => {
-                let refusal = lineage::BackupError::new("no_lineage", format!("target {name} has no lineage yet: backups are made by a commit"));
+                let refusal =
+                    lineage::BackupError::new("no_lineage", format!("target {name} has no lineage yet: backups are made by a commit"));
                 return Ok(shown(&refusal.payload()));
             }
         }
@@ -240,7 +241,9 @@ fn run_backups(options: &Map<String, Value>) -> Res<String> {
     if op == "verify" {
         require_native_client(&settings)?;
     }
-    let adopter = || -> Option<Box<dyn BackupEngine>> { reader_engine(&settings, "reader", true).ok().map(|engine| Box::new(BackupClient(engine)) as Box<dyn BackupEngine>) };
+    let adopter = || -> Option<Box<dyn BackupEngine>> {
+        reader_engine(&settings, "reader", true).ok().map(|engine| Box::new(BackupClient(engine)) as Box<dyn BackupEngine>)
+    };
     match backups::run_op(&settings, &lineage_id, &Value::Object(options.clone()), &adopter) {
         Ok(result) => {
             let mut answer = Map::new();
@@ -271,7 +274,8 @@ pub fn daemon_status() -> Res<String> {
         }
         Err(delegate) => return Err(delegate),
     };
-    let environment = hy_engine::environment::describe(&api::catalog().version).ok_or_else(|| Fail::delegate("a configuration only Python words"))?;
+    let environment =
+        hy_engine::environment::describe(&api::catalog().version).ok_or_else(|| Fail::delegate("a configuration only Python words"))?;
     let map = summary.as_object_mut().ok_or_else(|| Fail::delegate("not an object"))?;
     map.insert("catalog".to_owned(), catalog());
     map.insert("environment".to_owned(), environment);
@@ -284,7 +288,8 @@ fn project_rows(status: &Value, list: &str, keys: &[&str], cap: usize) -> Value 
             .iter()
             .take(cap)
             .map(|item| {
-                let row: Map<String, Value> = keys.iter().map(|key| ((*key).to_owned(), item.get(*key).cloned().unwrap_or(Value::Null))).collect();
+                let row: Map<String, Value> =
+                    keys.iter().map(|key| ((*key).to_owned(), item.get(*key).cloned().unwrap_or(Value::Null))).collect();
                 Value::Object(row)
             })
             .collect()
@@ -300,7 +305,10 @@ fn summarise(status: &Value) -> Value {
         }
     }
     summary.insert("daemon".to_owned(), json!("running"));
-    summary.insert("projects".to_owned(), project_rows(status, "projects", &["id", "name", "gpr", "writable", "revision", "stale", "users"], 20));
+    summary.insert(
+        "projects".to_owned(),
+        project_rows(status, "projects", &["id", "name", "gpr", "writable", "revision", "stale", "users"], 20),
+    );
     summary.insert("programs".to_owned(), project_rows(status, "programs", &["key", "mode", "owner", "users", "busy"], 40));
     summary.insert("clients".to_owned(), project_rows(status, "clients", &["id", "name", "harness"], 40));
     summary.insert("imports".to_owned(), status.get("imports").cloned().unwrap_or(Value::Null));

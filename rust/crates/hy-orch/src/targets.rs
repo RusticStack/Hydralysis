@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use hy_query::session::Engine;
-use hy_store::config::{py_path_str, py_repr, py_str, py_truthy, read_json, resolved as resolve_path, root_path, unix_now, validate_project_path, write_json};
+use hy_store::config::{
+    py_path_str, py_repr, py_str, py_truthy, read_json, resolved as resolve_path, root_path, unix_now, validate_project_path, write_json,
+};
 use hy_views::locks::locked;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -236,9 +238,9 @@ fn fields(pairs: Vec<(&str, Value)>) -> Map<String, Value> {
 }
 
 fn programs_of(listing: &Value) -> Vec<Value> {
-    listing["entries"].as_array().map_or_else(Vec::new, |entries| {
-        entries.iter().filter(|entry| entry.get("program").is_some_and(py_truthy)).cloned().collect()
-    })
+    listing["entries"]
+        .as_array()
+        .map_or_else(Vec::new, |entries| entries.iter().filter(|entry| entry.get("program").is_some_and(py_truthy)).cloned().collect())
 }
 
 /// What `prepare action=adopt` was asked.
@@ -290,7 +292,9 @@ pub fn adopt(settings: &Value, engine: &dyn Engine, request: &AdoptRequest) -> R
         let rooted = format!("/{}", request.program.trim_start_matches('/'));
         let wanted = |entry: &Value| {
             let path = entry.get("path").and_then(Value::as_str);
-            path == Some(request.program.as_str()) || path == Some(rooted.as_str()) || entry.get("name").and_then(Value::as_str) == Some(request.program.as_str())
+            path == Some(request.program.as_str())
+                || path == Some(rooted.as_str())
+                || entry.get("name").and_then(Value::as_str) == Some(request.program.as_str())
         };
         programs.retain(wanted);
     }
@@ -300,8 +304,10 @@ pub fn adopt(settings: &Value, engine: &dyn Engine, request: &AdoptRequest) -> R
         .map(|entry| json!({"program": entry["path"], "sha256": shown(entry, "sha256"), "format": shown(entry, "format"), "language": shown(entry, "language")}))
         .collect();
     if expected.is_empty() {
-        return Ok(json!({"kind": "adopt", "state": "needs_build_hash", "registered": false, "project": opened["gpr"], "candidates": candidates,
-            "reason": "pass exe (the executable you own) or its sha256; adopt names a target only after the program's recorded hash matches the build"}));
+        return Ok(
+            json!({"kind": "adopt", "state": "needs_build_hash", "registered": false, "project": opened["gpr"], "candidates": candidates,
+            "reason": "pass exe (the executable you own) or its sha256; adopt names a target only after the program's recorded hash matches the build"}),
+        );
     }
     if programs.len() != 1 {
         let (state, reason) = if programs.is_empty() {
@@ -309,30 +315,45 @@ pub fn adopt(settings: &Value, engine: &dyn Engine, request: &AdoptRequest) -> R
         } else {
             ("ambiguous", "several programs match; pass program")
         };
-        return Ok(json!({"kind": "adopt", "state": state, "registered": false, "project": opened["gpr"], "sha256": expected, "candidates": candidates, "reason": reason}));
+        return Ok(
+            json!({"kind": "adopt", "state": state, "registered": false, "project": opened["gpr"], "sha256": expected, "candidates": candidates, "reason": reason}),
+        );
     }
     let chosen = &programs[0];
     let info = engine.call("open_program", &fields(vec![("path", chosen["path"].clone()), ("project", opened["id"].clone())]))?;
     let recorded = info.get("sha256").map(py_str).unwrap_or_default();
     if recorded.to_lowercase() != expected {
-        return Err(Fail::value(format!("opened program reports SHA-256 {}, not {expected}; nothing registered", info.get("sha256").map_or_else(|| "None".to_owned(), py_str))));
+        return Err(Fail::value(format!(
+            "opened program reports SHA-256 {}, not {expected}; nothing registered",
+            info.get("sha256").map_or_else(|| "None".to_owned(), py_str)
+        )));
     }
     if !info.get("analyzed").is_some_and(py_truthy) {
-        return Err(Fail::value(format!("{} in {} is not analysed; prepare a fresh analysis instead", py_str(&chosen["path"]), py_str(&opened["gpr"]))));
+        return Err(Fail::value(format!(
+            "{} in {} is not analysed; prepare a fresh analysis instead",
+            py_str(&chosen["path"]),
+            py_str(&opened["gpr"])
+        )));
     }
     let chosen_path = py_str(&chosen["path"]);
     let name = if request.target.is_empty() { default_name(&stem_of(&chosen_path), &expected) } else { request.target.clone() };
-    let exe_text = if request.exe.is_empty() { String::new() } else { resolve_path(Path::new(&request.exe)).to_string_lossy().into_owned() };
+    let exe_text =
+        if request.exe.is_empty() { String::new() } else { resolve_path(Path::new(&request.exe)).to_string_lossy().into_owned() };
     let got = |key: &str| info.get(key).cloned().unwrap_or(Value::Null);
     let record = json!({"gpr": opened["gpr"], "program": chosen["path"], "sha256": expected, "exe": exe_text, "adopted_at": unix_now(),
         "functions": got("functions"), "image_base": got("imageBase"), "project_revision": opened.get("revision").cloned().unwrap_or(Value::Null), "engine": "hydra"});
     register(settings, std::slice::from_ref(&name), &record)?;
     // `copied` and `imported` are observed, not asserted.
-    let again = engine.call("list", &fields(vec![("project", opened["id"].clone()), ("programsOnly", json!(true)), ("limit", json!(200))]))?;
+    let again =
+        engine.call("list", &fields(vec![("project", opened["id"].clone()), ("programsOnly", json!(true)), ("limit", json!(200))]))?;
     let imported = programs_of(&again).len() != listed_before;
     let copied = !inside(&py_str(&opened["gpr"]), &source);
     let written = signature(&source) != before;
-    let changes: Vec<&str> = [("copied", copied), ("imported", imported), ("written", written)].into_iter().filter(|(_, flag)| *flag).map(|(word, _)| word).collect();
+    let changes: Vec<&str> = [("copied", copied), ("imported", imported), ("written", written)]
+        .into_iter()
+        .filter(|(_, flag)| *flag)
+        .map(|(word, _)| word)
+        .collect();
     let note = if changes.is_empty() {
         "opened in place through a read-only view: no lock, no copy, no write".to_owned()
     } else {

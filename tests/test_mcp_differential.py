@@ -587,7 +587,7 @@ class NoPython(unittest.TestCase):
                 for index, (_, tool, arguments) in enumerate(native_cases(root)[-120:]):
                     self.assertIsNotNone(server.ask(request_line(index + 10, tool, arguments, omit_arguments=arguments is None)))
                     self.assertEqual([], children_of(server.process.pid), tool)
-                delegated = server.ask(request_line(9000, "backend", {}))
+                delegated = server.ask(request_line(9000, "ghidra_query", {}))
                 self.assertIn(b'"result"', delegated)
                 self.assertEqual(1, len(children_of(server.process.pid)))
             finally:

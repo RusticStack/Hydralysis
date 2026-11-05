@@ -59,7 +59,12 @@ fn create_project(engine: &Engine, directory: &Path) -> Result<Value, EngineErro
     match engine.call("create_project", &fields(vec![("directory", json!(folder)), ("name", json!("analysis"))])) {
         Err(error) if error.code == "unknown_command" => engine.call(
             "script",
-            &fields(vec![("script", json!("RusticSetup.java")), ("program", Value::Null), ("args", json!([folder, "analysis"])), ("timeout", json!(120))]),
+            &fields(vec![
+                ("script", json!("RusticSetup.java")),
+                ("program", Value::Null),
+                ("args", json!([folder, "analysis"])),
+                ("timeout", json!(120)),
+            ]),
         ),
         other => other,
     }
@@ -95,11 +100,14 @@ fn prepare_job(path: &Path, record: &Map<String, Value>, settings: &Value, cance
         return Err(Fail::runtime(format!("project creation did not produce {}: {output}", gpr.display())));
     }
     let opened = engine.call("open_project", &fields(vec![("path", json!(gpr.to_string_lossy())), ("writable", json!(true))]))?;
-    update_job(path, vec![
-        ("stage", json!("analysing")),
-        ("project_dir", json!(directory.to_string_lossy())),
-        ("analysis_started_at", json!(unix_now())),
-    ])?;
+    update_job(
+        path,
+        vec![
+            ("stage", json!("analysing")),
+            ("project_dir", json!(directory.to_string_lossy())),
+            ("analysis_started_at", json!(unix_now())),
+        ],
+    )?;
     let session = engine.session().map_err(|error| Fail::runtime(format!("{error:?}")))?;
     let log = PathBuf::from(read_json(path)?.get("log_path").map(py_str).unwrap_or_default());
     session.set_event_handler(move |event: &Value| {
@@ -154,10 +162,16 @@ fn prepare_job(path: &Path, record: &Map<String, Value>, settings: &Value, cance
     }
     engine.call("close_project", &fields(vec![("project", opened["id"].clone())]))?;
     let got = |key: &str| info.get(key).cloned().unwrap_or(Value::Null);
-    update_job(path, vec![
-        ("stage", json!("registering")),
-        ("verification", json!({"sha256": got("sha256"), "functions": got("functions"), "analyzed": got("analyzed"), "program": program})),
-    ])?;
+    update_job(
+        path,
+        vec![
+            ("stage", json!("registering")),
+            (
+                "verification",
+                json!({"sha256": got("sha256"), "functions": got("functions"), "analyzed": got("analyzed"), "program": program}),
+            ),
+        ],
+    )?;
     let project = json!({"gpr": gpr.to_string_lossy(), "program": program, "exe": source.to_string_lossy(), "sha256": digest,
                          "prepared_job": job_id, "functions": got("functions"), "engine": "hydra"});
     let _registering = locked(&root.join(".preparation.lock"), 5.0)?;
@@ -170,14 +184,17 @@ fn prepare_job(path: &Path, record: &Map<String, Value>, settings: &Value, cance
         None => vec![record.get("target").map(py_str).unwrap_or_default()],
     };
     targets::register(&settings, &aliases, &project)?;
-    update_job(path, vec![
-        ("state", json!("done")),
-        ("stage", json!("ready")),
-        ("project", project),
-        ("finished_at", json!(unix_now())),
-        ("analysis", result.get("analysis").cloned().unwrap_or(Value::Null)),
-        ("import_seconds", result.get("importSeconds").cloned().unwrap_or(Value::Null)),
-    ])?;
+    update_job(
+        path,
+        vec![
+            ("state", json!("done")),
+            ("stage", json!("ready")),
+            ("project", project),
+            ("finished_at", json!(unix_now())),
+            ("analysis", result.get("analysis").cloned().unwrap_or(Value::Null)),
+            ("import_seconds", result.get("importSeconds").cloned().unwrap_or(Value::Null)),
+        ],
+    )?;
     Ok(())
 }
 
@@ -193,12 +210,18 @@ fn work(path: &Path, record: &Map<String, Value>, settings: &Value, cancelled: &
     let wanted = if record.get("install").is_some_and(py_truthy) { Install::Yes } else { Install::No };
     let settings = ensure(settings, wanted, cancelled, fetch)?;
     if kind == Some("install") {
-        update_job(path, vec![
-            ("state", json!("done")),
-            ("stage", json!("ready")),
-            ("finished_at", json!(unix_now())),
-            ("backend", json!({"hydra_dir": settings["hydra_dir"], "hydra_client": settings["hydra_client"], "java_home": settings["java_home"]})),
-        ])?;
+        update_job(
+            path,
+            vec![
+                ("state", json!("done")),
+                ("stage", json!("ready")),
+                ("finished_at", json!(unix_now())),
+                (
+                    "backend",
+                    json!({"hydra_dir": settings["hydra_dir"], "hydra_client": settings["hydra_client"], "java_home": settings["java_home"]}),
+                ),
+            ],
+        )?;
         return Ok(());
     }
     prepare_job(path, record, &settings, cancelled)
@@ -215,26 +238,40 @@ pub fn run_with(path: &Path, fetch: &dyn Fetch) -> Res<()> {
     let request = folder.join("cancel.request");
     let cancelled = move || request.exists();
     let pid = std::process::id();
-    update_job(path, vec![
-        ("worker_pid", json!(pid)),
-        ("worker_started_ms", json!(process_start_ms(pid))),
-        ("state", json!("running")),
-        ("stage", json!("setup")),
-    ])?;
+    update_job(
+        path,
+        vec![
+            ("worker_pid", json!(pid)),
+            ("worker_started_ms", json!(process_start_ms(pid))),
+            ("state", json!("running")),
+            ("stage", json!("setup")),
+        ],
+    )?;
     match work(path, &record, &settings, &cancelled, fetch) {
         Ok(()) => {}
         Err(fail) if fail.is_interrupted() => {
             let (_, message) = fail.parts();
-            update_job(path, vec![("state", json!("cancelled")), ("stage", json!("cancelled")), ("error", json!(message)), ("finished_at", json!(unix_now()))])?;
+            update_job(
+                path,
+                vec![
+                    ("state", json!("cancelled")),
+                    ("stage", json!("cancelled")),
+                    ("error", json!(message)),
+                    ("finished_at", json!(unix_now())),
+                ],
+            )?;
         }
         Err(fail) => {
             let (class, message) = fail.parts();
-            update_job(path, vec![
-                ("state", json!("failed")),
-                ("stage", json!("failed")),
-                ("error", json!(format!("{class}: {message}"))),
-                ("finished_at", json!(unix_now())),
-            ])?;
+            update_job(
+                path,
+                vec![
+                    ("state", json!("failed")),
+                    ("stage", json!("failed")),
+                    ("error", json!(format!("{class}: {message}"))),
+                    ("finished_at", json!(unix_now())),
+                ],
+            )?;
             let repr = py_repr(&Value::String(message.to_owned()));
             print!("Preparation failed: {class}({repr})\r\n");
         }
