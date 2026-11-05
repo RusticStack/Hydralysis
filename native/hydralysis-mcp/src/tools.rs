@@ -579,13 +579,13 @@ fn prepare(args: &Map<String, Value>, harness: Option<&str>) -> Step<String> {
 
 fn job(args: &Map<String, Value>) -> Step<String> {
     let settings = settings()?;
-    if !api::options_bag(args)?.is_empty() {
-        return Err(Stop::Delegate);
-    }
     #[cfg(windows)]
     let answer = || orchestrated(None, |_| hy_orch::tools::job(args));
     #[cfg(not(windows))]
     let answer = || Err(Stop::Delegate);
+    if !api::options_bag(args)?.is_empty() {
+        return answer();
+    }
     let id = text(args, "id");
     match args.get("action").map_or(Some("status"), Value::as_str) {
         Some("cancel") if id.is_empty() => Err(value_error("job id is required for cancellation")),

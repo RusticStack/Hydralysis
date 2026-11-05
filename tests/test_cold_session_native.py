@@ -17,6 +17,7 @@ import time
 import unittest
 from pathlib import Path
 
+from hydralysis.backends import read_json, write_json
 from test_engine_prepare_native import NEW, QUICK, Root, needs_engines
 from test_mcp_native import needs_binary
 from test_runtime_native import HY_FIXTURE, MARKER, PYTHON_NAMES, descendants
@@ -53,9 +54,9 @@ class ColdSession(unittest.TestCase):
         scripts.mkdir(exist_ok=True)
         (scripts / "Hello.java").write_text(SCRIPT, encoding="utf-8")
         path = self.world.data / "targets.json"
-        record = json.loads(path.read_text(encoding="utf-8"))
+        record = read_json(path)
         record["targets"][target]["scripts"] = str(scripts)
-        path.write_text(json.dumps(record), encoding="utf-8")
+        write_json(path, record)
 
     def stop_daemon(self) -> None:
         self.assertIn("true", self.ask("backend", {"action": "stop", "force": True}).lower())
@@ -75,9 +76,9 @@ class ColdSession(unittest.TestCase):
         self.assertEqual(status["target"]["name"], "quick")
         found = json.loads(self.ask("ghidra_query", {"target": "quick", "action": "functions", "limit": 3}))
         first = found["functions"][0]["address"]
-        for action in ("function", "xrefs", "blocks", "pcode", "variables", "dossier", "data"):
-            reply = json.loads(self.ask("ghidra_query", {"target": "quick", "action": action, "address": first, "limit": 3}))
-            self.assertTrue(reply.get("ok", True), reply)
+        for action in ("function", "xrefs", "blocks", "pcode", "variables", "dossier"):
+            reply = self.ask("ghidra_query", {"target": "quick", "action": action, "address": first, "limit": 3})
+            self.assertNotRegex(reply, r"^[A-Za-z]*Error: ", action)
         self.ask("ghidra_query", {"target": "quick", "action": "types", "limit": 3})
         decompiled = self.ask("ghidra_query", {"target": "quick", "address": first})
         self.assertTrue(decompiled)

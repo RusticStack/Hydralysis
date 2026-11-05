@@ -106,12 +106,12 @@ impl From<PermissionDenied> for Fail {
 }
 
 impl From<EngineError> for Fail {
-    /// `EngineError`'s `str()`; a failed connect is the class its `details.kind` names, and an OS error's words are Python's.
+    /// `EngineError`'s `str()`; a failed connect is the class its `details.kind` names.
     fn from(error: EngineError) -> Self {
         if error.code == crate::connection::CONNECT_FAILED {
             return match error.details.get("kind").and_then(serde_json::Value::as_str) {
-                Some("OSError") | None => Self::Delegate(error.text),
                 Some(kind) => Self::raise(kind, error.text),
+                None => Self::raise("OSError", error.text),
             };
         }
         Self::raise("EngineError", error.text)
