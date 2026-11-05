@@ -190,7 +190,7 @@ def native_engine(settings: dict):
     process could reach. A test's fake engine answers in this process, so its calls stay in Python unless the fake says it is
     also on a socket (`native_path`, tests/fakewire.py)."""
     native = native_views()
-    if native is None or not hasattr(native, "engine_call_rs"):
+    if native is None or not hasattr(native, "hosted_call_rs"):
         return None
     from hydralysis import hydra
     engine = hydra.Engine
@@ -218,7 +218,7 @@ def engine_routed(name: str, python_function, drop: tuple[str, ...] = ("engine",
         if native is None or (unless is not None and unless(bound.arguments)):
             return python_function(*args, **kwargs)
         values = [value for key, value in bound.arguments.items() if key not in drop]
-        reply = json.loads(native.engine_call_rs(name, json.dumps(values, default=str), EngineHost(settings)))
+        reply = json.loads(native.hosted_call_rs(name, json.dumps(values, default=str), EngineHost(settings)))
         if "ok" in reply:
             return reply["ok"]
         _raise(reply["err"], error)

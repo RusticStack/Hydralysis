@@ -31,13 +31,15 @@ def fake_install(folder: Path) -> Path:
 
 
 class WireDaemon:
-    def __init__(self, root: Path, install: Path, instance: str = "rusticre", release: str = "12.3-hydra.6"):
+    def __init__(self, root: Path, install: Path, instance: str = "rusticre", release: str = "12.3-hydra.6", engine=fakehydra.FakeEngine):
+        self.engine = engine
         self.token = secrets.token_hex(16)
         self.release = release
         self.server = socket.create_server(("127.0.0.1", 0))
         self.port = self.server.getsockname()[1]
         self.connections: set[socket.socket] = set()
         self.commands: list[tuple[str, str]] = []   # (client, command) as the wire saw them
+        self.hooks: dict = {}   # command -> runs once, before the first such command is answered: what happens meanwhile, or what it raises
         self.clients: set[str] = set()
         self.next = 0
         self.guard = threading.Lock()
@@ -59,6 +61,8 @@ class WireDaemon:
         self.acceptor.start()
 
     def close(self) -> None:
+        if self.closing:
+            return
         self.closing = True
         self.server.close()
         with self.guard:
@@ -101,7 +105,7 @@ class WireDaemon:
         with self.guard:
             self.next += 1
             name = "wire%d" % self.next
-        engine = fakehydra.FakeEngine({}, role=name)
+        engine = self.engine({}, role=name)
         reader = connection.makefile("rb")
         writing = threading.Lock()
         client = ""
@@ -119,6 +123,9 @@ class WireDaemon:
                 with self.guard:
                     self.commands.append((client, command))
                 try:
+                    hook = self.hooks.pop(command, None)
+                    if hook:
+                        hook()
                     if command == "hello":
                         result = self._hello(message)
                     elif command == "cancel":

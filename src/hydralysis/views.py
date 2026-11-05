@@ -2221,7 +2221,15 @@ from hydralysis.viewnative import engine_routed as _engine_routed, routed as _ro
 
 rebase = _engine_routed("views_rebase", rebase, error=ViewError)
 merge = _engine_routed("views_merge", merge, error=ViewError)
-seal_changeset = _engine_routed("views_seal_changeset", seal_changeset, error=ViewError)
+
+
+def _seal_error(code, message, **detail):
+    """The two classes `seal_changeset` raises; on the Rust side one error carries both."""
+    named = commits.CommitError if code in ("confirmation_required", "lineage_corrupt", "revision_changed", "nothing_to_commit", "before_unknown") else ViewError
+    return named(code, message, **detail)
+
+
+seal_changeset = _engine_routed("views_seal_changeset", seal_changeset, error=_seal_error)
 run_publish_job = _engine_routed("views_run_publish_job", run_publish_job, drop=("engine", "progress"), error=ViewError,
                                  unless=lambda arguments: arguments.get("progress") is not None)
 drain = _engine_routed("views_drain", drain, drop=("engine", "lock"), error=ViewError,

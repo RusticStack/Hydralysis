@@ -1,4 +1,4 @@
-//! `engine_call_rs(name, args_json, host)`: the engine-driven functions of views, commits and working copies on the native
+//! `hosted_call_rs(name, args_json, host)`: the engine-driven functions of views, commits and working copies on the native
 //! path (`hy_host::NativeHost`, its own connections through `hydra-client`). Nothing here calls back into Python for the engine.
 //! `host` answers the two things only the Python process knows: who the caller is, and which reader rows it holds on a copy that
 //! is about to be discarded (`hydralysis.viewnative.EngineHost`).
@@ -138,7 +138,7 @@ fn dispatch(host: &NativeHost, name: &str, args: &[Value]) -> Result<Value, Erro
 
 /// `{"ok": value}` or `{"err": ...}` as in `views_call_rs`.
 #[pyfunction]
-fn engine_call_rs(py: Python<'_>, name: &str, args: &str, host: Py<PyAny>) -> PyResult<String> {
+fn hosted_call_rs(py: Python<'_>, name: &str, args: &str, host: Py<PyAny>) -> PyResult<String> {
     let parsed: Value = serde_json::from_str(args).map_err(|e| PyValueError::new_err(e.to_string()))?;
     let list = parsed.as_array().cloned().unwrap_or_default();
     let settings = list
@@ -168,6 +168,6 @@ fn engine_call_rs(py: Python<'_>, name: &str, args: &str, host: Py<PyAny>) -> Py
 }
 
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(engine_call_rs, module)?)?;
+    module.add_function(wrap_pyfunction!(hosted_call_rs, module)?)?;
     Ok(())
 }
