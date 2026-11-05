@@ -1,7 +1,8 @@
 //! Crash-injection hook: inert unless `HYDRALYSIS_TEST_MODE=1` and `HYDRALYSIS_TEST_FAULT=<name>:<action>` are set.
 //!
 //! Actions: `exit` (end the process at once, as kill -9 would), `raise` (an error), `torn:<n>` (returns n; the call
-//! site writes n bytes and then ends the process).
+//! site writes n bytes and then ends the process), `pause:<folder>` (creates `<folder>/reached` and waits at most two
+//! minutes for `<folder>/go`: what a test does meanwhile happens at this point of this process).
 
 use crate::error::{Error, Result};
 
@@ -26,7 +27,16 @@ pub fn fault(name: &str) -> Result<Option<usize>> {
     {
         return Ok(rest.parse().ok());
     }
-    Err(Error::value(format!("HYDRALYSIS_TEST_FAULT action must be exit, raise or torn:<n>, got '{action}'")))
+    if let Some(folder) = action.strip_prefix("pause:") {
+        let folder = std::path::Path::new(folder);
+        std::fs::write(folder.join("reached"), b"")?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while !folder.join("go").exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        return Ok(None);
+    }
+    Err(Error::value(format!("HYDRALYSIS_TEST_FAULT action must be exit, raise, torn:<n> or pause:<folder>, got '{action}'")))
 }
 
 /// End the process at once (`os._exit(137)`).

@@ -16,8 +16,8 @@ other module reads `HYDRALYSIS_IMPL`, `HYDRALYSIS_NATIVE` or `HYDRALYSIS_MCP` (`
 |---|---|---|
 | `HYDRALYSIS_IMPL` | unset: Rust | Unset, empty, `auto` or `rust`: the functions in the tables below go to `hydralysis._native`. `python` (or any other value): Python everywhere, and the extension is not loaded. With the extension missing, failing to load, or stamped with a version other than `hydralysis.__version__`, the mode is Python with one notice on stderr, whatever this variable says; nothing raises `ImportError`. |
 | `HYDRALYSIS_NATIVE` | unset | `0` is an older spelling of `HYDRALYSIS_IMPL=python` and wins over it. The parts it used to gate alone (engine client `engine_client.NativeClient`, `durable.frame_lines`, trace chain walk `trace_pump.scan_chain`, `TracePump` and segment verify in `trace_capture`, `trace_keys.annotate_events`, `trace_wire.make_encoder`) follow the mode. |
-| `HYDRALYSIS_MCP` (also `RUSTICRE_MCP`) | auto | `python`: Python server. `native`: requires the `hydralysis-mcp` binary (exit 2 if absent). Unset or anything else: Python server when the mode asked for is Python, else the native host if the binary is found (`HYDRALYSIS_MCP_BIN`, the package's `bin/`, the interpreter's folder, `PATH`), else the Python server. The host answers 14 of the 21 tools itself, and parts of `backend`, `prepare`, `job` and `ghidra_run` (`native/hydralysis-mcp/PORTING.md`); the rest go to a Python worker it starts on the first such call. |
-| `HYDRALYSIS_ROUTE_HOSTED=1` | off | Only in Rust mode: routes `workcopy.edit`, `revert`, `add_proposals` (`viewnative.hosted`). Off by default because of its memory use (see Measurements). |
+| `HYDRALYSIS_MCP` (also `RUSTICRE_MCP`) | auto | `python`: Python server. `native`: requires the `hydralysis-mcp` binary (exit 2 if absent). Unset or anything else: Python server when the mode asked for is Python, else the native host if the binary is found (`HYDRALYSIS_MCP_BIN`, the package's `bin/`, the interpreter's folder, `PATH`), else the Python server. The host answers 15 of the 21 tools itself, and parts of `backend`, `prepare` and `job` (`native/hydralysis-mcp/PORTING.md`); the rest go to a Python worker it starts on the first such call. |
+| `HYDRALYSIS_ROUTE_HOSTED=1` | off | Only in Rust mode, for a Python-held engine: routes `workcopy.edit`, `revert`, `add_proposals` through Python callbacks (`viewnative.hosted`). Off by default because of its memory use (see Measurements). With a real engine install those calls take the native route below instead. |
 | `HYDRALYSIS_TRACE_HELD=1` | off | Only in Rust mode: routes the ported but held-back functions. `trace_native.HELD_BACK = ("reports_", "trace_shape")`, so this gates only the report builders and `trace.shape`. `link_events` and `pair_report` are routed in Rust mode. |
 | `HYDRALYSIS_AGENT_DLL` | unset | Names the agent library instead of the package's `bin/hy_agent_dll.dll`. |
 
@@ -36,6 +36,8 @@ session on either device (`_missing`), see below.
 | Static read plane | staticplane | hy-static |
 | Trace | trace_pairing, trace_bindings, trace_hashes, trace_schema, `trace.read_jsonl`, `trace_watchdog.capture_stacks` | hy-trace, native/src/trace |
 | Runtime | runtime_decode, runtime_snapshot (`compare`, `stable_sha256`, `snapshot_id`), runtime_device and rust_frida (Rust device) | hy-runtime, hy-rt-py |
+| Views, commits and working copy (engine paths) | views: `rebase`, `merge`, `seal_changeset`, `drain`, `run_publish_job`, `start_job` (a native worker); commits: `run_commit`; workcopy: `edit`, `revert`, `add_proposals`, `repair`, `_sync`; overlayjobs: `start` (a native worker, every kind but `diff`) | hy-host, hy-views, native/src/hosted.rs, `hydralysis-mcp publish-job`, `overlay-job`; `viewnative.engine_routed` |
+| `ghidra_run` | userscripts: `run`, on the MCP host | hy-host, native/hydralysis-mcp |
 
 Ported in Rust and tested there, but **not routed** from Python:
 
@@ -44,8 +46,7 @@ Ported in Rust and tested there, but **not routed** from Python:
 | `locks.py`, `viewgov.py` | Have Rust twins in `hy-views` (`locks.rs`, `viewgov.rs`, unit tested). The Python modules contain no call into native code and `native/src/views.rs` binds neither, so Python runs them in every mode. |
 | `trace_canon.py` | The Python module is never replaced. Rust canonical JSON is used inside the extension's chain walk and pump and the importer, not through this module. `trace_pump` still calls `trace_canon` on its Python path. |
 | `trace_reports.py`, `trace.shape` | Routed only with `HYDRALYSIS_TRACE_HELD=1`: measured no faster (see Measurements). |
-| `workcopy.edit/revert/add_proposals` | Routed only with `HYDRALYSIS_ROUTE_HOSTED=1`. |
-| Engine-driven publish, lifecycle and working-copy code in `hy-views` | Implemented and tested differentially in Rust only. Not called: it needs a `Host` implemented by Python callbacks (`WorkcopyHost`), and `views.py`, `commits.py` and the rest of `workcopy.py` still run in Python. |
+| The Python bodies of the routed engine paths | Stay as the fallback: `HYDRALYSIS_IMPL=python`, a fake engine that answers in the process, a Python seam replaced (fault injection, a patched `workcopy` function), or a `progress` callback or a held lane lock passed in. `native_engine` decides, and `tests/test_native_host.py` holds the Rust path to the Python tests. |
 
 ## Measurements
 
@@ -117,7 +118,7 @@ Sizes are bytes of the file, in kB. "Hot" is a judgment from the call graph; no 
 | Files | Notes |
 |---|---|
 | `runtime_agents` (62 kB, Frida JS templates), `runtime` (48), `runtime_memory` (32), `runtime_capture` (31), `runtime_worker` (28), `runtime_trace` (26), `runtime_actions` (20) | Live Frida session code. Their time is mostly Frida RPC and the target's; the event decode and the device are already covered by hy-runtime / hy-rt-py (`tests/test_rust_runtime_live.py`). |
-| `workcopy` (93), `userscripts` (18), `viewpool` (21), `views` (139), `commits` (99), `hydra` (86) | Orchestration around the routed leaves: engine IPC, heal, sync, publish. The engine does the work in these, so a Rust port is expected to move little CPU or memory (estimate, not measured). |
+| The rest of `workcopy` (93), `userscripts` (18), `views` (139), `commits` (99), `hydra` (86); `viewpool` (21) | Query-side readers (`QueryRunner` holds a Python engine), `heal`, and the Python fallback of the routed engine paths. `viewpool` is the Python worker pool, unused on the Rust path. |
 | `trace` (63), `trace_reports` (29, ported, held back) | Command dispatch and report builders. |
 | Cold tooling: `annotations` (18), `trace_corpus_diff` (18; no caller in `src`, tests only), `trace_footprint` (10), `trace_dumps` (10), `trace_etw` (5), `environment`, `preparation*`, `workflow_help`, `cli`, `paths`, `targets` | Not on a request path. `mcp` is served by the native host when present. |
 

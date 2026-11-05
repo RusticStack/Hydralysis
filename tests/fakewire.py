@@ -40,6 +40,8 @@ class WireDaemon:
         self.connections: set[socket.socket] = set()
         self.commands: list[tuple[str, str]] = []   # (client, command) as the wire saw them
         self.hooks: dict = {}   # command -> runs once, before the first such command is answered: what happens meanwhile, or what it raises
+        self.before: dict = {}   # command -> runs before each such command, with its fields
+        self.rewrites: dict = {}   # command -> what the daemon says instead: (fields, reply) -> reply, or raises
         self.clients: set[str] = set()
         self.next = 0
         self.guard = threading.Lock()
@@ -132,7 +134,11 @@ class WireDaemon:
                         result = {"cancelled": False}
                     else:
                         fields = {key: value for key, value in message.items() if key not in LABELS}
+                        if command in self.before:
+                            self.before[command](fields)
                         result = engine.call(command, **fields)
+                        if command in self.rewrites:
+                            result = self.rewrites[command](fields, result)
                     answer(message, {"ok": True, "result": result})
                 except EngineError as error:
                     payload = {"code": error.code, "message": error.message, "details": dict(error.details or {})}
