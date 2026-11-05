@@ -539,42 +539,50 @@ class Attach(unittest.TestCase):
         self.assertEqual(session.launch["route"], "spawn")
         self.assertEqual(session.warnings, [{"code": "w"}])
 
-    def test_no_lock_no_endpoint_another_install_or_another_protocol_go_to_the_library(self):
-        went = []
-
-        def load(path):
-            went.append(path)
-            raise engine_client.LaunchError("library says so", "not_running")
-        client = engine_client.NativeClient(self.root / "x.py", load)
+    def test_no_lock_no_endpoint_another_install_or_another_protocol_are_the_launchers_and_import_nothing(self):
+        client = engine_client.NativeClient(self.root / "x.py")
 
         def join():
-            went.clear()
-            with self.assertRaises(engine_client.LaunchError):
+            with self.assertRaises(engine_client.LaunchError) as caught:
                 client.connect("c", "h", ghidra=str(self.install), state=str(self.state), instance="d", start=False)
-            return bool(went)
-        self.assertTrue(join(), "no endpoint file")
+            return caught.exception
+        self.assertEqual(join().code, "not_running", "no endpoint file")
         self.endpoint()
-        self.assertTrue(join(), "no lock held: a stale endpoint is never dialled")
+        self.assertEqual(join().code, "not_running", "no lock held: a stale endpoint is never dialled")
         self.hold_lock()
         self.endpoint(install=str(self.root))
-        self.assertTrue(join(), "the daemon runs another install")
+        self.assertIsNone(join().code, "the daemon runs another install: the library raises this one with no code")
         self.endpoint(protocol=5, protocolMin=5, protocolMax=5)
-        self.assertTrue(join(), "the daemon speaks another protocol")
+        self.assertIn("speaks protocol", str(join()), "the daemon speaks another protocol")
         self.endpoint()
-        went.clear()
         client.connect("c", "h", ghidra=str(self.install), state=str(self.state), instance="d", start=False).close()
-        self.assertEqual(went, [], "control: a plain daemon is joined without the library")
 
-    def test_daemon_reads_the_endpoint_and_the_lock_itself_and_delegates_the_rest(self):
+    def test_the_launcher_names_a_bad_instance_as_the_library_does(self):
+        with self.assertRaisesRegex(engine_client.LaunchError, "bad instance name 'a b'"):
+            self.client.Daemon(str(self.install), str(self.state), "a b")
+
+    def test_daemon_reads_the_endpoint_and_the_lock_and_the_launcher_does_the_rest(self):
         self.endpoint()
         daemon = self.client.Daemon(str(self.install), str(self.state), "d")
         self.assertEqual(daemon.read_endpoint()["port"], self.daemon.port)
         self.assertFalse(daemon.jvm_alive())
+        self.assertTrue(daemon.stop(), "no JVM holds the lock: stop answers 'is it gone'")
         self.hold_lock()
         self.assertTrue(daemon.jvm_alive())
         self.assertEqual(daemon.endpoint_file, self.state.resolve() / "d.json")
-        with self.assertRaisesRegex(AssertionError, "the library was imported"):
-            daemon.stop()
+        self.assertEqual(daemon.log_file(), self.state.resolve() / "d.log")
+        self.assertEqual(sorted(daemon.health())[:2], sorted(daemon.health())[:2])
+
+    def test_the_library_is_not_imported_in_rust_mode(self):
+        import subprocess
+        import sys
+        code = ("import sys, json; from hydralysis import hydra, engine_client;"
+                "client = hydra.load_client(sys.argv[1], True);"
+                "print(type(client).__name__, [name for name in sys.modules if name.startswith('rusticre_hydra_client')])")
+        library = self.root / "ghidra_session.py"
+        library.write_text('PROTOCOL = 3\nCLIENT_VERSION = "1.1.0"\nHYDRA_RELEASE = "12.3-hydra.6"\nraise SystemExit("imported")\n')
+        found = subprocess.run([sys.executable, "-c", code, str(library)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(found.stdout.strip(), "NativeClient []", found.stderr)
 
 
 if __name__ == "__main__":

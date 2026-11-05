@@ -468,6 +468,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "hy-orch"
+version = "0.1.0"
+dependencies = [
+ "hy-core",
+ "hy-engine",
+ "hy-pe",
+ "hy-query",
+ "hy-static",
+ "hy-store",
+ "hy-views",
+ "hydra-client",
+ "regex",
+ "serde_json",
+ "sha2",
+ "uuid",
+]
+
+[[package]]
 name = "hy-pe"
 version = "0.1.0"
 dependencies = [
@@ -581,7 +599,9 @@ dependencies = [
 name = "hydra-client"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
+ "windows-sys",
 ]
 
 [[package]]
