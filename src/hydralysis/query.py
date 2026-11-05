@@ -10,6 +10,7 @@ from their working copy (see workcopy.py).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -875,19 +876,27 @@ class QueryRunner:
         except lineage.LineageError as error:
             raise RuntimeError(json.dumps(error.payload())) from error
         except LockBusy as error:
-            # The changeset was sealed but its worker could not be started (the overlay-jobs lock was held). It stays
-            # pending and the next publish (from any view) leads the queue; name it so the caller can retry at once.
             payload = error.payload()
             if sealed is not None:
-                payload.update(csid=sealed.get("csid"), sealed=True,
-                               next={"tool": "ghidra_query", "action": "type_edit",
-                                     "options": {"kind": "publish", "confirm_one_way_upgrade": True,
-                                                 "expect_revision": workcopy.load_store(self.settings, selected)["revision"]}})
+                payload.update(self._sealed_busy(selected, sealed["csid"]))
             raise RuntimeError(json.dumps(payload)) from error
         return json.dumps({**job, "csid": sealed["csid"], "reused": sealed["reused"], "view": view,
                            "publish_pending": {key: sealed.get(key) for key in ("state", "csid", "position", "etaMs", "leader")},
                            "position": sealed.get("position"), "etaMs": sealed.get("etaMs"),
                            "view_revision": workcopy.load_store(self.settings, selected)["revision"]}, ensure_ascii=False)
+
+    def _sealed_busy(self, selected: dict, csid: str) -> dict:
+        """What a `busy` says when the changeset was already sealed: the work is safe and only its worker did not start. It stays queued,
+        any leader of this lineage decides it, and a second publish of the same records reuses it."""
+        options = {"kind": "publish", "confirm_one_way_upgrade": True}
+        with contextlib.suppress(OSError, ValueError, LockBusy):
+            options["expect_revision"] = workcopy.load_store(self.settings, selected)["revision"]
+        return {"csid": csid, "sealed": True, "safe": True,
+                "suggest": "the changeset is sealed and safe, and nothing needs redoing: only its worker did not start. Read `follow`: "
+                           "state done means it is decided. While it is publish_pending or unled, repeat `next` after retryAfterMs: the "
+                           "same changeset is reused and no record is applied twice",
+                "follow": {"tool": "ghidra_query", "action": "status", "options": {"show": "queue", "csid": csid}},
+                "next": {"tool": "ghidra_query", "action": "type_edit", "options": options}}
 
     def queue(self, selected: dict, csid: str | None = None) -> dict:
         """`status show=queue`: the publish queue of the target's lineage."""

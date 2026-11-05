@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 use crate::error::Result;
 use crate::layout::{Settings, declined_path, dir, done_path, ids_in, lineage_dir, now_iso, pending_path, publish_lock_path};
 use crate::options::FORMAT;
+use hy_core::fsio::Durability;
 use hy_core::sealed::{self, ReadOptions};
 
 pub const MAX_HISTORY_BYTES: u64 = 20 * 1024 * 1024;
@@ -71,8 +72,14 @@ pub fn write_done(settings: &Settings, lineage_id: &str, csid: &str, record: &Ma
     body.insert("leader".into(), json!({"pid": std::process::id()}));
     body.extend(record.clone());
     let made_generation = record.get("generation").is_some_and(|g| !g.is_null());
-    let path = if made_generation { done_path(settings, lineage_id, csid)? } else { declined_path(settings, lineage_id, csid)? };
-    sealed::write_sealed(&path, &Value::Object(body.clone()), Some(2), None, None)?;
+    // `done/` is rebuilt from the generation's manifest by `publish::reconcile`: the `CURRENT.log` line that names the changeset is already
+    // forced. `declined/` has nothing to be rebuilt from, and its caller may have acted on the refusal.
+    let (path, durability) = if made_generation {
+        (done_path(settings, lineage_id, csid)?, Durability::Whole)
+    } else {
+        (declined_path(settings, lineage_id, csid)?, Durability::Acknowledged)
+    };
+    sealed::write_sealed_as(&path, &Value::Object(body.clone()), Some(2), None, None, durability)?;
     Ok(body)
 }
 

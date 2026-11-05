@@ -36,7 +36,7 @@ the Frida backend only on the Frida device. Under the native host a session of e
 | Static read plane | staticplane | hy-static |
 | Trace | trace_pairing, trace_bindings, trace_hashes, trace_schema, trace_reports, `trace.shape`, `trace.read_jsonl`, `trace_watchdog.capture_stacks` | hy-trace, native/src/trace |
 | Runtime | runtime_decode, runtime_snapshot (`compare`, `stable_sha256`, `snapshot_id`), runtime_device and rust_frida (Rust device) | hy-runtime, hy-rt-py |
-| Views, commits and working copy (engine paths) | views: `rebase`, `merge`, `seal_changeset`, `drain`, `run_publish_job`, `start_job` (a native worker); commits: `run_commit`; workcopy: `edit`, `revert`, `add_proposals`, `repair`, `_sync`; overlayjobs: `start` (a native worker, every kind but `diff`) | hy-host, hy-views, native/src/hosted.rs, `hydralysis-mcp publish-job`, `overlay-job`; `viewnative.engine_routed` |
+| Views, commits and working copy (engine paths) | views: `rebase`, `merge`, `seal_changeset`, `drain`, `run_publish_job`, `start_job` (a native worker; `views.start_job` starts it through `hy_host::jobs::start_publish`, hosted verb `views_start_job`, with no `.start.lock`); commits: `run_commit`; workcopy: `edit`, `revert`, `add_proposals`, `repair`, `_sync`; overlayjobs: `start` (a native worker, every kind but `diff`) | hy-host, hy-views, native/src/hosted.rs, `hydralysis-mcp publish-job`, `overlay-job`; `viewnative.engine_routed` |
 | `ghidra_run` | userscripts: `run`, on the MCP host | hy-host, native/hydralysis-mcp |
 
 Ported in Rust and tested there, but **not routed** from Python:
@@ -132,6 +132,45 @@ the hydra.5 figure (p50 1,034 ms), whose KotOR input is no longer on this machin
 On the merged tree, measured, same window, 6 rotated pairs against the lane's tip (`E:\Projects\Hydra\_archive\h8-evidence\int3\v\publish`): p50 856 against 857 ms, p99 1,042 against 3,522 ms (that run; the other five 891 to 1,016), 8 against 17 of 144 over 1 s.
 The slow p99 is always the first burst, the view's first publish: every agent waits in the seal together (2,653 and 855 ms) and later bursts are normal; base shows it too. Registry writes do not cause it: none during any burst on either side.
 A fresh copy of the tree seals that burst 170 to 480 ms slower than the warm tree (5 pairs of 5, measured, under outside load; only the paired seal is usable from that run). What takes the time, and the 2.6 s worst case, are not established.
+
+### `hy_publish` under load: `.start.lock`, flushes, where the time goes (h8-publock, 2026-11-05)
+
+Base is h8/integration 70cf7a8. Measured, same window, rotated pairs on a real engine (`h7-scope`), fx fixture, 8 agents, 3 bursts per run, 250 ms poll (`publish_bench.py`). The data dir and the project copy are on the
+drive named; the engine, the JDK and both source trees are on C: for every run. An ETW run on D: confirms it for the JVM: its 115 flushes are all on D:, and 5,015 of its 5,203 writes map to D:, 158 to no name and 30 to names on C: under the install, where a reused file object is the likely reason (not resolved). Earlier tables in this file recorded no data placement and ran the source tree from E:, so they do not compare with this one.
+Evidence: `E:\Projects\Hydra\_archive\h8-evidence\publock`: `pairs` (tags: `quiet8` and `solo2` are the windows with builds only, the name is not a claim of an idle machine; `eight` and `solo` the windows with the game; `storm24` E:), `fixprof` and `prof` (traces), `etw` (the JVM's files), `logs` (`load.tsv` from `quiet8` on, `flushprobe.jsonl`, `estorm`, `gates1`), `scripts`. The JVM on C: and E: rests on `daemon_config`, which puts its tmp, settings and cache under the data root; only D: had an ETW run.
+
+| Drive, window | Side | p50 ms | p99 ms | Over 1 s | `busy` |
+|---|---|---|---|---|---|
+| D:, other lanes' builds running (CPU median 44%) | Base | 980 | 1,513 | 46 of 96 | 0 |
+| | This lane | 1,027 | 1,316 | 54 of 96 | 0 |
+| C:, same window | Base | 963 | 1,423 | 40 of 96 | 0 |
+| | This lane | 872 | 1,042 | 11 of 96 | 0 |
+| D:, with a game and builds running | Base | 1,385 | 1,808 | 96 of 96 | 0 |
+| | This lane | 1,348 | 1,725 | 96 of 96 | 0 |
+| C:, same window | Base | 1,674 | 2,809 | 96 of 96 | 0 |
+| | This lane | 1,632 | 1,986 | 96 of 96 | 0 |
+| D:, one publish alone (3 pairs, 18 samples, 20 ms poll) | Base | 680 | 1,135 | 1 of 18 | 0 |
+| | This lane | 655 | 877 | 0 of 18 | 0 |
+| C:, one publish alone | Base | 735 | 886 | 0 of 18 | 0 |
+| | This lane | 754 | 995 | 0 of 18 | 0 |
+| E: (HDD), for information, 2 pairs | Base | 7,735 | 11,557 | 48 of 48 | 3 of 48 |
+| | This lane | 4,108 | 5,163 | 48 of 48 | 0 |
+| E:, 24 agents, 1 burst, 2 pairs | Base | 16,992 | 24,920 | 48 of 48 | 27 of 48 |
+| | This lane | 11,543 | 23,957 | 48 of 48 | 0 |
+
+The 1 s limit: **not met on D: or C: with eight agents** (D: p50 over 1 s in this window; C: p50 under, p99 just over, and with a game running neither comes close). Met for one publish alone on both, in the window without the game. Single unpaired runs of this lane in a calmer moment gave D: 853 / 1,009 and C: 847 / 956 ms, so the limit is close and depends on what else the machine runs. A paired gain on D: is not shown (differences of -118 to +104 ms per pair); C: gains in 3 of 4 pairs. The seal, which every publisher waits for, halves on D: (130 to 65 ms p50) and drops on C: (84 to 53).
+
+**The `busy`.** Cause reproduced: each job start held `.start.lock` for its sealed writes with a 5 s wait, so on a slow disk the starts of a burst stood in line (workers started one every 200 to 700 ms, all changesets sealed by 230 ms) and the last ones timed out with the work sealed. `start_publish` takes no lock. `test_publishers_on_a_slow_disk_start_their_jobs_without_a_busy` and `test_24_publishers_on_a_slow_disk_never_get_a_busy` prove it, also with TEMP on E:. A `busy` after a seal, still possible in Python mode, now says the changeset is sealed and safe, nothing needs redoing, and how to follow it.
+
+**Flushes per publish, Hydralysis's own** (measured, traced run, flushes of a burst divided by its publishes): D: 23 to 27 down to 12 to 16, C: 22 down to 11 to 15, alone 33 to 37 down to 24 to 27. The JVM adds about 5.5 per publish in a burst (one ETW run on D:). `Processes.test_a_publish_forces_what_recovery_relies_on_in_order_and_no_more` holds the order and the count.
+
+**Where a burst of eight goes** (measured, one traced run per drive, one burst, ms; D: / C:): worker start and lock 55 / 51, backup 185 / 190, fork 63 / 62, replay and save 94 / 92, force 11 / 9, manifest 19 / 15, verification 233 / 256, seal and `CURRENT.log` 10 / 5, warm base and results 69 / 63, then the client's poll and reply, about 110. Flush time summed across all processes, largely in parallel: 196 / 75. So on D: and C: the drive is not the limit: the same stages take the same time on both, and the largest are engine work: 72 sequential decompiles for verification (sum 480 to 490), four `fork_project` (sum 157 to 169). What moves the numbers most is what else the machine runs: one publish alone took about 1,500 ms with the game running and about 700 ms without, on both drives. Estimated, not done: writing the results before `warm_base` would cut about 60 ms from every publisher and move that cost to the first read after a publish.
+
+**E:** is the drive's fsync and seek cost, as the per-stage trace shows (base: about 235 flushes per burst of eight at about 100 ms p50 with eight writers, sum 19 to 29 s across processes, while C: and D: stay under 1 s for the same flushes). Slower, and no longer failing.
+
+**The first publish of a run** (burst 0 is 60 to 200 ms slower than later bursts in a warm tree). A fresh copy of `hydralysis-mcp.exe` costs about 500 ms on first launch against about 10 ms after, on all three drives, which fits the 170 to 480 ms a fresh tree cost, since the spawn is in the seal; a first-seen scan is the likely cause, inferred and not proven. In a warm tree: nine lazily imported Python modules (+50 to 100 ms in status, +60 ms in the seal, measured) and cold decompiles in verification (+140 to 200 ms; JVM warm-up is inferred). Ruled out as the main cause: bytecode (3 pairs, no clear difference) and registry writes. The 2.6 s worst case was not reproduced: not established. On a release install, which is launched many times, the fresh-copy part does not apply.
+
+Not covered: the 16-agent mix, whose KotOR input is gone; a target larger than the fixture; a machine with nothing else running (other lanes were building throughout, and the owner's programs ran in part); a real power cut (the crash tests kill processes and drop the files the flushes do not guarantee).
 
 ## Not routed (Python only)
 

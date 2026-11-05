@@ -482,7 +482,12 @@ pub fn force_files(folder: &Path, since: &HashMap<PathBuf, (Option<std::time::Sy
             unchanged += 1;
             continue;
         }
-        match std::fs::OpenOptions::new().read(true).write(true).open(&path).and_then(|file| file.sync_all()) {
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .and_then(|file| hy_core::fsio::flush(&file, &path, "flush-force"))
+        {
             Ok(()) => forced += 1,
             Err(_) => skipped += 1,
         }
