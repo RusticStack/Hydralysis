@@ -178,6 +178,10 @@ impl hy_store::lineage::TargetRegistry for Registered {
         let _guard =
             locked(&lock, 30.0, "target registry").map_err(|e| hy_store::lineage::Error::Core(hy_core::Error::value(e.to_string())))?;
         let mut data = read_json(&path)?;
+        // `targets.register`: publishers of one lineage bring the same row, and rewriting it for each is a queue of fsyncs under this lock
+        if data.get("version") == Some(&json!(2)) && data.get("targets").and_then(|rows| rows.get(name)) == Some(&row) {
+            return Ok(());
+        }
         if data.is_empty() {
             data.insert("targets".into(), json!({}));
         }
@@ -202,6 +206,23 @@ mod tests {
     }
 
     const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn registering_the_row_already_there_does_not_write_the_registry() {
+        use hy_store::lineage::TargetRegistry;
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let settings = Value::Object(settings(dir.path(), json!({})));
+        let path = dir.path().join("targets.json");
+        let written = || fs::metadata(&path).and_then(|found| found.modified()).expect("the registry's time");
+        let row = json!({"gpr": "x.gpr", "program": "x.exe"});
+        Registered.register(&settings, "x", row.clone()).expect("the first row");
+        let first = written();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        Registered.register(&settings, "x", row).expect("the same row");
+        assert_eq!(written(), first, "the same row wrote the file");
+        Registered.register(&settings, "x", json!({"gpr": "y.gpr"})).expect("another row");
+        assert_ne!(written(), first, "another row must be written");
+    }
 
     #[test]
     fn an_unknown_target_lists_the_known_ones() {
