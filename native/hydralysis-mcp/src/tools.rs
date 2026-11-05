@@ -67,6 +67,30 @@ impl From<Failure> for Stop {
     }
 }
 
+#[cfg(windows)]
+impl From<hy_orch::fail::Fail> for Stop {
+    fn from(failure: hy_orch::fail::Fail) -> Stop {
+        match failure {
+            hy_orch::fail::Fail::Raise { class, message } => {
+                Stop::Refused(format!("{class}: {message}"))
+            }
+            hy_orch::fail::Fail::Delegate(_) => Stop::Delegate,
+        }
+    }
+}
+
+/// The body in `hy-orch`, where it exists (the launcher is Windows only); anywhere else the worker answers.
+#[cfg(windows)]
+fn orchestrated(
+    harness: Option<&str>,
+    call: impl FnOnce(&hy_orch::preparation::SelfWorker) -> Result<String, hy_orch::fail::Fail>,
+) -> Step<String> {
+    if let Some(label) = harness {
+        hy_orch::connection::set_harness(label);
+    }
+    Ok(call(&hy_orch::preparation::SelfWorker)?)
+}
+
 impl From<PeError> for Stop {
     fn from(failure: PeError) -> Stop {
         match failure {
@@ -493,7 +517,14 @@ fn backend_help(component: &str, options: &Map<String, Value>) -> Step<String> {
     )))
 }
 
-fn backend(args: &Map<String, Value>) -> Step<String> {
+fn backend(args: &Map<String, Value>, harness: Option<&str>) -> Step<String> {
+    #[cfg(windows)]
+    let answer = || orchestrated(harness, |worker| hy_orch::tools::backend(args, worker));
+    #[cfg(not(windows))]
+    let answer = || {
+        let _ = harness;
+        Err(Stop::Delegate)
+    };
     settings()?;
     let component = args
         .get("component")
@@ -505,20 +536,20 @@ fn backend(args: &Map<String, Value>) -> Step<String> {
     match action {
         Some("backups") => {
             api::backups_op(&options)?;
-            Err(Stop::Delegate)
+            answer()
         }
         Some("help") => backend_help(component, &options),
         Some("status" | "stop") if component != "analysis" => Err(value_error(
             "status/stop apply to the shared analysis engine",
         )),
-        Some("doctor" | "install" | "status" | "stop" | "inspect") => Err(Stop::Delegate),
+        Some("doctor" | "install" | "status" | "stop" | "inspect") => answer(),
         _ => Err(value_error(
             "backend action must be inspect, install, status, stop, help, doctor or backups",
         )),
     }
 }
 
-fn prepare(args: &Map<String, Value>) -> Step<String> {
+fn prepare(args: &Map<String, Value>, harness: Option<&str>) -> Step<String> {
     settings()?;
     let action = match args.get("action").map_or(Some("start"), Value::as_str) {
         Some(action @ ("plan" | "start" | "adopt")) => action,
@@ -532,7 +563,13 @@ fn prepare(args: &Map<String, Value>) -> Step<String> {
             return Err(value_error("install must be a boolean"));
         }
     }
-    Err(Stop::Delegate)
+    #[cfg(windows)]
+    return orchestrated(harness, |worker| hy_orch::tools::prepare(args, worker));
+    #[cfg(not(windows))]
+    {
+        let _ = harness;
+        Err(Stop::Delegate)
+    }
 }
 
 fn job(args: &Map<String, Value>) -> Step<String> {
@@ -540,15 +577,19 @@ fn job(args: &Map<String, Value>) -> Step<String> {
     if !api::options_bag(args)?.is_empty() {
         return Err(Stop::Delegate);
     }
+    #[cfg(windows)]
+    let answer = || orchestrated(None, |_| hy_orch::tools::job(args));
+    #[cfg(not(windows))]
+    let answer = || Err(Stop::Delegate);
     let id = text(args, "id");
     match args.get("action").map_or(Some("status"), Value::as_str) {
         Some("cancel") if id.is_empty() => Err(value_error("job id is required for cancellation")),
-        Some("cancel") => Err(Stop::Delegate),
+        Some("cancel") => answer(),
         Some("status") if id.is_empty() => {
             if count(args, "limit", 20)? > 100 {
                 return Err(value_error("job limit must be 1..100"));
             }
-            Err(Stop::Delegate)
+            answer()
         }
         Some("status") if matches!(api::job_kind(&id), api::JobKind::Script) => {
             if !api::script_job_id_ok(&id) {
@@ -561,7 +602,7 @@ fn job(args: &Map<String, Value>) -> Step<String> {
             }
             Ok(pytext::dumps(&Value::Object(record), Dumps::Indent2))
         }
-        Some("status") => Err(Stop::Delegate),
+        Some("status") => answer(),
         _ => Err(value_error("job action must be status or cancel")),
     }
 }
@@ -646,8 +687,8 @@ fn body(name: &str, args: &Map<String, Value>, harness: Option<&str>) -> Step<St
         "prologue" => prologue_tool(args),
         "evidence_add" => evidence_add(args, harness),
         "evidence_list" => evidence_list(args),
-        "backend" => backend(args),
-        "prepare" => prepare(args),
+        "backend" => backend(args, harness),
+        "prepare" => prepare(args, harness),
         "job" => job(args),
         "ghidra_run" => match args.get("options") {
             Some(Value::Null | Value::Object(_)) | None => Err(Stop::Delegate),

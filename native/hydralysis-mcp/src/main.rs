@@ -29,6 +29,20 @@ fn main() {
             println!("hydralysis-mcp: stdio MCP server for Hydralysis (see hydralysis/mcp.py). No arguments.");
             return;
         }
+        // The background worker of a `prepare` or `backend action=install` job, started by this host (hidden).
+        #[cfg(windows)]
+        Some("--preparation-worker") => {
+            let Some(job) = std::env::args_os().nth(2) else {
+                eprintln!("usage: hydralysis-mcp --preparation-worker <job.json>");
+                std::process::exit(2);
+            };
+            if let Err(failure) = hy_orch::worker::run(std::path::Path::new(&job)) {
+                let (class, message) = failure.parts();
+                eprintln!("{class}: {message}");
+                std::process::exit(1);
+            }
+            return;
+        }
         _ => {}
     }
     let worker = worker::Worker::new();

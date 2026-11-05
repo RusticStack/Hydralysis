@@ -7,7 +7,7 @@
 use hy_engine::hydra as pure;
 use hy_query::session::{Engine as EngineClient, EngineError};
 use hydra_client::Session;
-use hydra_client::error::{Error as ClientError, code};
+use hydra_client::error::{Error as ClientError, SessionError, code};
 use hydra_client::launcher::{Daemon, DaemonOptions, ENDPOINT_WAIT_S, Force, Start};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -368,10 +368,20 @@ impl Engine {
     /// # Errors
     /// The engine's refusal, as [`EngineError`].
     pub fn wait(session: &Session, rid: u64, command: &str) -> Result<Value, EngineError> {
-        session.wait(rid, None).map_err(|error| {
-            let closed = matches!(&error, ClientError::Session(found) if found.code == code::CLOSED) || !matches!(error, ClientError::Session(_));
-            client_failure(&error, command, closed && !pure::idempotent_command(command))
-        })
+        let refused = |error: &ClientError| {
+            let closed = matches!(error, ClientError::Session(found) if found.code == code::CLOSED) || !matches!(error, ClientError::Session(_));
+            client_failure(error, command, closed && !pure::idempotent_command(command))
+        };
+        // `Session::wait` gives the whole answer, unlike the library's `wait`: its `ok` is still to be looked at.
+        let mut answer = session.wait(rid, None).map_err(|error| refused(&error))?;
+        if answer.get("ok") != Some(&Value::Bool(true)) {
+            let found = answer.get("error").cloned().unwrap_or(Value::Null);
+            return Err(refused(&ClientError::Session(SessionError::from_error_object(&found))));
+        }
+        match answer.get_mut("result") {
+            Some(result) => Ok(result.take()),
+            None => Err(refused(&ClientError::BadReply(format!("the answer to request {rid} has no result")))),
+        }
     }
 
     /// `Engine.cancel`: `cancel target=RID`.

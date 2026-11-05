@@ -19,5 +19,8 @@ hy-pe = { path = "../../rust/crates/hy-pe" }
 hy-query = { path = "../../rust/crates/hy-query" }
 hy-store = { path = "../../rust/crates/hy-store" }
 
+[target.'cfg(windows)'.dependencies]
+hy-orch = { path = "../../rust/crates/hy-orch" }
+
 [lints.rust]
 unsafe_code = "forbid"

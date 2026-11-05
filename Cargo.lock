@@ -613,6 +613,7 @@ version = "0.1.0"
 dependencies = [
  "hy-core",
  "hy-engine",
+ "hy-orch",
  "hy-pe",
  "hy-query",
  "hy-store",

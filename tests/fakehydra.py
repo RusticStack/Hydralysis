@@ -430,6 +430,10 @@ class FakeEngine:
     def _ping(self, **_):
         return {"pong": True}
 
+    def _create_project(self, **_):
+        # The engines this fake models predate the command; the worker falls back to RusticSetup.java.
+        raise EngineError("unknown_command", "unknown command: create_project")
+
     def _open_project(self, path, writable=False, **_):
         norm = self.daemon._norm(path)
         if norm not in self.daemon.projects:
