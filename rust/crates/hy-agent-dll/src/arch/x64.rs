@@ -97,14 +97,23 @@ pub unsafe fn extra_words(_fr: *const usize, _flags: u32, _out: *mut u64) -> usi
 
 /// Entries whose frame was unwound without returning (exception, longjmp) are stale. Returns the return address the new entry
 /// keeps, which on x64 is the one on the stack.
+///
+/// Except after a tail call (`jmp` from one hooked function to another, a thunk over its target): it arrives with the same slot, which
+/// already holds the return stub. Kept as it is, the stub would return to itself with no entry left and the agent's `ud2` would end the target.
+/// The real address is the outer entry's, and that entry cannot get its own return any more.
 #[inline(always)]
 pub unsafe fn pop_stale(s: &mut Shadow, slot: *mut usize, ring: *mut u8) -> usize {
     unsafe {
+        let mut kept = *slot;
         while s.depth > 0 && s.ents[s.depth - 1].slot <= slot as usize {
+            let top = &s.ents[s.depth - 1];
+            if top.slot == slot as usize && kept == hook::RET_STUB.load(Ordering::Relaxed) {
+                kept = top.ret_addr as usize;
+            }
             s.depth -= 1;
             ring::bump32(ring, p::R_UNRETURNED);
         }
-        *slot
+        kept
     }
 }
 

@@ -176,6 +176,7 @@ pub struct Agent {
     closed: AtomicBool,
     /// Set when the session was given up on purpose: the exit watcher then says nothing.
     pub(crate) session_done: AtomicBool,
+    exit_watch_held: AtomicBool,
 }
 
 impl Agent {
@@ -212,7 +213,15 @@ impl Agent {
             write_lock: Mutex::new(()),
             closed: AtomicBool::new(false),
             session_done: AtomicBool::new(false),
+            exit_watch_held: AtomicBool::new(false),
         }
+    }
+
+    /// Tests only: the exit watcher does not act, so the time between a target's exit and the session noticing it (at most one poll in
+    /// real use) lasts as long as a test needs.
+    #[doc(hidden)]
+    pub fn hold_exit_watch(&self) {
+        self.exit_watch_held.store(true, Ordering::SeqCst);
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, State> {
@@ -365,7 +374,7 @@ impl Agent {
                 if agent.session_done.load(Ordering::SeqCst) {
                     return;
                 }
-                if control.exited() {
+                if !agent.exit_watch_held.load(Ordering::SeqCst) && control.exited() {
                     agent.session_done.store(true, Ordering::SeqCst);
                     {
                         let mut state = agent.lock();

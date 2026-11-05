@@ -931,6 +931,8 @@ impl Agent {
                 match session.retire_site(site) {
                     Ok(Ok(())) => {}
                     Ok(Err(code)) => return Err(RunnerError::runtime(format!("the probe could not be retired (error {code})"))),
+                    // It went after the check above. Nothing is left to retire, the same as if it had gone before.
+                    Err(_) if !session.running() => {}
                     Err(error) => return Err(RunnerError::new("OSError", error.to_string())),
                 }
             }

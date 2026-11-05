@@ -13,6 +13,8 @@
 //!   spin THREADS N FILE  wait until FILE exists, then THREADS threads each call `fx_hit` N times and check every answer; DONE, or exit 3
 //!   inflight GO STOP  wait until GO exists, then loop over `fx_slow` (20 ms inside) until STOP exists; print IN at the first call, DONE after
 //!   bench N FILE      wait until FILE exists, then time N calls of `fx_hit`: print NS=<nanoseconds per call>
+//! 64-bit only:
+//!   tails N           N rounds of a call through a thunk, through a tail call and direct, each answer checked; DONE, or exit 3
 //! 32-bit only, the calling conventions and the prologues a hook has to handle (`x86`):
 //!   conv N            N rounds of a call by every convention, each answer checked; DONE, or exit 3
 //!   prologues N       N rounds of a call of every prologue kind, each answer checked; DONE, or exit 3
@@ -357,6 +359,62 @@ mod x86 {
     }
 }
 
+/// Tail calls on x64: the jump leaves the return address where the caller put it, so the function jumped to has the same return slot.
+#[cfg(target_arch = "x86_64")]
+mod x64 {
+    core::arch::global_asm!(
+        ".text",
+        ".p2align 4, 0xCC",
+        ".globl fxa_target",
+        "fxa_target:",
+        "mov eax, ecx",
+        "add eax, 1",
+        "ret",
+        // A thunk: the whole function is the jump.
+        ".p2align 4, 0xCC",
+        ".globl fxa_thunk",
+        "fxa_thunk:",
+        ".byte 0xE9",
+        ".long fxa_target - (. + 4)",
+        // What an optimizer makes of `return target(x)` under a frame: the frame is gone again before the jump.
+        ".p2align 4, 0xCC",
+        ".globl fxa_tail",
+        "fxa_tail:",
+        "sub rsp, 40",
+        "mov eax, ecx",
+        "add rsp, 40",
+        ".byte 0xE9",
+        ".long fxa_target - (. + 4)",
+        ".p2align 4, 0xCC",
+    );
+
+    unsafe extern "C" {
+        pub fn fxa_target(x: u32) -> u32;
+        pub fn fxa_thunk(x: u32) -> u32;
+        pub fn fxa_tail(x: u32) -> u32;
+    }
+
+    pub fn table() -> Vec<(&'static str, usize)> {
+        vec![
+            ("TARGET", fxa_target as *const () as usize),
+            ("THUNK", fxa_thunk as *const () as usize),
+            ("TAIL", fxa_tail as *const () as usize),
+        ]
+    }
+
+    /// N rounds of a call through the thunk, through the tail call and direct, each answer checked: exit 3 on a wrong one.
+    pub fn tails(rounds: u32) {
+        for i in 0..rounds {
+            // SAFETY: these functions take one word in `ecx` and only compute from it.
+            let answers = unsafe { [fxa_thunk(i), fxa_tail(i), fxa_target(i)] };
+            if answers != [i + 1; 3] {
+                eprintln!("round {i}: {answers:?}");
+                std::process::exit(3);
+            }
+        }
+    }
+}
+
 /// A function nobody calls: `patched` mode writes a detour over its first bytes. No call, no stack frame in its first 5 bytes.
 #[unsafe(no_mangle)]
 #[inline(never)]
@@ -410,6 +468,10 @@ fn main() {
             );
             #[cfg(target_arch = "x86")]
             for (name, address) in x86::table() {
+                println!("{name}={:x}", address - base());
+            }
+            #[cfg(target_arch = "x86_64")]
+            for (name, address) in x64::table() {
                 println!("{name}={:x}", address - base());
             }
         }
@@ -563,6 +625,11 @@ fn main() {
                 fx_hit(i);
             }
             println!("NS={:.2}", started.elapsed().as_nanos() as f64 / n as f64);
+        }
+        #[cfg(target_arch = "x86_64")]
+        "tails" => {
+            x64::tails(args[2].parse().unwrap());
+            println!("DONE");
         }
         #[cfg(target_arch = "x86")]
         "writefile" => x86::write_file(),

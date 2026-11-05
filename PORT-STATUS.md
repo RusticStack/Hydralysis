@@ -172,7 +172,6 @@ What x86 cannot do that x64 can, and where its replies differ:
   `pdata`, and has the same refusal for calls. A refusal writes nothing.
 - **`expect` holds relocated bytes.** A 32-bit prologue can hold an absolute address (`push offset table` in `WriteFile`). The tool accepts the file's bytes when the
   live ones differ by the module's relocations only, as on x64; 32-bit code is where it comes up.
-- **A thunk hooked together with its target** keeps the target's record and counts the thunk's call as `unreturned`: they share one return. The target is unaffected.
 - **Addresses past 4 GiB answer OS error 87.** The 64-bit layer that runs a WOW64 process is up there; a `modules` list leaves it out.
 - **33 MB of shared section** sits in a 2 GiB address space, more of it than in an x64 target.
 - **No conformance stamp of its own yet.** A watch needs `watch-stamps/x86.json`, and `tools/watch_conformance.py` needs Frida. The tests write a stamp by hand, as the x64
@@ -197,11 +196,18 @@ Log: `E:\Projects\Hydra\_archive\h8-evidence\x86\arch-bench.log`.
 | working set of the target | 5716 KiB | 6880 KiB | stable across rounds |
 | private memory of the target | 2040 KiB | 2420 KiB | stable across rounds |
 
-Not covered: a real game, captures or backtraces on a hit, contended rings, calls through MCP, and Frida, which is not installed.
+Not covered: a real game, captures or backtraces on a hit, contended rings, calls through MCP, and Frida, which is not installed. These numbers predate the x64 tail-call fix below, which adds one comparison to
+an entry that wants a return record, per entry already on the shadow stack at or under its slot. They were not measured again.
 
-Open defect, on both architectures and already at b4f7271: a `trace stop` that lands within the 200 ms before the exit watcher has seen the target's exit waits on `Session::control`, which does not check that the
-target is alive, past the request's 20 s, and retires the worker. The whole-session test in `tests/test_trace_native_live.py` shows it on x64 (4 failures in 6 runs without a wait for `detached`, 0 in 6 with one). `LiveTraceX86` waits for
-`detached`, so it does not exercise that path. Log: `E:\Projects\Hydra\_archive\h8-evidence\x86\isolate_stop.log`.
+Defects this lane found and fixed:
+
+- **A request after the target's exit, before the exit watcher saw it,** waited out the agent's 30 s timeout past the request's 20 s, and the worker was retired. `Session::control` waited for the answer alone; it now
+  waits for the answer and the process together, so every verb (`ping`, `arm`, `retire`, `detach`) ends when the target does. A running target whose agent does not answer still gets the verb's timeout. Reproduced on demand by
+  `rust/crates/hy-recorder/tests/target_exit.rs`, which holds the watcher. The whole-session test, 6 runs with no wait: x64 4 failures before, 0 after; x86 4 of 4 before, 0 of 6 after. Logs: `isolate_stop.log`, `proof_stop.log`, `pre_recorder.log`
+  and `fix_recorder.log` in `E:\Projects\Hydra\_archive\h8-evidence\x86`.
+- **The same window with a watch armed** marked the watch tainted, which refuses the detach and keeps the worker past the idle limit for good. A session now counts its target as gone by the process itself and not by what the watcher has
+  published, and a gone target holds no worker.
+- **x64 only: a tail call between two hooked functions ended the target** with `0xC000001D`, on the agent's `ud2`: see `rust/crates/hy-runtime/PORTING.md`. Both architectures now keep the target's record and count the outer call as `unreturned`.
 
 The wider plan, including removing Python from the shipped product, is in `plans/rust-migration/README.md` in the hydra-workspace
 repo (not part of this repository).

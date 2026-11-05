@@ -524,6 +524,179 @@ fn the_loader_reports_a_module_loaded_and_unloaded_while_the_agent_is_in() {
     assert!(loaded[0].tsc < unloaded[0].tsc, "in the order they happened");
 }
 
+// ---------------------------------------------------------------- tail calls between hooked functions
+
+fn fixture_rvas() -> std::collections::HashMap<String, u64> {
+    let out = std::process::Command::new(hy_fixture()).arg("info").output().unwrap();
+    assert!(out.status.success());
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .filter_map(|word| word.split_once('='))
+        .filter_map(|(key, value)| Some((key.to_string(), u64::from_str_radix(value, 16).ok()?)))
+        .collect()
+}
+
+/// Both functions hooked with a return record: one return address, two hooks. What the test is after is the target's exit: a wrong return
+/// address ends it on the agent's `ud2` or on a wrong answer (exit 3).
+fn tail_call_with_both_hooked(outer: &str) {
+    const ROUNDS: u64 = 50;
+    let rvas = fixture_rvas();
+    let image = std::fs::read(hy_fixture()).unwrap();
+    let site = |name: &str| {
+        let rva = rvas[name];
+        let mut site = SiteSpec::new(rva, pe_exports::bytes_at_rva(&image, rva as u32, 16).unwrap().to_vec());
+        site.nargs = 1;
+        site.flags = proto::F_RETURN;
+        site
+    };
+    let out = work("tail").join("out.txt");
+    let mut s = spawn_armed(&hy_fixture(), &["tails", &ROUNDS.to_string()], &[site(outer), site("TARGET")], &out);
+    assert_eq!((s.site_status(0), s.site_status(1)), ((proto::SITE_ARMED, 0), (proto::SITE_ARMED, 0)));
+    s.resume();
+    let hits = run_collect(&mut s, Duration::from_secs(30));
+    assert_eq!(s.exit_code(), Some(0), "exit {:#x?}; target output: {}", s.exit_code(), text(&out));
+    assert!(text(&out).contains("DONE"), "{}", text(&out));
+    let (through, direct): (Vec<&Hit>, Vec<&Hit>) = hits.iter().partition(|h| h.site == 0);
+    assert!(through.is_empty(), "the outer call never returns as such: {} records", through.len());
+    assert_eq!(direct.len() as u64, 3 * ROUNDS, "each round reaches the target through the thunk, through the tail call and direct");
+    assert!(direct.iter().all(|h| h.flags & proto::RF_RETURNED != 0), "the function jumped to returned");
+    let callers: std::collections::HashSet<u64> = direct.iter().map(|h| h.ret_addr).collect();
+    assert_eq!(callers.len(), 3, "the true callers, one for each call in a round, and never the return stub: {callers:x?}");
+    let c = s.counters();
+    assert_eq!((c.sites[0].hits, c.sites[1].hits, c.unreturned), (ROUNDS, 3 * ROUNDS, ROUNDS));
+}
+
+#[test]
+fn a_thunk_hooked_with_its_target_returns_to_the_true_caller() {
+    tail_call_with_both_hooked("THUNK");
+}
+
+#[test]
+fn a_tail_call_between_hooked_functions_returns_to_the_true_caller() {
+    tail_call_with_both_hooked("TAIL");
+}
+
+// ---------------------------------------------------------------- a target that has gone
+
+/// Every thread of the process stopped: the agent's control thread cannot answer, whatever the timing. A process that ended is the only thing
+/// that can end a wait on it, so these tests need no race to be lost.
+fn freeze_threads(pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows_sys::Win32::System::Threading::{OpenThread, SuspendThread, THREAD_SUSPEND_RESUME};
+    // SAFETY: the snapshot and thread handles are closed here; the entry is what the calls read, with its size.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        let mut entry: THREADENTRY32 = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+        let mut more = Thread32First(snapshot, &mut entry) != 0;
+        while more {
+            if entry.th32OwnerProcessID == pid {
+                let thread = OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID);
+                assert!(!thread.is_null());
+                assert_ne!(SuspendThread(thread), u32::MAX);
+                CloseHandle(thread);
+            }
+            more = Thread32Next(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+}
+
+/// Ends the process however the test ends. A frozen target left behind would hold its file against the next build.
+struct Ends(windows_sys::Win32::Foundation::HANDLE);
+
+impl Ends {
+    fn new(pid: u32) -> Ends {
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE};
+        // SAFETY: a plain open of a process this test spawned.
+        let handle = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
+        assert!(!handle.is_null());
+        Ends(handle)
+    }
+
+    fn now(&self) {
+        // SAFETY: the handle is open until drop; a process that has already ended only makes the call fail.
+        unsafe { windows_sys::Win32::System::Threading::TerminateProcess(self.0, 1) };
+    }
+}
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        self.now();
+        // SAFETY: closed once, here.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
+fn idle_target(name: &str) -> Session {
+    let dir = work(name);
+    let never = dir.join("never");
+    let mut s = spawn_armed(&hy_fixture(), &["hits", "1", never.to_str().unwrap()], &[], &dir.join("out.txt"));
+    s.resume();
+    s.ping().expect("the agent answers while the target runs");
+    s
+}
+
+/// Longest a verb may take on a process that has gone. The verbs' own timeouts are 5 and 30 s.
+const AT_ONCE: Duration = Duration::from_secs(2);
+
+#[test]
+fn every_control_verb_on_a_target_that_has_gone_answers_at_once() {
+    let (rva, bytes, _) = fixture_info();
+    let mut s = idle_target("gone");
+    s.terminate();
+    wait_exit(&mut s, Duration::from_secs(10), |_| {});
+    let spec = SiteSpec::new(rva, bytes);
+    let started = Instant::now();
+    assert!(s.ping().is_err(), "ping");
+    assert!(started.elapsed() < AT_ONCE, "ping took {:?}", started.elapsed());
+    let started = Instant::now();
+    assert!(s.arm_site(0, &spec).is_err(), "arm");
+    assert!(started.elapsed() < AT_ONCE, "arm took {:?}", started.elapsed());
+    let started = Instant::now();
+    assert!(s.retire_site(0).is_err(), "retire");
+    assert!(started.elapsed() < AT_ONCE, "retire took {:?}", started.elapsed());
+    let started = Instant::now();
+    assert!(s.detach_sites().is_err(), "detach");
+    assert!(started.elapsed() < AT_ONCE, "detach took {:?}", started.elapsed());
+}
+
+#[test]
+fn a_target_that_ends_during_a_control_wait_ends_the_wait() {
+    let mut s = idle_target("mid-wait");
+    let ends = Ends::new(s.pid);
+    freeze_threads(s.pid);
+    let waiting = std::thread::spawn(move || {
+        let started = Instant::now();
+        let answer = s.detach_sites();
+        (answer, started.elapsed(), s)
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!waiting.is_finished(), "a frozen agent cannot have answered");
+    let ended = Instant::now();
+    ends.now();
+    let (answer, waited, _s) = waiting.join().unwrap();
+    assert!(answer.is_err(), "the agent cannot have answered");
+    assert!(waited >= Duration::from_millis(500), "it was waiting: {waited:?}");
+    assert!(ended.elapsed() < AT_ONCE, "the exit ended the wait, {:?} after it", ended.elapsed());
+}
+
+/// A running target whose agent does not answer is not a gone one: the verb's own timeout still applies.
+#[test]
+fn a_silent_agent_in_a_running_target_still_times_out() {
+    let mut s = idle_target("silent");
+    let _ends = Ends::new(s.pid);
+    freeze_threads(s.pid);
+    let started = Instant::now();
+    let error = s.ping().expect_err("a frozen agent cannot answer");
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut, "{error}");
+    assert!(started.elapsed() >= Duration::from_secs(5), "{:?}", started.elapsed());
+    assert!(s.running());
+}
+
 // ---------------------------------------------------------------- identity
 
 #[test]

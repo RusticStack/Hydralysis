@@ -807,9 +807,14 @@ impl Agent {
 
     /// `_target_gone`: only when the target process itself is known to be gone. A session that detached for another reason leaves a live
     /// process that may still hold an armed debug register.
+    /// The target no longer exists, whether or not the exit watcher has seen that yet. While the session holds the process handle a gone pid
+    /// still opens, so the handle is asked first. No pid means no target was ever selected, which is not a gone one.
     fn target_gone(&self) -> bool {
-        let state = self.lock();
-        state.detached && (state.detach_reason == "process-terminated" || pid_gone(state.pid, state.target_created_ms))
+        let (reason_known, control, pid, created) = {
+            let state = self.lock();
+            (state.detached && state.detach_reason == "process-terminated", state.control.clone(), state.pid, state.target_created_ms)
+        };
+        reason_known || control.is_some_and(|control| control.exited()) || (pid != 0 && pid_gone(pid, created))
     }
 
     /// `memory_before_cleanup`: disarm every live watch and prove it clear before the worker lets go of the target.
@@ -865,8 +870,10 @@ impl Agent {
         out
     }
 
+    /// Whether this worker has to stay for its target. A debug register cannot kill a process that no longer exists, so a gone target holds
+    /// nobody here and the idle limit applies again.
     pub(crate) fn tainted(&self) -> bool {
-        lock(&self.memory).tainted()
+        lock(&self.memory).tainted() && !self.target_gone()
     }
 }
 
@@ -1005,6 +1012,44 @@ mod tests {
         let forced = a.handle("detach", &map(json!({"force_tainted": true}))).unwrap();
         assert_eq!(forced["target_state"], "tainted: may exit 0x80000004");
         assert!(a.closed());
+    }
+
+    /// A process of this test that has ended, with nothing holding it open.
+    fn ended_process() -> (u32, i64) {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--list", "--format=terse"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let identity = (child.id(), target::created_ms(child.id()).unwrap());
+        child.wait().unwrap();
+        identity
+    }
+
+    /// The exit watcher has not seen the exit yet: `detached` is still false. The watch is gone with the process, so the detach goes through
+    /// and nothing keeps the worker, in both states a watch can be in.
+    #[test]
+    fn a_target_gone_before_the_exit_watcher_saw_it_holds_nothing_back() {
+        for (name, watch_state) in [("window-armed", "armed"), ("window-tainted", "tainted")] {
+            let a = agent(name, "x", DIGEST);
+            let (pid, created) = ended_process();
+            {
+                let mut state = a.lock();
+                state.pid = pid;
+                state.target_created_ms = created;
+                assert!(!state.detached);
+            }
+            {
+                let mut memory = lock(&a.memory);
+                memory.watches.push(json!({"id": "w", "state": watch_state, "slot": 0, "hits": 0}));
+                memory.refresh_taint();
+            }
+            assert!(!a.tainted(), "{watch_state}: nothing to stay for");
+            let reply = a.handle("detach", &Map::new()).unwrap();
+            assert_eq!(reply["state"], "detached", "{watch_state}: {reply}");
+            assert!(a.closed());
+            assert_eq!(lock(&a.memory).watch_mut("w").unwrap()["verified"]["evidence"], "target gone", "{watch_state}");
+        }
     }
 
     #[test]

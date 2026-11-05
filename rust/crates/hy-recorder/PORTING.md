@@ -61,8 +61,12 @@ native worker, and `the_runner_drives_a_python_worker_session` has `Runner` driv
 - **`scripts` lists the recorder first**, then the probes.
 - **The order of `processes`** is toolhelp's, in both the host and Python's Rust device. Frida's own order was not compared: Frida is not
   there to compare.
-- **Tainted watches.** A session with a debug register not proved clear keeps its worker past the idle limit, as Python does. The path
+- **Tainted watches.** A session with a debug register not proved clear keeps its worker past the idle limit, as Python does, for as long as its target exists: Python keeps it even then. The path
   to a real tainted state cannot be reached on a live fixture, so it has a unit test over injected watch state only.
+- **The target's exit does not wait for the exit watcher.** `target_gone` asks the session's process handle as well as the watcher's published state, and an `unload` whose target goes during the wait succeeds, as one that found it gone does. A
+  request in the watcher's 200 ms window answers at once on every action (`tests/target_exit.rs`, which holds the watcher, on both architectures). `Agent::hold_exit_watch` exists for that test only.
+- **The idle limit ends a worker whose host has gone**, with the target running or gone (`WorkersEnd` in `tests/test_runtime_native.py` and `tests/test_runtime_x86.py`). A test that fails before it detaches has its worker and target ended by
+  `Workspace.stop_workers`, each by pid and start time.
 - **32-bit targets** run here, on the agent `hy_agent_dll32.dll`, where Python's Rust device refuses them and `HYDRALYSIS_IMPL=python` has Frida. `AgentLibrary::for_image`
   picks the library; the host checks the running process against it before anything is written. What differs from an x64 session, and why, is in `PORT-STATUS.md` (The x86
   agent). Against Frida's replies: the same names (`ia32`, `pointer_size: 4`, the context's registers, `no register X on ia32`) by reading `runtime_agents.py`, not by running

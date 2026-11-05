@@ -455,6 +455,113 @@ fn a_tail_call_between_hooked_functions_returns_to_the_true_caller() {
     assert_eq!((c.sites[0].hits, c.sites[1].hits, c.unreturned), (50, 100, 50));
 }
 
+// ---------------------------------------------------------------- a target that has gone
+
+/// Every thread of the process stopped: the agent's control thread cannot answer, whatever the timing. A process that ended is the only thing
+/// that can end a wait on it, so these tests need no race to be lost. This run's job ends the target if a test fails.
+fn freeze_threads(pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows_sys::Win32::System::Threading::{OpenThread, SuspendThread, THREAD_SUSPEND_RESUME};
+    // SAFETY: the snapshot and thread handles are closed here; the entry is what the calls read, with its size.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        let mut entry: THREADENTRY32 = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+        let mut more = Thread32First(snapshot, &mut entry) != 0;
+        while more {
+            if entry.th32OwnerProcessID == pid {
+                let thread = OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID);
+                assert!(!thread.is_null());
+                assert_ne!(SuspendThread(thread), u32::MAX);
+                CloseHandle(thread);
+            }
+            more = Thread32Next(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+}
+
+fn terminate_by_pid(pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+    // SAFETY: a plain open of a process this test spawned, closed here.
+    unsafe {
+        let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        assert!(!handle.is_null());
+        assert_ne!(TerminateProcess(handle, 1), 0);
+        CloseHandle(handle);
+    }
+}
+
+fn idle_target(name: &str) -> Session {
+    let dir = work(name);
+    let never = dir.join("never");
+    let mut s = spawn_armed(&["hits", "1", never.to_str().unwrap()], &[], &dir.join("out.txt"));
+    s.resume();
+    s.ping().expect("the agent answers while the target runs");
+    s
+}
+
+/// Longest a verb may take on a process that has gone: room for a busy machine, and under the verbs' own timeouts of 5 and 30 s.
+const AT_ONCE: Duration = Duration::from_secs(4);
+
+#[test]
+fn every_control_verb_on_a_target_that_has_gone_answers_at_once() {
+    let fx = Fixture::load();
+    let mut s = idle_target("gone");
+    s.terminate();
+    wait_exit(&mut s, Duration::from_secs(10), |_| {});
+    let spec = fx.hit_site();
+    let started = Instant::now();
+    assert!(s.ping().is_err(), "ping");
+    assert!(started.elapsed() < AT_ONCE, "ping took {:?}", started.elapsed());
+    let started = Instant::now();
+    assert!(s.arm_site(0, &spec).is_err(), "arm");
+    assert!(started.elapsed() < AT_ONCE, "arm took {:?}", started.elapsed());
+    let started = Instant::now();
+    assert!(s.retire_site(0).is_err(), "retire");
+    assert!(started.elapsed() < AT_ONCE, "retire took {:?}", started.elapsed());
+    let started = Instant::now();
+    assert!(s.detach_sites().is_err(), "detach");
+    assert!(started.elapsed() < AT_ONCE, "detach took {:?}", started.elapsed());
+}
+
+#[test]
+fn a_target_that_ends_during_a_control_wait_ends_the_wait() {
+    let mut s = idle_target("mid-wait");
+    let pid = s.pid;
+    freeze_threads(pid);
+    let waiting = std::thread::spawn(move || {
+        let started = Instant::now();
+        let answer = s.detach_sites();
+        (answer, started.elapsed(), s)
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!waiting.is_finished(), "a frozen agent cannot have answered");
+    let ended = Instant::now();
+    terminate_by_pid(pid);
+    let (answer, waited, _s) = waiting.join().unwrap();
+    assert!(answer.is_err(), "the agent cannot have answered");
+    assert!(waited >= Duration::from_millis(500), "it was waiting: {waited:?}");
+    assert!(ended.elapsed() < AT_ONCE, "the exit ended the wait, {:?} after it", ended.elapsed());
+}
+
+/// A running target whose agent does not answer is not a gone one: the verb's own timeout still applies.
+#[test]
+fn a_silent_agent_in_a_running_target_still_times_out() {
+    let mut s = idle_target("silent");
+    freeze_threads(s.pid);
+    let started = Instant::now();
+    let error = s.ping().expect_err("a frozen agent cannot answer");
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut, "{error}");
+    assert!(started.elapsed() >= Duration::from_secs(5), "{:?}", started.elapsed());
+    assert!(s.running());
+    s.terminate();
+}
+
 // ---------------------------------------------------------------- the stack walk
 
 /// An unbroken chain of frames is walked to its end: the return addresses are the ones the fixture names.

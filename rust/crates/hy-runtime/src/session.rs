@@ -631,7 +631,8 @@ impl Session {
         (self.rd32(c + proto::S_STATE), self.rd32(c + proto::S_ERR))
     }
 
-    /// One mailbox round trip. Returns the agent's result code (0 = ok).
+    /// One mailbox round trip. Returns the agent's result code (0 = ok). The agent lives in the target, so the wait is on the answer and on
+    /// the target's exit together: a target that has gone answers `BrokenPipe` at once, whenever it went. An answer it left first still counts.
     pub fn control(&mut self, cmd: u32, arg0: u64, timeout: Duration) -> io::Result<u32> {
         unsafe {
             let mb = self.view.add(proto::MAILBOX_OFF);
@@ -642,11 +643,15 @@ impl Session {
             (mb.add(proto::MB_SEQ) as *mut u32).write_volatile(seq);
             SetEvent(self.cmd_ev);
             let deadline = Instant::now() + timeout;
+            let waited_on = [self.rsp_ev, self.process];
             loop {
                 let left = deadline.saturating_duration_since(Instant::now());
-                WaitForSingleObject(self.rsp_ev, left.as_millis().min(u32::MAX as u128) as u32);
+                WaitForMultipleObjects(2, waited_on.as_ptr(), 0, left.as_millis().min((u32::MAX - 1) as u128) as u32);
                 if (mb.add(proto::MB_RSEQ) as *const u32).read_volatile() == seq {
                     return Ok((mb.add(proto::MB_RESULT) as *const u32).read_volatile());
+                }
+                if !self.running() {
+                    return Err(io::Error::new(io::ErrorKind::BrokenPipe, "the target has exited; its agent cannot answer"));
                 }
                 if Instant::now() >= deadline {
                     return Err(io::Error::new(io::ErrorKind::TimedOut, "agent did not answer"));
