@@ -242,7 +242,9 @@ impl Server {
                 "trace" => self
                     .trace
                     .call(params.get("arguments"), harness.as_deref(), state),
-                "runtime" => self.trace.runtime_call(params.get("arguments")),
+                "runtime" => self
+                    .trace
+                    .runtime_call(params.get("arguments"), harness.as_deref()),
                 _ => tools::native_call(name, params.get("arguments"), harness.as_deref()),
             }));
         match attempt {
@@ -250,16 +252,18 @@ impl Server {
             Ok(Outcome::Refused(text)) => return ok(id, self.result_of(&text, true, None)),
             Ok(Outcome::Delegate) | Err(_) => {}
         }
-        let sent = if name == "trace" {
-            self.trace.delegated_params(params)
-        } else {
-            Value::Object(params.clone())
+        let sent = match name.as_str() {
+            "trace" => self.trace.delegated_params(params),
+            "runtime" => self.trace.runtime_delegated_params(params),
+            _ => Value::Object(params.clone()),
         };
         match self.worker.call(&sent, state) {
             Ok(reply) => {
                 if let Some(result) = reply.get("result") {
                     if name == "trace" {
                         self.trace.note_delegated(params, result);
+                    } else if name == "runtime" {
+                        self.trace.note_runtime_delegated(params, result);
                     }
                     ok(id, result.clone())
                 } else if let Some(failure) = reply.get("error") {

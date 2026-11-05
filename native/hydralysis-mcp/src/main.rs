@@ -11,6 +11,7 @@ mod env;
 mod pyerror;
 mod pyjson;
 mod pyregex;
+mod recorder;
 mod server;
 mod tools;
 mod trace_tool;
@@ -31,12 +32,13 @@ fn main() {
             return;
         }
         // The process that owns a traced target: `hy_recorder::Runner` starts it with the session's folder.
+        #[cfg(windows)]
         Some("--runtime-worker") => {
             let Some(directory) = std::env::args_os().nth(2) else {
                 eprintln!("--runtime-worker needs the session folder");
                 std::process::exit(2);
             };
-            std::process::exit(hy_recorder::worker_main(std::path::Path::new(&directory)));
+            std::process::exit(recorder::worker_main(std::path::Path::new(&directory)));
         }
         _ => {}
     }

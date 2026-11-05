@@ -22,7 +22,8 @@ import build_native  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WHEEL_NAME = re.compile(r"hydralysis-[^-]+-cp313-abi3-win_amd64\.whl$")
-REQUIRED_IN_WHEEL = ("hydralysis/_native.pyd", "hydralysis/bin/hy_agent_dll.dll", "hydralysis/bin/hydralysis-mcp.exe",
+REQUIRED_IN_WHEEL = ("hydralysis/_native.pyd", "hydralysis/bin/hy_agent_dll.dll", "hydralysis/bin/hy_agent_dll.dll.sha256",
+                     "hydralysis/bin/hydralysis-mcp.exe",
                      "hydralysis/_mode.py", "hydralysis/cli.py", "hydralysis/scripts/RusticQuery.java")
 # What hy-trace compiles in from the package tree: a source build fails without them.
 REQUIRED_IN_SDIST = ("src/hydralysis/trace_schema/event.schema.json", "src/hydralysis/profiles/baseline_fixtures.toml")

@@ -409,6 +409,15 @@ class RuntimeAgent(MemoryMixin, CaptureMixin, TraceMixin, ActionsMixin):
                     print("breakpoint auto-continue failed:", repr(exc), flush=True)
             time.sleep(0.1)
 
+    def _resume_owned(self, errors: list) -> None:
+        try:
+            if _created_ms(self.pid) != self.target_created_ms:
+                raise RuntimeError("spawn PID identity changed; refusing resume")
+            self.device.resume(self.pid)
+            self.paused_spawn = False
+        except Exception as exc:
+            errors.append("resume owned spawn: " + str(exc))
+
     def cleanup(self) -> dict:
         self.memory_before_cleanup()  # raises while a watch is not verified clear: the target keeps its handler
         errors = []
@@ -424,6 +433,11 @@ class RuntimeAgent(MemoryMixin, CaptureMixin, TraceMixin, ActionsMixin):
             except Exception as exc:
                 errors.append("unload %s: %s" % (script_id, exc))
         detached = self.detached
+        resume_tried = False
+        if self.paused_spawn and self.session is not None and not detached and not self.scripts:
+            # Before the detach: on the Rust device the session holds the only handle that can resume this target.
+            resume_tried = True
+            self._resume_owned(errors)
         if self.session is not None and not detached:
             try:
                 self.session.detach()
@@ -432,14 +446,8 @@ class RuntimeAgent(MemoryMixin, CaptureMixin, TraceMixin, ActionsMixin):
                 self.pauses.clear()
             except Exception as exc:
                 errors.append("detach: " + str(exc))
-        if self.paused_spawn and (detached or not self.scripts):
-            try:
-                if _created_ms(self.pid) != self.target_created_ms:
-                    raise RuntimeError("spawn PID identity changed; refusing resume")
-                self.device.resume(self.pid)
-                self.paused_spawn = False
-            except Exception as exc:
-                errors.append("resume owned spawn: " + str(exc))
+        if self.paused_spawn and not resume_tried and (detached or not self.scripts):
+            self._resume_owned(errors)
         self.state = "cleanup_failed" if errors else "detached"
         self.publish()
         if errors:
@@ -539,9 +547,8 @@ class RequestGate:
 def main() -> int:
     from hydralysis.runtime_device import get_local_device
     if len(sys.argv) > 1 and sys.argv[1] == "--processes":
-        import frida
         limit = int(sys.argv[2])
-        processes = frida.get_local_device().enumerate_processes()
+        processes = get_local_device().enumerate_processes()
         print(json.dumps({"ok": True, "processes": [{"pid": p.pid, "name": p.name} for p in processes[:limit]],
                           "total": len(processes), "truncated": len(processes) > limit}))
         return 0

@@ -213,7 +213,8 @@ fn run(directory: &Path) -> Result<i32> {
         })
     };
     let idle_s = initial.get("idle_s").map_or(Ok(600), py::int)?;
-    while !agent.closed() && !gate.idle(idle_s) {
+    // A session whose debug register cannot be proved clear stays, whatever the idle time: letting go could kill the target.
+    while !agent.closed() && (agent.tainted() || !gate.idle(idle_s)) {
         match listener.accept() {
             Ok((connection, _)) => {
                 if connection.set_nonblocking(false).is_ok() {

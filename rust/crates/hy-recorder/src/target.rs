@@ -3,12 +3,22 @@
 
 use crate::error::{Result, RunnerError};
 use crate::py::hex;
-use hy_runtime::session::{ModuleInfo, Session};
+use hy_runtime::proto::Hit;
+use hy_runtime::session::{Event, ModuleInfo, Session};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+
+/// The recorder's sites end here; the observe and break probes own the rest.
+pub const OBSERVE_BASE: usize = 48;
+/// What may wait for a reader that is not there: an older entry goes first.
+const MAX_WAITING_HITS: usize = 65_536;
+const MAX_WAITING_EVENTS: usize = 4_096;
 
 struct ProcessHandle(HANDLE);
 
@@ -59,6 +69,29 @@ pub fn created_ms(pid: u32) -> std::result::Result<i64, OsFailure> {
     }
     let ticks = (u64::from(times[0].dwHighDateTime) << 32) | u64::from(times[0].dwLowDateTime);
     Ok((ticks / 10_000) as i64 - 11_644_473_600_000)
+}
+
+/// `enumerate_processes`: every process of this machine by the system's snapshot, in its order, with the executable's name.
+pub fn processes() -> Result<Vec<(u32, String)>> {
+    // SAFETY: a plain snapshot; the handle is owned here and closed on every path.
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot.is_null() || snapshot as isize == -1 {
+        return Err(RunnerError::os(&std::io::Error::last_os_error()));
+    }
+    let snapshot = ProcessHandle(snapshot);
+    let mut rows = Vec::new();
+    // SAFETY: all-zero is a valid PROCESSENTRY32W; dwSize says which layout it is.
+    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+    entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+    // SAFETY: the handle is the open snapshot and the entry a live, sized PROCESSENTRY32W.
+    let mut more = unsafe { Process32FirstW(snapshot.0, &mut entry) } != 0;
+    while more {
+        let end = entry.szExeFile.iter().position(|unit| *unit == 0).unwrap_or(entry.szExeFile.len());
+        rows.push((entry.th32ProcessID, String::from_utf16_lossy(&entry.szExeFile[..end])));
+        // SAFETY: as above.
+        more = unsafe { Process32NextW(snapshot.0, &mut entry) } != 0;
+    }
+    Ok(rows)
 }
 
 /// `_process_path`: the full image path of a process.
@@ -113,16 +146,97 @@ fn module_row(module: &ModuleInfo) -> Value {
     json!({"name": module.name, "path": module.path, "base": hex(module.base), "size": module.size})
 }
 
+/// What one reader of the session's rings and event channel took for another. The two readers are the recorder's threads (its own
+/// sites, modules) and the session's hub (probes, watch hits).
+#[derive(Default)]
+struct Waiting {
+    trace: Vec<Hit>,
+    observe: Vec<Hit>,
+    modules: Vec<Event>,
+    watches: Vec<Event>,
+}
+
+impl Waiting {
+    fn sort_hits(&mut self, hits: Vec<Hit>) {
+        for hit in hits {
+            if usize::from(hit.site) < OBSERVE_BASE {
+                self.trace.push(hit);
+            } else {
+                self.observe.push(hit);
+            }
+        }
+        if self.observe.len() > MAX_WAITING_HITS {
+            let extra = self.observe.len() - MAX_WAITING_HITS;
+            self.observe.drain(..extra);
+        }
+    }
+
+    fn sort_events(&mut self, events: Vec<Event>) {
+        for event in events {
+            match event.kind {
+                5 | 6 => self.modules.push(event),
+                3 => self.watches.push(event),
+                _ => {}
+            }
+        }
+        for queue in [&mut self.modules, &mut self.watches] {
+            if queue.len() > MAX_WAITING_EVENTS {
+                let extra = queue.len() - MAX_WAITING_EVENTS;
+                queue.drain(..extra);
+            }
+        }
+    }
+}
+
 /// The attached process. The session's mutex is the one the recorder's threads share.
 #[derive(Clone)]
 pub struct Control {
     pub session: Arc<Mutex<Session>>,
     pub pid: u32,
+    waiting: Arc<Mutex<Waiting>>,
 }
 
 impl Control {
     pub fn new(session: Arc<Mutex<Session>>, pid: u32) -> Self {
-        Self { session, pid }
+        Self { session, pid, waiting: Arc::new(Mutex::new(Waiting::default())) }
+    }
+
+    fn waiting(&self) -> MutexGuard<'_, Waiting> {
+        self.waiting.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The recorder's hits: what the rings hold now, and what the hub drained before it. The caller holds the session (its counters
+    /// go with these hits); the lock order is session, then waiting.
+    pub fn take_trace_hits(&self, session: &mut Session) -> Vec<Hit> {
+        let drained = session.drain();
+        let mut waiting = self.waiting();
+        waiting.sort_hits(drained);
+        std::mem::take(&mut waiting.trace)
+    }
+
+    /// The probes' hits. While a recorder runs its pump drains the rings, so a shut flow window keeps backing up to the rings
+    /// (where it is counted) and not to this process: `drain` is false then.
+    pub fn take_observe_hits(&self, drain: bool) -> Vec<Hit> {
+        let drained = if drain { self.lock().drain() } else { Vec::new() };
+        let mut waiting = self.waiting();
+        waiting.sort_hits(drained);
+        std::mem::take(&mut waiting.observe)
+    }
+
+    /// The modules the loader mapped and unmapped, for the recorder's hub.
+    pub fn take_module_events(&self, session: &mut Session) -> Vec<Event> {
+        let events = session.events();
+        let mut waiting = self.waiting();
+        waiting.sort_events(events);
+        std::mem::take(&mut waiting.modules)
+    }
+
+    /// The hits of a hardware watch, for the session's hub.
+    pub fn take_watch_events(&self) -> Vec<Event> {
+        let events = self.lock().events();
+        let mut waiting = self.waiting();
+        waiting.sort_events(events);
+        std::mem::take(&mut waiting.watches)
     }
 
     pub fn lock(&self) -> MutexGuard<'_, Session> {

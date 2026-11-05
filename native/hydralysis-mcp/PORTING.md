@@ -34,7 +34,7 @@ Delegated, with what is missing in Rust:
 | `ghidra_query` | `QueryRunner` and target selection, view routing (`query.py`); `hy-static` is only reachable through it |
 | `ghidra_run` | `views.identify`, `userscripts.run` and the engine client |
 | `ghidra_scripts`, `ghidra_jobs` (CLI names, not in the MCP catalog) | not called through MCP |
-| `runtime`, except resume, status, detach, modules, threads, read and capture of a session the host's recorder owns | the runtime worker orchestration (`runtime.py`) |
+| `runtime`, only: `setup`, `writers`, a `read` or a snapshot region that names a `type`, a 32-bit target, a session a Python worker started, an install with a Frida stand-in or no agent library | `setup` installs the Python binding; `QueryRunner` for the saved analysis (`query.py`); an x86 agent |
 | `trace`, only: an import file that is not clean, `options.report`, `mode=pair`, a 32-bit target, no daemon to join, an install the host cannot read plainly | Damage wording and `trace_reports` builders, `trace_pairing`, Frida (Python binding), the daemon launcher (`ghidra_session.py` until the engine ships its Rust one) |
 | `backend` inspect, status, stop, doctor, backups, install | `hydra.load_client`, `inspect_engine` with `_settings`, the engine client, `preparation.start_install`, `backups.handle` |
 | `prepare` plan, start, adopt | `preparation.py` |
@@ -54,6 +54,12 @@ line of a refusal (`api.refusal_next` in `hy_engine`, from the catalog's table) 
 `trace` is `hy_trace::action` over `src/trace_tool.rs`: a connection of its own to the running daemon (`hydra-client`) and the recorder
 (`hy_recorder`, in a child `hydralysis-mcp.exe --runtime-worker <folder>`). A session of an x64 target starts no Python, ingest at
 `stop` included (`tests/test_trace_native.py`, `tests/test_trace_native_live.py`).
+
+`runtime` is `hy_recorder::Runner` over the same worker, for every other action on an x64 target. `tests/test_runtime_native.py` compares
+each action's success, refusals and errors with the Python server on the same device, and proves the no-Python claim: with
+`HYDRALYSIS_PYTHON` naming nothing, all its scenarios still answer and no process under the host is Python. A session a Python worker
+started stays with it: the host notes it when it delegates a `spawn` or `attach`, and passes a session's token along when a call
+is handed over.
 
 ## Deliberate differences
 

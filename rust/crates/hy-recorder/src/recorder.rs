@@ -19,7 +19,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// The sites the trace recorder owns; the observe/break probes start here.
-const OBSERVE_BASE: usize = 48;
+use crate::target::OBSERVE_BASE;
 
 /// What a start asks of the recorder.
 pub struct RecorderParams {
@@ -162,7 +162,7 @@ impl Shared {
         let first = self.seq.load(Ordering::SeqCst);
         let (hits, counters, clock) = {
             let mut session = self.control.lock();
-            let hits = session.drain();
+            let hits = self.control.take_trace_hits(&mut session);
             let c = session.counters();
             (
                 hits,
@@ -172,12 +172,10 @@ impl Shared {
         };
         let mut trace = Vec::with_capacity(hits.len());
         for hit in hits {
-            if usize::from(hit.site) < OBSERVE_BASE {
-                if hit.flags & proto::RF_RETURNED != 0 {
-                    self.returned.fetch_add(1, Ordering::Relaxed);
-                }
-                trace.push(hit);
+            if hit.flags & proto::RF_RETURNED != 0 {
+                self.returned.fetch_add(1, Ordering::Relaxed);
             }
+            trace.push(hit);
         }
         let batches =
             wire::batches(&trace, &clock, counters, self.params.producer_gen, first, self.params.batch_bytes.max(0) as usize, qpc_now);
@@ -309,7 +307,7 @@ impl Shared {
         while !self.stop.wait(Duration::from_millis(4)) {
             let (events, clock) = {
                 let mut session = self.control.lock();
-                (session.events(), session.clock)
+                (self.control.take_module_events(&mut session), session.clock)
             };
             for event in events {
                 self.on_event(event.kind, &event.data, clock.to_qpc(event.tsc));

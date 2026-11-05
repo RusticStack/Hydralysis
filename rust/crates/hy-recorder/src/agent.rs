@@ -1,9 +1,12 @@
 //! The session's agent (`runtime_worker.RuntimeAgent` with its trace, capture and action mixins): the state a status shows, the
-//! actions the native recorder serves, the teardown.
+//! actions, the teardown. Probes and snapshots are in `hooks`, memory writes and watches in `memory`.
 
 use crate::capture::{self, CAPTURES, DELTA_KEYS};
+use crate::decode;
 use crate::error::{Result, RunnerError};
+use crate::hooks::{self, Hooks};
 use crate::mailbox;
+use crate::memory::Memory;
 use crate::pe::{Images, decode_detour, resolve_export};
 use crate::plan::{self, Probe, RecorderDefaults};
 use crate::py;
@@ -19,11 +22,12 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 const AGENT_DLL: &str = "hy_agent_dll.dll";
-const NOT_SERVED: [&str; 8] = ["observe", "break", "continue", "unload", "patches", "snapshot", "write", "watch"];
+/// Where a package records the agent library's hash at build time: `<library>.sha256`.
+const RECORD_SUFFIX: &str = ".sha256";
 
 /// The injected agent library: `HYDRALYSIS_AGENT_DLL`, else beside the running executable (the package's `bin/` holds both the
 /// host and the library), else in a `bin/` folder beside it.
@@ -45,19 +49,50 @@ pub fn agent_dll() -> Result<PathBuf> {
     )))
 }
 
-fn sha256_file(path: &Path) -> Result<String> {
+/// How a library's hash record is expected: a packaged library must have one; a library the caller named or a build tree's may lack it.
+fn record_required(library: &Path) -> bool {
+    let named = std::env::var_os("HYDRALYSIS_AGENT_DLL").is_some_and(|p| !p.is_empty());
+    let build_tree = library.parent().is_some_and(|folder| folder.join(".fingerprint").is_dir());
+    !named && !build_tree
+}
+
+/// The agent library is what its build recorded (`tools/build_native.py` writes `<library>.sha256` beside it, the wheel carries both).
+/// This catches a damaged, stale or swapped library; it does not stop someone who can also write the record. The file is held
+/// open with only shared reads allowed from before the check until the caller drops it, so what was checked is what gets injected.
+pub fn verified_agent_dll() -> Result<(PathBuf, std::fs::File)> {
+    use std::io::Read;
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 1;
+    let library = agent_dll()?;
+    let shown = library.display();
+    let mut held = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&library).map_err(|e| RunnerError::os(&e))?;
+    let mut data = Vec::new();
+    held.read_to_end(&mut data).map_err(|e| RunnerError::os(&e))?;
+    let digest = hy_trace::wire::hex(&Sha256::digest(&data));
+    let mut record_path = library.clone().into_os_string();
+    record_path.push(RECORD_SUFFIX);
+    let record = std::fs::read_to_string(PathBuf::from(record_path));
+    let next = "reinstall the package, or rebuild it with python tools/build_native.py";
+    match record {
+        Ok(text) if text.trim().eq_ignore_ascii_case(&digest) => Ok((library, held)),
+        Ok(text) => Err(RunnerError::runtime(format!(
+            "the agent library {shown} does not match the hash recorded for it at build time (recorded {}, found {digest}); nothing was injected; {next}",
+            text.trim()
+        ))),
+        Err(_) if record_required(&library) => Err(RunnerError::runtime(format!(
+            "the agent library {shown} has no recorded hash ({AGENT_DLL}{RECORD_SUFFIX}); nothing was injected; {next}"
+        ))),
+        Err(_) => Ok((library, held)),
+    }
+}
+
+pub(crate) fn sha256_file(path: &Path) -> Result<String> {
     let data = std::fs::read(path).map_err(|e| RunnerError::os(&e))?;
     Ok(hy_trace::wire::hex(&Sha256::digest(&data)))
 }
 
 fn spaced_upper(data: &[u8]) -> String {
     data.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ")
-}
-
-fn not_served(what: &str) -> RunnerError {
-    RunnerError::value(format!(
-        "the native recorder does not serve {what} yet; it serves resume, status, detach, modules, threads, read, capture and the trace actions"
-    ))
 }
 
 #[derive(Default)]
@@ -70,20 +105,21 @@ struct TraceInfo {
     detach_failed: bool,
 }
 
-struct State {
-    state: String,
-    pid: u32,
-    target_created_ms: i64,
-    target_exe: String,
-    target_sha256: String,
+pub(crate) struct State {
+    pub(crate) state: String,
+    pub(crate) pid: u32,
+    pub(crate) target_created_ms: i64,
+    pub(crate) target_exe: String,
+    pub(crate) target_sha256: String,
     paused_spawn: bool,
-    detached: bool,
+    pub(crate) detached: bool,
+    pub(crate) detach_reason: String,
     ended: String,
-    control: Option<Control>,
-    recorder: Option<(String, Arc<Recorder>)>,
+    pub(crate) control: Option<Control>,
+    pub(crate) recorder: Option<(String, Arc<Recorder>)>,
     trace: Option<Arc<TraceSource>>,
     info: TraceInfo,
-    open_capture: Option<Value>,
+    pub(crate) open_capture: Option<Value>,
     trace_owner: Option<Value>,
     scope_added: Vec<Value>,
 }
@@ -91,14 +127,20 @@ struct State {
 /// One session's agent, shared by the connection threads.
 pub struct Agent {
     pub directory: PathBuf,
-    name: String,
-    log: Arc<EventLog>,
-    images: Images,
+    pub(crate) name: String,
+    pub(crate) log: Arc<EventLog>,
+    pub(crate) images: Images,
     state: Mutex<State>,
+    pub(crate) hooks: Mutex<Hooks>,
+    pub(crate) memory: Mutex<Memory>,
+    pub(crate) published: Mutex<Option<Instant>>,
+    pub(crate) publish_due: AtomicBool,
+    /// The session's hub holds this, so an agent let go of ends its thread.
+    pub(crate) me: OnceLock<Weak<Agent>>,
     write_lock: Mutex<()>,
     closed: AtomicBool,
     /// Set when the session was given up on purpose: the exit watcher then says nothing.
-    session_done: AtomicBool,
+    pub(crate) session_done: AtomicBool,
 }
 
 impl Agent {
@@ -117,6 +159,7 @@ impl Agent {
                 target_sha256: String::new(),
                 paused_spawn: false,
                 detached: false,
+                detach_reason: String::new(),
                 ended: String::new(),
                 control: None,
                 recorder: None,
@@ -126,13 +169,18 @@ impl Agent {
                 trace_owner: None,
                 scope_added: Vec::new(),
             }),
+            hooks: Mutex::new(Hooks::default()),
+            memory: Mutex::new(Memory::default()),
+            published: Mutex::new(None),
+            publish_due: AtomicBool::new(false),
+            me: OnceLock::new(),
             write_lock: Mutex::new(()),
             closed: AtomicBool::new(false),
             session_done: AtomicBool::new(false),
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, State> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -144,7 +192,7 @@ impl Agent {
         self.lock().ended = text;
     }
 
-    fn control(&self) -> Result<Control> {
+    pub(crate) fn control(&self) -> Result<Control> {
         self.lock().control.clone().ok_or_else(|| RunnerError::runtime("target session is not attached"))
     }
 
@@ -162,12 +210,17 @@ impl Agent {
     }
 
     fn snapshot_of(&self, state: &State) -> Value {
-        let scripts: Vec<&str> = state.recorder.iter().map(|(id, _)| id.as_str()).collect();
+        let (hook_ids, paused) = {
+            let hooks = hooks::lock(&self.hooks);
+            (hooks.ids(), hooks.paused_ids())
+        };
+        let scripts: Vec<String> = state.recorder.iter().map(|(id, _)| id.clone()).chain(hook_ids).collect();
         let mut out = json!({"session": self.name, "state": state.state, "pid": state.pid, "target_created_ms": state.target_created_ms,
-            "spawn_paused": state.paused_spawn, "detached": state.detached, "scripts": scripts, "paused_hooks": [],
+            "spawn_paused": state.paused_spawn, "detached": state.detached, "scripts": scripts, "paused_hooks": paused,
             "last_sequence": self.log.sequence(), "dropped_events": self.log.dropped(), "log": self.log.head_info(),
             "messages_seen": self.log.counters_copy().get("messages").cloned().unwrap_or(json!(0))});
         if let Some(object) = out.as_object_mut() {
+            object.extend(hooks::lock(&self.memory).state());
             if let Some(trace) = Self::trace_snapshot(state) {
                 object.insert("trace".into(), trace);
             }
@@ -187,6 +240,7 @@ impl Agent {
 
     /// `startup`: spawn or attach, inject, and check the target is the one selected. The observation for `ready.json`.
     pub fn startup(self: &Arc<Self>, initial: &Map<String, Value>) -> Result<Value> {
+        let _ = self.me.set(Arc::downgrade(self));
         let text = |key: &str| initial.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
         let (exe, sha256) = (text("exe"), text("sha256"));
         if sha256_file(Path::new(&exe))? != sha256 {
@@ -195,6 +249,8 @@ impl Agent {
         if crate::pe::is_32bit_image(Path::new(&exe)) == Some(true) {
             return Err(RunnerError::runtime("the target is 32-bit, which the native recorder does not serve yet"));
         }
+        // Before anything is spawned or stopped: a refused library leaves no target behind.
+        let (library, held_library) = verified_agent_dll()?;
         {
             let mut state = self.lock();
             state.target_exe.clone_from(&exe);
@@ -226,7 +282,8 @@ impl Agent {
         let pid = session.pid;
         let created = target::created_ms(pid)?;
         self.lock().target_created_ms = created;
-        session.inject(&agent_dll()?).map_err(|e| RunnerError::new("OSError", e.to_string()))?;
+        session.inject(&library).map_err(|e| RunnerError::new("OSError", e.to_string()))?;
+        drop(held_library);
         let control = Control::new(Arc::new(Mutex::new(session)), pid);
         self.lock().control = Some(control.clone());
         self.watch_exit(control.clone());
@@ -281,6 +338,7 @@ impl Agent {
                     {
                         let mut state = agent.lock();
                         state.detached = true;
+                        state.detach_reason = "process-terminated".to_owned();
                         state.state = "detached".to_owned();
                     }
                     if let Err(error) = agent.publish() {
@@ -326,8 +384,10 @@ impl Agent {
         failure
     }
 
-    /// `cleanup`: stop an active capture, then detach. A recorder that cannot prove its callbacks quiescent must not be freed.
+    /// `cleanup`: stop an active capture, retire what is loaded, then detach. A watch not proved clear refuses all of it, and a
+    /// recorder that cannot prove its callbacks quiescent must not be freed.
     pub fn cleanup(&self) -> Result<Value> {
+        self.memory_before_cleanup()?;
         let problems = self.trace_cleanup();
         if !problems.is_empty() {
             self.lock().state = "cleanup_failed".to_owned();
@@ -335,7 +395,14 @@ impl Agent {
             return Err(RunnerError::runtime(format!("runtime cleanup incomplete: {}", problems.join("; "))));
         }
         let mut errors = Vec::new();
-        if let Some((_, recorder)) = self.lock().recorder.take() {
+        let loaded = hooks::lock(&self.hooks).ids(); // apart: a guard in the `for` head would last the whole loop, and unloading takes it
+        for id in loaded {
+            if let Err(error) = self.unload_hook(&id) {
+                errors.push(format!("unload {id}: {}", error.message));
+            }
+        }
+        let recorder = self.lock().recorder.take();
+        if let Some((_, recorder)) = recorder {
             recorder.unload();
         }
         let attached = self.lock().control.is_some();
@@ -344,6 +411,7 @@ impl Agent {
             if let Some(error) = self.close_session(true) {
                 errors.push(error.message);
             }
+            hooks::lock(&self.hooks).clear();
         } else if self.lock().paused_spawn {
             // The target has gone (or the session never opened): there is nothing to resume.
             errors.push("resume owned spawn: session is closed".to_owned());
@@ -358,10 +426,14 @@ impl Agent {
         }
         self.closed.store(true, Ordering::SeqCst);
         self.log.close();
+        let released = hooks::lock(&self.hooks).ids().is_empty();
         let state = self.lock();
-        Ok(
-            json!({"state": "detached", "target_state": "unknown", "pid": state.pid, "spawn_resumed": !state.paused_spawn, "scripts_released": state.recorder.is_none()}),
-        )
+        let mut reply = json!({"state": "detached", "target_state": "unknown", "pid": state.pid, "spawn_resumed": !state.paused_spawn,
+            "scripts_released": released && state.recorder.is_none()});
+        if let Some(object) = reply.as_object_mut() {
+            object.extend(self.memory_cleanup_report());
+        }
+        Ok(reply)
     }
 
     /// `handle`: one request.
@@ -373,6 +445,7 @@ impl Agent {
                 return Ok(Self::trace_snapshot(&state).unwrap_or_else(|| json!({"active": false})));
             }
             "detach" => {
+                hooks::lock(&self.memory).set_force(py::truthy(args, "force_tainted"));
                 self.autostop_capture();
                 return self.cleanup();
             }
@@ -385,6 +458,13 @@ impl Agent {
         }
         match action {
             "resume" => self.resume(),
+            "continue" => self.continue_action(args),
+            "observe" | "break" => self.observe(action, args),
+            "patches" => self.patches(args),
+            "unload" => self.unload_action(args),
+            "snapshot" => self.snapshot_take(args),
+            "write" => self.memory_write(args),
+            "watch" => self.memory_watch(args),
             "modules" => {
                 let limit = limit_of(args)?;
                 self.control()?.modules(limit)
@@ -397,7 +477,6 @@ impl Agent {
             "capture" => self.capture(args),
             "trace_start" => self.trace_start(args),
             "trace_stop" => self.trace_stop(args),
-            other if NOT_SERVED.contains(&other) => Err(not_served(other)),
             _ => Err(RunnerError::value(
                 "unsupported runtime action; use guarded observe/break or bounded read; arbitrary scripts are not accepted",
             )),
@@ -444,7 +523,7 @@ impl Agent {
         Ok(json!({"state": reply, "pid": pid}))
     }
 
-    fn module(&self, control: &Control, name: &str, sha256: &str) -> Result<Map<String, Value>> {
+    pub(crate) fn module(&self, control: &Control, name: &str, sha256: &str) -> Result<Map<String, Value>> {
         if name.is_empty() {
             return Err(RunnerError::value("select one loaded module by exact name or path"));
         }
@@ -463,9 +542,6 @@ impl Agent {
         let size = py::int_or(args, "size", 64)?;
         if !(1..=4096).contains(&size) {
             return Err(RunnerError::value("read size must be 1..4096"));
-        }
-        if args.get("layout").is_some_and(|l| !l.is_null()) || args.contains_key("type") {
-            return Err(not_served("a typed read (layout or type)"));
         }
         let (module, rva, address, provenance) = if py::truthy(args, "address") {
             if py::truthy(args, "module") || args.contains_key("rva") {
@@ -499,11 +575,24 @@ impl Agent {
             (Value::Object(module), Some(i128::from(rva)), address, control.locate((base + rva) as u64)?)
         };
         let data = control.read(address, size as usize)?;
+        let typed = match args.get("layout").filter(|l| !l.is_null()) {
+            None => None,
+            Some(layout) => {
+                let Some(fields) = layout.as_array().filter(|rows| rows.len() <= 512) else {
+                    return Err(RunnerError::value("layout is a list of at most 512 {name, offset, type, size?} fields"));
+                };
+                Some(decode::layout_values(fields, &data)?)
+            }
+        };
         let state = self.lock();
         let mut out = Map::new();
         out.insert("module".into(), module);
         out.insert("rva".into(), rva.map_or(Value::Null, |r| json!(py::hex(r as u64))));
         out.insert("address".into(), json!(py::hex(address)));
+        if let Some(fields) = typed {
+            out.insert("fields".into(), Value::Array(fields));
+            out.insert("type".into(), args.get("type_name").cloned().unwrap_or(Value::Null));
+        }
         if py::truthy(args, "layout_source") {
             out.insert("layout_source".into(), args.get("layout_source").cloned().unwrap_or(Value::Null));
         }
@@ -596,7 +685,7 @@ impl Agent {
                 }
                 Ok(closed)
             }
-            "counters" => Ok(json!({"counters": self.log.counters_copy(), "log": self.log.head_info(), "hooks": {}})),
+            "counters" => Ok(json!({"counters": self.log.counters_copy(), "log": self.log.head_info(), "hooks": self.all_counters()})),
             _ => capture::host_op(&self.directory, &self.name, args)?
                 .ok_or_else(|| RunnerError::value("capture op is one of start, stop, read, verify, list, counters")),
         }
@@ -693,7 +782,10 @@ impl Agent {
             return Err(RunnerError::value(format!("capture {} is open; stop it first (one capture at a time)", py_str(&open["capture"]))));
         }
         let totals = self.log.counters_copy();
-        let marker = self.marker_or_raise("capture_start", &json!({"name": name, "hooks": []}))?;
+        let hooks = self.hook_rows();
+        let baseline_hooks = self.all_counters();
+        let hook_ids: Vec<&Value> = hooks.iter().filter_map(|hook| hook.get("hook_id")).collect();
+        let marker = self.marker_or_raise("capture_start", &json!({"name": name, "hooks": hook_ids}))?;
         let hash = marker.get("hash").and_then(Value::as_str).unwrap_or_default();
         let baseline: Map<String, Value> =
             DELTA_KEYS.iter().map(|key| ((*key).to_owned(), totals.get(key).cloned().unwrap_or(json!(0)))).collect();
@@ -703,8 +795,8 @@ impl Agent {
         };
         let record = json!({"version": 1, "capture": format!("cap_{hash}"), "name": name, "session": self.name, "state": "open",
             "from_sequence": marker.get("n"), "start_hash": hash, "started_ms": marker.get("t"),
-            "target": {"pid": pid, "exe": exe, "exe_sha256": sha256}, "hooks_at_start": [],
-            "baseline": {"counters": baseline, "hooks": {}}});
+            "target": {"pid": pid, "exe": exe, "exe_sha256": sha256}, "hooks_at_start": hooks,
+            "baseline": {"counters": baseline, "hooks": baseline_hooks}});
         let id = py_str(&record["capture"]);
         capture::store(&self.directory.join(CAPTURES).join(format!("{id}.json")), &record)?;
         let reply: Map<String, Value> = ["capture", "name", "state", "from_sequence", "started_ms"]
@@ -728,9 +820,33 @@ impl Agent {
             return Err(RunnerError::value(format!("the open capture is {} ({name})", py_str(&record["capture"]))));
         }
         let id = py_str(&record["capture"]);
+        let mut end = self.all_counters();
+        let mut hook_rows: Vec<Value> = record.get("hooks_at_start").and_then(Value::as_array).cloned().unwrap_or_default();
+        let add_row = |rows: &mut Vec<Value>, hook: &Value| {
+            if rows.iter().all(|row| row.get("hook_id") != hook.get("hook_id")) {
+                rows.push(hook.clone());
+            }
+        };
+        for hook in self.hook_rows() {
+            add_row(&mut hook_rows, &hook);
+        }
+        for (hook_id, kept) in record.get("_retired").and_then(Value::as_object).into_iter().flatten() {
+            add_row(&mut hook_rows, &kept["meta"]);
+            end.entry(hook_id.clone()).or_insert_with(|| kept["counters"].clone());
+        }
         let stop = self.marker_or_raise("capture_stop", &json!({"capture": id}))?;
-        let summary = capture::summarize(&self.directory, &self.name, &record, &stop, &self.log.counters_copy(), &self.log.head_info());
+        let summary = capture::summarize(
+            &self.directory,
+            &self.name,
+            &record,
+            &stop,
+            &hook_rows,
+            &end,
+            &self.log.counters_copy(),
+            &self.log.head_info(),
+        );
         let mut closed = record.as_object().cloned().unwrap_or_default();
+        closed.retain(|key, _| key != "_retired"); // `Map::remove` would move the last key into its place
         closed.extend(summary.as_object().cloned().unwrap_or_default());
         closed.insert("state".into(), json!("closed"));
         closed.insert("to_sequence".into(), stop.get("n").cloned().unwrap_or(Value::Null));
@@ -746,7 +862,7 @@ impl Agent {
     // ---- trace --------------------------------------------------------------------------------------------------------------
 
     /// `_patcher`: follow a live detour (through a relay page if needed) to the module that installed it.
-    fn patcher(&self, control: &Control, address: u64) -> Result<Option<Value>> {
+    pub(crate) fn patcher(&self, control: &Control, address: u64) -> Result<Option<Value>> {
         let mut detour = decode_detour(&control.read(address, 16)?, address);
         let mut hops: Vec<Value> = Vec::new();
         for _ in 0..3 {
@@ -1192,13 +1308,8 @@ mod tests {
     }
 
     #[test]
-    fn actions_not_served_say_so_and_unknown_ones_are_refused() {
+    fn unknown_actions_are_refused() {
         let a = agent("served");
-        for action in NOT_SERVED {
-            let error = a.handle(action, &Map::new()).unwrap_err();
-            assert_eq!(error.kind, "ValueError");
-            assert!(error.message.starts_with("the native recorder does not serve"), "{action}");
-        }
         assert!(a.handle("nonsense", &Map::new()).unwrap_err().message.starts_with("unsupported runtime action"));
         assert_eq!(a.handle("trace_status", &Map::new()).unwrap(), json!({"active": false}));
         assert_eq!(a.handle("trace_stop", &Map::new()).unwrap_err().message, "no trace capture in this session");

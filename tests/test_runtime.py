@@ -166,7 +166,8 @@ class LifecycleAndBounds(RuntimeCase):
         self.agent.target_created_ms = 77
         with patch("hydralysis.runtime_worker._created_ms", return_value=77):
             result = self.agent.cleanup()
-        self.assertEqual(calls, ["continue", "unload", "detach", "resume"])
+        # Resume before the detach: under the Rust device the detach closes the handle the resume needs.
+        self.assertEqual(calls, ["continue", "unload", "resume", "detach"])
         self.assertEqual(result["target_state"], "unknown")
         self.device.kill.assert_not_called()
 
@@ -310,8 +311,10 @@ class HostRuntimeContracts(RuntimeCase):
         self.assertFalse(Path(settings["root"]).exists())
 
     def test_missing_backend_fails_fast_for_every_action_that_needs_it(self):
+        """On the Frida device; the Rust device needs no backend for an x64 target (`MissingBackend` in test_runtime_native.py)."""
         runner = runtime.RuntimeRunner({"root": str(self.root / "no-backend")})
-        with patch("hydralysis.runtime.proc.run") as run, patch("hydralysis.runtime.proc.popen") as launch:
+        with patch("hydralysis.runtime.proc.run") as run, patch("hydralysis.runtime.proc.popen") as launch, \
+                patch("hydralysis.runtime.runtime_device.implementation", return_value="frida"):
             for action, args in (("processes", {}),
                                  ("spawn", {"exe": str(self.binary), "sha256": self.digest}),
                                  ("attach", {"exe": str(self.binary), "sha256": self.digest, "pid": 4})):

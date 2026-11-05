@@ -80,7 +80,7 @@ One hit is the site to verify; several mean the pattern is too short. Check many
 
 ## 5. Live
 
-A runtime probe needs the module's sha256 and matching live bytes, and refuses otherwise:
+A runtime probe needs the module's sha256 and matching live bytes, and refuses otherwise. An x64 target needs nothing installed; a 32-bit one needs `backend action=install component=runtime`:
 
 ```text
 > runtime action=spawn options={"exe":"D:/re/trace_app.exe","sha256":"<sha256>","argv":["D:/re/work","A"],"cwd":"D:/re/work"}
