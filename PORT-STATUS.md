@@ -111,6 +111,17 @@ Python worker while it lives.
 So the CLI gets about 5 ms and 1 MB slower (it loads the extension and gains nothing on a command this small), and MCP start gets 1.6x faster with
 3.7 MB less. The wheel is 7.6 MB, of which `_native.pyd` is 17.9 MB unpacked, the host 2.0 MB and the agent 0.5 MB.
 
+`runtime` session, native host against the Python server, both on the Rust device (measured, 2026-11-05, 6 rotated pairs in one window on a
+machine with other builds running; `hy-fixture` as the target, server already warm, target's own memory left out):
+
+| | Spawn to first read, median (min..max) | Attach to first read, median (min..max) | Server and worker, working set | Private |
+|---|---|---|---|---|
+| Native host | 74 ms (71..126) | 80 ms (75..125) | 21 MiB | 4 MiB |
+| Python server | 196 ms (187..217) | 197 ms (184..232) | 75 MiB | 40 MiB |
+
+Not covered: the Frida device, which is not installed where this ran, so "Python" here is not the `HYDRALYSIS_IMPL=python` path; a target larger than the
+fixture; a session that has run for long. The cold start of each server is not in these numbers. Both rows include one `conhost.exe` of the test's console (about 8 MiB).
+
 ## Not routed (Python only)
 
 Sizes are bytes of the file, in kB. "Hot" is a judgment from the call graph; no module was profiled.
