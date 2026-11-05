@@ -515,7 +515,8 @@ pub fn verify_segment(path: &Path, segment_id: &str) -> Value {
         };
         let claimed = object.get("hash").and_then(Value::as_str).map(str::to_owned);
         let body = &line[9..];
-        let hash_ok = claimed.as_deref().is_some_and(|claim| body_hash_matches(body, claim) || record_hash(&object).as_deref() == Some(claim));
+        let hash_ok =
+            claimed.as_deref().is_some_and(|claim| body_hash_matches(body, claim) || record_hash(&object).as_deref() == Some(claim));
         let n = object.get("n").cloned().unwrap_or(Value::Null);
         if n.as_u64() != Some(expect_n) || object.get("prev").and_then(Value::as_str) != Some(previous.as_str()) || !hash_ok {
             return json!({"outcome": "chain-break", "records": records, "offset": cursor, "n": n});
