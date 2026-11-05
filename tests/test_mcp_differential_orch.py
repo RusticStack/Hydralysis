@@ -48,6 +48,9 @@ PER_RUN = (
     (re.compile(rb'(\\"owner_token\\": \\")[0-9a-f]{32}'), rb"\1<TOKEN>"),
     (re.compile(rb'(\\"client\\": \\")[^"\\]*'), rb"\1<CLIENT>"),
     (re.compile(rb"\b\d\d:\d\d:\d\d (?=\S)"), b"<CLOCK> "),
+    # ghidra_session.py polls a pid: -1 once the exited process cannot be opened, its real code while it still can. Both servers answer
+    # through that one client and both draw both values (measured over ten runs each: python 8 and 2, host 9 and 1): the number is a race.
+    (re.compile(rb"(the daemon exited with code )-?\d+"), rb"\1<CODE>"),
     *(timed(name) for name in ("adopted_at", "created_at", "finished_at", "analysis_started_at", "updated_at", "elapsed_s", "worker_pid",
                                "worker_started_ms", "port", "started_at", "queued_at")),
 )
@@ -626,7 +629,7 @@ class OrchDifferential(unittest.TestCase):
         self.run_both(Seeded(self.root, install=True), script, mode="hold")
 
     def test_adopt_launching_a_stub_java_goes_to_python(self):
-        # The operating system words why the stub cannot run: the one path of these three tools that needs the interpreter.
+        # The one path of these three tools that needs the interpreter: the host's launcher fails with something other than a LaunchError.
         arguments = {"action": "adopt", "path": str(self.root / "broken.json")}
         workspace = Seeded(self.root, install=True)
         results = []
@@ -634,10 +637,21 @@ class OrchDifferential(unittest.TestCase):
             workspace.rebuild()
             server = start(workspace.environment(), self.root)
             try:
-                results.append(Session(server).ask("prepare", arguments))
+                raw = Session(server).raw("prepare", arguments)
+                self.assertIn("Hydra engine did not start: the daemon exited with code", reply_text(raw))
+                results.append(stable(raw))
             finally:
                 server.close()
         self.compare(["adopt"], results[:1], results[1:])
+        # And it is a delegation: with no interpreter the host says so, it does not word the failure itself.
+        workspace.rebuild()
+        env = workspace.environment()
+        env["HYDRALYSIS_PYTHON"] = str(self.root / "no-python.exe")
+        server = native_host(env, self.root)
+        try:
+            self.assertIn("cannot start the Python worker", reply_text(Session(server).raw("prepare", arguments)))
+        finally:
+            server.close()
 
 
 if __name__ == "__main__":

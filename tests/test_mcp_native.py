@@ -502,12 +502,12 @@ class WorkerLifecycle(unittest.TestCase):
             for _ in range(3):
                 self.assertEqual(json.loads(host.request("ping"))["result"], {})
             self.assertEqual(len([item for item in self.entries() if item.startswith("start")]), starts)
-            reply = host.call("job", {"action": "status"})
-            self.assertEqual(reply["content"][0]["text"], "held job")
+            reply = host.call("ghidra_run", {"hold": 0})
+            self.assertEqual(reply["content"][0]["text"], "held ghidra_run")
             self.assertEqual(len([item for item in self.entries() if item.startswith("start")]), starts + 1)
             self.assertTrue(self.wait_for(lambda: self.entries()[-1:] == ["exit"], 20.0), self.entries())
             # And again on the next call: the worker is restarted, not reused after its exit.
-            self.assertEqual(host.call("backend", {})["content"][0]["text"], "held backend")
+            self.assertEqual(host.call("ghidra_run", {"hold": 0})["content"][0]["text"], "held ghidra_run")
             self.assertEqual(len([item for item in self.entries() if item.startswith("start")]), starts + 2)
 
     def test_cancelled_calls_are_forwarded_and_not_answered(self):
@@ -527,8 +527,8 @@ class WorkerLifecycle(unittest.TestCase):
             held = mcp.LONG_SLOTS
             for number in range(held):
                 host.send({"jsonrpc": "2.0", "id": 100 + number, "method": "tools/call",
-                           "params": {"name": "prepare", "arguments": {"exe": "x.exe", "hold": 2.0}}})
-            host.send({"jsonrpc": "2.0", "id": 200, "method": "tools/call", "params": {"name": "prepare", "arguments": {"exe": "x.exe"}}})
+                           "params": {"name": "ghidra_run", "arguments": {"exe": "x.exe", "hold": 2.0}}})
+            host.send({"jsonrpc": "2.0", "id": 200, "method": "tools/call", "params": {"name": "ghidra_run", "arguments": {"exe": "x.exe"}}})
             reply = json.loads(host.line())
             self.assertEqual(reply["id"], 200)
             self.assertTrue(reply["result"]["isError"])
@@ -536,7 +536,7 @@ class WorkerLifecycle(unittest.TestCase):
                              {"error": "busy", "lane": "long", "outstanding": held, "retryAfterMs": mcp.RETRY_AFTER_MS})
             self.assertIn("retryAfterMs=%d" % mcp.RETRY_AFTER_MS, reply["result"]["content"][0]["text"])
             # The engine lane is separate: a short tool is still answered.
-            self.assertEqual(host.call("job", {"hold": 0})["content"][0]["text"], "held job")
+            self.assertEqual(host.call("ghidra_query", {"hold": 0})["content"][0]["text"], "held ghidra_query")
 
 
 if __name__ == "__main__":

@@ -15,17 +15,17 @@ requests to the Python server and to the host and compares reply bytes.
 | `api._cursor`, `_regex`, `refusal_text` | `tools::cursor_of`, `pyregex.rs`, `tools::refusal_text` |
 | `api.call` PE branches | `hy_query::tools`, `hy_query::prologue` through `tools::body` |
 | `api.call` evidence branches | `hy_store::evidence` through `tools::evidence_add`, `evidence_list` |
-| `api._workflow` checks, `backend action=help`, script job records | `tools::backend`, `prepare`, `job`, `help.json` |
+| `api._workflow` checks, `backend action=help` | `tools::backend`, `prepare`, `job`, `help.json` |
+| `api._workflow` bodies of `prepare`, `job`, `backend`; `preparation_worker.py` | `hy_orch::tools`, `hy_orch::worker` (see `rust/crates/hy-orch/PORTING.md`), through `tools::orchestrated`; `--preparation-worker` in `main.rs` |
 | `environment.describe`, `banner`, `announce` | `hy_engine::environment`, `env.rs` |
 | `hydra.set_harness` | `tools::harness_label` |
 
 ## Native and delegated
 
 Fully native for ordinary calls: `fingerprint`, `imports`, `disasm`, `inspect`, `xrefs`, `callers`, `callees`, `function`,
-`bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`.
+`bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`, and on Windows `prepare`, `job`, `backend`.
 
-Partly native: `backend` (help and every refusal), `prepare` (refusals), `job` (refusals, `job-<12 hex>` records),
-`ghidra_run` (a non-object `options`). Every tool's `_check_call` refusals are native.
+Partly native: `ghidra_run` (a non-object `options`). Every tool's `_check_call` refusals are native.
 
 Delegated, with what is missing in Rust:
 
@@ -36,9 +36,8 @@ Delegated, with what is missing in Rust:
 | `ghidra_scripts`, `ghidra_jobs` (CLI names, not in the MCP catalog) | not called through MCP |
 | `runtime` | the runtime worker orchestration (`runtime.py`) |
 | `trace` | the trace orchestration (`trace.py`) |
-| `backend` inspect, status, stop, doctor, backups, install | `hydra.load_client`, `inspect_engine` with `_settings`, the engine client, `preparation.start_install`, `backups.handle` |
-| `prepare` plan, start, adopt | `preparation.py` |
-| `job` listing, status and cancel of prepare, export, decompile and overlay jobs | `preparation`, `exporting`, `decompile_job`, `overlayjobs` |
+| `backend component=runtime`, inspect and install | the runtime setup is Frida's (`runtime.setup`, `runtime.inspect`) |
+| `job` with `options` | `jobOptions` is the commit lane's (`hydralysis.commits`) |
 
 Corners of the native tools that also go to Python, so the reply stays the reference: a `hash:` address, a `name:` address on a
 build with an address map (Python checks its provenance) or one the file does not export (the refusal's words depend on the engine
@@ -48,9 +47,20 @@ a UNC or drive-relative path, an address with `_` or non-ASCII digits or quotes,
 SQLite failure.
 
 `cursor`, `truncated=true next_cursor=N`, `min_length`, `fingerprint limit/pattern/detail=functions`, `name:<export>`, every `next:`
-line of a refusal (`api.refusal_next` in `hy_engine`, from the catalog's table) and `options.topic` are native. Not part of the host:
-`_with_next` shapes `prepare` and `job` records, which are Python's bodies, and the trace ingest at `stop` stays with trace
-orchestration.
+line of a refusal (`api.refusal_next` in `hy_engine`, from the catalog's table) and `options.topic` are native. The trace ingest at
+`stop` stays with trace orchestration.
+
+Corners of `prepare`, `job` and `backend` that go to Python (`Fail::Delegate`), each because Python's words cannot be reproduced or the
+record is not one a worker writes:
+
+| What | Why |
+| --- | --- |
+| A client library whose stamps are not (protocol 3, client 1.1.0) | the worker speaks that library only |
+| A launcher failure that is not a `LaunchError`, as starting a stub `java.exe` in `adopt` (`test_adopt_launching_a_stub_java_goes_to_python` asserts the delegation with no interpreter) | such a failure is an `OSError` in the system's words. That the stub takes this branch is read from the mapping in `Engine::connect_failure`; the host's own error text was not captured |
+| `backend action=stop` failing in a way other than a `LaunchError` | the same |
+| A path `pathlib` reads in its own way (UNC, drive-relative), an image `hy-pe` calls `Unsure`, I/O failure reading the executable | as for the other native tools |
+| A record a worker never writes: no `log_path`, no numeric `created_at`, `targets.json` holding a non-object, a decompile status not an object | Python raises `KeyError` or `TypeError` on these |
+| `backend status` with a configuration `describe` cannot word | `hy_engine::environment::describe` answers `None` |
 
 ## Deliberate differences
 
@@ -73,3 +83,35 @@ orchestration.
 
 `python tools/run_tests.py -k test_mcp`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`.
 `NORMALISED` in the differential test lists what is normalised: the process id and the time in a claim.
+
+## Verification of prepare, job and backend
+
+Results on the release host of this branch (`tools/build_native.py --fixtures --jobs 2`, the copies checked with `cmp`), each Python module
+run in the default mode and with `HYDRALYSIS_IMPL=python`, same counts in both:
+
+| Module | Tests | Result |
+| --- | --- | --- |
+| `test_preparation` | 14 | OK |
+| `test_backends` | 14 | OK |
+| `test_doctor` | 14 | OK |
+| `test_environment` | 21 | OK, 3 skipped |
+| `test_mcp_native` | 18 | OK |
+| `test_mcp_differential` | 7 | OK |
+| `test_mcp_differential_orch` | 25 | OK |
+| `test_engine_prepare_native` (`HYDRALYSIS_ORCH_REAL=1`, real engines, run once) | 6 | OK in 117 s |
+
+`test_engine_prepare_native`: `create_project` on the h8-launcher engine and the `script RusticSetup.java` fallback on h7-jvm; status, doctor,
+adopt and stop of a real daemon; 4 Rust and 2 Python processes preparing one target get one job; a killed worker turns `interrupted` and
+prepare-again works; cancel in the middle of an import, also followed by prepare-again.
+
+`cargo fmt --check`, `cargo clippy -p hy-orch -p hydralysis-mcp --all-targets --jobs 2 -- -D warnings`, and
+`cargo test -p hy-orch -p hydralysis-mcp --jobs 2` (backends 20, doctor 7, preparation 17, host 14) pass.
+
+Normalised in `test_mcp_differential_orch`, besides ids, times and hashes: the number in `the daemon exited with code N`.
+`ghidra_session.py` gives -1 once the exited process cannot be opened and the real code while it still can; over ten runs per server
+Python gave -1 eight times and 1 twice, the host nine times and once.
+
+Unexplained: `test_preparation` failed once (1 of 14), on its first run, during a cargo build. The output was discarded, so which test is
+not known. It did not recur in about 15 further runs, 6 of them under build load.
+
+Not exercised is listed in `rust/crates/hy-orch/PORTING.md`.

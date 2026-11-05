@@ -1,5 +1,10 @@
 # Hydralysis Python to Rust: port status
 
+**`r/h8-orch` adds:** on Windows the host answers `prepare`, `job` and `backend` with no Python worker (`rust/crates/hy-orch`, with a Rust
+worker behind `hydralysis-mcp --preparation-worker`). Still delegated: `backend component=runtime` inspect and install (Frida), `job` with
+`options`, and the corners listed in `native/hydralysis-mcp/PORTING.md`. `ghidra_query` is ORCH-Q's. Statements below about these three
+tools being Python's are older than this.
+
 State of the tree at `r/h8-default` (lane h8-default, on top of `h7/integration` e1f8410), 2026-11-04. The routing statements come from
 reading `src/hydralysis/*.py`. `src/hydralysis/*.py` was 92 files, 1,972,375 bytes before this lane.
 
