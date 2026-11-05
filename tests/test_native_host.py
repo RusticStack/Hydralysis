@@ -348,9 +348,32 @@ class FaultMatrixNative(Routed, test_commit.FaultMatrix):
         record = read_json(path)
         if record.get("state") == "done":
             return record["result"]
-        if record.get("state") == "failed" and "fault" not in str(record.get("error")).lower():
+        if record.get("state") == "failed" and fault.split(":")[0] not in str(record.get("error")):
             raise AssertionError("the job failed by itself: %s\n%s" % (record.get("error"), done.stderr[-1500:]))
+        if ":torn:" in fault:
+            self.assertEqual(done.returncode, 137, done.stderr[-1500:])
+            raise test_commit.Died()
         raise durable.FaultInjected(fault)
+
+    def test_publish_torn_then_a_successful_new_commit_with_the_same_cid(self):
+        self.edit("One", A)
+        self.commit(cid="c-fa0100ff")
+        raw = lineage.current_log(self.settings, self.lineage_id()).path.read_bytes()
+        total = len(raw.rstrip(b"\n").rsplit(b"\n", 1)[-1]) + 1
+        for offset in (0, 1, 9, 40, total // 2, total - 1):
+            with self.subTest(offset=offset):
+                self.setUp()
+                self.edit("One", A)
+                self.edit("Two", B)
+                with patch.dict(os.environ, {"HYDRALYSIS_TEST_MODE": "1", "HYDRALYSIS_TEST_FAULT": "commit.publish_torn:torn:%d" % offset}):
+                    with self.assertRaises(test_commit.Died):
+                        self.commit(cid=self.CID)
+                raw = lineage.current_log(self.settings, self.lineage_id()).path.read_bytes()
+                fragment = raw[raw.rfind(b"\n") + 1:] if not raw.endswith(b"\n") else b""
+                self.assertEqual(len(fragment), offset)
+                self.assertEqual(self.head()["gen"], 0)
+                self.assertEqual(self.published(self.CID), [])
+                self.assertTrue(self.settle({})["ok"])
 
 
 class RebaseNative(Routed, test_views.Rebase):
@@ -718,7 +741,7 @@ class VerificationCanFailNative(Tampered, test_views.VerificationCanFail):
                 database = gpr.parent / (gpr.stem + ".rep") / "idata" / "00" / "~00000000.db"
                 database.mkdir(parents=True, exist_ok=True)
                 (database / "db.1.gbf").write_bytes(b"not a database")
-        self.wire.before["decompile"] = damage
+        self.wire.before["save"] = damage
         sealed, led = self.drain_one()
         self.assert_candidate_refused(sealed, led, "without a valid header")
         self.assertEqual(led["failure"]["report"]["newest_invalid"][0]["file"], "db.1.gbf")
@@ -856,7 +879,7 @@ class BatchNative(Tampered, test_views.Batch):
                     names[B] = "Lie"
         self.wire.before["save"] = before
         led = views.drain(self.settings, self.lineage_id(), self.engine())
-        self.assertEqual(seen, [["Bad", "Good"], ["Good"], ["Bad"]])
+        self.assertEqual(seen, [["Bad", "Good"], ["Good"], ["Bad", "Good"]])  # the batch, then one at a time: the second on the first's generation
         self.assertEqual(led["built"], [1])
         self.assertEqual(led["failure"]["error"], "candidate_failed")
         self.assertEqual(self.done(sealed[0]["csid"])["outcome"], "applied")
