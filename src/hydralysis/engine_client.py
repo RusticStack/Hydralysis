@@ -1,13 +1,9 @@
 """The engine client Hydralysis uses by default: `hydralysis._native.Session` (Rust) and the Rust daemon launcher, with the
-engine's own `ghidra_session.py` (library 1.1.0) only under `HYDRALYSIS_IMPL=python`, for another library file an unpinned
-configuration names, or where the launcher is not built (it is Windows only).
+engine's own Python library only under `HYDRALYSIS_IMPL=python`, or where the launcher is not built (it is Windows only).
 
-`hydralysis.hydra.load_client` returns a `NativeClient` instead of importing the engine's Python library when
-
-* the mode is Rust (`hydralysis._mode`),
-* the library file is a 1.1.0 library of protocol 3 (the version this client was written against: deadlines are the
-  library's own, `wait(rid, deadline)`), and
-* the native build speaks the same protocol range and client version as `hydralysis.hydra` pins, and has the launcher.
+`hydralysis.hydra.load_client` returns a `NativeClient`, and never imports the engine's Python library, whenever the mode is Rust
+(`hydralysis._mode`). That holds for any library file a configuration names: its stamps are checked, and an unpinned one of an older
+protocol is spoken to by the same wire, which negotiates down to `PROTOCOL_MIN`.
 
 A `NativeClient` looks like that library to `hydra.py`: `connect`, `SessionError`, `LaunchError`, `IncompatibleError` and
 `Daemon`. The framing, the request ids, the `hello` negotiation, the waits and their deadlines and the mapping of an answer to
@@ -75,14 +71,6 @@ _INSTALLS: dict[str, str | None] = {}
 def enabled() -> bool:
     """Whether the native client may be used at all (Rust mode)."""
     return _native is not None and _mode.rust()
-
-
-def usable(protocol: str | None, client_version: str | None, pins: tuple[int, int, str]) -> bool:
-    """Whether the library whose stamps are PROTOCOL / CLIENT_VERSION is served by the native client. PINS is
-    (protocol, protocol_min, client_version) of `hydralysis.hydra`."""
-    if not enabled() or (protocol or "") != str(pins[0]) or client_version != pins[2]:
-        return False
-    return tuple(_native.client_pins()) == tuple(pins)
 
 
 def _lock_held(path: Path) -> bool:
@@ -190,7 +178,7 @@ class NativeClient:
     IncompatibleError = IncompatibleError
     native = True
 
-    def __init__(self, path, load_library=None):
+    def __init__(self, path):
         self.path = Path(path)
 
     def Daemon(self, ghidra=None, state=None, instance="default", **cfg):   # noqa: N802 - the library's name

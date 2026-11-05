@@ -23,20 +23,31 @@ pub fn py_str(value: &Value) -> String {
     }
 }
 
-/// `str(Path(text))` on Windows. `None` for the forms pathlib reads in its own way (UNC and device paths, drive-relative
-/// paths, a NUL or a further colon), and off Windows.
+/// `str(Path(text))` of a UNC path: the share is the anchor, and it keeps its closing separator when nothing follows.
+fn unc_path_str(unified: &str) -> Option<String> {
+    let mut parts = unified[2..].split('\\').filter(|part| !part.is_empty() && *part != ".");
+    let (server, share) = (parts.next()?, parts.next()?);
+    if unified[2..].starts_with(['\\', '.', '?']) || server.contains(':') {
+        return None; // a device path, or one with an empty server
+    }
+    let rest: Vec<&str> = parts.collect();
+    Some(format!("\\\\{server}\\{share}\\{}", rest.join("\\")))
+}
+
+/// `str(Path(text))` on Windows. `None` for the forms pathlib reads in its own way (device paths, a UNC path without a share, a NUL or
+/// a further colon), and off Windows.
 pub fn py_path_str(text: &str) -> Option<String> {
     if !cfg!(windows) || text.contains('\0') {
         return None;
     }
     let unified = text.replace('/', "\\");
     if unified.starts_with("\\\\") {
-        return None;
+        return unc_path_str(&unified);
     }
     let bytes = unified.as_bytes();
     let (drive, rest) =
         if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' { unified.split_at(2) } else { ("", unified.as_str()) };
-    if rest.contains(':') || (!drive.is_empty() && !rest.starts_with('\\')) {
+    if rest.contains(':') {
         return None;
     }
     let anchor = if rest.starts_with('\\') { "\\" } else { "" };

@@ -9,6 +9,7 @@ use crate::mailbox::{self, LaneLock};
 use crate::py;
 use crate::snapshot;
 use crate::target;
+use crate::writers::{self, Analysis};
 use hy_query::proc::{configure, identity, stop, terminate_tree};
 use hy_store::config::{env, py_str, py_truthy, root_path, unix_now};
 use serde_json::{Map, Value, json};
@@ -16,7 +17,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::SYSTEMTIME;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
@@ -143,6 +144,7 @@ pub struct Runner {
     root: PathBuf,
     worker_exe: PathBuf,
     harness: Option<String>,
+    analysis: Option<Arc<dyn Analysis>>,
 }
 
 impl Runner {
@@ -150,7 +152,7 @@ impl Runner {
     pub fn new(settings: &Map<String, Value>, worker_exe: PathBuf) -> Result<Runner> {
         let root = root_path(&Value::Object(settings.clone()))?.join("runtime-sessions");
         std::fs::create_dir_all(&root).map_err(|e| RunnerError::os(&e))?;
-        Ok(Runner { settings: settings.clone(), root, worker_exe, harness: None })
+        Ok(Runner { settings: settings.clone(), root, worker_exe, harness: None, analysis: None })
     }
 
     /// The harness a session's owner record names, when the MCP client said who it is.
@@ -158,6 +160,17 @@ impl Runner {
     pub fn with_harness(mut self, harness: Option<&str>) -> Runner {
         self.harness = harness.map(str::to_owned);
         self
+    }
+
+    /// The saved analysis a typed read, a snapshot region naming a type and `writers` read. Without one they are `NotNative`.
+    #[must_use]
+    pub fn with_analysis(mut self, analysis: Arc<dyn Analysis>) -> Runner {
+        self.analysis = Some(analysis);
+        self
+    }
+
+    fn analysis(&self, what: &str) -> Result<&dyn Analysis> {
+        self.analysis.as_deref().ok_or_else(|| not_native(what))
     }
 
     /// `RuntimeRunner.call`.
@@ -224,14 +237,18 @@ impl Runner {
             )));
         }
         if action == "read" && args.contains_key("type") {
-            return Err(not_native("a read that names a type needs the target's saved analysis"));
+            let resolved = writers::layout(self.analysis("a read that names a type needs the target's saved analysis")?, &mut args)?;
+            args.extend(resolved);
         }
         if action == "writers" {
-            return Err(not_native("writers needs the target's saved analysis"));
+            let analysis = self.analysis("writers needs the target's saved analysis")?;
+            let digest = mailbox::read(&directory.join("ready.json"))?.get("sha256").map(py_str).unwrap_or_default();
+            let driven = writers::Driven { session: &session_id, token: &presented, owner: &owner, digest };
+            return writers::writers(self, analysis, &driven, &args);
         }
         let names_type = |row: &Value| row.as_object().is_some_and(|region| region.contains_key("type"));
         if action == "snapshot" && args.get("regions").and_then(Value::as_array).is_some_and(|rows| rows.iter().any(names_type)) {
-            return Err(not_native("a snapshot region that names a type needs the target's saved analysis"));
+            writers::snapshot_layouts(self.analysis("a snapshot region that names a type needs the target's saved analysis")?, &mut args)?;
         }
         if action == "write" || action == "watch" {
             self.memory_gate(&directory, &mut args)?;

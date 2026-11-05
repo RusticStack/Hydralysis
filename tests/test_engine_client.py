@@ -467,19 +467,14 @@ class Parity(unittest.TestCase):
 
 
 class NativeClientFacade(unittest.TestCase):
-    def test_usable_follows_the_pins_the_stamps_and_the_switch(self):
-        pins = (3, 2, "1.1.0")
+    def test_the_native_client_follows_the_switch(self):
         if native is None:
-            self.assertFalse(engine_client.usable("3", "1.1.0", pins))
+            self.assertFalse(engine_client.enabled())
             return
         from unittest.mock import patch
-        self.assertTrue(engine_client.usable("3", "1.1.0", pins))
-        self.assertFalse(engine_client.usable("2", "1.1.0", pins))
-        self.assertFalse(engine_client.usable("3", "1.0.0", pins))
-        self.assertFalse(engine_client.usable("3", "1.1.0", (3, 2, "1.2.0")))
+        self.assertTrue(engine_client.enabled())
         with patch.dict(os.environ, {"HYDRALYSIS_NATIVE": "0"}):
             self.assertFalse(engine_client.enabled())
-            self.assertFalse(engine_client.usable("3", "1.1.0", pins))
 
     def test_the_exception_classes_match_the_librarys(self):
         self.assertTrue(issubclass(engine_client.IncompatibleError, engine_client.LaunchError))
@@ -509,7 +504,7 @@ class Attach(unittest.TestCase):
         self.addCleanup(self.daemon.stop)
         client = self.root / "ghidra_session.py"
         client.write_text('raise SystemExit("the library must not be imported on the fast path")\n')
-        self.client = engine_client.NativeClient(client, lambda path: self.fail("the library was imported"))
+        self.client = engine_client.NativeClient(client)
 
     def endpoint(self, **extra):
         (self.state / "d.json").write_text(json.dumps({**self.daemon.endpoint, "install": str(self.install), "protocol": 3,
@@ -572,6 +567,19 @@ class Attach(unittest.TestCase):
         self.assertEqual(daemon.endpoint_file, self.state.resolve() / "d.json")
         self.assertEqual(daemon.log_file(), self.state.resolve() / "d.log")
         self.assertEqual(sorted(daemon.health())[:2], sorted(daemon.health())[:2])
+
+    def test_no_library_is_imported_in_rust_mode_whatever_its_stamps(self):
+        """An unpinned library of the older protocol and one of another client version are spoken to by the same wire."""
+        import subprocess
+        import sys
+        code = ("import sys; from hydralysis import hydra;"
+                "print(type(hydra.load_client(sys.argv[1], True)).__name__)")
+        for stamps in ('PROTOCOL = 2\nCLIENT_VERSION = "1.1.0"\nHYDRA_RELEASE = "12.3-hydra.3"\n',
+                       'PROTOCOL = 3\nCLIENT_VERSION = "9.9.9"\nHYDRA_RELEASE = "12.3-hydra.9"\n'):
+            library = self.root / "ghidra_session.py"
+            library.write_text(stamps + 'raise SystemExit("imported")\n')
+            found = subprocess.run([sys.executable, "-c", code, str(library)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(found.stdout.strip(), "NativeClient", found.stderr)
 
     def test_the_library_is_not_imported_in_rust_mode(self):
         import subprocess

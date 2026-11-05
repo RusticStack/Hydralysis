@@ -692,21 +692,17 @@ pub enum Install {
     Yes,
 }
 
-/// `engine_client.usable`: this host speaks library 1.1.0 of protocol 3 only; a client with other stamps goes to Python.
+/// `hydra.load_client`'s stamp check. The library is never imported: an unpinned one of the older protocol is spoken to by the same
+/// wire, which negotiates down.
 ///
 /// # Errors
-/// [`Fail::Delegate`] for another library, what [`check_client`] raises.
+/// [`Fail::Delegate`] with no library named, what [`check_client`] raises.
 pub fn require_native_client(settings: &Value) -> Res<()> {
     let Some(path) = settings.get("hydra_client").and_then(Value::as_str) else {
         return Err(Fail::delegate("no client library named"));
     };
-    let stamps = check_client(Path::new(path), settings.get("hydra_allow_unpinned").is_some_and(py_truthy))?;
-    let protocol = PROTOCOL.to_string();
-    if stamps.protocol.as_deref() == Some(protocol.as_str()) && stamps.client_version.as_deref() == Some(CLIENT_VERSION) {
-        Ok(())
-    } else {
-        Err(Fail::delegate("a client library this host does not speak"))
-    }
+    check_client(Path::new(path), settings.get("hydra_allow_unpinned").is_some_and(py_truthy))?;
+    Ok(())
 }
 
 /// `Path(text).resolve()` for a job path given on a command line.

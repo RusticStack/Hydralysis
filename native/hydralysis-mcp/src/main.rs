@@ -35,6 +35,10 @@ fn main() {
             let path = std::env::args().nth(2).unwrap_or_default();
             std::process::exit(hy_host::jobs::overlay_main(std::path::Path::new(&path)));
         }
+        Some("decompile-job") => {
+            let path = std::env::args().nth(2).unwrap_or_default();
+            std::process::exit(hy_host::jobs::decompile_main(std::path::Path::new(&path)));
+        }
         Some("--help") | Some("-h") => {
             println!("hydralysis-mcp: stdio MCP server for Hydralysis (see hydralysis/mcp.py). No arguments.");
             return;
@@ -69,4 +73,5 @@ fn main() {
     let stdin = std::io::stdin();
     let mut input = BufReader::with_capacity(64 * 1024, stdin.lock());
     server.serve(&mut input);
+    hy_host::query::end_session();
 }

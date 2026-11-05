@@ -119,7 +119,7 @@ impl Server {
             Arc::clone(&worker),
             catalog.version.clone(),
         );
-        let trace = TraceHost::new(Arc::clone(&worker), &catalog);
+        let trace = TraceHost::new(&catalog);
         Arc::new(Server {
             catalog,
             trace,
@@ -244,7 +244,7 @@ impl Server {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match name.as_str() {
                 "trace" => self
                     .trace
-                    .call(params.get("arguments"), harness.as_deref(), state),
+                    .call(params.get("arguments"), harness.as_deref()),
                 "runtime" => self
                     .trace
                     .runtime_call(params.get("arguments"), harness.as_deref()),

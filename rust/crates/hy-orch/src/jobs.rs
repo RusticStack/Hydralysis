@@ -224,6 +224,73 @@ pub fn decompile_status(settings: &Value, job_id: &str) -> Res<Value> {
 }
 
 // ---- the listing -------------------------------------------------------------------------------------------------------
+/// `commits.handle`: `job options.{kind, cid}`, the overlay jobs (commits among them) filtered by kind and by commit id, newest first.
+///
+/// # Errors
+/// `ValueError` for an option it does not know, what reading a record raises.
+pub fn filtered(settings: &Value, options: &Map<String, Value>, args: &Map<String, Value>) -> Res<String> {
+    let mut unknown: Vec<&str> = options.keys().map(String::as_str).filter(|key| !matches!(*key, "kind" | "cid")).collect();
+    if !unknown.is_empty() {
+        unknown.sort_unstable();
+        return Err(Fail::value(format!("job options are kind and cid, not {}", unknown.join(", "))));
+    }
+    for name in ["kind", "cid"] {
+        if options.get(name).is_some_and(|given| !given.is_string()) {
+            return Err(Fail::value(format!("job options.{name} must be text")));
+        }
+    }
+    let wanted = |name: &str| options.get(name).and_then(Value::as_str).filter(|given| !given.is_empty());
+    let limit = match args.get("limit") {
+        None => 20,
+        Some(value) => hy_engine::pytext::py_int_value(value)?,
+    };
+    let directory = root_path(settings)?.join("overlay-jobs");
+    let mut found: Vec<(std::time::SystemTime, String)> = Vec::new();
+    for entry in std::fs::read_dir(&directory).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("overlay-") {
+            continue;
+        }
+        if let Ok(modified) = std::fs::metadata(entry.path().join("job.json")).and_then(|found| found.modified()) {
+            found.push((modified, name));
+        }
+    }
+    found.sort_by(|left, right| right.0.cmp(&left.0));
+    let mut rows = Vec::new();
+    for (_, name) in found {
+        let record = overlay_status(settings, &name)?;
+        if wanted("kind").is_some_and(|kind| record.get("kind").and_then(Value::as_str) != Some(kind)) {
+            continue;
+        }
+        let cid = record.get("options").filter(|bag| hy_store::config::py_truthy(bag)).and_then(|bag| bag.get("cid")).cloned();
+        if wanted("cid").is_some_and(|given| cid.as_ref().and_then(Value::as_str) != Some(given)) {
+            continue;
+        }
+        let mut row = Map::new();
+        for key in ["id", "kind", "state", "target", "view", "created_at", "elapsed_s", "error"] {
+            if let Some(value) = record.get(key) {
+                row.insert(key.to_string(), value.clone());
+            }
+        }
+        row.insert("cid".into(), cid.unwrap_or(Value::Null));
+        rows.push(Value::Object(row));
+    }
+    // `rows[:limit]`
+    let count = i64::try_from(rows.len()).unwrap_or(i64::MAX);
+    let keep = if limit < 0 { (count + limit).max(0) } else { limit.min(count) };
+    rows.truncate(usize::try_from(keep).unwrap_or(0));
+    let mut filters = Map::new();
+    for name in ["kind", "cid"] {
+        if let Some(given) = options.get(name) {
+            filters.insert(name.to_string(), given.clone());
+        }
+    }
+    let mut reply = Map::new();
+    reply.insert("jobs".into(), Value::Array(rows));
+    reply.insert("filters".into(), Value::Object(filters));
+    Ok(hy_engine::pytext::dumps(&Value::Object(reply), hy_engine::pytext::Dumps::Indent2))
+}
+
 
 /// The job records `job` lists without an id, each kind's newest LIMIT, as `api._workflow` collects them.
 ///

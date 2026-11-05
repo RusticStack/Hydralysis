@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::copies::{Copies, engine_err, open_named, open_program, random_hex};
 use crate::jobs;
-use crate::link::{Link, NOT_CONNECTED, script_dirs};
+use crate::link::{Link, script_dirs};
 use crate::targets;
 
 /// What the MCP host does with a call.
@@ -26,8 +26,6 @@ pub enum RunOutcome {
     Reply(String),
     /// `Type: message`, as the server words an exception.
     Refused(String),
-    /// No daemon to join, and starting one takes the engine's Python launcher: a worker answers this call.
-    Cold,
 }
 
 /// One `ghidra_run`, its arguments already plain.
@@ -70,15 +68,8 @@ fn refused(error: &Error) -> RunOutcome {
     RunOutcome::Refused(format!("{}: {error}", jobs::python_type(error)))
 }
 
-fn cold_or_refused(error: Error) -> RunOutcome {
-    match &error {
-        Error::Runtime(message) if message.contains("no running daemon to join") => RunOutcome::Cold,
-        _ => refused(&error),
-    }
-}
-
 /// `workcopy.heavy`.
-fn heavy(store: &hy_views::store::Store) -> bool {
+pub(crate) fn heavy(store: &hy_views::store::Store) -> bool {
     pending_of(store)
         .iter()
         .any(|record| matches!(record["options"].get("kind").and_then(Value::as_str), Some("import_types" | "import_archive")))
@@ -95,12 +86,7 @@ fn reader(settings: &Settings, link: &Link, target: &Target) -> Result<Row> {
     let present = state.get("fork_gpr").and_then(Value::as_str).is_some_and(|gpr| Path::new(gpr).is_file());
     if !current || !present {
         if heavy(&store) {
-            let job = jobs::start_sync(settings, target)?;
-            let id = job.get("id").and_then(Value::as_str).unwrap_or_default();
-            let suggest = format!("job status {id}; queries answer once it is done");
-            return Err(Error::Runtime(py_dumps(
-                &json!({"working_copy": "synchronizing", "job": id, "state": job.get("state"), "suggest": suggest}),
-            )));
+            rebuilding(settings, target)?;
         }
         let _lock = view_lock(settings, target, None)?;
         let store = load_store(settings, target)?;
@@ -111,8 +97,16 @@ fn reader(settings: &Settings, link: &Link, target: &Target) -> Result<Row> {
     open_program(link, gpr, target, &OpenOptions::default())
 }
 
+/// The answer to a read of a view whose bulk overlays have to be replayed: the replay runs as a job, and the reader is told which.
+pub(crate) fn rebuilding(settings: &Settings, target: &Target) -> Result<()> {
+    let job = jobs::start_sync(settings, target)?;
+    let id = job.get("id").and_then(Value::as_str).unwrap_or_default();
+    let suggest = format!("job status {id}; queries answer once it is done");
+    Err(Error::Runtime(py_dumps(&json!({"working_copy": "synchronizing", "job": id, "state": job.get("state"), "suggest": suggest}))))
+}
+
 /// `QueryRunner.program_for`: the master's read-only view, or the working copy that holds the view's overlays.
-fn program_for(settings: &Settings, link: &Link, target: &Target) -> Result<Row> {
+pub(crate) fn program_for(settings: &Settings, link: &Link, target: &Target) -> Result<Row> {
     let text = |key: &str| target.get(key).and_then(Value::as_str).unwrap_or_default();
     if target.get("master_read").is_none_or(|flag| !hy_views::records::truthy(flag)) {
         if has_overlays(settings, target)? {
@@ -153,12 +147,6 @@ fn round_to(value: f64, places: i32) -> f64 {
     (value * scale).round() / scale
 }
 
-/// A running daemon of this install to join.
-#[must_use]
-pub fn daemon_up(settings: &Settings) -> bool {
-    Link::new(settings, "reader", "", false).hello().is_ok()
-}
-
 /// `userscripts.run`, entered from `api`'s `ghidra_run` branch.
 #[allow(clippy::too_many_lines)]
 pub fn ghidra_run(
@@ -170,7 +158,7 @@ pub fn ghidra_run(
 ) -> RunOutcome {
     match run_inner(settings, call, who, catalog, cancelled) {
         Ok(outcome) => outcome,
-        Err(error) => cold_or_refused(error),
+        Err(error) => refused(&error),
     }
 }
 
@@ -209,16 +197,12 @@ fn run_inner(
     if call.args.len() > 64 || call.args.iter().any(|item| item.chars().count() > 32768) {
         return Err(Error::value("script arguments must be at most 64 strings"));
     }
-    let mut link = Link::new(settings, "reader", "", false);
+    let mut link = Link::reader(settings);
     if let Some(flag) = cancelled {
         link = link.cancelled_by(flag);
     }
-    // Asking who the engine is joins the running daemon. Without one nothing has happened yet, and the worker starts it.
-    match link.hello() {
-        Ok(_) => {}
-        Err(error) if error.code == NOT_CONNECTED => return Ok(RunOutcome::Cold),
-        Err(error) => return Err(engine_err(error)),
-    }
+    // Asking who the engine is joins the running daemon, or starts it.
+    link.hello().map_err(engine_err)?;
     let capabilities = link.capabilities();
     let isolated = level(&capabilities, "scriptIsolation");
     let readonly = options.get("readonly").is_some_and(hy_views::records::truthy);

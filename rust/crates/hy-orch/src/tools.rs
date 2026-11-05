@@ -120,14 +120,15 @@ pub fn prepare(args: &Map<String, Value>, launcher: &dyn Launcher) -> Res<String
     Ok(shown_record(with_next(preparation::prepare(&settings, &exe, &target, timeout, install, launcher)?)))
 }
 
-/// `job`: status and cancel. Job options (`commits`) stay with Python.
+/// `job`: status, cancel and the listing that `options` filters.
 ///
 /// # Errors
 /// The exception Python raises; [`Fail::Delegate`] for what only Python answers.
 pub fn job(args: &Map<String, Value>) -> Res<String> {
     let settings = config::load()?;
-    if !api::options_bag(args)?.is_empty() {
-        return Err(Fail::delegate("job options are the commit lane's"));
+    let options = api::options_bag(args)?;
+    if !options.is_empty() {
+        return jobs::filtered(&settings, &options, args);
     }
     let id = text(args, "id");
     let owner = text(args, "owner");
@@ -342,7 +343,7 @@ pub fn backend(args: &Map<String, Value>, launcher: &dyn Launcher) -> Res<String
             let force = args.get("force").is_some_and(py_truthy);
             let stopped = reader_engine(&ready, "reader", true)?.stop(force).map_err(|error| match error {
                 hydra_client::error::Error::Launch(found) => Fail::raise("LaunchError", found.to_string()),
-                other => Fail::delegate(other.to_string()),
+                other => Fail::raise("OSError", other.to_string()),
             })?;
             Ok(shown(&stopped))
         }

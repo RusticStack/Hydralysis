@@ -573,6 +573,19 @@ class OrchDifferential(unittest.TestCase):
         os.environ.setdefault("JAVA_HOME", r"C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot")
         self.findings_of(Seeded(self.root, install=True, java="21.0.2"), None, ())
 
+    def test_jdk_too_old_is_not_reported_through_a_server_because_it_would_be_false(self):
+        """Decided, and kept as in Python: the finding says "the daemon will not start". With another JDK to discover it is set aside and
+        the daemon starts on the one the section names, so reporting it would be false."""
+        os.environ.setdefault("JAVA_HOME", r"C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot")
+        verbose = ("backend", {"action": "doctor", "options": {"sections": ["jdk"], "verbose": True}})
+
+        def script(session: Session):
+            reply = json.loads(reply_text(session.raw(*verbose)))
+            self.assertNotIn("jdk_too_old", [item["id"] for item in reply["findings"]])
+            self.assertNotIn("21.0.2", json.dumps(reply["sections"]["jdk"]), "the section names the JDK the daemon uses")
+            return ["doctor jdk"], [session.ask(*verbose)]
+        self.run_both(Seeded(self.root, install=True, java="21.0.2"), script)
+
     def test_doctor_joins_a_running_daemon(self):
         self.findings_of(Seeded(self.root, install=True), "ok", ("lane_starving", "lane_abandoned_holder", "clients_old_protocol"))
 

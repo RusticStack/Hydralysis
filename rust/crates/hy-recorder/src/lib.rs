@@ -19,6 +19,7 @@ pub mod snapshot;
 pub mod source;
 pub mod target;
 pub mod worker;
+pub mod writers;
 
 pub use error::RunnerError;
 pub use runner::Runner;

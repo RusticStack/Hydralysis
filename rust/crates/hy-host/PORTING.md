@@ -41,9 +41,8 @@ The wire is `tests/fakewire.py`: `fakehydra` behind the socket `hydra-client` sp
 - **A new leader gathers a burst before its first build** (`hy_views::publish::gather`: 40 ms steps, at most 4, while the queue grows). A
   warm Python worker took long enough to start that a burst had sealed by then; a native worker built alone and the others waited for a
   second build (p99 1,733 ms in `publish1-before`). A publish with nobody behind it pays one step. The outcome of each changeset is decided as before.
-- **A cold daemon goes to Python.** Starting the daemon takes the engine's Python launcher (`HYDRALYSIS_LAUNCH_PYTHON`, `<py> <hydra_client>
-  ensure`). `ghidra_run` with no daemon to join answers through the Python worker; a publish worker uses that launcher itself. When the
-  engine ships a native launcher this goes.
+- **A cold daemon is the Rust launcher's** (`hydra_client::launcher`, in-process): `link::launch`, whose failures keep `engine_client`'s words
+  (`Hydra engine did not start: ...; log ...`, `Hydra engine refused: ...`). `start_daemon` is the same for a client that holds its own connection.
 - **Cancellation goes through the engine's `cancel`**, on the worker's own connection; `ghidra_run` watches the host's call state.
 - **The stamp check of `hydra.load_client` is not repeated at attach.** A worker joins a daemon that the host already checked; the pin
   check on `hello` is kept (`hydra_allow_unpinned` included).
