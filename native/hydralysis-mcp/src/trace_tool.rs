@@ -405,6 +405,9 @@ impl TraceHost {
 
     /// The `runtime` tool for a session of this host's recorder (a trace's `next` hint is a `resume`); the worker answers the rest.
     pub fn runtime_call(&self, arguments: Option<&Value>) -> Outcome {
+        if let Some(early) = tools::argument_check("runtime", arguments) {
+            return early;
+        }
         let Some(args) = arguments.and_then(Value::as_object) else {
             return Outcome::Delegate;
         };
