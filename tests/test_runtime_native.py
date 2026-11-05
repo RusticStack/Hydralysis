@@ -755,7 +755,7 @@ class RuntimeDifferential(unittest.TestCase):
         self.assertIn("fixture.exe", {name.lower() for name in seen})      # the watcher did see the live tree
 
     def test_what_still_goes_to_python_is_this_and_says_so(self):
-        """`setup`, and the calls that read the target's saved analysis. Everything else was proved above."""
+        """`setup` alone: it installs Frida. The calls that read the target's saved analysis stay on the host, whatever they answer."""
         self.workspace.rebuild()
         self.workspace.settings()
         server = native({**self.workspace.environment(), "HYDRALYSIS_PYTHON": str(self.root / "no-python.exe")}, self.root)
@@ -764,12 +764,14 @@ class RuntimeDifferential(unittest.TestCase):
             server.ask(INITIALIZE)
             session = script.spawn("spawn", self.workspace.marked, self.workspace.digest, "hits", 1, self.root / "never")
             module = {"session": session, "module": self.workspace.marked.name, "rva": hex(self.workspace.site_rva)}
-            for action, options in (("setup", {}), ("writers", {"session": session}), ("read", {**module, "type": "Declared", "target": "x"}),
+            refused, value = script.quiet("setup", {})
+            self.assertTrue(refused)
+            self.assertIn("cannot start the python worker", str(value).lower())
+            for action, options in (("writers", {"session": session}), ("read", {**module, "type": "Declared", "target": "x"}),
                                     ("snapshot", {"session": session, "regions": [{**module, "type": "Declared", "target": "x"}]})):
                 with self.subTest(action):
-                    refused, value = script.quiet(action, options)
-                    self.assertTrue(refused)
-                    self.assertIn("cannot start the python worker", str(value).lower())
+                    _, value = script.quiet(action, options)
+                    self.assertNotIn("python worker", str(value).lower())
             _, status = script.quiet("status", {"session": session})
             self.assertEqual(status["state"], "spawn_paused")       # handing a call over did not disturb the native session
         finally:

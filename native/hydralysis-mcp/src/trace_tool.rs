@@ -453,8 +453,10 @@ struct SavedAnalysis {
 
 impl SavedAnalysis {
     fn resolved(&self) -> Result<Map<String, Value>, RunnerError> {
-        let resolved = hy_orch::backends::resolved(&Value::Object(self.settings.clone()))
-            .map_err(|_| RunnerError::new("NotNative", "the install needs Python's words"))?;
+        let resolved = hy_orch::backends::resolved(&Value::Object(self.settings.clone())).map_err(|failure| match failure {
+            hy_orch::fail::Fail::Raise { class, message } => RunnerError::new(&class, message),
+            hy_orch::fail::Fail::Delegate(why) => RunnerError::new("NotNative", why),
+        })?;
         resolved.as_object().cloned().ok_or_else(|| RunnerError::new("NotNative", "settings that are not an object"))
     }
 }
