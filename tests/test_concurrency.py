@@ -198,6 +198,9 @@ class Child:
         env.pop("HYDRALYSIS_TEST_FAULT", None)
         if harness:
             env["HYDRALYSIS_HARNESS"] = harness
+        if spec.get("hold") or spec.get("count_bases"):
+            # The hooks below replace Python functions: the Rust path never calls them. `test_host_concurrency` has both cases for the Rust path.
+            env.update({"HYDRALYSIS_IMPL": "python", "HYDRALYSIS_NATIVE": "0"})
         self.process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--child", json.dumps(self.spec)],
                                         env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         case.addCleanup(self.kill)

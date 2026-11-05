@@ -1,9 +1,11 @@
 # Hydralysis Python to Rust: port status
 
-**`r/h8-orch` adds:** on Windows the host answers `prepare`, `job` and `backend` with no Python worker (`rust/crates/hy-orch`, with a Rust
-worker behind `hydralysis-mcp --preparation-worker`). Still delegated: `backend component=runtime` inspect and install (Frida), `job` with
-`options`, and the corners listed in `native/hydralysis-mcp/PORTING.md`. `ghidra_query` is ORCH-Q's. Statements below about these three
-tools being Python's are older than this.
+**`r/h8-orch` adds:** on Windows the host answers `prepare`, `job`, `backend` and `ghidra_query` with no Python worker (`rust/crates/hy-orch`, with a Rust worker behind
+`hydralysis-mcp --preparation-worker`; `rust/crates/hy-host/src/query.rs`), and starts a daemon itself: in Rust mode nothing imports the engine's `ghidra_session.py`, in the host or in a
+Python process (`engine_client.NativeClient` goes to the Rust launcher). `runtime` `writers`, typed `read` and typed snapshot regions are native too. Still delegated, with the reason
+in `native/hydralysis-mcp/PORTING.md`: `ghidra_query` `export`, `diff`, bulk type imports, a Python-only scan regex; `backend component=runtime` inspect and install, `runtime setup` (Frida);
+`trace` damaged imports, `options.report`, `mode=pair`; and the corners listed there. `list_classes` and `list_namespaces` still need an engine action: no query route answers them
+(`docs/tool-mapping.md`, `tests/test_parity_surface.py`). Statements below about these tools being Python's are older than this.
 
 State of the tree at `r/h8-default` (lane h8-default, on top of `h7/integration` e1f8410), 2026-11-04. The routing statements come from
 reading `src/hydralysis/*.py`. `src/hydralysis/*.py` was 92 files, 1,972,375 bytes before this lane.

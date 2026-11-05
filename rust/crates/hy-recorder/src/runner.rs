@@ -1,6 +1,6 @@
 //! The client side of a runtime session (`runtime.RuntimeRunner`): spawn and attach a worker, forward everything else to the
 //! session's worker. The same refusals as the Python on validated inputs. What needs the Python analysis stack or its installer
-//! answers `NotNative` for the host to hand over: `setup`, `writers`, and a read or snapshot region that names a type.
+//! answers `NotNative` for the host to hand over: `setup`, and with no [`Analysis`](crate::writers::Analysis) `writers` and a read or snapshot region that names a type.
 
 use crate::capture;
 use crate::error::{Result, RunnerError};

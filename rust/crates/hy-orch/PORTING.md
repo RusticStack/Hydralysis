@@ -58,8 +58,10 @@ a foreign unsealed record read and resealed, owner refusal of a cancel.
 
 - A reused active job's reply is the raw `update_job` record: it shows the owner's `token_sha256`. `cancel` losing a race gives the raw record too.
 - `merge` on a record that is gone writes only the changes (`update_job` does): a worker outliving its root recreates a partial record.
-- `doctor` through a server runs on `backends.resolved` settings: a configured JDK too old was set aside for the discovered one and no
-  `jdk_too_old` finding appeared. The finding was seen only with settings handed in directly (`tests/doctor.rs`).
+- `doctor` through a server runs on `backends.resolved` settings: a configured JDK too old is set aside for the discovered one and no
+  `jdk_too_old` finding appears. Kept: the finding says the daemon will not start, which would be false there, as the daemon starts on the JDK the section names
+  (`test_mcp_differential_orch.test_jdk_too_old_is_not_reported_through_a_server_because_it_would_be_false`). The finding appears with settings handed in directly (`tests/doctor.rs`).
+  A too-old JDK with no other to discover, through a server, is not exercised: this machine has one in Program Files and `ProgramFiles` cannot be overridden for a child.
 - An empty `unpack-*` folder stays behind when an archive is refused.
 - `PEFormatError: <repr(value)>` in a prepare's preflight refusal.
 

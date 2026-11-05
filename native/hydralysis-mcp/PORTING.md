@@ -23,13 +23,19 @@ requests to the Python server and to the host and compares reply bytes.
 ## Native and delegated
 
 Fully native for ordinary calls: `fingerprint`, `imports`, `disasm`, `inspect`, `xrefs`, `callers`, `callees`, `function`,
-`bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`, `ghidra_run` (`hy_host::run`), and on Windows `prepare`, `job`, `backend` (`hy_orch`).
+`bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`, `ghidra_run` (`hy_host::run`), `ghidra_query` (`hy_host::query`), and on Windows `prepare`, `job`, `backend` (`hy_orch`).
 
-`ghidra_run` joins the running daemon itself and starts no process. The one call that goes to the worker is a run with no daemon to join
-(only the argument refusals of `_check_call` come first): Python's reply names what is missing, and starting a daemon takes the engine's Python launcher. With a
-daemon up the engine-readiness check of `backends.resolved` is not repeated: a client or JDK path gone from the config while its daemon runs is not refused. So do arguments that are neither a line
-nor a list and a `view` that is not a string, where the reply stays Python's. `test_native_host.GhidraRunDifferential` compares each reply, refusal, engine
-question and job record with the Python server; `GhidraRunStartsNoPython` proves the session starts no process.
+No path of the host imports the engine's `ghidra_session.py`, and no Python worker does either in Rust mode: `engine_client.NativeClient` goes to the Rust
+launcher for a missing or wedged daemon and for a mismatched install, and `hydra.load_client` gives no library in Rust mode. A daemon the host has to start is started
+by the host's `hydra_client::launcher::Daemon` (`hy_host::link`). `tests/test_cold_session_native.py` proves it: one session with `ghidra_query`, `prepare`, `job`, `backend`,
+`ghidra_run`, `trace` and `runtime` from no daemon on the real engine, and no process under the host is Python.
+
+`ghidra_query` is compared with the Python server action by action in `tests/test_query_native.py`: answer, refusal, engine error, edit, address map, the requests
+the engine receives, no worker. `tests/test_host_concurrency.py` has six hosts share one target from a cold start.
+
+`ghidra_run` with a daemon up does not repeat the engine-readiness check of `backends.resolved`: a client or JDK path gone from the config while its daemon runs is not
+refused. Arguments that are neither a line nor a list and a `view` that is not a string are worded as Python's. `test_native_host.GhidraRunDifferential` compares each reply,
+refusal, engine question and job record with the Python server; `GhidraRunStartsNoPython` proves the session starts no process.
 
 The host is also the publish and overlay worker: `hydralysis-mcp publish-job <job.json>` and `hydralysis-mcp overlay-job <job.json>`
 (`hy_host::jobs`), which `views.start_job` and `overlayjobs.start` launch instead of a Python worker.
@@ -40,19 +46,21 @@ Delegated, with what is missing in Rust:
 
 | What | Missing |
 | --- | --- |
-| `ghidra_query` | `QueryRunner` and target selection, view routing (`query.py`); `hy-static` is only reachable through it |
+| `ghidra_query`, only: `export`; `diff`; `type_edit` with `import_types`, `import_archive` or a batch `file`; a scan `regex` that `pyregex` calls `PythonOnly` | `exporting` and its export worker; the crossbuild worker; the type validator's fallback and the bulk jobs; `re` |
 | `ghidra_scripts`, `ghidra_jobs` (CLI names, not in the MCP catalog) | not called through MCP |
-| `runtime`, only: `setup`, `writers`, a `read` or a snapshot region that names a `type`, a session a Python worker started, an install with a Frida stand-in or no agent library | `setup` installs the Python binding; `QueryRunner` for the saved analysis (`query.py`) |
-| `trace`, only: an import file that is not clean, `options.report`, `mode=pair`, no daemon to join, an install the host cannot read plainly | Damage wording and `trace_reports` builders, `trace_pairing`, the daemon launcher (`ghidra_session.py` until the engine ships its Rust one) |
+| `runtime`, only: `setup`, a session a Python worker started, an install with a Frida stand-in or no agent library | `setup` installs the Python binding; Frida |
+| `trace`, only: an import file that is not clean, `options.report`, `mode=pair` | Damage wording and `trace_reports` builders, `trace_pairing` |
 | `backend component=runtime`, inspect and install | the runtime setup is Frida's (`runtime.setup`, `runtime.inspect`) |
-| `job` with `options` | `jobOptions` is the commit lane's (`hydralysis.commits`) |
+
+`writers`, a `read` naming a `type` and a snapshot region naming a `type` are `hy_recorder::writers` over `SavedAnalysis` (`src/trace_tool.rs`), which asks `hy_host::query`.
+`tests/test_runtime_analysis_native.py` compares them with the Python server. `job` with `options` is `hy_orch::jobs::filtered`.
 
 Corners of the native tools that also go to Python, so the reply stays the reference: a `hash:` address, a `name:` address on a
 build with an address map (Python checks its provenance) or one the file does not export (the refusal's words depend on the engine
 state), `prologue` with a runtime `session`, a regex outside the common subset (`pyregex.rs`: extensions, possessive repeats,
-backreferences, exotic escapes, a bad range), a non-text help topic, a `cursor` past half of `i64`, an image `hy-pe` calls `Unsure`,
-a UNC or drive-relative path, an address with `_` or non-ASCII digits or quotes, a configuration that cannot be read, and any I/O or
-SQLite failure.
+backreferences, exotic escapes, a bad range), a non-text help topic, a `cursor` past half of `i64`, an image `hy-pe` calls `Unsure`
+(pefile's quirks), a device path (`\\\\?\\`; UNC and drive-relative paths are native, `hy_store::config::py_path_str`), an address with `_` or non-ASCII digits or quotes,
+a configuration that cannot be read, and any I/O or SQLite failure (Python words those in the OS's text).
 
 `cursor`, `truncated=true next_cursor=N`, `min_length`, `fingerprint limit/pattern/detail=functions`, `name:<export>`, every `next:`
 line of a refusal (`api.refusal_next` in `hy_engine`, from the catalog's table) and `options.topic` are native.
@@ -72,10 +80,7 @@ record is not one a worker writes:
 
 | What | Why |
 | --- | --- |
-| A client library whose stamps are not (protocol 3, client 1.1.0) | the worker speaks that library only |
-| A launcher failure that is not a `LaunchError`, as starting a stub `java.exe` in `adopt` (`test_adopt_launching_a_stub_java_goes_to_python` asserts the delegation with no interpreter) | such a failure is an `OSError` in the system's words. That the stub takes this branch is read from the mapping in `Engine::connect_failure`; the host's own error text was not captured |
-| `backend action=stop` failing in a way other than a `LaunchError` | the same |
-| A path `pathlib` reads in its own way (UNC, drive-relative), an image `hy-pe` calls `Unsure`, I/O failure reading the executable | as for the other native tools |
+| A device path, an image `hy-pe` calls `Unsure`, I/O failure reading the executable | as for the other native tools |
 | A record a worker never writes: no `log_path`, no numeric `created_at`, `targets.json` holding a non-object, a decompile status not an object | Python raises `KeyError` or `TypeError` on these |
 | `backend status` with a configuration `describe` cannot word | `hy_engine::environment::describe` answers `None` |
 
@@ -88,8 +93,11 @@ record is not one a worker writes:
   did, so `HYDRALYSIS_MCP_ENV_TTL_S` is gone. It costs nothing to keep setting it.
 
 - `trace` joining the daemon: the check is TCP plus the token's `hello`, where the Python also reads the JVM's lock file; it does not
-  copy scripts or write the daemon configuration, which only starting a daemon needs. A running daemon is the host's to join; none, or
-  another install's, goes to the worker.
+  copy scripts or write the daemon configuration, which only starting a daemon needs. None, or another install's, goes to the launcher.
+- A launch that fails with something other than a `LaunchError` (a `java.exe` Windows will not load, when the caller is in no job): `OSError: <system text> (os error 216)`, where
+  Python's `OSError` reads `[WinError 216] <system text>`. The class and the system's text are the same; the number sits elsewhere. A `backend action=stop` failing that way too.
+- A client library whose stamps are not (protocol 3, client 1.1.0) used to go to a worker that spoke that library. There is no such worker now: `require_native_client` refuses it in the
+  words of the stamp check. The releases this host pins all carry those stamps.
 - `trace` and cancellation: `notifications/cancelled` during a native `trace` call stops nothing in the engine. The Python sends the
   engine a `cancel`. Native `trace` calls are bounded by the engine's own patience, and long work comes back as a job.
 - A profile that is not valid TOML: `profile_unreadable` in both, with the Rust parser's words after `not valid TOML: `.
