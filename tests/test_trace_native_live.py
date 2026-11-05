@@ -1,4 +1,4 @@
-"""`trace` over MCP in the native host against the real engine and a real x64 target: live events and no Python.
+"""`trace` over MCP in the native host against the real engine and a real target, x64 and 32-bit: live events, no Python, no Frida.
 
 Runs when HYDRALYSIS_INTEGRATION_ENGINE and HYDRALYSIS_INTEGRATION_CLIENT name a Hydra install with the `trace` capability, and
 HYDRA_TRACE_EXE its `hydra-trace.exe`. The daemon is started beforehand by this test (the launcher is Python until the engine
@@ -45,6 +45,8 @@ def process_alive(pid: int) -> bool:
 @needs_binary
 @unittest.skipUnless(HAVE and JDK, "set HYDRALYSIS_INTEGRATION_ENGINE/CLIENT, HYDRA_TRACE_EXE and JAVA_HOME, on Windows with MSVC")
 class LiveTrace(unittest.TestCase):
+    ARCH = "x64"
+
     @classmethod
     def setUpClass(cls):
         from hydralysis import hydra
@@ -52,7 +54,7 @@ class LiveTrace(unittest.TestCase):
         cls.temp = tempfile.mkdtemp(prefix="hydralysis-trace-live-")
         cls.root = Path(cls.temp) / "w"
         cls.workspace = Workspace(cls.root)
-        cls.fx = tf.build_group("frameloop", Path(cls.temp) / "fx", ("x64",))["x64"]["dir"]
+        cls.fx = tf.build_group("frameloop", Path(cls.temp) / "fx", (cls.ARCH,))[cls.ARCH]["dir"]
         cls.exe = cls.fx / "frameloop.exe"
         cls.data = cls.root / "data"
         cls.settings = {"hydra_dir": ENGINE, "hydra_client": CLIENT, "java_home": JDK, "hydra_idle_s": 600}
@@ -100,8 +102,8 @@ class LiveTrace(unittest.TestCase):
         return self.ask("trace", arguments)
 
     def assert_no_python(self):
-        found = [name for name in children_of(self.server.process.pid) if name.lower() in PYTHON_NAMES]
-        self.assertEqual([], found, "no Python under the host")
+        below = [name.lower() for name in children_of(self.server.process.pid)]
+        self.assertEqual([], [name for name in below if name in PYTHON_NAMES or "frida" in name], "no Python and no Frida under the host")
 
     def start(self, session: str, frames: int, spin_us: int = 1000) -> dict:
         digest = hashlib.sha256(self.exe.read_bytes()).hexdigest()
@@ -166,6 +168,12 @@ class LiveTrace(unittest.TestCase):
         self.assertGreater(stopped["ingested"]["events"], 0, stopped)
         self.assertIn("runtime", stopped)
         self.assert_no_python()
+
+
+class LiveTraceX86(LiveTrace):
+    """The same session on the 32-bit frameloop: the WOW64 agent, on its way through the recorder, the log and the engine."""
+
+    ARCH = "x86"
 
 
 if __name__ == "__main__":

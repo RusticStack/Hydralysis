@@ -949,7 +949,9 @@ impl Session {
             let s = |w: &[u16]| String::from_utf16_lossy(&w[..w.iter().position(|&c| c == 0).unwrap_or(w.len())]);
             while ok != 0 {
                 // A 32-bit target also holds the 64-bit layer that runs it (ntdll, wow64*): not modules of the program, and out of its reach.
-                if !self.wow64 || inject::in_32bit_space(e.modBaseAddr as usize) {
+                // The executable is listed in both views.
+                let seen = |rows: &[ModuleInfo]| rows.iter().any(|row: &ModuleInfo| row.base == e.modBaseAddr as u64);
+                if !self.wow64 || (inject::in_32bit_space(e.modBaseAddr as usize) && !seen(&out)) {
                     out.push(ModuleInfo { name: s(&e.szModule), path: s(&e.szExePath), base: e.modBaseAddr as u64, size: e.modBaseSize });
                 }
                 ok = Module32NextW(snap, &mut e);

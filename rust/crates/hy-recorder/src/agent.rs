@@ -25,33 +25,67 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-const AGENT_DLL: &str = "hy_agent_dll.dll";
+/// Which of the two agent libraries a target takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentLibrary {
+    X64,
+    X86,
+}
+
+impl AgentLibrary {
+    /// The library for a target with this executable image. An image that cannot be read goes on as x64, where the host's own check of
+    /// the running process has the last word.
+    pub fn for_image(exe: &Path) -> AgentLibrary {
+        if crate::pe::is_32bit_image(exe) == Some(true) { AgentLibrary::X86 } else { AgentLibrary::X64 }
+    }
+
+    fn file_name(self) -> &'static str {
+        match self {
+            AgentLibrary::X64 => "hy_agent_dll.dll",
+            AgentLibrary::X86 => "hy_agent_dll32.dll",
+        }
+    }
+
+    fn variable(self) -> &'static str {
+        match self {
+            AgentLibrary::X64 => "HYDRALYSIS_AGENT_DLL",
+            AgentLibrary::X86 => "HYDRALYSIS_AGENT_DLL32",
+        }
+    }
+}
+
 /// Where a package records the agent library's hash at build time: `<library>.sha256`.
 const RECORD_SUFFIX: &str = ".sha256";
 
-/// The injected agent library: `HYDRALYSIS_AGENT_DLL`, else beside the running executable (the package's `bin/` holds both the
-/// host and the library), else in a `bin/` folder beside it.
+/// The x64 agent library, whose presence says this package has the runtime at all.
 pub fn agent_dll() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("HYDRALYSIS_AGENT_DLL").filter(|p| !p.is_empty()) {
+    library_of(AgentLibrary::X64)
+}
+
+/// An injected agent library: its variable (`HYDRALYSIS_AGENT_DLL`, `HYDRALYSIS_AGENT_DLL32`), else beside the running executable (the
+/// package's `bin/` holds the host and both libraries), else in a `bin/` folder beside it.
+fn library_of(kind: AgentLibrary) -> Result<PathBuf> {
+    let (file_name, variable) = (kind.file_name(), kind.variable());
+    if let Some(path) = std::env::var_os(variable).filter(|p| !p.is_empty()) {
         let path = PathBuf::from(path);
         if path.is_file() {
             return Ok(path);
         }
     } else if let Some(folder) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
-        for candidate in [folder.join(AGENT_DLL), folder.join("bin").join(AGENT_DLL)] {
+        for candidate in [folder.join(file_name), folder.join("bin").join(file_name)] {
             if candidate.is_file() {
                 return Ok(candidate);
             }
         }
     }
     Err(RunnerError::runtime(format!(
-        "the agent library {AGENT_DLL} is missing from the package; python tools/build_native.py builds it, or set HYDRALYSIS_AGENT_DLL"
+        "the agent library {file_name} is missing from the package; python tools/build_native.py builds it, or set {variable}"
     )))
 }
 
 /// How a library's hash record is expected: a packaged library must have one; a library the caller named or a build tree's may lack it.
-fn record_required(library: &Path) -> bool {
-    let named = std::env::var_os("HYDRALYSIS_AGENT_DLL").is_some_and(|p| !p.is_empty());
+fn record_required(kind: AgentLibrary, library: &Path) -> bool {
+    let named = std::env::var_os(kind.variable()).is_some_and(|p| !p.is_empty());
     let build_tree = library.parent().is_some_and(|folder| folder.join(".fingerprint").is_dir());
     !named && !build_tree
 }
@@ -59,11 +93,11 @@ fn record_required(library: &Path) -> bool {
 /// The agent library is what its build recorded (`tools/build_native.py` writes `<library>.sha256` beside it, the wheel carries both).
 /// This catches a damaged, stale or swapped library; it does not stop someone who can also write the record. The file is held
 /// open with only shared reads allowed from before the check until the caller drops it, so what was checked is what gets injected.
-pub fn verified_agent_dll() -> Result<(PathBuf, std::fs::File)> {
+pub fn verified_agent_dll(kind: AgentLibrary) -> Result<(PathBuf, std::fs::File)> {
     use std::io::Read;
     use std::os::windows::fs::OpenOptionsExt;
     const FILE_SHARE_READ: u32 = 1;
-    let library = agent_dll()?;
+    let library = library_of(kind)?;
     let shown = library.display();
     let mut held = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&library).map_err(|e| RunnerError::os(&e))?;
     let mut data = Vec::new();
@@ -79,8 +113,9 @@ pub fn verified_agent_dll() -> Result<(PathBuf, std::fs::File)> {
             "the agent library {shown} does not match the hash recorded for it at build time (recorded {}, found {digest}); nothing was injected; {next}",
             text.trim()
         ))),
-        Err(_) if record_required(&library) => Err(RunnerError::runtime(format!(
-            "the agent library {shown} has no recorded hash ({AGENT_DLL}{RECORD_SUFFIX}); nothing was injected; {next}"
+        Err(_) if record_required(kind, &library) => Err(RunnerError::runtime(format!(
+            "the agent library {shown} has no recorded hash ({}{RECORD_SUFFIX}); nothing was injected; {next}",
+            kind.file_name()
         ))),
         Err(_) => Ok((library, held)),
     }
@@ -246,11 +281,8 @@ impl Agent {
         if sha256_file(Path::new(&exe))? != sha256 {
             return Err(RunnerError::value("target build changed before runtime startup"));
         }
-        if crate::pe::is_32bit_image(Path::new(&exe)) == Some(true) {
-            return Err(RunnerError::runtime("the target is 32-bit, which the native recorder does not serve yet"));
-        }
         // Before anything is spawned or stopped: a refused library leaves no target behind.
-        let (library, held_library) = verified_agent_dll()?;
+        let (library, held_library) = verified_agent_dll(AgentLibrary::for_image(Path::new(&exe)))?;
         {
             let mut state = self.lock();
             state.target_exe.clone_from(&exe);

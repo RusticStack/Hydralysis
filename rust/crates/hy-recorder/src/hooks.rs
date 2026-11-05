@@ -10,7 +10,7 @@ use crate::error::{Result, RunnerError};
 use crate::pe::{Export, resolve_export};
 use crate::py;
 use crate::snapshot;
-use crate::target::{Control, OBSERVE_BASE};
+use crate::target::{Arch, Control, OBSERVE_BASE};
 use hy_runtime::proto;
 use hy_runtime::session::SiteSpec;
 use hy_store::config::{py_str, py_truthy};
@@ -25,6 +25,10 @@ const OBSERVE_SITES: usize = 16;
 /// Past the hit limit a site keeps one record in a million: hits stay counted, nothing parks.
 const STRIDE_OFF: u32 = 1 << 20;
 const ARG_REGS: [&str; 4] = ["rcx", "rdx", "r8", "r9"];
+/// A 32-bit record's registers, in the order they follow its `MAX_ARGS` arguments (`proto::F_REGS`).
+const IA32_REGS: [&str; proto::REG_WORDS] = ["eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"];
+/// The names a 32-bit context shows, in Python's order (`captureContext`).
+const IA32_CONTEXT: [&str; 11] = ["pc", "sp", "eip", "esp", "ebp", "eax", "ebx", "ecx", "edx", "esi", "edi"];
 const NUMBER_KINDS: [&str; 12] = ["i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64", "pointer", "bool"];
 const PAUSE_DEADLINE: Duration = Duration::from_secs(30);
 const HUB_EVERY: Duration = Duration::from_millis(4);
@@ -158,21 +162,37 @@ impl Hooks {
     }
 }
 
+/// The value a register held at a hit of a 32-bit target, by any name its context shows.
+fn ia32_register(pointer: u64, hit: &proto::Hit, name: &str) -> Option<u64> {
+    let name = match name {
+        "pc" | "eip" => return Some(pointer),
+        "sp" => "esp",
+        other => other,
+    };
+    let index = IA32_REGS.iter().position(|known| *known == name)?;
+    Some(hit.args.get(proto::MAX_ARGS + index).copied().unwrap_or(0))
+}
+
 /// `_capture`: a capture the agent did not read at hit time.
-fn read_capture(control: &Control, spec: &Value, hit: &proto::Hit) -> Value {
+fn read_capture(control: &Control, pointer: u64, spec: &Value, hit: &proto::Hit) -> Value {
     let field = |key: &str| spec.get(key);
+    let arch = control.arch();
     let reg = field("reg").filter(|r| !r.is_null()).and_then(Value::as_str);
     let mut value = if let Some(reg) = reg {
-        let Some(index) = ARG_REGS.iter().position(|name| *name == reg) else {
-            return json!({"error": format!("no register {reg} on x64")});
+        let held = match arch {
+            Arch::X64 => ARG_REGS.iter().position(|name| *name == reg).map(|index| hit.args.get(index).copied().unwrap_or(0)),
+            Arch::Ia32 => ia32_register(pointer, hit, reg),
         };
-        hit.args.get(index).copied().unwrap_or(0)
+        let Some(held) = held else {
+            return json!({"error": format!("no register {reg} on {}", arch.name())});
+        };
+        held
     } else {
         let arg = field("arg").and_then(Value::as_u64).unwrap_or(0) as usize;
         hit.args.get(arg).copied().unwrap_or(0)
     };
     let is_pointer = field("as").and_then(Value::as_str) == Some("pointer");
-    let width = if is_pointer { 8 } else { field("size").and_then(Value::as_u64).unwrap_or(0) as usize };
+    let width = if is_pointer { arch.pointer_size() } else { field("size").and_then(Value::as_u64).unwrap_or(0) as usize };
     if field("value_only") == Some(&json!(true)) {
         let bytes = value.to_le_bytes();
         let mut kept = bytes[..width.min(8)].to_vec();
@@ -182,8 +202,12 @@ fn read_capture(control: &Control, spec: &Value, hit: &proto::Hit) -> Value {
     let session = control.lock();
     for offset in field("deref").and_then(Value::as_array).into_iter().flatten() {
         let at = value.wrapping_add(offset.as_u64().unwrap_or(0));
-        match session.read_memory(at, 8) {
-            Ok(data) if data.len() == 8 => value = u64::from_le_bytes(data[..8].try_into().unwrap_or([0; 8])),
+        match session.read_memory(at, arch.pointer_size()) {
+            Ok(data) if data.len() == arch.pointer_size() => {
+                let mut wide = [0u8; 8];
+                wide[..data.len()].copy_from_slice(&data);
+                value = u64::from_le_bytes(wide);
+            }
             _ => return json!({"error": format!("unreadable pointer at {}", py::hex(value))}),
         }
     }
@@ -207,7 +231,7 @@ fn captures_of(control: &Control, hook: &Hook, hit: &proto::Hit) -> Vec<Value> {
                     json!({"pointer": pointer, "hex": hy_trace::wire::hex(&hit.buf)})
                 }
             } else {
-                read_capture(control, spec, hit)
+                read_capture(control, hook.pointer, spec, hit)
             }
         })
         .collect()
@@ -283,9 +307,18 @@ fn dispatch(control: &Control, hook: &mut Hook, hit: &proto::Hit) -> Vec<Value> 
     let mut args = hit.args.clone();
     args.resize(args.len().max(8), 0);
     let mut context = Map::new();
-    context.insert("pc".into(), json!(py::hex(hook.pointer)));
-    for (name, value) in ARG_REGS.iter().zip(&args) {
-        context.insert((*name).to_owned(), json!(py::hex(*value)));
+    match control.arch() {
+        Arch::X64 => {
+            context.insert("pc".into(), json!(py::hex(hook.pointer)));
+            for (name, value) in ARG_REGS.iter().zip(&args) {
+                context.insert((*name).to_owned(), json!(py::hex(*value)));
+            }
+        }
+        Arch::Ia32 => {
+            for name in IA32_CONTEXT {
+                context.insert(name.to_owned(), json!(py::hex(ia32_register(hook.pointer, hit, name).unwrap_or(0))));
+            }
+        }
     }
     let arguments: Vec<String> = args.iter().take(8).map(|a| py::hex(*a)).collect();
     let backtrace: Vec<String> = hit.stack.iter().take(16).map(|a| py::hex(*a)).collect();
@@ -654,7 +687,7 @@ impl Agent {
             )));
         }
         // A probe inside a function (a store, a call site) must not hook the return: say so with instruction=true; on x64 a site that
-        // is not the start of a pdata function is one.
+        // is not the start of a pdata function is one. A 32-bit image has no pdata: there only the caller can say so.
         let instruction = py::truthy(args, "instruction") || self.images.inside_function(&path, rva as u64);
         let hook = HookPlan {
             kind: if action == "break" { "break" } else { "observe" },
@@ -715,7 +748,8 @@ impl Agent {
     fn load_hook(&self, control: &Control, module: &Map<String, Value>, path: &Path, plan: HookPlan) -> Result<String> {
         let path_text = path.to_string_lossy().into_owned();
         let base_text = module.get("base").and_then(Value::as_str).unwrap_or_default().to_owned();
-        if plan.convention != "native" {
+        let arch = control.arch();
+        if plan.convention != "native" && arch != Arch::Ia32 {
             return Err(RunnerError::runtime(format!("convention {} is for 32-bit x86 targets", plan.convention)));
         }
         let listed = control.lock().modules().map_err(|e| RunnerError::new("OSError", e.to_string()))?;
@@ -743,6 +777,22 @@ impl Agent {
         if plan.kind == "break" {
             spec.flags |= proto::F_PAUSE;
         }
+        if arch == Arch::Ia32 {
+            spec.convention = match plan.convention.as_str() {
+                "thiscall" => proto::CONV_THISCALL,
+                "fastcall" => proto::CONV_FASTCALL,
+                _ => proto::CONV_NATIVE,
+            };
+            // The arguments of a 32-bit function are on the stack: a record of them says nothing of the registers. A sampled probe
+            // pays for them only when a capture reads one.
+            let reads_register = plan.captures.iter().any(|capture| capture.get("reg").is_some_and(|reg| !reg.is_null()));
+            if plan.sample.is_none() || reads_register {
+                spec.flags |= proto::F_REGS;
+            }
+            if plan.instruction {
+                spec.flags |= proto::F_INSTRUCTION;
+            }
+        }
         let mut plain = false;
         if let Some(first) = plan.captures.first() {
             let reg_free = first.get("reg").is_none_or(Value::is_null);
@@ -751,7 +801,7 @@ impl Agent {
             let arg = first.get("arg").and_then(Value::as_i64).unwrap_or(99);
             if reg_free && direct && !value_only && arg < 8 {
                 let is_pointer = first.get("as").and_then(Value::as_str) == Some("pointer");
-                let size = if is_pointer { 8 } else { first.get("size").and_then(Value::as_i64).unwrap_or(0) };
+                let size = if is_pointer { arch.pointer_size() as i64 } else { first.get("size").and_then(Value::as_i64).unwrap_or(0) };
                 if (1..=256).contains(&size) {
                     spec.buf_ptr_arg = arg as i32;
                     spec.buf_len_arg = -1;

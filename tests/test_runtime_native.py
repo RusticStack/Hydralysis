@@ -117,12 +117,15 @@ def alive(pid: int) -> bool:
 class Root(Workspace):
     """The test workspace plus the targets: a marked fixture (fixture mode) and an unmarked one (authorized mode)."""
 
+    FIXTURE = HY_FIXTURE
+    STAMP_ARCH = "x64"
+
     def rebuild(self) -> None:
         super().rebuild()
         self.marked = self.root / "fixture.exe"
         self.plain = self.root / "plainfix.exe"
-        shutil.copyfile(HY_FIXTURE, self.plain)
-        self.marked.write_bytes(HY_FIXTURE.read_bytes() + MARKER)
+        shutil.copyfile(self.FIXTURE, self.plain)
+        self.marked.write_bytes(self.FIXTURE.read_bytes() + MARKER)
         self.digest = hashlib.sha256(self.marked.read_bytes()).hexdigest()
         self.plain_digest = hashlib.sha256(self.plain.read_bytes()).hexdigest()
         info = subprocess.run([str(self.marked), "info"], capture_output=True, text=True, timeout=60).stdout
@@ -138,11 +141,11 @@ class Root(Workspace):
     def stamp(self) -> None:
         folder = self.root / "data" / "watch-stamps"
         folder.mkdir(parents=True, exist_ok=True)
-        stamp = {"result": "pass", "arch": "x64", "fixture_sha256": self.digest, "frida": "17.24.3", "iterations": 100}
-        (folder / "x64.json").write_text(json.dumps(stamp), encoding="utf-8")
+        stamp = {"result": "pass", "arch": self.STAMP_ARCH, "fixture_sha256": self.digest, "frida": "17.24.3", "iterations": 100}
+        (folder / (self.STAMP_ARCH + ".json")).write_text(json.dumps(stamp), encoding="utf-8")
 
     def clear_stamp(self) -> None:
-        (self.root / "data" / "watch-stamps" / "x64.json").unlink(missing_ok=True)
+        (self.root / "data" / "watch-stamps" / (self.STAMP_ARCH + ".json")).unlink(missing_ok=True)
 
 
 class Script:
@@ -311,7 +314,6 @@ def probes_and_captures(s: Script) -> None:
     s.call("observe sample for a break", "break", {**good, "sample": {}})
     s.call("observe bad sample", "observe", {**good, "sample": {"window_s": 0}, "capture": [{"arg": 0, "size": 4, "as": "u32"}]})
     s.call("observe bad convention", "observe", {**good, "convention": "pascal"})
-    s.call("observe x86 convention", "observe", {**good, "convention": "thiscall"})
     s.call("observe no such export", "observe", {"session": session, "module": name, "export": "nope", "sha256": digest})
     s.call("resume", "resume", {"session": session})
     s.call("resume twice", "resume", {"session": session})
@@ -372,6 +374,7 @@ def probes_and_captures(s: Script) -> None:
     s.call("compare bad predicate", "compare", {"session": session, "a": a, "b": b, "predicates": [{"path": "x", "op": "nope"}]})
     s.call("compare bad mask", "compare", {"session": session, "a": a, "b": b, "mask": 1})
     s.call("compare unknown option", "compare", {"session": session, "a": a, "b": b, "nope": 1})
+    s.call("observe x86 convention", "observe", {**good, "convention": "thiscall"})     # last: a 32-bit target takes it (test_runtime_x86.py)
     s.call("detach", "detach", {"session": session})
     s.gone(session)
     s.call("status after detach", "status", {"session": session}, mask=("state",))
@@ -737,7 +740,7 @@ class AgentLibrary(unittest.TestCase):
 
 
 class MissingBackend(unittest.TestCase):
-    """`runtime._missing`: Frida is required only by a target that still needs it."""
+    """`runtime._missing`: the Frida device needs its backend; the Rust device needs none, and leaves a 32-bit target to the native host."""
 
     def setUp(self):
         from hydralysis import runtime
@@ -776,9 +779,11 @@ class MissingBackend(unittest.TestCase):
         self.assertIsNone(self.runtime._missing(self.settings, exe=self.x64, pid=os.getpid()))
         self.assertIsNone(self.runtime._missing(self.settings))
 
-    def test_a_32bit_target_still_needs_it(self):
+    def test_a_32bit_target_is_the_native_hosts(self):
         self.implementation("rust")
-        self.assertIn("backend action=install component=runtime", self.runtime._missing(self.settings, exe=self.x86))
+        self.assertIn("the native host serves", self.runtime._missing(self.settings, exe=self.x86))
+        (self.folder / "runtime-backend" / ("frida-" + self.runtime.FRIDA_VERSION) / "frida").mkdir(parents=True)
+        self.assertIn("the native host serves", self.runtime._missing(self.settings, exe=self.x86), "an installed Frida changes nothing")
 
     def test_an_installed_backend_is_never_missing(self):
         self.implementation("frida")

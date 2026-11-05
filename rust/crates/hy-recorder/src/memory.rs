@@ -217,12 +217,8 @@ impl Agent {
         if gate.get("conformance").is_some_and(py_truthy) && admitted.mode != "authorized" {
             return Ok(()); // the run that produces the stamp
         }
-        let (exe, sha256) = {
-            let state = self.lock();
-            (state.target_exe.clone(), state.target_sha256.clone())
-        };
-        let info = control.info(Some(&exe))?;
-        let arch = info.get("arch").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let sha256 = self.lock().target_sha256.clone();
+        let arch = control.arch().stamp_name().to_owned();
         let version = py::text(gate, "frida");
         if admitted.mode == "authorized" {
             let stamp = gate.get("authorized_stamp").cloned().unwrap_or(Value::Null);
@@ -261,7 +257,7 @@ impl Agent {
     }
 
     /// `_memory`: the memory agent is there from the first use; its ready message goes to the log once.
-    fn memory_ready(&self) {
+    fn memory_ready(&self, control: &Control) {
         {
             let mut memory = lock(&self.memory);
             if memory.ready {
@@ -270,7 +266,7 @@ impl Agent {
             memory.ready = true;
         }
         self.start_hub();
-        self.message("memory", json!({"event": "memory_agent_ready", "arch": "x64"}));
+        self.message("memory", json!({"event": "memory_agent_ready", "arch": control.arch().name()}));
     }
 
     /// `_target_span`: the address of a request, its module and the range that holds the whole span.
@@ -364,7 +360,7 @@ impl Agent {
         if let Some(auth) = &admitted.authorized {
             check_authorized(auth, "write", address, value.len() as u64, module.as_ref())?;
         }
-        self.memory_ready();
+        self.memory_ready(&control);
         if let Err(actual) = self.write_cas(&control, address, &expect, &value)? {
             return Err(RunnerError::value(format!(
                 "CAS MISMATCH; nothing written: expected {}, found {}",
@@ -412,7 +408,7 @@ impl Agent {
             check_authorized(auth, "write", address, size, module.as_ref())?;
         }
         let (after, before) = (parse_hex(entry.get("after"), "after")?, parse_hex(entry.get("before"), "before")?);
-        self.memory_ready();
+        self.memory_ready(&control);
         let outcome = self.write_cas(&control, address, &after, &before)?;
         let store = |entry: &Value| -> Result<()> {
             let mut memory = lock(&self.memory);
@@ -552,7 +548,7 @@ impl Agent {
             self.persist_memory(&memory)?;
             slot
         };
-        self.memory_ready();
+        self.memory_ready(&control);
         let kind = if access == "write" { Kind::Write } else { Kind::ReadWrite };
         let problem = self.arm_session(&control, &id, slot, address, size as u32, kind, limit);
         if let Err(problem) = problem {
@@ -634,7 +630,7 @@ impl Agent {
     fn rearm(&self, args: &Map<String, Value>) -> Result<Value> {
         let id = self.watch_id(args, Some("armed"))?;
         let control = self.control()?;
-        self.memory_ready();
+        self.memory_ready(&control);
         let runtime_slot = lock(&self.memory).armed.get(&id).map(|a| a.slot);
         let added: Vec<u32> = match runtime_slot {
             None => Vec::new(),

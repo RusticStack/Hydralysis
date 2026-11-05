@@ -5,7 +5,7 @@
 //! `Engine` starts it, then the host joins it), and a 32-bit target, whose recorder is Frida in the Python runtime.
 
 use crate::catalog::Catalog;
-use crate::recorder::{self, is_32bit_image, Runner};
+use crate::recorder::{self, Runner};
 use crate::tools::{self, Outcome};
 use crate::worker::{CallState, Worker};
 use hy_engine::hydra::{engine_error_text, idempotent_command, ErrorParts};
@@ -403,8 +403,8 @@ impl TraceHost {
         lock(&self.python_sessions).insert(name.to_string(), known);
     }
 
-    /// The `runtime` tool. An x64 session runs here with no Python. What goes to the worker, always for the whole call: `setup` (the
-    /// optional backend's installer), a 32-bit target (Frida), `writers` and a read or snapshot region that names a type (the saved
+    /// The `runtime` tool. A session of an x64 or a 32-bit target runs here with no Python. What goes to the worker, always for the whole
+    /// call: `setup` (the optional backend's installer), `writers` and a read or snapshot region that names a type (the saved
     /// analysis), a session a Python client started, and a root with no agent library or with the test suite's Frida stand-in.
     pub fn runtime_call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
         if let Some(early) = tools::argument_check("runtime", arguments) {
@@ -507,12 +507,8 @@ struct NativeRuntime<'a> {
 }
 
 impl Runtime for NativeRuntime<'_> {
-    fn serves(&self, launch: &Map<String, Value>) -> bool {
-        match launch.get("exe").and_then(Value::as_str) {
-            // Attach, or a spawn the runtime refuses for its own reasons, is answered by the recorder (`NotNative` for a 32-bit process).
-            Some(exe) => is_32bit_image(Path::new(exe)) != Some(true),
-            None => true,
-        }
+    fn serves(&self, _launch: &Map<String, Value>) -> bool {
+        true
     }
 
     fn call(&self, action: &str, args: Map<String, Value>) -> Result<Value, Stop> {

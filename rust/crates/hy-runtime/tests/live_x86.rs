@@ -256,6 +256,10 @@ fn modules_are_the_32_bit_ones() {
     let s = spawn_armed(&["pause"], &[], &out);
     let modules = s.modules().unwrap();
     assert!(modules.iter().all(|m| m.base < 1 << 32), "only what a 32-bit reader can reach");
+    let mut bases: Vec<u64> = modules.iter().map(|m| m.base).collect();
+    bases.sort_unstable();
+    bases.dedup();
+    assert_eq!(bases.len(), modules.len(), "each module once, the executable too: {modules:?}");
     let main = modules.iter().find(|m| m.name.eq_ignore_ascii_case("hy-fixture32.exe")).expect("the exe");
     assert!(modules.iter().any(|m| m.name.eq_ignore_ascii_case("kernel32.dll")));
     let bytes = s.read_memory(main.base + fx.at("RVA"), 16).unwrap();
@@ -786,4 +790,56 @@ fn a_system_export_with_a_relocated_prologue_reads_its_stack_arguments_and_the_b
     let done = hits.iter().find(|h| h.buf.starts_with(b"DONE")).unwrap_or_else(|| panic!("no write of DONE in {} hits", hits.len()));
     assert_eq!(done.args[2], 5);
     assert_eq!(done.retval as u32, 1, "WriteFile returned TRUE");
+}
+
+// ---------------------------------------------------------------- real compiler output: the frameloop fixture
+
+/// The x86 frameloop and its map, when `HY_FIXTURES_X86` names the folder (`tests/fixtures/trace_fixtures.py`).
+fn frameloop() -> Option<(PathBuf, Vec<u8>, String)> {
+    let dir = PathBuf::from(std::env::var_os("HY_FIXTURES_X86")?);
+    let exe = dir.join("frameloop.exe");
+    Some((exe.clone(), std::fs::read(&exe).ok()?, std::fs::read_to_string(dir.join("frameloop.map")).ok()?))
+}
+
+fn frameloop_site(image: &[u8], map: &str, name: &str, flags: u32, nargs: u32) -> SiteSpec {
+    let base = map
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Preferred load address is "))
+        .map(|h| u64::from_str_radix(h.trim(), 16).unwrap())
+        .unwrap();
+    let line = map.lines().find(|l| l.split_whitespace().nth(1) == Some(name)).unwrap_or_else(|| panic!("{name} not in the map"));
+    let rva = u64::from_str_radix(line.split_whitespace().nth(2).unwrap(), 16).unwrap() - base;
+    let mut site = SiteSpec::new(rva, pe_exports::bytes_at_rva(image, rva as u32, 16).unwrap().to_vec());
+    site.flags = flags;
+    site.nargs = nargs;
+    site
+}
+
+#[test]
+fn msvc_code_keeps_its_answers_under_hooks() {
+    let Some((exe, image, map)) = frameloop() else {
+        println!("skipped: HY_FIXTURES_X86 does not name a built x86 frameloop");
+        return;
+    };
+    let dir = work("frameloop");
+    let out = dir.join("out.txt");
+    let sites = [
+        frameloop_site(&image, &map, "_fx_job_callback", proto::F_RETURN, 1),
+        frameloop_site(&image, &map, "_fx_frame_begin", proto::F_STACK, 1),
+    ];
+    let mut s = Session::spawn_with(&exe, &strings(&["--frames=300"]), &sites, Some(&out)).unwrap();
+    s.inject(agent()).unwrap();
+    assert_eq!(s.site_status(0), (proto::SITE_ARMED, 0));
+    assert_eq!(s.site_status(1), (proto::SITE_ARMED, 0));
+    s.resume();
+    let hits = run_collect(&mut s, Duration::from_secs(60));
+    assert_eq!(s.exit_code(), Some(0), "{}", text(&out));
+    let of = |site: u32| hits.iter().filter(|h| u32::from(h.site) == site).collect::<Vec<_>>();
+    assert_eq!(of(0).len(), 300);
+    for (i, h) in of(0).iter().enumerate() {
+        assert_eq!(h.args, vec![i as u64], "call {i}");
+        assert_eq!(h.retval as u32, i as u32);
+    }
+    assert_eq!(of(1).len(), 300);
+    assert!(text(&out).contains("callback_sum=44850"), "{}", text(&out));
 }
