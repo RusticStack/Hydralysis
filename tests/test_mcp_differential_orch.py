@@ -88,9 +88,11 @@ class FakeEngine:
 
     def __init__(self, state: Path, mode: str = "ok", install: Path | None = None):
         self.mode = mode
+        self.hello = {**HELLO, "hydraVersion": "12.3-hydra.3" if mode == "old_engine" else hydra.RELEASE,
+                      "paths": {"state": "S"}, "platform": "windows-x64", "analysisIdentity": {"decompilerHash": "abc"}}
         self.digest = ""
         self.cancelled = threading.Event()
-        self.daemon = Daemon(self.answer, hello={**HELLO, "hydraVersion": hydra.RELEASE})
+        self.daemon = Daemon(self.answer, hello=self.hello)
         state.mkdir(parents=True, exist_ok=True)
         self.state = state
         (state / "rusticre.json").write_text(json.dumps({**self.daemon.endpoint, "pid": 4242, "install": str(install or ""), "protocol": 3}), encoding="utf-8")
@@ -123,7 +125,13 @@ class FakeEngine:
         if command == "status":
             return self.good(message, self.STATUS)
         if command == "health":
-            return self.good(message, {"state": "ok", "lanes": {"read": {"starving": True}}})
+            if self.mode == "no_health":
+                return self.bad(message, "unknown_command", "unknown command: health")
+            if self.mode == "health_fails":
+                return self.bad(message, "internal", "the health check broke")
+            state = "suspect" if self.mode == "suspect" else "ok"
+            return self.good(message, {"state": state, "schedulerLockOk": self.mode != "suspect", "memory": {"usedMb": 2},
+                                       "lanes": {"read": {"starving": True}, "write": {"abandonedHolders": 1}, "skip": 1}})
         if command == "shutdown":
             self.release()
             (self.state / "rusticre.json").unlink(missing_ok=True)
@@ -169,8 +177,9 @@ class FakeEngine:
 class Seeded(Workspace):
     """The workspace of the differential, with an installed fake backend, a config naming it, and job records of every kind."""
 
-    def __init__(self, root: Path, *, install: bool = False, jobs: bool = False):
-        self.install, self.jobs = install, jobs
+    def __init__(self, root: Path, *, install: bool = False, jobs: bool = False, wear: bool = False, java: str = "25.0.4.1"):
+        self.install, self.jobs, self.wear, self.java = install, jobs, wear, java
+        self.worn = root.parent / "worn"
         super().__init__(root)
 
     def rebuild(self) -> None:
@@ -179,6 +188,42 @@ class Seeded(Workspace):
             self.installed()
         if self.jobs:
             self.records()
+        if self.wear:
+            # A lineage id is random: the second server gets the same tree, not another one like it.
+            if not self.worn.exists():
+                self.worn_data()
+                shutil.copytree(self.root / "data", self.worn)
+            else:
+                shutil.rmtree(self.root / "data")
+                shutil.copytree(self.worn, self.root / "data")
+
+    def worn_data(self) -> None:
+        """What sessions leave behind, one finding each."""
+        from hydralysis import commits, lineage
+        settings = {"root": str(self.root / "data")}
+        gpr = self.root / "project" / "analysis.gpr"
+        gpr.parent.mkdir()
+        gpr.write_text("", encoding="utf-8")
+        lid = lineage.ensure(settings, {"name": "owned", "gpr": str(gpr), "program": "/a", "key": "k", "origin_key": "k", "sha256": "0" * 64})["id"]
+        lineage.append_current(settings, lid, {"gen": 1, "gpr": str(gpr), "reason": "commit"})
+        folder = lineage.lineage_dir(settings, lid)
+        for number in range(1, 6):
+            (folder / "gen" / ("%04d" % number)).mkdir(parents=True, exist_ok=True)
+        with open(folder / "CURRENT.log", "ab") as handle:
+            handle.write(b"{torn")
+        for cid, steps in (("c-0123456789ab", ("PREPARE", "PUBLISHED", "FINALIZED")), ("c-0123456789ac", ("PREPARE", "ABORTED")), ("c-0123456789ad", ("PREPARE", "PUBLISHED"))):
+            intent = commits.Intent(settings, lid, cid, 1)
+            for step in steps:
+                intent.write(step)
+        data = self.root / "data"
+        old = data / "x.json.abc.tmp"
+        old.write_text("x", encoding="utf-8")
+        os.utime(old, (OLD, OLD))
+        state = data / "hydra" / "state"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "rusticre.launch.json").write_text(json.dumps({"spawn": "ok", "survival": "daemon_dies_with_harness", "processJob": {"killOnClose": True}}), encoding="utf-8")
+        (state / "supervisor.json").write_text(json.dumps({"events": [{"event": "daemon_unhealthy"}, {"event": "restart", "n": 2}]}), encoding="utf-8")
+        (state / "other.json").write_text(json.dumps({"host": "127.0.0.1", "port": 1, "token": "t", "pid": 1}), encoding="utf-8")
 
     def environment(self) -> dict:
         env = super().environment()
@@ -207,8 +252,8 @@ class Seeded(Workspace):
         (java / "bin").mkdir(parents=True)
         for name in ("java.exe", "javac.exe"):
             (java / "bin" / name).write_bytes(executable)
-        (java / "release").write_text('JAVA_VERSION="25.0.4.1"\n', encoding="utf-8")
-        (self.root / "config.json").write_text(json.dumps({"hydra_dir": str(engine), "hydra_client": str(client), "java_home": str(java)}), encoding="utf-8")
+        (java / "release").write_text('JAVA_VERSION="%s"\n' % self.java, encoding="utf-8")
+        (self.root / "config.json").write_text(json.dumps({"hydra_dir": str(engine), "hydra_client": str(client), "java_home": str(java), "generation_warn": 3}), encoding="utf-8")
 
     def record(self, folder: str, name: str, age: int, **fields) -> None:
         path = self.root / "data" / folder / name / "job.json"
@@ -440,6 +485,61 @@ class OrchDifferential(unittest.TestCase):
             listing = session.ask("job", {}, racing=True)
             return (["plan", "start", "final", "again", "listing"], [plan, stable(raw, racing=True), final, again, listing])
         self.run_both(Seeded(self.root, install=True), script, mode=mode)
+
+    DOCTOR = [("backend", {"action": "doctor"}), ("backend", {"action": "doctor", "options": {"verbose": True}}),
+              ("backend", {"action": "doctor", "options": {"sections": ["lineage", "tmp"], "verbose": True}}),
+              ("backend", {"action": "doctor", "options": {"sections": ["daemon", "other_daemons", "engine"], "verbose": True}})]
+
+    def findings_of(self, workspace: Seeded, mode: str | None, wanted: tuple) -> None:
+        """The doctor on both servers, equal, and naming WANTED: an empty report on both is not what is being compared."""
+        def script(session: Session):
+            replies = [session.ask(tool, arguments) for tool, arguments in self.DOCTOR]
+            found = [item["id"] for item in json.loads(reply_text(session.raw(*self.DOCTOR[0])))["findings"]]
+            for name in wanted:
+                self.assertIn(name, found)
+            return ["%s %s" % row for row in self.DOCTOR], replies
+        self.run_both(workspace, script, mode=mode)
+
+    def test_doctor_on_what_sessions_leave_behind(self):
+        self.findings_of(Seeded(self.root, install=True, wear=True), None,
+                         ("lineage_torn_tail", "lineage_unfinished_candidates", "generation_retention", "backups_none", "tmp_leftovers",
+                          "daemon_dies_with_harness", "daemon_in_kill_on_close_job", "daemon_unhealthy"))
+
+    def test_doctor_on_an_old_jdk_with_a_good_one_to_discover(self):
+        # A quirk kept: `_settings` is `backends.resolved`, which sets the old JDK aside and finds JAVA_HOME's. No finding.
+        os.environ.setdefault("JAVA_HOME", r"C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot")
+        self.findings_of(Seeded(self.root, install=True, java="21.0.2"), None, ())
+
+    def test_doctor_on_an_old_jdk_and_no_other(self):
+        # With nothing else to find, `resolved` refuses the whole call: the refusal is what is compared.
+        workspace = Seeded(self.root, install=True, java="21.0.2")
+        environment = workspace.environment
+
+        def scrubbed() -> dict:
+            return {**{key: value for key, value in environment().items() if key.upper() != "JAVA_HOME"}, "PATH": ""}
+
+        workspace.environment = scrubbed
+
+        def script(session: Session):
+            reply = session.raw("backend", {"action": "doctor"})
+            self.assertIn("jdk missing", reply_text(reply))
+            return ["doctor"], [stable(reply)]
+        self.run_both(workspace, script)
+
+    def test_doctor_joins_a_running_daemon(self):
+        self.findings_of(Seeded(self.root, install=True), "ok", ("lane_starving", "lane_abandoned_holder", "clients_old_protocol"))
+
+    def test_doctor_on_a_suspect_daemon(self):
+        self.findings_of(Seeded(self.root, install=True), "suspect", ("daemon_suspect", "daemon_scheduler_lock"))
+
+    def test_doctor_on_an_engine_without_health(self):
+        self.findings_of(Seeded(self.root, install=True), "no_health", ())
+
+    def test_doctor_when_a_read_only_call_fails(self):
+        self.findings_of(Seeded(self.root, install=True), "health_fails", ("daemon_call_failed",))
+
+    def test_doctor_on_an_engine_older_than_hydra4(self):
+        self.findings_of(Seeded(self.root, install=True), "old_engine", ("engine_older_than_hydra4",))
 
     def test_prepare_through_create_project(self):
         self.prepared("ok", "done", ("create_project", "open_project", "import", "info", "close_project"), target="named")
