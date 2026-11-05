@@ -514,7 +514,8 @@ pub fn verify_segment(path: &Path, segment_id: &str) -> Value {
             return json!({"outcome": outcome, "records": records, "offset": cursor});
         };
         let claimed = object.get("hash").and_then(Value::as_str).map(str::to_owned);
-        let hash_ok = claimed.as_deref().is_some_and(|claim| record_hash(&object).as_deref() == Some(claim));
+        let body = &line[9..];
+        let hash_ok = claimed.as_deref().is_some_and(|claim| body_hash_matches(body, claim) || record_hash(&object).as_deref() == Some(claim));
         let n = object.get("n").cloned().unwrap_or(Value::Null);
         if n.as_u64() != Some(expect_n) || object.get("prev").and_then(Value::as_str) != Some(previous.as_str()) || !hash_ok {
             return json!({"outcome": "chain-break", "records": records, "offset": cursor, "n": n});
@@ -525,6 +526,32 @@ pub fn verify_segment(path: &Path, segment_id: &str) -> Value {
         records += 1;
     }
     json!({"outcome": "clean", "records": records, "head": previous})
+}
+
+/// `trace_canon.body_hash_matches`: whether CLAIMED is the SHA-256 of BODY without its `hash` member, found by cutting the member out
+/// of the bytes instead of canonicalising the parsed record again. It answers false, never "wrong", for any other body (not
+/// canonical, the digest also appearing elsewhere): the caller then asks [`record_hash`], so what is accepted does not change.
+fn body_hash_matches(body: &[u8], claimed: &str) -> bool {
+    if claimed.len() != 64 {
+        return false;
+    }
+    let member = format!("\"hash\":\"{claimed}\"");
+    let mut found = memchr::memmem::find_iter(body, member.as_bytes());
+    let (Some(at), None) = (found.next(), found.next()) else {
+        return false;
+    };
+    let end = at + member.len();
+    let mut digest = Sha256::new();
+    if at > 0 && body[at - 1] == b',' {
+        digest.update(&body[..at - 1]);
+        digest.update(&body[end..]);
+    } else if at > 0 && body[at - 1] == b'{' && body.get(end) == Some(&b',') {
+        digest.update(&body[..at]);
+        digest.update(&body[end + 1..]);
+    } else {
+        return false;
+    }
+    hex(&digest.finalize()) == claimed
 }
 
 /// `record_hash`: the canonical form of the record without its hash. None when the body is not canonical.
@@ -540,6 +567,26 @@ mod tests {
     use super::*;
     use crate::wire::{F_BUF, F_RET, F_WIDE, MAGIC, Site};
     use std::collections::HashMap;
+
+    fn framed(mut record: Map<String, Value>) -> Vec<u8> {
+        let hash = record_hash(&record).expect("a canonical record");
+        record.insert("hash".into(), json!(hash));
+        canon_bytes(&Value::Object(record)).expect("a canonical record")
+    }
+
+    #[test]
+    fn the_cut_finds_the_same_hash_as_canonicalising_again_and_never_a_wrong_one() {
+        let record: Map<String, Value> = json!({"a": 1, "z": "caf\u{e9}", "n": 0, "prev": "p"}).as_object().unwrap().clone();
+        let body = framed(record.clone());
+        let hash = record_hash(&record).unwrap();
+        assert!(body_hash_matches(&body, &hash));
+        assert!(!body_hash_matches(&body, &"0".repeat(64)));
+        let first: Map<String, Value> = json!({"a": 1}).as_object().unwrap().clone();
+        let leading = format!("{{\"hash\":\"{}\",\"a\":1}}", record_hash(&first).unwrap());
+        assert!(body_hash_matches(leading.as_bytes(), &record_hash(&first).unwrap()));
+        let twice = format!("{{\"a\":\"\\\"hash\\\":\\\"{hash}\\\"\",\"hash\":\"{hash}\"}}");
+        assert!(!body_hash_matches(twice.as_bytes(), &"1".repeat(63)));
+    }
 
     fn sites() -> HashMap<u16, Arc<Site>> {
         let open = Site {
