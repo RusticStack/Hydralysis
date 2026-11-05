@@ -56,6 +56,21 @@ impl Images {
         self.image(path)?.loaded_bytes(rva as i64, size as i64, load_base).map_err(|e| RunnerError::value(e.to_string()))
     }
 
+    /// `file_bytes` with no load base: the bytes the module's file itself holds at an RVA.
+    pub fn read_rva(&self, path: &Path, rva: u64, size: usize) -> Result<Vec<u8>> {
+        let image = self.image(path)?;
+        let bytes = image.read_rva(rva as i64, size as i64).map_err(|e| RunnerError::value(e.to_string()))?;
+        Ok(bytes.to_vec())
+    }
+
+    /// `_inside_function`: the site is in a pdata function, past its start. A module file that cannot be read gives no evidence.
+    pub fn inside_function(&self, path: &Path, rva: u64) -> bool {
+        let Ok(image) = self.image(path) else {
+            return false;
+        };
+        matches!(image.function_bounds(rva as i64), Ok(Some((begin, _))) if u64::from(begin) != rva)
+    }
+
     /// `_call_in_span`: a call instruction inside the bytes a probe would overwrite, or None. A module file that cannot be
     /// decoded gives no evidence either way.
     pub fn call_in_span(&self, path: &Path, rva: u64) -> Option<String> {

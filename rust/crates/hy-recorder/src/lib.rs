@@ -4,14 +4,18 @@
 
 pub mod agent;
 pub mod capture;
+pub mod decode;
 pub mod error;
+mod hooks;
 pub mod ipc;
 pub mod mailbox;
+pub mod memory;
 pub mod pe;
 pub mod plan;
 pub mod py;
 pub mod recorder;
 pub mod runner;
+pub mod snapshot;
 pub mod source;
 pub mod target;
 pub mod worker;

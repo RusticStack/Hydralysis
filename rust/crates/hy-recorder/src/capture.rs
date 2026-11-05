@@ -1,18 +1,28 @@
 //! Captures of a runtime session (`runtime_capture.py`): a window of the session's durable event log, the host's file-based
-//! readers, and the summary a stop seals. The native recorder serves no observe/break probe, so a summary has no hook rows and
-//! its coverage is `unknown`, with the same reason Python gives a capture that had no probe.
+//! readers, and the summary a stop seals from the log window and each probe's own counter of how often it fired.
 
 use crate::error::{Result, RunnerError};
 use crate::mailbox;
 use crate::py;
 use hy_store::events::{finite, iter_records, read_events, verify_log};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 pub const CAPTURES: &str = "captures";
 /// Counters whose change over a window matters to coverage.
 pub const DELTA_KEYS: [&str; 6] = ["messages", "clipped", "recorded", "log_failed", "log_full_dropped", "ring_evicted"];
+/// Limitation codes that bound what a capture covers (`evidence.LIMITATIONS` says the same).
+const BOUNDING: [&str; 8] = [
+    "hit_limit_reached",
+    "sampled",
+    "payload_clipped",
+    "runtime:event_log_full",
+    "runtime:event_log_write_failed",
+    "runtime:events_missing",
+    "runtime:counters_unavailable",
+    "runtime:capture_open",
+];
 
 fn is_capture_id(selector: &str) -> bool {
     selector
@@ -40,9 +50,9 @@ pub fn capture_name(value: Option<&Value>) -> Result<String> {
     if good { Ok(name) } else { Err(RunnerError::value("name is 1..40 letters, digits, `_`, `.` or `-`")) }
 }
 
-/// `window_counts`: how many records the log holds strictly inside the window, and how many of them were clipped.
-pub fn window_counts(directory: &Path, from_sequence: i64, to_sequence: Option<i64>) -> (i64, i64) {
-    let (mut events, mut clipped) = (0, 0);
+/// `window_counts`: per script, how many records of each event kind the log holds strictly inside the window.
+fn window_counts(directory: &Path, from_sequence: i64, to_sequence: Option<i64>) -> Window {
+    let mut window = Window::default();
     for step in iter_records(&directory.join("events.log")) {
         let Ok(record) = step else {
             break;
@@ -57,46 +67,124 @@ pub fn window_counts(directory: &Path, from_sequence: i64, to_sequence: Option<i
         if record.get("type").and_then(Value::as_str) != Some("event") {
             continue;
         }
-        events += 1;
         let message = record.get("message");
+        let payload = message.and_then(|m| m.get("payload")).filter(|p| p.is_object());
+        let named = |value: Option<&Value>| value.filter(|v| hy_store::config::py_truthy(v)).map(hy_store::config::py_str);
+        let kind = named(payload.and_then(|p| p.get("event"))).or_else(|| named(message.and_then(|m| m.get("type")))).unwrap_or_else(|| "other".to_owned());
+        let script = record.get("script").map_or_else(|| "None".to_owned(), hy_store::config::py_str);
+        *window.by_script.entry(script).or_default().entry(kind).or_default() += 1;
+        window.events += 1;
         let truncated = message.and_then(|m| m.get("type")).and_then(Value::as_str) == Some("truncated");
         if truncated || message.and_then(|m| m.get("data_truncated")).is_some_and(hy_store::config::py_truthy) {
-            clipped += 1;
+            window.clipped += 1;
         }
     }
-    (events, clipped)
+    window
 }
 
-/// `summarize` of a capture with no hooks: the log window and what bounds it.
-pub fn summarize(directory: &Path, session: &str, record: &Value, stop: &Value, totals: &Value, log: &Value) -> Value {
+/// What the log holds of a window.
+#[derive(Default)]
+struct Window {
+    by_script: HashMap<String, HashMap<String, i64>>,
+    clipped: i64,
+    events: i64,
+}
+
+/// `summarize`: the coverage and limitations of a closed capture, from the log window and the probes' own counters. The two are read
+/// apart from the window's markers, so `complete` is exact for a quiet probe and a statement about the counters for a live one.
+#[expect(clippy::too_many_arguments, reason = "Python's signature: the parts of one closed window, private to the capture stop")]
+pub fn summarize(directory: &Path, session: &str, record: &Value, stop: &Value, hooks: &[Value], end_counters: &Map<String, Value>, totals: &Value, log: &Value) -> Value {
+    use hy_store::config::py_truthy;
     let from_sequence = record.get("from_sequence").and_then(Value::as_i64).unwrap_or(0);
-    let (events, clipped) = window_counts(directory, from_sequence, stop.get("n").and_then(Value::as_i64));
+    let window = window_counts(directory, from_sequence, stop.get("n").and_then(Value::as_i64));
     let start = record.get("baseline").and_then(|b| b.get("counters"));
+    let baseline_hooks = record.get("baseline").and_then(|b| b.get("hooks"));
     let mut delta = Map::new();
     let number = |value: Option<&Value>, key: &str| value.and_then(|t| t.get(key)).and_then(Value::as_i64).unwrap_or(0);
     for key in DELTA_KEYS {
         delta.insert(key.to_owned(), json!(number(Some(totals), key) - number(start, key)));
     }
     let change = |key: &str| delta.get(key).and_then(Value::as_i64).unwrap_or(0);
-    let mut limits: BTreeSet<&str> = BTreeSet::from(["single_run", "coverage_unknown"]);
-    if change("clipped") != 0 || clipped != 0 {
+    let mut limits: BTreeSet<&str> = BTreeSet::from(["single_run"]);
+    let no_counts = HashMap::new();
+    let mut rows = Vec::with_capacity(hooks.len());
+    for hook in hooks {
+        let hook_id = hook.get("hook_id").and_then(Value::as_str).unwrap_or_default();
+        let counted = window.by_script.get(hook_id).unwrap_or(&no_counts);
+        let count = |kind: &str| counted.get(kind).copied().unwrap_or(0);
+        let recorded = count("enter") + count("break");
+        let sampled = hook.get("sampled").is_some_and(py_truthy);
+        let mut row = hook.as_object().cloned().unwrap_or_default();
+        row.insert("recorded".into(), json!(recorded));
+        row.insert("samples".into(), json!(count("sample")));
+        row.insert("returns".into(), json!(count("return")));
+        let end = end_counters.get(hook_id).filter(|e| py_truthy(e));
+        match end.and_then(|e| e.get("seen")).and_then(Value::as_i64) {
+            Some(end_seen) => {
+                let first = baseline_hooks.and_then(|b| b.get(hook_id)).and_then(|s| s.get("seen")).and_then(Value::as_i64).unwrap_or(0);
+                let seen = end_seen - first;
+                let lost = if sampled { 0 } else { (seen - recorded).max(0) };
+                row.insert("seen".into(), json!(seen));
+                row.insert("lost".into(), json!(lost));
+                if lost != 0 {
+                    let over = end_seen > hook.get("limit").and_then(Value::as_i64).unwrap_or(0);
+                    limits.insert(if over { "hit_limit_reached" } else { "runtime:events_missing" });
+                    row.insert("limit_reached".into(), json!(over));
+                }
+            }
+            None => {
+                row.insert("seen".into(), Value::Null);
+                row.insert("lost".into(), Value::Null);
+                row.insert("counters_unavailable".into(), end.and_then(|e| e.get("unavailable")).cloned().unwrap_or_else(|| json!("no counters")));
+                limits.insert("runtime:counters_unavailable");
+            }
+        }
+        if sampled {
+            limits.insert("sampled");
+        }
+        rows.push(Value::Object(row));
+    }
+    if change("clipped") != 0 || window.clipped != 0 {
         limits.insert("payload_clipped");
     }
-    if change("log_full_dropped") != 0 || log.get("full").is_some_and(hy_store::config::py_truthy) {
+    if change("log_full_dropped") != 0 || log.get("full").is_some_and(py_truthy) {
         limits.insert("runtime:event_log_full");
     }
     if change("log_failed") != 0 {
         limits.insert("runtime:event_log_write_failed");
     }
-    let coverage = json!({"status": "unknown", "reason": "no probe was installed during the capture"});
+    let bounding: Vec<&str> = limits.iter().copied().filter(|code| BOUNDING.contains(code)).collect();
+    let coverage = if rows.is_empty() {
+        json!({"status": "unknown", "reason": "no probe was installed during the capture"})
+    } else if !bounding.is_empty() {
+        json!({"status": "partial", "limitations": bounding})
+    } else {
+        json!({"status": "complete", "diagnostics": [
+            format!("every event of {} installed probe(s) was recorded; code no probe watched is not covered", rows.len()),
+            "counted against the probes' own counters, read apart from the window's markers: an event in flight at either edge of a probe that keeps firing can offset another"]})
+    };
+    if coverage["status"] == "unknown" {
+        limits.insert("coverage_unknown");
+    }
     let codes: Vec<&str> = limits.into_iter().collect();
     let start_hash = record.get("start_hash").and_then(Value::as_str).unwrap_or_default();
     let capture = format!("cap_{start_hash}");
     let subject = record.get("target").and_then(|t| t.get("exe_sha256")).cloned().unwrap_or_else(|| json!(""));
-    json!({"events_recorded": events, "hooks": [], "counters": delta, "coverage": coverage, "limitations": codes,
+    let scripts: BTreeSet<String> = rows.iter().filter_map(|row| row.get("script_sha256")).map(hy_store::config::py_str).collect();
+    let shown: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            let kept: Map<String, Value> = ["module", "rva", "export", "kind", "limit", "script_sha256"]
+                .iter()
+                .map(|key| ((*key).to_owned(), row.get(*key).cloned().unwrap_or(Value::Null)))
+                .collect();
+            Value::Object(kept)
+        })
+        .collect();
+    json!({"events_recorded": window.events, "hooks": rows, "counters": delta, "coverage": coverage, "limitations": codes,
         "log": {"head": log.get("head"), "records": log.get("records")},
         "evidence": {"from_capture": capture, "coverage": coverage, "limitations": codes, "subject_sha256": subject,
-            "parameters": {"capture": capture, "session": session, "script_sha256": [], "hooks": []}}})
+            "parameters": {"capture": capture, "session": session, "script_sha256": scripts, "hooks": shown}}})
 }
 
 fn capture_files(folder: &Path) -> Vec<PathBuf> {
@@ -237,7 +325,7 @@ mod tests {
         let record = json!({"version": 1, "capture": format!("cap_{hash}"), "name": "win", "session": "s", "state": "open",
             "from_sequence": start["n"], "start_hash": hash, "started_ms": start["t"], "target": {"pid": 1, "exe": "x", "exe_sha256": "ab"},
             "hooks_at_start": [], "baseline": {"counters": totals, "hooks": {}}});
-        let summary = summarize(directory, "s", &record, &stop, &log.counters_copy(), &log.head_info());
+        let summary = summarize(directory, "s", &record, &stop, &[], &Map::new(), &log.counters_copy(), &log.head_info());
         let mut out = record.as_object().cloned().unwrap();
         out.extend(summary.as_object().cloned().unwrap());
         out.insert("state".into(), json!("closed"));
@@ -262,6 +350,44 @@ mod tests {
         assert_eq!(record["limitations"], json!(["coverage_unknown", "single_run"]));
         assert_eq!(record["evidence"]["from_capture"], record["capture"]);
         assert_eq!(record["evidence"]["subject_sha256"], "ab");
+    }
+
+    /// A window of one probe: what its own counter saw against what the log holds.
+    fn probe_summary(d: &Path, seen_start: i64, seen_end: i64, sampled: bool) -> Value {
+        let log = EventLog::new(d, "s");
+        let totals = log.counters_copy();
+        let start = log.marker("capture_start", &json!({"name": "", "hooks": ["h"]}));
+        log.record("h", &json!({"type": "send", "payload": {"event": "enter"}}));
+        log.record("h", &json!({"type": "send", "payload": {"event": "return"}}));
+        let stop = log.marker("capture_stop", &json!({"capture": "c"}));
+        let record = json!({"from_sequence": start["n"], "start_hash": start["hash"], "target": {"exe_sha256": "ab"},
+            "baseline": {"counters": totals, "hooks": {"h": {"seen": seen_start}}}});
+        let hook = json!({"hook_id": "h", "kind": "observe", "module": "m", "rva": "0x10", "export": null, "limit": 2, "sampled": sampled, "script_sha256": "z"});
+        let end = map(json!({"h": {"seen": seen_end}}));
+        let out = summarize(d, "s", &record, &stop, &[hook], &end, &log.counters_copy(), &log.head_info());
+        log.close();
+        out
+    }
+
+    #[test]
+    fn a_probe_counted_against_the_log_is_complete_or_says_what_bounds_it() {
+        let complete = probe_summary(&dir("complete"), 0, 1, false);
+        assert_eq!(complete["coverage"]["status"], "complete");
+        assert_eq!(complete["hooks"][0]["recorded"], 1);
+        assert_eq!(complete["hooks"][0]["returns"], 1);
+        assert_eq!(complete["limitations"], json!(["single_run"]));
+        assert_eq!(complete["evidence"]["parameters"]["script_sha256"], json!(["z"]));
+        assert_eq!(complete["evidence"]["parameters"]["hooks"][0]["limit"], 2);
+        let limited = probe_summary(&dir("limited"), 0, 5, false);
+        assert_eq!(limited["coverage"], json!({"status": "partial", "limitations": ["hit_limit_reached"]}));
+        assert_eq!(limited["hooks"][0]["lost"], 4);
+        assert_eq!(limited["hooks"][0]["limit_reached"], true);
+        let missing = probe_summary(&dir("missing"), 0, 2, false);
+        assert_eq!(missing["coverage"]["limitations"], json!(["runtime:events_missing"]));
+        assert_eq!(missing["hooks"][0]["limit_reached"], false);
+        let sampled = probe_summary(&dir("sampled"), 0, 5, true);
+        assert_eq!(sampled["coverage"]["limitations"], json!(["sampled"]));
+        assert_eq!(sampled["hooks"][0]["lost"], 0);
     }
 
     #[test]

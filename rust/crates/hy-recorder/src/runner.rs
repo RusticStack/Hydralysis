@@ -1,5 +1,6 @@
 //! The client side of a runtime session (`runtime.RuntimeRunner`): spawn and attach a worker, forward everything else to the
-//! session's worker. The same refusals as the Python on validated inputs.
+//! session's worker. The same refusals as the Python on validated inputs. What needs the Python analysis stack or its installer
+//! answers `NotNative` for the host to hand over: `setup`, `writers`, and a read or snapshot region that names a type.
 
 use crate::capture;
 use crate::error::{Result, RunnerError};
@@ -7,6 +8,7 @@ use crate::ipc;
 use crate::mailbox::{self, LaneLock};
 use crate::pe::is_32bit_image;
 use crate::py;
+use crate::snapshot;
 use crate::target;
 use hy_query::proc::{configure, identity, stop, terminate_tree};
 use hy_store::config::{env, py_str, py_truthy, root_path, unix_now};
@@ -49,6 +51,8 @@ const ACTION_NAMES: [&str; 24] = [
 const MUTATING: [&str; 11] =
     ["observe", "break", "continue", "unload", "resume", "detach", "writers", "write", "watch", "trace_start", "trace_stop"];
 const ATTRIBUTION: &str = "rusticre";
+/// The pinned Frida release a conformance stamp names: `runtime.FRIDA_VERSION`, so a stamp is good for both implementations.
+const STAMP_RELEASE: &str = "17.24.3";
 
 /// Owner tokens of the sessions this process started (an MCP server keeps its own).
 fn tokens() -> &'static Mutex<HashMap<String, String>> {
@@ -92,6 +96,21 @@ fn identity_who() -> (String, String) {
     (format!("{ATTRIBUTION}:{}", std::process::id()), env("HARNESS").filter(|h| !h.is_empty()).unwrap_or_else(|| "cli".to_owned()))
 }
 
+fn not_native(why: &str) -> RunnerError {
+    RunnerError::new("NotNative", why)
+}
+
+/// The `processes` action, as `runtime_worker --processes` prints it.
+fn processes(args: &Map<String, Value>) -> Result<Value> {
+    let limit = py::int_or(args, "limit", 40)?;
+    if !(1..=200).contains(&limit) {
+        return Err(RunnerError::value("limit must be 1..200"));
+    }
+    let all = target::processes()?;
+    let rows: Vec<Value> = all.iter().take(limit as usize).map(|(pid, name)| json!({"pid": pid, "name": name})).collect();
+    Ok(json!({"ok": true, "processes": rows, "total": all.len(), "truncated": all.len() as i64 > limit}))
+}
+
 /// `json.dumps(response)` with Python's default separators: the text of an error reply, keys as the wire orders them.
 fn error_text(response: &Map<String, Value>) -> String {
     let mut ordered = Map::new();
@@ -133,10 +152,11 @@ impl Runner {
         if !ACTION_NAMES.contains(&action) {
             return Err(RunnerError::value(format!("runtime action must be one of: {}", ACTION_NAMES.join(", "))));
         }
-        if action == "setup" || action == "processes" {
-            return Err(RunnerError::value(format!(
-                "the native recorder does not serve {action}; it needs no backend and lists no processes"
-            )));
+        if action == "setup" {
+            return Err(not_native("setup installs the optional Python backend"));
+        }
+        if action == "processes" {
+            return processes(&args);
         }
         if action == "spawn" || action == "attach" {
             return self.start(action, &args);
@@ -147,16 +167,17 @@ impl Runner {
         }
         let directory = self.root.join(&session_id);
         let op = py::text(&args, "op");
-        // Reading a finished capture needs the session's files, not its worker.
+        // Reading a finished capture or comparing snapshots needs the session's files, not its worker.
+        if action == "compare" {
+            return snapshot::compare_snapshots(&self.root, &session_id, &args);
+        }
         if action == "capture"
             && let Some(result) = capture::host_op(&directory, &session_id, &args)?
         {
             return Ok(result);
         }
-        if action == "compare" || (action == "snapshot" && op == "list") || action == "writers" {
-            return Err(RunnerError::value(format!(
-                "the native recorder does not serve {action} yet; it serves resume, status, detach, modules, threads, read, capture and the trace actions"
-            )));
+        if action == "snapshot" && args.get("op").and_then(Value::as_str) == Some("list") {
+            return snapshot::list_snapshots(&directory);
         }
         let ready = mailbox::read(&directory.join("ready.json"))?;
         if !live(&ready)? {
@@ -189,9 +210,17 @@ impl Runner {
             )));
         }
         if action == "read" && args.contains_key("type") {
-            return Err(RunnerError::value(
-                "the native recorder does not serve a typed read (layout or type) yet; it serves resume, status, detach, modules, threads, read, capture and the trace actions",
-            ));
+            return Err(not_native("a read that names a type needs the target's saved analysis"));
+        }
+        if action == "writers" {
+            return Err(not_native("writers needs the target's saved analysis"));
+        }
+        let names_type = |row: &Value| row.as_object().is_some_and(|region| region.contains_key("type"));
+        if action == "snapshot" && args.get("regions").and_then(Value::as_array).is_some_and(|rows| rows.iter().any(names_type)) {
+            return Err(not_native("a snapshot region that names a type needs the target's saved analysis"));
+        }
+        if action == "write" || action == "watch" {
+            self.memory_gate(&directory, &mut args)?;
         }
         let timeout = args.remove("timeout_s").map_or(Ok(15), |t| py::int(&t))?;
         if !(1..=60).contains(&timeout) {
@@ -244,6 +273,51 @@ impl Runner {
             self.release(owner.get("exe").and_then(Value::as_str).unwrap_or_default(), &session_id)?;
         }
         Ok(response.get("result").cloned().unwrap_or(Value::Null))
+    }
+
+    /// The owner token this process holds for a session it started: what a call handed to another client must present.
+    pub fn token(&self, session: &str) -> Option<String> {
+        tokens().lock().unwrap_or_else(|p| p.into_inner()).get(session).cloned()
+    }
+
+    /// `_memory_gate`: the fixture gate of `write` and `watch`. The caller cannot supply it: the client adds it from its own settings
+    /// and the conformance stamps it holds.
+    fn memory_gate(&self, directory: &Path, args: &mut Map<String, Value>) -> Result<()> {
+        args.remove("_gate");
+        let digest = mailbox::read(&directory.join("start.json"))?.get("sha256").filter(|d| py_truthy(d)).map(py_str).unwrap_or_default();
+        let settings = Value::Object(self.settings.clone());
+        let listed = settings.get("runtime_fixture_sha256").and_then(Value::as_array).is_some_and(|rows| rows.contains(&json!(digest)));
+        let mut gate = Map::new();
+        gate.insert("fixture_sha256".into(), json!(if listed { digest.as_str() } else { "" }));
+        gate.insert("frida".into(), json!(STAMP_RELEASE));
+        gate.insert("conformance".into(), json!(settings.get("runtime_watch_conformance_run").is_some_and(py_truthy)));
+        let stamps = self.root.parent().unwrap_or(&self.root).join("watch-stamps");
+        match hy_runtime::authorize::lookup(&settings, &digest) {
+            Ok(found) => {
+                let ranges: Vec<Value> =
+                    found.ranges.iter().map(|range| json!({"module": range.module, "start": range.start, "end": range.end})).collect();
+                let actions: Vec<&str> = found.actions.iter().map(|action| action.name()).collect();
+                gate.insert("authorized".into(), json!({"sha256": found.sha256, "actions": actions, "max_size": found.max_size, "ranges": ranges, "note": found.note}));
+                let stamp = mailbox::read(&stamps.join("authorized").join(format!("{digest}.json")))?;
+                if !stamp.is_empty() {
+                    gate.insert("authorized_stamp".into(), Value::Object(stamp));
+                }
+            }
+            Err(why) if settings.get("runtime_authorized_targets").is_some_and(py_truthy) => {
+                gate.insert("authorization_error".into(), json!(why));
+            }
+            Err(_) => {}
+        }
+        let mut held = Map::new();
+        for arch in ["x64", "x86"] {
+            let stamp = mailbox::read(&stamps.join(format!("{arch}.json")))?;
+            if !stamp.is_empty() {
+                held.insert(arch.to_owned(), Value::Object(stamp));
+            }
+        }
+        gate.insert("stamps".into(), Value::Object(held));
+        args.insert("_gate".into(), Value::Object(gate));
+        Ok(())
     }
 
     fn start(&self, action: &str, args: &Map<String, Value>) -> Result<Value> {
@@ -489,7 +563,53 @@ mod tests {
         assert!(refuse(&r, "nope", json!({})).message.starts_with("runtime action must be one of: setup, processes, spawn"));
         assert_eq!(refuse(&r, "status", json!({})).message, "session must be the runtime session id returned by spawn/attach");
         assert_eq!(refuse(&r, "status", json!({"session": "ABC"})).kind, "ValueError");
-        assert_eq!(refuse(&r, "setup", json!({})).kind, "ValueError");
+        assert_eq!(refuse(&r, "setup", json!({})).kind, "NotNative");
+    }
+
+    #[test]
+    fn processes_are_listed_with_this_one_among_them() {
+        let (r, _) = runner("processes");
+        assert_eq!(refuse(&r, "processes", json!({"limit": 0})).message, "limit must be 1..200");
+        let listed = r.call("processes", &map(json!({"limit": 200}))).unwrap();
+        assert_eq!(listed["ok"], true);
+        let all = target::processes().unwrap();
+        assert!(all.iter().any(|(pid, _)| *pid == std::process::id()));
+        assert!(listed["total"].as_u64().unwrap() > 0);
+        let one = r.call("processes", &map(json!({"limit": 1}))).unwrap();
+        assert_eq!(one["processes"].as_array().unwrap().len(), 1);
+        assert_eq!(one["truncated"], one["total"].as_u64().unwrap() > 1);
+    }
+
+    #[test]
+    fn the_memory_gate_comes_from_the_client_alone() {
+        let root = scratch("gate");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let digest = "a".repeat(64);
+        let settings = map(json!({"root": root.to_string_lossy(), "runtime_fixture_sha256": [digest]}));
+        let r = Runner::new(&settings, PathBuf::from("w.exe")).unwrap();
+        let directory = root.join("runtime-sessions").join(SESSION);
+        std::fs::create_dir_all(&directory).unwrap();
+        mailbox::write(&directory.join("start.json"), &json!({"sha256": digest})).unwrap();
+        mailbox::write(&root.join("watch-stamps").join("x64.json"), &json!({"result": "pass"})).unwrap();
+        let mut args = map(json!({"_gate": {"fixture_sha256": "forged", "authorized": {}}}));
+        r.memory_gate(&directory, &mut args).unwrap();
+        assert_eq!(
+            args["_gate"],
+            json!({"fixture_sha256": digest, "frida": "17.24.3", "conformance": false, "stamps": {"x64": {"result": "pass"}}})
+        );
+        let listed = map(json!({"root": root.to_string_lossy(), "runtime_authorized_targets": [
+            {"sha256": digest, "actions": ["write"], "max_size": 8, "ranges": [{"module": "A.exe", "rva_start": "0x10", "rva_end": "0x20"}]}]}));
+        let r = Runner::new(&listed, PathBuf::from("w.exe")).unwrap();
+        let mut args = Map::new();
+        r.memory_gate(&directory, &mut args).unwrap();
+        assert_eq!(args["_gate"]["fixture_sha256"], "");
+        assert_eq!(args["_gate"]["authorized"]["ranges"], json!([{"module": "a.exe", "start": 16, "end": 32}]));
+        let other = map(json!({"root": root.to_string_lossy(), "runtime_authorized_targets": [{"sha256": "b".repeat(64)}]}));
+        let r = Runner::new(&other, PathBuf::from("w.exe")).unwrap();
+        let mut args = Map::new();
+        r.memory_gate(&directory, &mut args).unwrap();
+        assert_eq!(args["_gate"]["authorization_error"], "this build's SHA-256 is not in runtime_authorized_targets");
     }
 
     #[test]
