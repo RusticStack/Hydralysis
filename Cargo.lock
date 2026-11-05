@@ -503,6 +503,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "hy-recorder"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "hy-core",
+ "hy-disasm",
+ "hy-pe",
+ "hy-query",
+ "hy-runtime",
+ "hy-store",
+ "hy-trace",
+ "serde_json",
+ "sha2",
+ "uuid",
+ "windows-sys",
+]
+
+[[package]]
 name = "hy-rt-py"
 version = "0.1.0"
 dependencies = [
