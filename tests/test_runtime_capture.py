@@ -472,10 +472,38 @@ class CaptureWindow(AgentCase):
             for index in range(300):
                 self.agent.message("hook", {"type": "send", "payload": {"event": "enter", "hook_id": "hook", "hit": index}})
             time.sleep(0.6)
-        self.assertLess(publish.call_count, 6)
-        state = json.loads((self.directory / "state.json").read_text())
+            count = publish.call_count
+            state = self.last_published_state()
+        self.assertLess(count, 6)
         self.assertEqual(state["last_sequence"], self.agent.sequence)
         self.assertEqual(state["messages_seen"], self.agent.log.counters["messages"])
+
+    def last_published_state(self):
+        """state.json once it holds the last message, read as the host reads it. The rate above is the contract; how soon the last state
+        lands is one write in flight, the interval and one more write, and one fsynced write on a slow disk takes 0.6 s (measured on E:)."""
+        import time
+        deadline = time.monotonic() + 10
+        state = runtime._json(self.directory / "state.json")
+        while state.get("last_sequence") != self.agent.sequence and time.monotonic() < deadline:
+            time.sleep(0.05)
+            state = runtime._json(self.directory / "state.json")
+        return state
+
+    def test_a_disk_slower_than_the_interval_does_not_publish_per_message(self):
+        """The interval counts from the end of a publish. Counted from its start, every message after a 0.3 s write is due at once."""
+        import time
+        original = self.agent.publish
+
+        def slow():
+            time.sleep(0.3)
+            original()
+        with patch.object(self.agent, "publish", side_effect=slow) as publish:
+            for index in range(30):
+                self.agent.message("hook", {"type": "send", "payload": {"event": "enter", "hook_id": "hook", "hit": index}})
+            state = self.last_published_state()
+            count = publish.call_count
+        self.assertLess(count, 6)
+        self.assertEqual(state["last_sequence"], self.agent.sequence, "the last message was never published")
 
     def test_counters_op_reports_the_probes_own_counts(self):
         self.environment(HYDRALYSIS_FAKE_HITS="5")

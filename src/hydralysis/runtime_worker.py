@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -289,10 +290,11 @@ class RuntimeAgent(MemoryMixin, CaptureMixin, TraceMixin, ActionsMixin):
     def _publish_soon(self):
         """state.json after a message, at most every PUBLISH_EVERY_S: a sealed, fsynced write per message cannot keep up
         with a probe that fires 20 times a second (the backlog delays every later request). The durable event log, not
-        state.json, holds each event; the last publish before the worker ends is always made."""
+        state.json, holds each event; the last publish before the worker ends is always made. The interval counts from
+        the end of a publish: from its start, a disk whose fsync takes longer than the interval publishes per message."""
         with self._publish_gate:
             if time.monotonic() - self._published >= PUBLISH_EVERY_S:
-                self._published = time.monotonic()
+                self._published = math.inf  # publishing: nothing is due until it ends
                 due = True
             else:
                 due = False
@@ -301,17 +303,28 @@ class RuntimeAgent(MemoryMixin, CaptureMixin, TraceMixin, ActionsMixin):
                     self._timer.daemon = True
                     self._timer.start()
         if due:
-            self.publish()
+            try:
+                self.publish()
+            finally:
+                self._published = time.monotonic()
 
     def _publish_late(self):
         with self._publish_gate:
             self._timer = None
-            self._published = time.monotonic()
-        if self.directory.is_dir():
-            try:
+            wait = PUBLISH_EVERY_S - (time.monotonic() - self._published)
+            if wait > 0:  # another publish ran since this timer was armed: it did not see the last message, so look again
+                self._timer = threading.Timer(min(wait, PUBLISH_EVERY_S), self._publish_late)
+                self._timer.daemon = True
+                self._timer.start()
+                return
+            self._published = math.inf
+        try:
+            if self.directory.is_dir():
                 self.publish()
-            except Exception as exc:  # the next message or the final publish tries again
-                print("deferred state publish failed:", repr(exc), flush=True)
+        except Exception as exc:  # the next message or the final publish tries again
+            print("deferred state publish failed:", repr(exc), flush=True)
+        finally:
+            self._published = time.monotonic()
 
     def message(self, script_id: str, message: dict, data=None):
         original = message

@@ -31,6 +31,8 @@ const HUB_EVERY: Duration = Duration::from_millis(4);
 const WATCHDOG_EVERY: Duration = Duration::from_millis(100);
 /// `PUBLISH_EVERY_S`: state.json is rewritten after a message at most this often.
 const PUBLISH_EVERY: Duration = Duration::from_millis(250);
+/// How far ahead `published` is set while a publish runs. No fsync takes this long; if `published` were left there, publishing would stop.
+const PUBLISHING: Duration = Duration::from_secs(3600);
 const MAX_REGIONS: usize = 32;
 const MAX_REGION_BYTES: i64 = 4096;
 const MAX_SNAPSHOT_BYTES: usize = 131_072;
@@ -362,14 +364,18 @@ impl Agent {
     }
 
     /// `_publish_soon`: at most every PUBLISH_EVERY: a sealed, fsynced write per message cannot keep up with a busy probe. The hub
-    /// makes the publish a message left due.
+    /// makes the publish a message left due. The interval counts from the end of a publish: from its start, a disk whose fsync takes
+    /// longer than the interval publishes per message.
     fn publish_soon(&self) {
         let mut published = lock(&self.published);
         if published.is_none_or(|at| at.elapsed() >= PUBLISH_EVERY) {
-            *published = Some(Instant::now());
+            // publishing: a time ahead of now has no elapsed time, so nothing is due until the end of this publish sets the real one
+            *published = Instant::now().checked_add(PUBLISHING);
             drop(published);
             self.publish_due.store(false, Ordering::SeqCst);
-            if let Err(error) = self.publish() {
+            let done = self.publish();
+            *lock(&self.published) = Some(Instant::now());
+            if let Err(error) = done {
                 println!("state publish failed: {error}");
             }
         } else {
@@ -442,8 +448,10 @@ impl Agent {
         self.pause_watchdog();
         let late = lock(&self.published).is_none_or(|at| at.elapsed() >= PUBLISH_EVERY);
         if late && self.publish_due.swap(false, Ordering::SeqCst) {
+            *lock(&self.published) = Instant::now().checked_add(PUBLISHING);
+            let done = self.publish();
             *lock(&self.published) = Some(Instant::now());
-            if let Err(error) = self.publish() {
+            if let Err(error) = done {
                 println!("deferred state publish failed: {error}");
             }
         }
