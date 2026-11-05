@@ -137,8 +137,8 @@ Under the host a session of either architecture starts no Python: `tests/test_ru
 | `trace_etw` | 117 | Frida | `hy_trace::etw` | Starts `hydra-etw.exe`, shipped by the engine. |
 | `trace_keys` | 237 | **Dead** | No module in `src` imports it (import graph; `rg trace_keys src`). Tests only. Twin in `native/src/trace/keys.rs`. | Delete with the twin. |
 | `trace_pump` | 190 | **Dead** | No module in `src` imports or spawns it. `TracePump` in `native/src/trace/pump.rs` is what `trace_capture` uses. Tests only. | Delete with the twin once `trace_capture` is gone. |
-| `profiles/__init__`, `loader`, `probes`, `verify` | 8, 325, 395, 318 | Covered | `hy_trace::profile` (`tests/profile_diff.rs`). `baseline_fixtures.toml`: embedded by Rust? see `include_str!` in `profile`. | |
-| `profiles/queries` | 110 | Python-only | `hy_trace::profile::queries` is the port, and starts a Python itself: a profile's `query` is a **user's Python module**. | Decision for the owner: a query module needs a Python, wherever it comes from. Today's refusal when none is present says so. Not a dependency of the rest of the product. |
+| `profiles/__init__`, `loader`, `probes`, `verify` | 15, 583, 44, 172 | Covered | `hy_trace::profile` (`tests/profile_diff.rs`). `baseline_fixtures.toml` is `include_str!`ed from `src/hydralysis/profiles`, so that file has to move, not go: see "Files the Rust reads". | |
+| `profiles/queries` | 102 | Python-only | `hy_trace::profile::queries` is the port, and starts a Python itself: a profile's `query` is a **user's Python module**. | Decision for the owner: a query module needs a Python, wherever it comes from. Today's refusal when none is present says so. Not a dependency of the rest of the product. |
 
 ## Other OS
 
@@ -162,18 +162,35 @@ What this lane found, biggest first, with where each stands. "Mine" means not on
 
 | Behaviour | Python | Reached by | Owner | State |
 |---|---|---|---|---|
-| Export job: start and worker loop | `exporting.start`, `export_worker` | `ghidra_query action=export` | Mine or orch's: engine connection is on orch's branch | See PORT-STATUS |
-| Decompile job: start and worker | `decompile_job.start`, `main` | `ghidra_query decompile` fallback | Reached from `QueryRunner`: orch | See PORT-STATUS |
+| Export job: start and worker loop | `exporting.start`, `export_worker` | `ghidra_query action=export` | Orch's surface: reached only through `QueryRunner` | Not started; wired through delegation |
+| Decompile job: start and worker | `decompile_job.start`, `main` | `ghidra_query decompile` fallback | Reached from `QueryRunner`: orch | Not started; wired through delegation. The command line already follows the job natively (`await_decompile_job`) |
 | `type_edit export_bundle`, `import_bundle` | `annotations` | `ghidra_query type_edit` | orch's surface | Not started |
 | Overlay job kind `diff` | `overlayjobs.main`, `crossbuild` | `ghidra_query action=diff` | orch's surface | Not started |
-| `trace options.report`, `mode=pair`, footprint report | `trace._report`, `_pair`, `trace_reports`, `trace_pairing`, `trace_footprint` | `trace query`, `trace diff` | Mine | See PORT-STATUS |
-| Damage wording of a `trace import` | `trace._import` | `trace import` of a file that is not clean | Mine | See PORT-STATUS |
-| `prologue session=` live bytes | `api._live` | `prologue` | Mine | See PORT-STATUS |
-| `hash:` and mapped `name:` addresses | `address_maps.resolve` | every PE tool's `address` | Mine | See PORT-STATUS |
-| `ghidra-scripts` | `userscripts.list_scripts` | CLI only | Mine | See PORT-STATUS |
-| `runtime setup`, `backend install component=runtime`, `backend inspect component=runtime` | `runtime.setup`, `inspect`, `preparation.start_install` | those calls | Mine (orch left them) | See PORT-STATUS |
-| `heal` | `workcopy.heal`, `commits.heal` | Query side, `viewnative.WorkcopyHost` | Mine unless orch takes it: reached only with `QueryRunner` | See PORT-STATUS |
-| `python -m hydralysis.environment init\|describe\|doctor` | `environment.main` | Documented in README: first-run setup | Mine | See PORT-STATUS |
-| `python -m hydralysis.evidence_bundle` | `evidence_bundle.main` | Module CLI only; used by `tools/scenarios/kotor_vfs_lookup.py` | Mine | See PORT-STATUS |
+| `trace options.report`, `mode=pair`, footprint report | `trace._report`, `_pair`, `trace_reports`, `trace_pairing`, `trace_footprint` | `trace query`, `trace diff` | Mine | Native: `hy_trace::action_reports`, `test_trace_native` `REPORTS`. A report input of a shape the builders do not model still goes to the worker |
+| Damage wording of a `trace import` | `trace._scan_lines`, `trace_schema.validate_event`, `json` error texts | `trace import` of a file that is not clean | Mine | **Left**: needs the schema's reasons in words; `Schema::accepts` only says yes or no. A clean file is native |
+| `prologue session=` live bytes | `api._live` | `prologue` | Mine | Native: `TraceHost::prologue_call`, `test_runtime_native` |
+| `hash:` and mapped `name:` addresses | `address_maps.resolve` | every PE tool's `address` | Mine, needs orch's `backends.resolved` | **Written, not wired**: `hy_engine::address_map::resolve` with unit tests. `api._addr` asks `_settings()` before any map, so the host must too; wire it to `hy_orch::backends` when merged. `test_address_maps_through_the_worker` holds the bytes meanwhile |
+| `ghidra-scripts` | `userscripts.list_scripts` | CLI only | Mine | Native: `hy_host::run::list_scripts` |
+| `runtime setup`, `backend install component=runtime`, `backend inspect component=runtime` | `runtime.setup`, `inspect`, `preparation.start_install` | those calls | Mine (orch left them) | Native, and deliberately different: `ready`, naming the agent library; no pip, no Frida, no job (`test_the_recorder_has_nothing_to_install`) |
+| `heal` | `workcopy.heal`, `commits.heal` | Query side, `viewnative.WorkcopyHost` | Nothing to do here | Already native: `hy_views::lifecycle::heal`, used by `hy_host::run::reader`. The Python body is reached only through Python's `QueryRunner`, and goes with it (orch) |
+| `python -m hydralysis.environment init\|describe\|doctor` | `environment.main` | Documented in README: first-run setup | Mine | Native: `hydralysis environment`, `ExtraCommands`. The Python module's own name stays until removal |
+| `python -m hydralysis.evidence_bundle` | `evidence_bundle.main` | Module CLI only; used by `tools/scenarios/kotor_vfs_lookup.py` | Mine | Native: `hydralysis evidence-bundle`, `ExtraCommands` |
 | Regexes outside `pyregex`'s common subset | `re` | `strings`, `imports`, `exports`, `fingerprint pattern=` | Decision: extensions, backreferences and possessive repeats have no route without `re` | Delegated |
 | Corners with no native words | various | `tools.rs` `Stop::Delegate`, listed in the host's PORTING.md: UNC and drive-relative paths, an address with `_` or non-ASCII digits, an unreadable config, any I/O or SQLite failure, `Unsure` images, a `cursor` past half of `i64`, a non-text help topic | Removal lane | Each needs a native refusal once there is no worker to ask |
+
+## Files the Rust reads from `src/hydralysis`
+
+These are not Python and outlive it, but they live in the package folder and the crates `include_*` them by relative path. Removing the folder needs them moved, not deleted:
+
+- `trace_schema/event.schema.json` (`hy_trace::action`, `jsonl` tests)
+- `profiles/baseline_fixtures.toml` (`hy_trace::profile`)
+- `scripts/*.java` (the engine's scripts, `hy_host`)
+
+`native/hydralysis-mcp/catalog.json`, `help.json` and `cli_help.json` are generated **by Python** (`tools/gen_mcp_catalog.py`, `gen_mcp_help.py`, `gen_cli_help.py`). When `api.py`, `workflow_help.py` and `cli.py` go, these files become the source and the differential tests that check them stop.
+
+## Deletable when Python goes, with the proof
+
+- `darwin_process`, and every `sys.platform` branch for another OS: this lane does not port them (Windows x64 only). `README.md`: no Linux or macOS claim.
+- `_entry.py`, `__main__.py`, `cli.py`, `mcp_launch.py`: `hydralysis` is the binary. `test_cli_differential.NoPython` runs a copy of it beside no Python.
+- `workflow_help.py`: `help.json` holds its text and `test_the_help_file_is_current` holds them equal.
+

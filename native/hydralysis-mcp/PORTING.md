@@ -42,15 +42,17 @@ Delegated, with what is missing in Rust:
 | --- | --- |
 | `ghidra_query` | `QueryRunner` and target selection, view routing (`query.py`); `hy-static` is only reachable through it |
 | `ghidra_jobs` (a CLI name, not in the MCP catalog) | `job` listing, as below |
-| `runtime`, only: `setup`, `writers`, a `read` or a snapshot region that names a `type`, a session a Python worker started, an install with a Frida stand-in or no agent library | `setup` installs the Python binding; `QueryRunner` for the saved analysis (`query.py`) |
-| `trace`, only: an import file that is not clean, `options.report`, `mode=pair`, no daemon to join, an install the host cannot read plainly | Damage wording and `trace_reports` builders, `trace_pairing`, the daemon launcher (`ghidra_session.py` until the engine ships its Rust one) |
-| `backend` inspect, status, stop, doctor, backups, install | `hydra.load_client`, `inspect_engine` with `_settings`, the engine client, `preparation.start_install`, `backups.handle` |
+| `runtime`, only: `writers`, a `read` or a snapshot region that names a `type`, a session a Python worker started, an install with a Frida stand-in or no agent library | `QueryRunner` for the saved analysis (`query.py`) |
+| `trace`, only: an import file that is not clean, a report input of a shape the builders do not model (a frame that is a float, a payload that is not an object, an `int()` of odd text), no daemon to join, an install the host cannot read plainly | Damage wording, the daemon launcher (`ghidra_session.py` until the engine ships its Rust one) |
+| `backend` inspect, status, stop, doctor, backups, install of the analysis engine | `hydra.load_client`, `inspect_engine` with `_settings`, the engine client, `preparation.start_install`, `backups.handle` |
 | `prepare` plan, start, adopt | `preparation.py` |
 | `job` listing, status and cancel of prepare, export, decompile and overlay jobs | `preparation`, `exporting`, `decompile_job`, `overlayjobs` |
 
+`prologue session=` asks this host's recorder (`patches`) for the live bytes (`TraceHost::prologue_call`), as `api._live` does.
+
 Corners of the native tools that also go to Python, so the reply stays the reference: a `hash:` address, a `name:` address on a
-build with an address map (Python checks its provenance) or one the file does not export (the refusal's words depend on the engine
-state), `prologue` with a runtime `session`, a regex outside the common subset (`pyregex.rs`: extensions, possessive repeats,
+build with an address map, or one the file does not export. `api._addr` asks `backends.resolved` before any map (with no engine ready the map is not read, and the refusal is about the engine), and that check is on lane r/h8-orch. `hy_engine::address_map::resolve` is ready for it, with unit tests. Also
+`prologue session=` of a session a Python worker started or with no agent library, a regex outside the common subset (`pyregex.rs`: extensions, possessive repeats,
 backreferences, exotic escapes, a bad range), a non-text help topic, a `cursor` past half of `i64`, an image `hy-pe` calls `Unsure`,
 a UNC or drive-relative path, an address with `_` or non-ASCII digits or quotes, a configuration that cannot be read, and any I/O or
 SQLite failure.
@@ -90,6 +92,7 @@ exactly when its tool is. Without a host in the package `_entry.py` keeps the Py
 Differences of the command line:
 
 - `hydralysis --version` is new; Python's parser refuses it with exit 2.
+- `hydralysis environment` and `hydralysis evidence-bundle` are new names for `python -m hydralysis.environment` and `.evidence_bundle`, in `cli/extra.rs` and in `cli.py` alike. `ExtraCommands` compares them; only the `exported_at`, ids and digests of a bundle are masked, because they differ per run.
 - Help and usage are the bytes of Python 3.15's `argparse` at 80 columns with no colour, whatever `COLUMNS` or the terminal say. Python's own text moves between 3.13, 3.14 and 3.15.
 - Output is always UTF-8. Python writes the console's code page, or `?` and a `UnicodeEncodeError` when a name does not fit it.
 - A Python exception nothing catches (`TypeError` on `--options 5`, `OverflowError` on a huge offset) is `Type: message` and exit 1, or `call`'s JSON envelope. Python prints a traceback.
@@ -101,6 +104,8 @@ Differences of the command line:
 
 ## Deliberate differences
 
+- `runtime action=setup` and `backend inspect|install component=runtime`, on a package with its agent library: the host answers `ready` and names the library, and starts no job.
+  The Python installs a pinned Frida with pip and, for `install`, answers a job record: with no Python there is no pip and no Frida, and the recorder needs neither. `HYDRALYSIS_IMPL=python` still does.
 - A request holding a lone surrogate escape or the literals `NaN` and `Infinity` is a -32700 parse error: serde_json does
   not take them, Python does. A lone surrogate is also the only way to reach Python's `-32603`: its reply cannot be encoded
   as UTF-8. No client sends these.
