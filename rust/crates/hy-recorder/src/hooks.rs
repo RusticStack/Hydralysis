@@ -34,7 +34,8 @@ const PUBLISH_EVERY: Duration = Duration::from_millis(250);
 const MAX_REGIONS: usize = 32;
 const MAX_REGION_BYTES: i64 = 4096;
 const MAX_SNAPSHOT_BYTES: usize = 131_072;
-const SNAPSHOT_OPTIONS: [&str; 9] = ["op", "session", "name", "regions", "hash_modules", "threads", "keep_bytes", "modules_limit", "sha256"];
+const SNAPSHOT_OPTIONS: [&str; 9] =
+    ["op", "session", "name", "regions", "hash_modules", "threads", "keep_bytes", "modules_limit", "sha256"];
 const REGION_FIELDS: [&str; 9] = ["name", "module", "rva", "address", "size", "layout", "type_name", "layout_source", "sha256"];
 
 fn spaced_upper(data: &[u8]) -> String {
@@ -124,7 +125,13 @@ pub(crate) struct Hooks {
 
 impl Default for Hooks {
     fn default() -> Self {
-        Self { rows: Vec::new(), pauses: Vec::new(), free: (OBSERVE_BASE..OBSERVE_BASE + OBSERVE_SITES).collect(), hub: false, last_watchdog: None }
+        Self {
+            rows: Vec::new(),
+            pauses: Vec::new(),
+            free: (OBSERVE_BASE..OBSERVE_BASE + OBSERVE_SITES).collect(),
+            hub: false,
+            last_watchdog: None,
+        }
     }
 }
 
@@ -283,7 +290,8 @@ fn dispatch(control: &Control, hook: &mut Hook, hit: &proto::Hit) -> Vec<Value> 
     let arguments: Vec<String> = args.iter().take(8).map(|a| py::hex(*a)).collect();
     let backtrace: Vec<String> = hit.stack.iter().take(16).map(|a| py::hex(*a)).collect();
     let return_address = if hook.instruction { Value::Null } else { json!(py::hex(hit.ret_addr)) };
-    let mut out = vec![json!({"event": if hook.pause { "break" } else { "enter" }, "hook_id": hook.id, "hit": hook.emitted, "thread": hit.tid,
+    let mut out =
+        vec![json!({"event": if hook.pause { "break" } else { "enter" }, "hook_id": hook.id, "hit": hook.emitted, "thread": hit.tid,
         "address": py::hex(hook.pointer), "return_address": return_address, "context": context, "arguments": arguments,
         "backtrace": backtrace, "captures": captures_of(control, hook, hit)})];
     if hit.flags & proto::RF_RETURNED != 0 {
@@ -336,7 +344,8 @@ impl Agent {
             && let Some(payload) = message.get_mut("payload").and_then(Value::as_object_mut)
             && payload.get("captures").is_some_and(|c| !c.is_null())
         {
-            let captured = payload.remove("captures").unwrap_or(Value::Null);
+            let captured = payload.get("captures").cloned().unwrap_or(Value::Null);
+            payload.retain(|key, _| key != "captures"); // `Map::remove` would move the last key into its place
             let rows = captured.as_array().map_or(&[][..], Vec::as_slice);
             payload.insert("decoded".into(), Value::Array(decode::decode_event(&specs, rows)));
         }
@@ -511,7 +520,7 @@ impl Agent {
         let mut patched = 0;
         for row in rows {
             let Some(row) = row.as_object() else {
-                return Err(RunnerError::new("AttributeError", format!("'{}' object has no attribute 'get'", class_of(row))));
+                return Err(RunnerError::new("TypeError", format!("'{}' object is not a mapping", class_of(row))));
             };
             let mut selected = row.clone();
             let digest = row.get("sha256").or_else(|| args.get("sha256")).cloned().unwrap_or(Value::Null);
@@ -647,7 +656,18 @@ impl Agent {
         // A probe inside a function (a store, a call site) must not hook the return: say so with instruction=true; on x64 a site that
         // is not the start of a pdata function is one.
         let instruction = py::truthy(args, "instruction") || self.images.inside_function(&path, rva as u64);
-        let hook = HookPlan { kind: if action == "break" { "break" } else { "observe" }, rva: rva as u64, address, expected: expected.clone(), limit, captures, sample, convention, instruction, export };
+        let hook = HookPlan {
+            kind: if action == "break" { "break" } else { "observe" },
+            rva: rva as u64,
+            address,
+            expected: expected.clone(),
+            limit,
+            captures,
+            sample,
+            convention,
+            instruction,
+            export,
+        };
         let hook_id = self.load_hook(&control, &module, &path, hook)?;
         let source_sha256 = lock(&self.hooks).get(&hook_id).map(|hook| hook.source_sha256.clone()).unwrap_or_default();
         let export = lock(&self.hooks).get(&hook_id).and_then(|hook| hook.export.clone());
@@ -663,8 +683,11 @@ impl Agent {
         reply.insert("expect_source".into(), json!(expect_source));
         if let Some(row) = export {
             let hash = module.get("file_sha256").and_then(Value::as_str).unwrap_or_default();
-            reply.insert("export".into(), json!({"name": row.name, "ordinal": row.ordinal, "rva": py::hex(u64::from(row.rva)),
-                "checked_against": format!("the module file's export table (build hash {})", hash.get(..16).unwrap_or(hash))}));
+            reply.insert(
+                "export".into(),
+                json!({"name": row.name, "ordinal": row.ordinal, "rva": py::hex(u64::from(row.rva)),
+                "checked_against": format!("the module file's export table (build hash {})", hash.get(..16).unwrap_or(hash))}),
+            );
         }
         if let Some(patch) = patch {
             reply.insert("past_patch".into(), patch);
@@ -789,7 +812,10 @@ impl Agent {
             return Err(error);
         }
         self.start_hub();
-        self.message(&hook_id, json!({"event": "probe_installed", "hook_id": hook_id, "address": py::hex(plan.address), "verified_bytes": plan.expected}));
+        self.message(
+            &hook_id,
+            json!({"event": "probe_installed", "hook_id": hook_id, "address": py::hex(plan.address), "verified_bytes": plan.expected}),
+        );
         self.publish()?;
         Ok(hook_id)
     }
@@ -865,7 +891,11 @@ impl Agent {
 
     /// The `unload` action: a probe, or the recorder by its script id.
     pub(crate) fn unload_action(&self, args: &Map<String, Value>) -> Result<Value> {
-        let script_id = args.get("script_id").filter(|s| py_truthy(s)).or_else(|| args.get("hook_id").filter(|s| py_truthy(s))).map_or_else(String::new, py_str);
+        let script_id = args
+            .get("script_id")
+            .filter(|s| py_truthy(s))
+            .or_else(|| args.get("hook_id").filter(|s| py_truthy(s)))
+            .map_or_else(String::new, py_str);
         let recorder = {
             let mut state = self.lock();
             if state.recorder.as_ref().is_some_and(|(id, _)| *id == script_id) { state.recorder.take() } else { None }
@@ -904,10 +934,9 @@ impl Agent {
         let empty = Vec::new();
         let regions = match args.get("regions").filter(|r| py_truthy(r)) {
             None => &empty,
-            Some(found) => found
-                .as_array()
-                .filter(|rows| rows.len() <= MAX_REGIONS)
-                .ok_or_else(|| RunnerError::value(format!("regions is a list of at most {MAX_REGIONS} {{name, module+rva | address, size, layout?}}")))?,
+            Some(found) => found.as_array().filter(|rows| rows.len() <= MAX_REGIONS).ok_or_else(|| {
+                RunnerError::value(format!("regions is a list of at most {MAX_REGIONS} {{name, module+rva | address, size, layout?}}"))
+            })?,
         };
         let limit = py::int_or(args, "modules_limit", 200)?;
         if !(1..=200).contains(&limit) {
@@ -937,7 +966,11 @@ impl Agent {
             let module_name = module.get("name").and_then(Value::as_str).unwrap_or_default().to_lowercase();
             if wanted.contains(&module_name) {
                 let path = module.get("path").and_then(Value::as_str).unwrap_or_default();
-                let digest = if crate::target::same_path(path, &exe) { json!(sha256) } else { crate::agent::sha256_file(Path::new(path)).map_or(Value::Null, |d| json!(d)) };
+                let digest = if crate::target::same_path(path, &exe) {
+                    json!(sha256)
+                } else {
+                    crate::agent::sha256_file(Path::new(path)).map_or(Value::Null, |d| json!(d))
+                };
                 if let Some(object) = row.as_object_mut() {
                     object.insert("file_sha256".into(), digest);
                 }
@@ -1015,8 +1048,10 @@ impl Agent {
         if !good {
             return Err(RunnerError::value(format!("region {index} needs a name: 1..40 letters, digits, `_`, `.` or `-`")));
         }
-        let mut request: Map<String, Value> =
-            ["module", "rva", "address", "layout", "type_name"].iter().filter_map(|key| row.get(*key).map(|v| ((*key).to_owned(), v.clone()))).collect();
+        let mut request: Map<String, Value> = ["module", "rva", "address", "layout", "type_name"]
+            .iter()
+            .filter_map(|key| row.get(*key).map(|v| ((*key).to_owned(), v.clone())))
+            .collect();
         let size = py::int_or(row, "size", 64)?;
         if !(1..=MAX_REGION_BYTES).contains(&size) {
             return Err(RunnerError::value(format!("a region is 1..{MAX_REGION_BYTES} bytes")));
@@ -1054,7 +1089,14 @@ impl Agent {
                 .map(|(at, item)| {
                     let declared = layout.get(at).and_then(|l| l.get("name"));
                     let mut out = Map::new();
-                    out.insert("name".into(), if layout.get(at).is_some() { declared.cloned().unwrap_or(Value::Null) } else { item.get("name").cloned().unwrap_or(Value::Null) });
+                    out.insert(
+                        "name".into(),
+                        if layout.get(at).is_some() {
+                            declared.cloned().unwrap_or(Value::Null)
+                        } else {
+                            item.get("name").cloned().unwrap_or(Value::Null)
+                        },
+                    );
                     out.insert("offset".into(), item.get("offset").cloned().unwrap_or(Value::Null));
                     out.insert("type".into(), item.get("type").cloned().unwrap_or(Value::Null));
                     match item.get("value") {
@@ -1131,7 +1173,10 @@ mod tests {
     fn the_session_actions_need_their_arguments_or_a_paused_hook() {
         let a = agent("args");
         assert_eq!(a.handle("continue", &map(json!({"hook_id": "x"}))).unwrap_err().message, "hook is not currently paused");
-        assert_eq!(a.handle("unload", &map(json!({"hook_id": "x"}))).unwrap_err().message, "script_id/hook_id is not owned by this session");
+        assert_eq!(
+            a.handle("unload", &map(json!({"hook_id": "x"}))).unwrap_err().message,
+            "script_id/hook_id is not owned by this session"
+        );
         assert_eq!(a.handle("unload", &Map::new()).unwrap_err().message, "script_id/hook_id is not owned by this session");
         assert_eq!(a.handle("observe", &Map::new()).unwrap_err().message, "target session is not attached");
         assert_eq!(a.handle("continue", &Map::new()).unwrap()["continued"], "all");
@@ -1145,8 +1190,14 @@ mod tests {
             "unknown snapshot options: nope; accepted: name, regions, hash_modules, threads, keep_bytes, modules_limit"
         );
         assert_eq!(a.handle("snapshot", &map(json!({"op": "x"}))).unwrap_err().message, "snapshot op is take (the default) or list");
-        assert_eq!(a.handle("snapshot", &map(json!({"name": ".x"}))).unwrap_err().message, "name is 1..40 letters, digits, `_`, `.` or `-`");
-        assert_eq!(a.handle("snapshot", &map(json!({"regions": 1}))).unwrap_err().message, "regions is a list of at most 32 {name, module+rva | address, size, layout?}");
+        assert_eq!(
+            a.handle("snapshot", &map(json!({"name": ".x"}))).unwrap_err().message,
+            "name is 1..40 letters, digits, `_`, `.` or `-`"
+        );
+        assert_eq!(
+            a.handle("snapshot", &map(json!({"regions": 1}))).unwrap_err().message,
+            "regions is a list of at most 32 {name, module+rva | address, size, layout?}"
+        );
         assert_eq!(a.handle("snapshot", &map(json!({"modules_limit": 0}))).unwrap_err().message, "modules_limit is 1..200");
         assert_eq!(a.handle("snapshot", &map(json!({"op": "list"}))).unwrap(), json!({"snapshots": []}));
     }

@@ -60,6 +60,11 @@ fn tokens() -> &'static Mutex<HashMap<String, String>> {
     TOKENS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// The owner token this process holds for a session it started: what a call handed to another client must present.
+pub fn token(session: &str) -> Option<String> {
+    tokens().lock().unwrap_or_else(|p| p.into_inner()).get(session).cloned()
+}
+
 fn is_lower_hex(text: &str, len: usize) -> bool {
     text.len() == len && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
@@ -92,8 +97,10 @@ fn live(ready: &Map<String, Value>) -> Result<bool> {
     Ok(pid != 0 && identity(pid, started))
 }
 
-fn identity_who() -> (String, String) {
-    (format!("{ATTRIBUTION}:{}", std::process::id()), env("HARNESS").filter(|h| !h.is_empty()).unwrap_or_else(|| "cli".to_owned()))
+/// `hydra.identity()`: the harness the MCP client named, else `HARNESS`, else `cli`.
+fn identity_who(harness: Option<&str>) -> (String, String) {
+    let named = harness.map(str::to_owned).or_else(|| env("HARNESS").filter(|h| !h.is_empty()));
+    (format!("{ATTRIBUTION}:{}", std::process::id()), named.unwrap_or_else(|| "cli".to_owned()))
 }
 
 fn not_native(why: &str) -> RunnerError {
@@ -136,6 +143,7 @@ pub struct Runner {
     settings: Map<String, Value>,
     root: PathBuf,
     worker_exe: PathBuf,
+    harness: Option<String>,
 }
 
 impl Runner {
@@ -143,7 +151,14 @@ impl Runner {
     pub fn new(settings: &Map<String, Value>, worker_exe: PathBuf) -> Result<Runner> {
         let root = root_path(&Value::Object(settings.clone()))?.join("runtime-sessions");
         std::fs::create_dir_all(&root).map_err(|e| RunnerError::os(&e))?;
-        Ok(Runner { settings: settings.clone(), root, worker_exe })
+        Ok(Runner { settings: settings.clone(), root, worker_exe, harness: None })
+    }
+
+    /// The harness a session's owner record names, when the MCP client said who it is.
+    #[must_use]
+    pub fn with_harness(mut self, harness: Option<&str>) -> Runner {
+        self.harness = harness.map(str::to_owned);
+        self
     }
 
     /// `RuntimeRunner.call`.
@@ -275,11 +290,6 @@ impl Runner {
         Ok(response.get("result").cloned().unwrap_or(Value::Null))
     }
 
-    /// The owner token this process holds for a session it started: what a call handed to another client must present.
-    pub fn token(&self, session: &str) -> Option<String> {
-        tokens().lock().unwrap_or_else(|p| p.into_inner()).get(session).cloned()
-    }
-
     /// `_memory_gate`: the fixture gate of `write` and `watch`. The caller cannot supply it: the client adds it from its own settings
     /// and the conformance stamps it holds.
     fn memory_gate(&self, directory: &Path, args: &mut Map<String, Value>) -> Result<()> {
@@ -297,7 +307,10 @@ impl Runner {
                 let ranges: Vec<Value> =
                     found.ranges.iter().map(|range| json!({"module": range.module, "start": range.start, "end": range.end})).collect();
                 let actions: Vec<&str> = found.actions.iter().map(|action| action.name()).collect();
-                gate.insert("authorized".into(), json!({"sha256": found.sha256, "actions": actions, "max_size": found.max_size, "ranges": ranges, "note": found.note}));
+                gate.insert(
+                    "authorized".into(),
+                    json!({"sha256": found.sha256, "actions": actions, "max_size": found.max_size, "ranges": ranges, "note": found.note}),
+                );
                 let stamp = mailbox::read(&stamps.join("authorized").join(format!("{digest}.json")))?;
                 if !stamp.is_empty() {
                     gate.insert("authorized_stamp".into(), Value::Object(stamp));
@@ -387,7 +400,7 @@ impl Runner {
         self.claim(&exe, &session_id)?;
         let directory = self.root.join(&session_id);
         std::fs::create_dir(&directory).map_err(|e| RunnerError::os(&e))?;
-        let (client, harness) = identity_who();
+        let (client, harness) = identity_who(self.harness.as_deref());
         let exe_text = exe.to_string_lossy().into_owned();
         let owner = json!({"client": client, "harness": harness, "exe": exe_text, "token_sha256": sha256_hex(token.as_bytes()), "since": local_now()});
         mailbox::write(&directory.join("owner.json"), &owner)?;
@@ -474,7 +487,7 @@ impl Runner {
                 )));
             }
         }
-        let (client, harness) = identity_who();
+        let (client, harness) = identity_who(self.harness.as_deref());
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| RunnerError::os(&e))?;
         }

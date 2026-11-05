@@ -161,7 +161,7 @@ hydralysis runtime attach --options-file attach.json
 
 A prologue table opens one PE and reports all rows; any mismatch fails the CLI/MCP result. A row may list accepted alternatives. Compact, spaced, comma-separated and escaped hexadecimal forms and `??` wildcards are accepted. Legacy `offset/prologue/names` rows require explicit `--offset-kind rva|va` unless already prefixed.
 
-The optional pinned Frida backend supports verified attach/spawn (with working directory and environment), modules/threads and bounded reads. A read can be decoded with a layout or one of the target's analysed types. It also supports observations and cooperative breakpoints with registers, arguments, return values and backtraces.
+`runtime` needs nothing installed for an x64 target. The optional pinned Frida backend is for a 32-bit target, and for `HYDRALYSIS_IMPL=python`. Both support verified attach/spawn (with working directory and environment), modules/threads and bounded reads. A read can be decoded with a layout or one of the target's analysed types. They also support observations and cooperative breakpoints with registers, arguments, return values and backtraces.
 
 Probes:
 

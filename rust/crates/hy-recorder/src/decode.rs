@@ -3,7 +3,9 @@
 
 use crate::error::{Result, RunnerError};
 use crate::py;
-use hy_runtime::decode::{MAX_CAPTURES, Raw, Scalar, float_repr, from_hex, hex_spaced, is_register_name, scalar, unpack, utf8_text, utf16_text};
+use hy_runtime::decode::{
+    MAX_CAPTURES, Raw, Scalar, float_repr, from_hex, hex_spaced, is_register_name, scalar, unpack, utf8_text, utf16_text,
+};
 use hy_store::config::{py_str, py_truthy};
 use serde_json::{Map, Value, json};
 
@@ -60,9 +62,9 @@ fn normalize_one(index: usize, item: &Value) -> Result<Value> {
         return Err(RunnerError::value(format!("capture {index} needs arg 0..7 or reg")));
     }
     let deref = item.get("deref").cloned().unwrap_or_else(|| json!([]));
-    let deref_ok = deref
-        .as_array()
-        .is_some_and(|rows| rows.len() <= 4 && rows.iter().all(|x| is_plain_int(x) && x.as_i64().is_some_and(|n| (0..1 << 20).contains(&n))));
+    let deref_ok = deref.as_array().is_some_and(|rows| {
+        rows.len() <= 4 && rows.iter().all(|x| is_plain_int(x) && x.as_i64().is_some_and(|n| (0..1 << 20).contains(&n)))
+    });
     if !deref_ok {
         return Err(RunnerError::value(format!("capture {index} deref is up to 4 offsets: read a pointer at each")));
     }
@@ -257,7 +259,10 @@ mod tests {
         assert_eq!(refuse(json!([{"arg": 8}])), "capture 0 needs arg 0..7 or reg");
         assert_eq!(refuse(json!([{"arg": 0, "deref": [true]}])), "capture 0 deref is up to 4 offsets: read a pointer at each");
         assert_eq!(refuse(json!([{"arg": 0, "as": "struct"}])), "capture 0 struct needs fields");
-        assert_eq!(refuse(json!([{"arg": 0, "as": "struct", "fields": [{"name": "a"}]}])), "capture 0 struct fields need name, offset and a scalar type");
+        assert_eq!(
+            refuse(json!([{"arg": 0, "as": "struct", "fields": [{"name": "a"}]}])),
+            "capture 0 struct fields need name, offset and a scalar type"
+        );
         assert_eq!(refuse(json!([{"arg": 0, "as": "nope"}])), "capture 0: unknown decoder nope");
         assert_eq!(refuse(json!([{"arg": 0, "as": "u32", "size": 2}])), "capture 0 size must be 1..4096 and cover its decoder");
     }
@@ -279,10 +284,16 @@ mod tests {
 
     #[test]
     fn a_hit_decodes_each_capture_or_says_why_not() {
-        let specs = normalize(Some(&json!([{"arg": 1, "as": "u32"}, {"reg": "rcx", "as": "utf8", "label": "name"}, {"arg": 0, "as": "u64"}]))).unwrap();
+        let specs =
+            normalize(Some(&json!([{"arg": 1, "as": "u32"}, {"reg": "rcx", "as": "utf8", "label": "name"}, {"arg": 0, "as": "u64"}])))
+                .unwrap();
         let rows = decode_event(
             &specs,
-            &[json!({"pointer": "0x1", "hex": "2a000000"}), json!({"pointer": "0x2", "hex": "414243"}), json!({"pointer": "0x3", "error": "unreadable 8 bytes"})],
+            &[
+                json!({"pointer": "0x1", "hex": "2a000000"}),
+                json!({"pointer": "0x2", "hex": "414243"}),
+                json!({"pointer": "0x3", "error": "unreadable 8 bytes"}),
+            ],
         );
         assert_eq!(rows[0], json!({"arg": 1, "pointer": "0x1", "value": 42}));
         assert_eq!(rows[1], json!({"reg": "rcx", "label": "name", "pointer": "0x2", "value": "ABC"}));

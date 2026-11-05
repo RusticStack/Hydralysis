@@ -18,7 +18,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from hydralysis import durable, hydra, proc, runtime_authorize, runtime_capture as capture
+from hydralysis import durable, hydra, proc, runtime_authorize, runtime_capture as capture, runtime_device
 from hydralysis.locks import LaneLock
 from hydralysis.paths import root_path
 from hydralysis.proc import identity as _identity, stop as _stop
@@ -106,12 +106,22 @@ def _site(settings: dict) -> Path:
     return _root(settings, create=False) / "runtime-backend" / ("frida-" + FRIDA_VERSION)
 
 
-def _missing(settings: dict) -> str | None:
+def _backend_missing(settings: dict) -> str | None:
     """Answer at once when the optional backend was never installed."""
     site = _site(settings)
     if not (site / "frida").is_dir():
         return "optional runtime backend is not installed under %s; run backend action=install component=runtime" % site
     return None
+
+
+def _missing(settings: dict, exe=None, pid=None) -> str | None:
+    """What stops this target from running. The Rust device needs no backend; only a 32-bit target still goes to Frida."""
+    missing = _backend_missing(settings)
+    if missing is None or runtime_device.implementation() != "rust":
+        return missing
+    from hydralysis import rust_frida
+    thirty_two = (exe is not None and rust_frida.is_32bit_image(exe)) or (pid and rust_frida.is_wow64_process(int(pid)))
+    return missing if thirty_two else None
 
 
 def _environment(settings: dict, create: bool = True) -> dict:
@@ -134,7 +144,7 @@ def _environment(settings: dict, create: bool = True) -> dict:
 def inspect(settings: dict) -> dict:
     """Probe the optional Python binding without creating files or installing."""
     site = _site(settings)
-    missing = _missing(settings)
+    missing = _backend_missing(settings)
     if missing:
         return {"ready": False, "component": "runtime", "version": FRIDA_VERSION, "path": str(site), "reason": missing}
     command = [sys.executable, "-c", "import frida,json; print(json.dumps({'version':frida.__version__,'path':frida.__file__}))"]
@@ -349,7 +359,7 @@ class RuntimeRunner:
             raise ValueError("options.env must map at most 64 variable names to string values")
         if action == "attach" and (isinstance(args.get("pid"), bool) or int(args.get("pid", 0)) <= 0):
             raise ValueError("attach requires options.pid: a positive process id")
-        missing = _missing(self.settings)
+        missing = _missing(self.settings, exe=exe, pid=args.get("pid"))
         if missing:
             raise RuntimeError(missing)
         self._external_lock(action, exe)

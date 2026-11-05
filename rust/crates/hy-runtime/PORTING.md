@@ -53,6 +53,10 @@ the Rust device is chosen only when none is configured (the real binding is not 
    `GetThreadContext` of every thread and is what turns a slot `clear`.
 9. **Limits**: 16 observe/break probes at once (sites 48..63); a trace release (`detach_sites`) retires every site, probes
    included; trace `attempted` counts all sites, observe probes included, when both run together.
+10. **The agent library is checked before it is injected.** `rust_frida.verified_agent_dll` compares the file with the hash
+   `tools/build_native.py` recorded beside it (`hy_agent_dll.dll.sha256`, required in the wheel) and refuses before anything is spawned.
+   Frida has no such library.
+11. **`enumerate_processes`** is toolhelp. Its order against Frida's was not compared.
 
 ## Pure leaves of the Python runtime layer
 

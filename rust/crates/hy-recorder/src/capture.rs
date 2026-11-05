@@ -70,7 +70,9 @@ fn window_counts(directory: &Path, from_sequence: i64, to_sequence: Option<i64>)
         let message = record.get("message");
         let payload = message.and_then(|m| m.get("payload")).filter(|p| p.is_object());
         let named = |value: Option<&Value>| value.filter(|v| hy_store::config::py_truthy(v)).map(hy_store::config::py_str);
-        let kind = named(payload.and_then(|p| p.get("event"))).or_else(|| named(message.and_then(|m| m.get("type")))).unwrap_or_else(|| "other".to_owned());
+        let kind = named(payload.and_then(|p| p.get("event")))
+            .or_else(|| named(message.and_then(|m| m.get("type"))))
+            .unwrap_or_else(|| "other".to_owned());
         let script = record.get("script").map_or_else(|| "None".to_owned(), hy_store::config::py_str);
         *window.by_script.entry(script).or_default().entry(kind).or_default() += 1;
         window.events += 1;
@@ -93,7 +95,16 @@ struct Window {
 /// `summarize`: the coverage and limitations of a closed capture, from the log window and the probes' own counters. The two are read
 /// apart from the window's markers, so `complete` is exact for a quiet probe and a statement about the counters for a live one.
 #[expect(clippy::too_many_arguments, reason = "Python's signature: the parts of one closed window, private to the capture stop")]
-pub fn summarize(directory: &Path, session: &str, record: &Value, stop: &Value, hooks: &[Value], end_counters: &Map<String, Value>, totals: &Value, log: &Value) -> Value {
+pub fn summarize(
+    directory: &Path,
+    session: &str,
+    record: &Value,
+    stop: &Value,
+    hooks: &[Value],
+    end_counters: &Map<String, Value>,
+    totals: &Value,
+    log: &Value,
+) -> Value {
     use hy_store::config::py_truthy;
     let from_sequence = record.get("from_sequence").and_then(Value::as_i64).unwrap_or(0);
     let window = window_counts(directory, from_sequence, stop.get("n").and_then(Value::as_i64));
@@ -135,7 +146,10 @@ pub fn summarize(directory: &Path, session: &str, record: &Value, stop: &Value, 
             None => {
                 row.insert("seen".into(), Value::Null);
                 row.insert("lost".into(), Value::Null);
-                row.insert("counters_unavailable".into(), end.and_then(|e| e.get("unavailable")).cloned().unwrap_or_else(|| json!("no counters")));
+                row.insert(
+                    "counters_unavailable".into(),
+                    end.and_then(|e| e.get("unavailable")).cloned().unwrap_or_else(|| json!("no counters")),
+                );
                 limits.insert("runtime:counters_unavailable");
             }
         }
@@ -253,7 +267,7 @@ pub fn read_capture(directory: &Path, args: &Map<String, Value>) -> Result<Value
     let upto = record.get("to_sequence").and_then(Value::as_i64).filter(|v| *v != 0).map(|v| v - 1);
     let page = read_events(directory, after, limit as usize, upto);
     let mut summary = record.as_object().cloned().unwrap_or_default();
-    summary.remove("baseline");
+    summary.retain(|key, _| key != "baseline"); // `Map::remove` would move the last key into its place
     if record.get("state").and_then(Value::as_str) != Some("closed") {
         summary.insert("limitations".into(), json!(["runtime:capture_open", "single_run"]));
         summary.insert("coverage".into(), json!({"status": "partial", "limitations": ["runtime:capture_open"]}));

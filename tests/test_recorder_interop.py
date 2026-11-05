@@ -95,7 +95,7 @@ class NativeWorkerSession(unittest.TestCase):
         self.assertIn("frameloop.exe", [row["name"] for row in modules["modules"]])
         with self.assertRaisesRegex(PermissionError, "is owned by test"):
             self.runner.call("detach", {"session": session})
-        with self.assertRaisesRegex(ValueError, "the native recorder does not serve observe yet"):
+        with self.assertRaisesRegex(RuntimeError, "module must match exactly one loaded path/name"):      # the worker serves probes now
             self.runner.call("observe", {"session": session, "owner": token, "module": "x"})
         with self.assertRaisesRegex(ValueError, "status limit must be 1..200"):
             self.runner.call("status", {"session": session, "limit": 0})

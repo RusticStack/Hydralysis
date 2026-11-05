@@ -5,11 +5,11 @@
 //! `Engine` starts it, then the host joins it), and a 32-bit target, whose recorder is Frida in the Python runtime.
 
 use crate::catalog::Catalog;
+use crate::recorder::{self, is_32bit_image, Runner};
 use crate::tools::{self, Outcome};
 use crate::worker::{CallState, Worker};
 use hy_engine::hydra::{engine_error_text, idempotent_command, ErrorParts};
 use hy_engine::pytext::{dumps, dumps_with, Dumps, Layout};
-use hy_recorder::{is_32bit_image, Runner};
 use hy_store::config;
 use hy_trace::action::{self, Engine, EngineFailure, Runtime, State, Stop, Tool};
 use hydra_client::error::{code, Error as ClientError};
@@ -28,10 +28,10 @@ const ATTRIBUTION: &str = "rusticre";
 const STALE: Duration = Duration::from_secs(30);
 /// How long a `hello` may take (`engine_client.HELLO_DEADLINE_S`).
 const HELLO_DEADLINE_S: f64 = 5.0;
-/// The runtime actions a host answers for a session of its own recorder.
-const NATIVE_RUNTIME_ACTIONS: [&str; 7] = [
-    "resume", "status", "detach", "modules", "threads", "read", "capture",
-];
+/// The marker of the test suite's Frida stand-in (`runtime_device`): a test root that has one asked for the Python runtime and its
+/// fake backend, so the whole `runtime` tool stays there.
+const STAND_IN_MARKER: &str = "HYDRALYSIS_STAND_IN = True";
+const STAND_IN_PATH: &str = "runtime-backend/frida-17.24.3/frida/__init__.py";
 /// What a later `stop` of a Python-recorded session needs from its `start` reply.
 const REMEMBERED_FOR_STOP: [&str; 5] = ["cap", "owner", "runtime_session", "segment", "segment_id"];
 
@@ -50,8 +50,8 @@ struct Link {
 pub struct TraceHost {
     state: State,
     link: Mutex<Option<Link>>,
-    runner: Mutex<Option<Arc<Runner>>>,
-    native_runtime: Mutex<HashSet<String>>,
+    /// Runtime sessions a Python client started (a 32-bit target): only it holds their owner token.
+    python_runtime: Mutex<HashSet<String>>,
     /// Trace sessions a Python runtime records (a 32-bit target), with what their `stop` needs: the worker that started one may
     /// have closed since, and took its memory with it.
     python_sessions: Mutex<HashMap<String, Map<String, Value>>>,
@@ -124,8 +124,7 @@ impl TraceHost {
         TraceHost {
             state: State::default(),
             link: Mutex::new(None),
-            runner: Mutex::new(None),
-            native_runtime: Mutex::new(HashSet::new()),
+            python_runtime: Mutex::new(HashSet::new()),
             python_sessions: Mutex::new(HashMap::new()),
             worker,
             release: catalog.hydra_release.clone(),
@@ -206,22 +205,19 @@ impl TraceHost {
         }
     }
 
-    fn runner(&self, settings: &Value) -> Result<Arc<Runner>, Stop> {
-        let mut guard = lock(&self.runner);
-        if let Some(found) = guard.as_ref() {
-            return Ok(Arc::clone(found));
-        }
+    /// A runner over this call's settings: a runtime setting changed between two calls counts from the second, as in Python.
+    fn runner(&self, settings: &Value, harness: Option<&str>) -> Result<Runner, Stop> {
         let exe = std::env::current_exe()
             .map_err(|_| Stop::Delegate("the host cannot name its own executable"))?;
         let settings = settings
             .as_object()
             .ok_or(Stop::Delegate("settings that are not an object"))?;
-        let made = Arc::new(Runner::new(settings, exe).map_err(|failure| Stop::Raise {
-            kind: failure.kind,
-            message: failure.message,
-        })?);
-        *guard = Some(Arc::clone(&made));
-        Ok(made)
+        Runner::new(settings, exe)
+            .map(|runner| runner.with_harness(harness))
+            .map_err(|failure| Stop::Raise {
+                kind: failure.kind,
+                message: failure.message,
+            })
     }
 
     /// The `trace` tool. `Outcome::Delegate` goes to the worker with [`TraceHost::delegated_params`].
@@ -297,6 +293,7 @@ impl TraceHost {
             failed: Cell::new(false),
         };
         let runtime = NativeRuntime {
+            harness,
             host: self,
             settings: &settings,
         };
@@ -378,6 +375,9 @@ impl TraceHost {
         ) else {
             return;
         };
+        if let Some(session) = runtime.get("session").and_then(Value::as_str) {
+            lock(&self.python_runtime).insert(session.to_string());
+        }
         let capture = runtime.get("capture");
         let pick = [
             ("cap", reply.get("cap")),
@@ -403,45 +403,99 @@ impl TraceHost {
         lock(&self.python_sessions).insert(name.to_string(), known);
     }
 
-    /// The `runtime` tool for a session of this host's recorder (a trace's `next` hint is a `resume`); the worker answers the rest.
-    pub fn runtime_call(&self, arguments: Option<&Value>) -> Outcome {
+    /// The `runtime` tool. An x64 session runs here with no Python. What goes to the worker, always for the whole call: `setup` (the
+    /// optional backend's installer), a 32-bit target (Frida), `writers` and a read or snapshot region that names a type (the saved
+    /// analysis), a session a Python client started, and a root with no agent library or with the test suite's Frida stand-in.
+    pub fn runtime_call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
         if let Some(early) = tools::argument_check("runtime", arguments) {
             return early;
         }
-        let Some(args) = arguments.and_then(Value::as_object) else {
-            return Outcome::Delegate;
-        };
-        let Some(action) = args
-            .get("action")
-            .and_then(Value::as_str)
-            .filter(|action| NATIVE_RUNTIME_ACTIONS.contains(action))
-        else {
-            return Outcome::Delegate;
-        };
-        let Some(options) = args.get("options").and_then(Value::as_object) else {
-            return Outcome::Delegate;
-        };
-        let known = options
-            .get("session")
-            .and_then(Value::as_str)
-            .is_some_and(|session| lock(&self.native_runtime).contains(session));
-        if !known {
+        let refused =
+            |detail: String| Outcome::Refused(tools::refusal_text("runtime", &detail, arguments));
+        // `argument_check` let through only an object or nothing. An action that is not text is not one of the names, whatever it is.
+        let no_arguments = Map::new();
+        let args = arguments
+            .and_then(Value::as_object)
+            .unwrap_or(&no_arguments);
+        let action = args.get("action").and_then(Value::as_str).unwrap_or("");
+        if action == "setup" || recorder::agent_dll().is_err() {
             return Outcome::Delegate;
         }
         let Ok(settings) = config::load() else {
             return Outcome::Delegate;
         };
-        let Ok(runner) = self.runner(&settings) else {
+        let stand_in = config::root_path(&settings).ok().is_some_and(|root| {
+            std::fs::read_to_string(root.join(STAND_IN_PATH))
+                .is_ok_and(|text| text.contains(STAND_IN_MARKER))
+        });
+        if stand_in {
+            return Outcome::Delegate;
+        }
+        // `args.get("options") or {}`
+        let empty = Map::new();
+        let options = match args.get("options") {
+            Some(Value::Object(options)) => options,
+            Some(other) if config::py_truthy(other) => {
+                return refused("ValueError: runtime options must be an object".to_string());
+            }
+            _ => &empty,
+        };
+        let python_session = options
+            .get("session")
+            .and_then(Value::as_str)
+            .is_some_and(|session| lock(&self.python_runtime).contains(session));
+        if python_session {
+            return Outcome::Delegate;
+        }
+        let Ok(runner) = self.runner(&settings, harness) else {
             return Outcome::Delegate;
         };
         match runner.call(action, options) {
             Ok(reply) => Outcome::Reply(dumps(&reply, Dumps::Spaced)),
             Err(failure) if failure.kind == "NotNative" => Outcome::Delegate,
-            Err(failure) => Outcome::Refused(tools::refusal_text(
-                "runtime",
-                &format!("{}: {}", failure.kind, failure.message),
-                arguments,
-            )),
+            Err(failure) => refused(format!("{}: {}", failure.kind, failure.message)),
+        }
+    }
+
+    /// The params a delegated `runtime` call goes to the worker with: a session this host started has its token here, not there.
+    pub fn runtime_delegated_params(&self, params: &Map<String, Value>) -> Value {
+        let mut out = params.clone();
+        let token = params
+            .get("arguments")
+            .and_then(|arguments| arguments.get("options"))
+            .filter(|options| options.get("owner").is_none())
+            .and_then(|options| options.get("session"))
+            .and_then(Value::as_str)
+            .and_then(recorder::token);
+        if let Some(token) = token {
+            let options = out
+                .get_mut("arguments")
+                .and_then(|arguments| arguments.get_mut("options"))
+                .and_then(Value::as_object_mut);
+            if let Some(options) = options {
+                options.insert("owner".into(), Value::String(token));
+            }
+        }
+        Value::Object(out)
+    }
+
+    /// After a delegated `runtime` call: a session the worker's client started stays with it.
+    pub fn note_runtime_delegated(&self, params: &Map<String, Value>, result: &Value) {
+        let action = params
+            .get("arguments")
+            .and_then(|arguments| arguments.get("action"))
+            .and_then(Value::as_str);
+        if !matches!(action, Some("spawn" | "attach")) {
+            return;
+        }
+        let text = result
+            .pointer("/content/0/text")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if let Ok(reply) = serde_json::from_str::<Value>(text) {
+            if let Some(session) = reply.get("session").and_then(Value::as_str) {
+                lock(&self.python_runtime).insert(session.to_string());
+            }
         }
     }
 }
@@ -449,6 +503,7 @@ impl TraceHost {
 struct NativeRuntime<'a> {
     host: &'a TraceHost,
     settings: &'a Value,
+    harness: Option<&'a str>,
 }
 
 impl Runtime for NativeRuntime<'_> {
@@ -461,8 +516,8 @@ impl Runtime for NativeRuntime<'_> {
     }
 
     fn call(&self, action: &str, args: Map<String, Value>) -> Result<Value, Stop> {
-        let runner = self.host.runner(self.settings)?;
-        let reply = runner.call(action, &args).map_err(|failure| {
+        let runner = self.host.runner(self.settings, self.harness)?;
+        runner.call(action, &args).map_err(|failure| {
             if failure.kind == "NotNative" {
                 Stop::Delegate("a target the recorder does not serve")
             } else {
@@ -471,13 +526,7 @@ impl Runtime for NativeRuntime<'_> {
                     message: failure.message,
                 }
             }
-        })?;
-        if matches!(action, "spawn" | "attach") {
-            if let Some(session) = reply.get("session").and_then(Value::as_str) {
-                lock(&self.host.native_runtime).insert(session.to_string());
-            }
-        }
-        Ok(reply)
+        })
     }
 }
 

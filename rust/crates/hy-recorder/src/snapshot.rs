@@ -30,7 +30,8 @@ pub const DEFAULT_VOLATILE: [&str; 15] = [
     "regions/*/address",
     "regions/*/range/base",
 ];
-const PREDICATE_OPS: [&str; 13] = ["unchanged", "changed", "increased", "decreased", "eq", "ne", "lt", "le", "gt", "ge", "between", "present", "absent"];
+const PREDICATE_OPS: [&str; 13] =
+    ["unchanged", "changed", "increased", "decreased", "eq", "ne", "lt", "le", "gt", "ge", "between", "present", "absent"];
 const MAX_MASKS: usize = 64;
 const MAX_PREDICATES: usize = 64;
 const COMPARE_OPTIONS: [&str; 9] = ["session", "other_session", "a", "b", "mask", "mask_defaults", "predicates", "limit", "owner"];
@@ -104,10 +105,14 @@ fn check_mask(mask: Option<&Value>) -> Result<Vec<String>> {
     let Some(mask) = mask.filter(|m| py_truthy(m)) else {
         return Ok(Vec::new());
     };
-    let good = |text: &str| (1..=200).contains(&text.chars().count()) && text.chars().all(|c| c.is_ascii_alphanumeric() || "_.:*?/ #-".contains(c));
+    let good = |text: &str| {
+        (1..=200).contains(&text.chars().count()) && text.chars().all(|c| c.is_ascii_alphanumeric() || "_.:*?/ #-".contains(c))
+    };
     let rows = mask.as_array().filter(|rows| rows.len() <= MAX_MASKS && rows.iter().all(|r| r.as_str().is_some_and(good)));
     let Some(rows) = rows else {
-        return Err(RunnerError::value(format!("mask is a list of at most {MAX_MASKS} path patterns (letters, digits, `_.:-/#`, `*` and `?`)")));
+        return Err(RunnerError::value(format!(
+            "mask is a list of at most {MAX_MASKS} path patterns (letters, digits, `_.:-/#`, `*` and `?`)"
+        )));
     };
     Ok(rows.iter().map(py_str).collect())
 }
@@ -211,7 +216,10 @@ mod tests {
         assert!(refuse_mask(json!(["bad[class]"])).starts_with("mask is a list of at most 64 path patterns"));
         assert_eq!(check_mask(Some(&json!(["regions/*"]))).unwrap(), vec!["regions/*"]);
         assert_eq!(refuse(json!([{"path": "a", "op": "eq", "x": 1}])), "a predicate is {path, op, value?} and nothing else");
-        assert_eq!(refuse(json!([{"path": "", "op": "eq"}])), "a predicate's path is a snapshot path such as regions/config/fields/limit/value");
+        assert_eq!(
+            refuse(json!([{"path": "", "op": "eq"}])),
+            "a predicate's path is a snapshot path such as regions/config/fields/limit/value"
+        );
         assert!(refuse(json!([{"path": "a", "op": "nope"}])).starts_with("predicate op must be one of unchanged, changed"));
         assert_eq!(refuse(json!([{"path": "a", "op": "eq"}])), "predicate eq needs a scalar value");
         assert_eq!(refuse(json!([{"path": "a", "op": "lt", "value": "x"}])), "predicate lt needs a number");
@@ -236,12 +244,23 @@ mod tests {
         let args = json!({"a": id, "b": id, "nope": 1});
         assert_eq!(compare_snapshots(&dir, session, args.as_object().unwrap()).unwrap_err().message, "unknown compare options: nope");
         let args = json!({"a": "x", "b": id});
-        assert_eq!(compare_snapshots(&dir, session, args.as_object().unwrap()).unwrap_err().message, "a snapshot is named by its id, snap_ and 64 hex digits");
+        assert_eq!(
+            compare_snapshots(&dir, session, args.as_object().unwrap()).unwrap_err().message,
+            "a snapshot is named by its id, snap_ and 64 hex digits"
+        );
         let args = json!({"a": id, "b": id, "other_session": "x"});
-        assert_eq!(compare_snapshots(&dir, session, args.as_object().unwrap()).unwrap_err().message, "other_session must be a runtime session id");
+        assert_eq!(
+            compare_snapshots(&dir, session, args.as_object().unwrap()).unwrap_err().message,
+            "other_session must be a runtime session id"
+        );
         record["name"] = json!("changed");
         store(&folder, &id, &record).unwrap();
         let args = json!({"a": id, "b": id});
-        assert!(compare_snapshots(&dir, session, args.as_object().unwrap()).unwrap_err().message.ends_with("does not match its own id: the file was changed"));
+        assert!(
+            compare_snapshots(&dir, session, args.as_object().unwrap())
+                .unwrap_err()
+                .message
+                .ends_with("does not match its own id: the file was changed")
+        );
     }
 }

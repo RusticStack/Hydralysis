@@ -1,6 +1,7 @@
 # hy-recorder porting notes
 
-The trace path of the runtime worker without Python, for an x64 target. The native MCP host runs it as
+The runtime worker and its client without Python, for an x64 target: every `runtime` action except the ones listed under Deliberate
+differences. The native MCP host runs it as
 `hydralysis-mcp.exe --runtime-worker <session dir>`; the crate's own `hy-recorder-worker` does the same for tests. Same mailbox files
 and IPC wire as `hydralysis.runtime_worker`, in both directions: `tests/test_recorder_interop.py` has Python's `RuntimeRunner` drive a
 native worker, and `the_runner_drives_a_python_worker_session` has `Runner` drive a Python worker.
@@ -21,8 +22,14 @@ native worker, and `the_runner_drives_a_python_worker_session` has `Runner` driv
 | `rust_frida.RustSession`, `RustRecorder` | `target::Control`, `recorder::Recorder` |
 | `runtime_ipc` | `ipc` |
 | `durable`, `locks.LaneLock` | `mailbox` |
-| `runtime.RuntimeRunner.call`, `_start`, `_claim`, `_release`, `_external_lock` | `runner::Runner` |
+| `runtime.RuntimeRunner.call`, `_start`, `_claim`, `_release`, `_external_lock`, `_memory_gate` | `runner::Runner` |
+| `runtime_worker.main --processes` | `runner::processes` over `target::processes` (toolhelp) |
+| `runtime_actions` `observe`, `break`, `continue`, `unload`, `patches` and `runtime_agents`' probe source | `hooks` |
+| `runtime_memory` `write`, `watch`, `memory_gate`, `runtime_memory_policy` | `memory` |
+| `runtime_snapshot` take, `capture.compare_snapshots`, `list_snapshots` | `snapshot`, `capture` |
+| `runtime_decode` | `decode` |
 | `_mode.agent_dll` | `agent::agent_dll`, also beside the running exe and in its `bin/` |
+| `rust_frida.verified_agent_dll` | `agent::verified_agent_dll`, which holds the file open across the injection |
 | exceptions by class (`ValueError`, `PermissionError`, ...) | `RunnerError { kind, message }`; `Display` is `kind: message` |
 | - | `pe::is_32bit_image`, new |
 
@@ -40,21 +47,32 @@ native worker, and `the_runner_drives_a_python_worker_session` has `Runner` driv
 | `test_trace_e2e`: `test_a_deadlocked_frame_loop_is_captured_by_the_worker_watchdog` | `tests/frameloop.rs`: `a_stalled_frame_loop_is_captured_by_the_worker_watchdog` (frameloop's end, not the deadlock fixture) |
 | `test_trace_e2e`: `test_etw_without_elevation_is_visible_as_missing_coverage` | `tests/frameloop.rs`: `an_etw_source_is_running_or_recorded_as_refused` (both outcomes) |
 | - | `tests/frameloop.rs`: `a_running_target_is_recorded_stopped_and_left_running`, `a_running_program_is_attached_and_recorded`, `the_runner_drives_a_python_worker_session` |
+| `tests/test_runtime.py`, `test_runtime_write.py`, `test_runtime_watch.py`, `test_runtime_snapshot.py`, `test_runtime_authorized.py`: the refusals and shapes | `tests/test_runtime_native.py`: the same calls against both servers, reply by reply, on a live fixture |
 
 ## Deliberate differences
 
-- **Not served yet.** `observe`, `break`, `continue`, `unload`, `patches`, `snapshot`, `write`, `watch` answer ValueError
-  "the native recorder does not serve X yet; ..." at the worker; `setup`, `processes`, `compare`, `writers`, a `snapshot` list and a
-  typed read (`layout`, `type`) the same at the runner or worker. The worker has no scripts besides the recorder, so `scripts_released`
-  is true once it is gone and `paused_hooks` and a status's memory state are empty.
+- **Handed to Python.** `Runner` answers `RunnerError` kind `NotNative`, and the host delegates, for: `setup` (it installs the Python
+  binding), `writers`, a `read` naming a `type` and a snapshot region naming a `type`. The last three read the target's saved analysis
+  through `QueryRunner`, which is not a dependency of this crate. A `read` with a `layout` given by the caller is native.
+- **`script_sha256`** of a probe is the SHA-256 of its canonical parameters, since no JavaScript source exists here. It is as stable
+  and as specific; it does not equal Python's value on the Frida device, nor is it comparable with one.
+- **Non-finite floats in a snapshot** are their `repr` strings, and a negative `compare` limit is clamped: JSON has no such numbers, and
+  a negative limit is otherwise an index from the end, which no caller means.
+- **`scripts` lists the recorder first**, then the probes.
+- **The order of `processes`** is toolhelp's, in both the host and Python's Rust device. Frida's own order was not compared: Frida is not
+  there to compare.
+- **Tainted watches.** A session with a debug register not proved clear keeps its worker past the idle limit, as Python does. The path
+  to a real tainted state cannot be reached on a live fixture, so it has a unit test over injected watch state only.
 - **32-bit targets.** `Runner` answers `RunnerError` kind `NotNative` after the input checks and before the claim, so the host can fall
   back. A worker started by hand refuses the same image at startup.
-- **A paused spawn is resumed before the session closes.** Python's `rust_frida` closes the session first and its resume then fails with
-  "session is closed", which leaves a detach of a paused spawn in `cleanup_failed`. Here the same detach resumes and answers
-  `spawn_resumed: true`. This is a bug fix in the port; the Python keeps its order. A target that already exited still reports
-  "resume owned spawn: session is closed".
 - **No `_missing` check.** Nothing optional is needed, so no "install the backend" refusal precedes the claim. The worker-exit message
-  keeps its words, which mention `action=setup`, so the texts stay comparable.
+  keeps its words, which mention `action=setup`, so the texts stay comparable. Python now asks the same way: only a target the Frida
+  device must serve needs the backend (`runtime._missing`).
+- **The agent library is held open across the injection.** Both check it against the build's record (`hy_agent_dll.dll.sha256`) before
+  anything is spawned or stopped, with the same refusal. Python checks and then injects, so a small window remains there; here the file
+  stays open share-read-only until the target has loaded it. The check catches corruption and a stale or swapped library. It does not
+  stop someone who can write to the package's folder, since the record sits beside the library. A library named by
+  `HYDRALYSIS_AGENT_DLL` is checked when it has a record, and a build in a cargo target folder needs none.
 - **IPC failures say `errno=None winerror=None`.** The os error's numbers are not carried through `ipc`; the OS text after the colon is.
 - **Settings order.** `hooking`, `sampling` and the integer settings are read before the plan, not after: a request wrong in both a
   probe and one of those says the settings refusal first. The ring checks are at the head in both.
@@ -73,6 +91,10 @@ native worker, and `the_runner_drives_a_python_worker_session` has `Runner` driv
 - A runner's `TimeoutError` retires the identity-checked worker, leaving the target's state unknown.
 - `trace.owner` is only in memory: never in a capture record, a log or `state.json`.
 - `HYDRALYSIS_AGENT_DLL` naming a missing file is a refusal, not a fall-through to the package's copy.
+- A paused spawn given up on is resumed before its session closes, in both implementations (`spawn_resumed: true`). A target that already
+  exited still reports "resume owned spawn: session is closed". Python used to close first, which left that detach in `cleanup_failed`;
+  it now matches, in `RuntimeAgent.cleanup` (`DetachOfAPausedSpawn` in `tests/test_runtime_native.py`).
+- A later process's `stop` of a capture stops the capture and then the engine answers `not_owner`. Documented and left as it is.
 
 ## Verification
 
@@ -83,6 +105,9 @@ Run on Windows x64 with `cargo --offline --jobs 2` and `RUSTC_WRAPPER=` empty:
   involve no Python process.
 - `tests/test_recorder_interop.py` with `PYTHONPATH="src;tests"`: three tests, including a natively recorded segment verified and read by
   `trace_capture`.
+- `tests/test_runtime_native.py` with `PYTHONPATH="src;tests"`: six scenarios, each run by the Python server on the same Rust device and by
+  the native host, reply by reply; Frida itself is not compared, because no binding is installed where the tests run. The same scenarios
+  then run with no Python reachable, and every process under the host is checked after each call.
 - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` for this crate, `hy-trace` and the native extension.
 - Not run: the ported probes on hosts other than the frameloop fixture, and the 32-bit path of the Python worker, which this crate does
   not have. Bases above the fixture's load the same way but no game was traced.

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import hashlib
 import os
 import shutil
 import subprocess
@@ -55,6 +56,12 @@ def cargo_env(target_dir: str | None = None) -> dict[str, str]:
     return env
 
 
+def record_hash(library: Path) -> None:
+    """`<library>.sha256`: what the runtime checks before it injects this library into a target."""
+    digest = hashlib.sha256(library.read_bytes()).hexdigest()
+    library.with_name(library.name + ".sha256").write_text(digest + "\n", encoding="ascii")
+
+
 def build(profile: str = "release", *, fixtures: bool = False, target_dir: str | None = None, offline: bool = False,
           jobs: int | None = None, extension: bool = True) -> None:
     env = cargo_env(target_dir)
@@ -74,6 +81,7 @@ def build(profile: str = "release", *, fixtures: bool = False, target_dir: str |
     if extension:
         copy_exact(out / "_native.dll", PACKAGE / "_native.pyd")
     copy_exact(out / "hy_agent_dll.dll", PACKAGE / "bin" / "hy_agent_dll.dll")
+    record_hash(PACKAGE / "bin" / "hy_agent_dll.dll")
     copy_exact(out / "hydralysis-mcp.exe", PACKAGE / "bin" / "hydralysis-mcp.exe")
 
 

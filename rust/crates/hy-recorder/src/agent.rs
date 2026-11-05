@@ -79,9 +79,9 @@ pub fn verified_agent_dll() -> Result<(PathBuf, std::fs::File)> {
             "the agent library {shown} does not match the hash recorded for it at build time (recorded {}, found {digest}); nothing was injected; {next}",
             text.trim()
         ))),
-        Err(_) if record_required(&library) => {
-            Err(RunnerError::runtime(format!("the agent library {shown} has no recorded hash ({AGENT_DLL}{RECORD_SUFFIX}); nothing was injected; {next}")))
-        }
+        Err(_) if record_required(&library) => Err(RunnerError::runtime(format!(
+            "the agent library {shown} has no recorded hash ({AGENT_DLL}{RECORD_SUFFIX}); nothing was injected; {next}"
+        ))),
         Err(_) => Ok((library, held)),
     }
 }
@@ -395,12 +395,14 @@ impl Agent {
             return Err(RunnerError::runtime(format!("runtime cleanup incomplete: {}", problems.join("; "))));
         }
         let mut errors = Vec::new();
-        for id in hooks::lock(&self.hooks).ids() {
+        let loaded = hooks::lock(&self.hooks).ids(); // apart: a guard in the `for` head would last the whole loop, and unloading takes it
+        for id in loaded {
             if let Err(error) = self.unload_hook(&id) {
                 errors.push(format!("unload {id}: {}", error.message));
             }
         }
-        if let Some((_, recorder)) = self.lock().recorder.take() {
+        let recorder = self.lock().recorder.take();
+        if let Some((_, recorder)) = recorder {
             recorder.unload();
         }
         let attached = self.lock().control.is_some();
@@ -833,10 +835,18 @@ impl Agent {
             end.entry(hook_id.clone()).or_insert_with(|| kept["counters"].clone());
         }
         let stop = self.marker_or_raise("capture_stop", &json!({"capture": id}))?;
-        let summary =
-            capture::summarize(&self.directory, &self.name, &record, &stop, &hook_rows, &end, &self.log.counters_copy(), &self.log.head_info());
+        let summary = capture::summarize(
+            &self.directory,
+            &self.name,
+            &record,
+            &stop,
+            &hook_rows,
+            &end,
+            &self.log.counters_copy(),
+            &self.log.head_info(),
+        );
         let mut closed = record.as_object().cloned().unwrap_or_default();
-        closed.remove("_retired");
+        closed.retain(|key, _| key != "_retired"); // `Map::remove` would move the last key into its place
         closed.extend(summary.as_object().cloned().unwrap_or_default());
         closed.insert("state".into(), json!("closed"));
         closed.insert("to_sequence".into(), stop.get("n").cloned().unwrap_or(Value::Null));

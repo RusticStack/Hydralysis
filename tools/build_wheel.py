@@ -22,7 +22,8 @@ import build_native  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WHEEL_NAME = re.compile(r"hydralysis-[^-]+-cp313-abi3-win_amd64\.whl$")
-REQUIRED_IN_WHEEL = ("hydralysis/_native.pyd", "hydralysis/bin/hy_agent_dll.dll", "hydralysis/bin/hydralysis-mcp.exe",
+REQUIRED_IN_WHEEL = ("hydralysis/_native.pyd", "hydralysis/bin/hy_agent_dll.dll", "hydralysis/bin/hy_agent_dll.dll.sha256",
+                     "hydralysis/bin/hydralysis-mcp.exe",
                      "hydralysis/_mode.py", "hydralysis/cli.py", "hydralysis/scripts/RusticQuery.java")
 # A path part that says test or fixture, a Rust unit-test file, or a test map. `hydralysis/scripts` and the like do not match.
 FORBIDDEN = re.compile(r"(^|/)(tests?|test[-_]work|testdata|fixtures?|benchmarks)(/|$)|(^|/)tests?\.rs$|(^|/)test_[^/]*\.py$|(^|/)TESTMAP[^/]*$"

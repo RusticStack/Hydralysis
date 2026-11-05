@@ -124,7 +124,11 @@ impl Memory {
 
     fn refresh_taint(&mut self) {
         let bad: Vec<String> = self.watches.iter().filter(|w| w["state"] == "tainted").map(|w| py_str(&w["id"])).collect();
-        self.tainted = if bad.is_empty() { String::new() } else { format!("watch {} not verified clear: a debug register may still be armed", bad.join(", ")) };
+        self.tainted = if bad.is_empty() {
+            String::new()
+        } else {
+            format!("watch {} not verified clear: a debug register may still be armed", bad.join(", "))
+        };
     }
 }
 
@@ -179,19 +183,26 @@ impl Agent {
             (state.target_exe.clone(), state.target_sha256.clone())
         };
         let gate = args.get("_gate").and_then(Value::as_object).cloned().unwrap_or_default();
-        let auth = gate.get("authorized").filter(|a| a.is_object() && py::text(a.as_object().unwrap_or(&Map::new()), "sha256") == sha256).cloned();
+        let auth =
+            gate.get("authorized").filter(|a| a.is_object() && py::text(a.as_object().unwrap_or(&Map::new()), "sha256") == sha256).cloned();
         if !sha256.is_empty() && py::text(&gate, "fixture_sha256") == sha256 {
             if fixture_marked(&exe) {
                 return Ok(Admitted { gate, mode: "fixture", authorized: None });
             }
             if auth.is_none() {
-                return Err(refused("fixture_marker_missing", format!("{action} is fixture-only: the target file does not carry the fixture marker; refused")));
+                return Err(refused(
+                    "fixture_marker_missing",
+                    format!("{action} is fixture-only: the target file does not carry the fixture marker; refused"),
+                ));
             }
         }
         if auth.is_some() {
             return Ok(Admitted { gate, mode: "authorized", authorized: auth });
         }
-        let why = gate.get("authorization_error").filter(|e| py_truthy(e)).map_or_else(|| "this build is not in runtime_authorized_targets".to_owned(), py_str);
+        let why = gate
+            .get("authorization_error")
+            .filter(|e| py_truthy(e))
+            .map_or_else(|| "this build is not in runtime_authorized_targets".to_owned(), py_str);
         Err(refused(
             "not_authorized",
             format!(
@@ -218,7 +229,9 @@ impl Agent {
             if !hy_runtime::authorize::valid_stamp(&stamp, &sha256, &arch, &version, STAMP_ITERATIONS as u64) {
                 return Err(refused(
                     "conformance_stamp_missing",
-                    format!("watch needs a passing per-build conformance stamp for this exact build ({arch}, frida {version}): run tools/watch_conformance.py --bind-build <exe>; none matches"),
+                    format!(
+                        "watch needs a passing per-build conformance stamp for this exact build ({arch}, frida {version}): run tools/watch_conformance.py --bind-build <exe>; none matches"
+                    ),
                 ));
             }
             return Ok(());
@@ -268,8 +281,9 @@ impl Agent {
             }
             let text = py::text(args, "address");
             let bare = text.strip_prefix("va:").unwrap_or(&text).to_owned();
-            hy_runtime::decode::parse_int_base0(&bare)
-                .ok_or_else(|| RunnerError::value(format!("invalid literal for int() with base 0: {}", hy_store::config::py_repr(&json!(bare)))))?
+            hy_runtime::decode::parse_int_base0(&bare).ok_or_else(|| {
+                RunnerError::value(format!("invalid literal for int() with base 0: {}", hy_store::config::py_repr(&json!(bare))))
+            })?
         } else {
             let module = self.module(control, &py::text(args, "module"), &py::text(args, "sha256"))?;
             let rva = args.get("rva").map_or_else(|| py::int_base0(&json!("")), py::int_base0)?;
@@ -284,7 +298,11 @@ impl Agent {
         }
         let address = value as u64;
         let located = control.locate(address)?;
-        let range = located.get("range").filter(|r| !r.is_null()).cloned().ok_or_else(|| RunnerError::value("address is not mapped in the target"))?;
+        let range = located
+            .get("range")
+            .filter(|r| !r.is_null())
+            .cloned()
+            .ok_or_else(|| RunnerError::value("address is not mapped in the target"))?;
         let base = range.get("base").map_or(Ok(0), py::int_base0)? as u64;
         let length = range.get("size").and_then(Value::as_u64).unwrap_or(0);
         if address < base || address + size > base + length {
@@ -324,7 +342,9 @@ impl Agent {
         }
         let reason = py::text(args, "reason").trim().to_owned();
         if !(MIN_REASON..=300).contains(&reason.chars().count()) {
-            return Err(RunnerError::value(format!("write requires options.reason: {MIN_REASON}..300 characters saying why this memory is changed")));
+            return Err(RunnerError::value(format!(
+                "write requires options.reason: {MIN_REASON}..300 characters saying why this memory is changed"
+            )));
         }
         let (expect, value) = (parse_hex(args.get("expect"), "expect")?, parse_hex(args.get("bytes"), "bytes")?);
         if expect.len() != value.len() {
@@ -334,7 +354,9 @@ impl Agent {
         let (address, module, range) = self.target_span(&control, args, value.len() as u64)?;
         let protection = range.get("protection").map(py_str).unwrap_or_default();
         if protection.contains('x') {
-            return Err(RunnerError::value(format!("EXECUTABLE RANGE ({protection}); write refused: this tool changes data on fixtures, not code")));
+            return Err(RunnerError::value(format!(
+                "EXECUTABLE RANGE ({protection}); write refused: this tool changes data on fixtures, not code"
+            )));
         }
         if !protection.contains('w') {
             return Err(RunnerError::value(format!("range {protection} is not writable; write refused")));
@@ -344,7 +366,11 @@ impl Agent {
         }
         self.memory_ready();
         if let Err(actual) = self.write_cas(&control, address, &expect, &value)? {
-            return Err(RunnerError::value(format!("CAS MISMATCH; nothing written: expected {}, found {}", hexed(&expect), hexed(&actual))));
+            return Err(RunnerError::value(format!(
+                "CAS MISMATCH; nothing written: expected {}, found {}",
+                hexed(&expect),
+                hexed(&actual)
+            )));
         }
         let id = uuid::Uuid::new_v4().simple().to_string();
         let entry = json!({"id": id[..12], "address": py::hex(address), "size": value.len(), "before": hexed(&expect), "after": hexed(&value), "reason": reason,
@@ -356,7 +382,9 @@ impl Agent {
         }
         self.log.marker("memory_write", &json!({"entry": entry}));
         self.publish()?;
-        Ok(json!({"written": true, "entry": entry, "atomicity": "compare and write in one agent call; the target's own threads are not stopped, so a racing writer can still win after the write"}))
+        Ok(
+            json!({"written": true, "entry": entry, "atomicity": "compare and write in one agent call; the target's own threads are not stopped, so a racing writer can still win after the write"}),
+        )
     }
 
     fn undo(&self, args: &Map<String, Value>, admitted: &Admitted) -> Result<Value> {
@@ -484,7 +512,10 @@ impl Agent {
         {
             let memory = lock(&self.memory);
             if memory.tainted() {
-                return Err(RunnerError::runtime(format!("session is tainted ({}); disarm and verify first, no new watch", memory.tainted)));
+                return Err(RunnerError::runtime(format!(
+                    "session is tainted ({}); disarm and verify first, no new watch",
+                    memory.tainted
+                )));
             }
         }
         let control = self.control()?;
@@ -542,7 +573,16 @@ impl Agent {
 
     /// `rpc_arm`, `rpc_limit` and the readback that proves the watch is on every armed thread.
     #[expect(clippy::too_many_arguments, reason = "the fields of one watch, private to `arm`")]
-    fn arm_session(&self, control: &Control, id: &str, slot: i64, address: u64, size: u32, kind: Kind, limit: i64) -> std::result::Result<(), String> {
+    fn arm_session(
+        &self,
+        control: &Control,
+        id: &str,
+        slot: i64,
+        address: u64,
+        size: u32,
+        kind: Kind,
+        limit: i64,
+    ) -> std::result::Result<(), String> {
         let (runtime_slot, threads) = {
             let mut session = control.lock();
             let runtime_slot = session.arm_watch(&Gate::Fixture, address, size, kind, 200).map_err(|e| format!("arming failed: {e}"))?;
@@ -581,7 +621,10 @@ impl Agent {
         let threads: Vec<Value> = rows
             .into_iter()
             .map(|(tid, dr7)| {
-                let enabled: Vec<i64> = (0..4usize).filter(|slot| (dr7 >> (2 * slot)) & 3 != 0).map(|slot| names.get(&slot).copied().unwrap_or(slot as i64)).collect();
+                let enabled: Vec<i64> = (0..4usize)
+                    .filter(|slot| (dr7 >> (2 * slot)) & 3 != 0)
+                    .map(|slot| names.get(&slot).copied().unwrap_or(slot as i64))
+                    .collect();
                 json!({"id": tid, "dr7": dr7, "enabled_slots": enabled})
             })
             .collect();
@@ -660,7 +703,7 @@ impl Agent {
             self.move_watch(&mut memory, id, if error.is_empty() { "clear" } else { "tainted" })?;
             if let Some(watch) = memory.watch_mut(id).and_then(Value::as_object_mut) {
                 if error.is_empty() {
-                    watch.remove("error");
+                    watch.retain(|key, _| key != "error"); // `Map::remove` would move the last key into its place
                 } else {
                     watch.insert("error".into(), json!(error));
                 }
@@ -758,7 +801,10 @@ impl Agent {
                 }
             }
             for id in sends {
-                self.message("memory", json!({"event": "watch_hit", "watch": id, "thread": event.tid, "pc": py::hex(rip), "ctx": {"pc": py::hex(rip)}}));
+                self.message(
+                    "memory",
+                    json!({"event": "watch_hit", "watch": id, "thread": event.tid, "pc": py::hex(rip), "ctx": {"pc": py::hex(rip)}}),
+                );
             }
         }
     }
@@ -786,7 +832,7 @@ impl Agent {
                     watch["state"] = json!("clear");
                     watch["verified"] = json!({"evidence": "target gone", "at_ms": now_ms()});
                     if let Some(object) = watch.as_object_mut() {
-                        object.remove("error");
+                        object.retain(|key, _| key != "error");
                     }
                 }
                 self.persist_memory(&memory)?;
@@ -826,7 +872,6 @@ impl Agent {
     pub(crate) fn tainted(&self) -> bool {
         lock(&self.memory).tainted()
     }
-
 }
 
 /// True when `path` holds the fixture marker: `tools` and tests name the same bytes.
@@ -891,8 +936,14 @@ mod tests {
             a.handle(action, &args).unwrap_err().message
         };
         assert_eq!(refuse("write", json!({"op": "x"})), "write op is write, undo or log");
-        assert_eq!(refuse("write", json!({"reason": "short"})), "write requires options.reason: 8..300 characters saying why this memory is changed");
-        assert_eq!(refuse("write", json!({"reason": "long enough", "expect": "00", "bytes": "00 00"})), "expect and bytes must have the same length");
+        assert_eq!(
+            refuse("write", json!({"reason": "short"})),
+            "write requires options.reason: 8..300 characters saying why this memory is changed"
+        );
+        assert_eq!(
+            refuse("write", json!({"reason": "long enough", "expect": "00", "bytes": "00 00"})),
+            "expect and bytes must have the same length"
+        );
         assert_eq!(refuse("write", json!({"op": "undo"})), "no applied write to undo");
         assert_eq!(refuse("write", json!({"op": "undo", "id": "x"})), "no applied write to undo with id x");
         assert_eq!(refuse("watch", json!({"op": "x"})), "watch op is arm, disarm, rearm or list");
@@ -943,7 +994,11 @@ mod tests {
             memory.watches.push(json!({"id": "w", "state": "armed", "slot": 0, "hits": 0}));
         }
         let error = a.handle("detach", &Map::new()).unwrap_err();
-        assert!(error.message.starts_with("cleanup refused: watch w not verified clear: a debug register may still be armed. Detaching now"), "{}", error.message);
+        assert!(
+            error.message.starts_with("cleanup refused: watch w not verified clear: a debug register may still be armed. Detaching now"),
+            "{}",
+            error.message
+        );
         assert!(!a.closed());
         assert!(a.tainted());
         let status = a.handle("status", &Map::new()).unwrap();
