@@ -519,6 +519,37 @@ class OrchDifferential(unittest.TestCase):
     def test_no_engine_installed(self):
         self.calls(Seeded(self.root), backend_calls(self.root) + prepare_calls(self.root) + job_calls())
 
+    def test_address_maps_with_an_engine_ready(self):
+        """`api._addr` with `backends.resolved` satisfied: the maps answer, a name they do not hold falls to the export table, and every refusal
+        is the same, on a host with no Python."""
+        kernel32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "kernel32.dll"
+
+        def script(session: Session):
+            from hydralysis import address_maps, pe
+            plain = self.root / "plain.exe"
+            digest = pe.Image(plain).fingerprint()["sha256"]
+            settings = {"root": str(self.root / "data")}
+            for number, rows in enumerate(([{"name": "Mapped", "hash": "0xab", "rva": "0x1000"}, {"name": "Both", "rva": "0x1100"}, {"name": "Clash", "rva": "0x1000"}],
+                                           [{"name": "Both", "rva": "0x1100"}, {"name": "Clash", "rva": "0x1100"}])):
+                source = self.root / ("map%d.json" % number)
+                source.write_text(json.dumps({"sha256": digest, "source": "a citation", "entries": rows}), encoding="utf-8")
+                address_maps.import_map(settings, digest, str(source))
+            address = lambda selector, **others: {"exe": str(plain), "address": selector, **others}
+            calls = [("mapped name", address("name:Mapped", size=8)), ("mapped hash", address("hash:0x00AB", size=8)), ("spaced", address("  name:Mapped ", size=8)),
+                     ("two maps agree", address("name:Both", size=8)), ("a conflict", address("name:Clash", size=8)), ("not in the maps", address("name:nope", size=8)),
+                     ("hash not in the maps", address("hash:0xdead", size=8)), ("hash alone", address("hash:")), ("hash not hex", address("hash:12")), ("name alone", address("name:")),
+                     ("an export, no map for this build", {"exe": str(kernel32), "address": "name:Sleep", "size": 8}),
+                     ("a hash, no map for this build", {"exe": str(kernel32), "address": "hash:0x12", "size": 8})]
+            replies = [session.ask("bytes", arguments) for _, arguments in calls]
+            # a record that is not the one its name says: the provenance refusal
+            folder = self.root / "data" / "address-maps" / digest
+            first = sorted(folder.glob("*.json"))[0]
+            first.rename(folder / ("0" * 64 + ".json"))
+            calls.append(("a renamed map", address("name:Mapped", size=8)))
+            replies.append(session.ask("bytes", calls[-1][1]))
+            return [label for label, _ in calls], replies
+        self.run_both(Seeded(self.root, install=True), script)
+
     def test_job_records_of_every_kind(self):
         self.calls(Seeded(self.root, jobs=True), seeded_calls())
 

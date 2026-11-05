@@ -567,9 +567,9 @@ class Differential(unittest.TestCase):
         labels = ["initialize"] + [case[0] for case in cases]
         self.compare(labels, *self.both(requests, python_for_host=str(self.root / "no-python.exe")))
 
-    def test_address_maps_through_the_worker(self):
-        """`hash:` and mapped `name:` selectors with no engine installed: `_settings()` refuses before a map is read, so these are the
-        reference for `hy_engine::address_map::resolve` once the host has `backends.resolved` (lane r/h8-orch)."""
+    def test_address_maps_with_no_engine(self):
+        """`hash:` and mapped `name:` selectors with no engine installed: `_settings()` refuses before a map is read, on the host too and with
+        no Python. `test_mcp_differential_orch` compares the maps themselves, with an engine ready."""
         plain = self.root / "plain.exe"
         address = lambda selector, **others: {"exe": str(plain), "address": selector, **others}
         unmapped = [("hash, no map", address("hash:0x12")), ("name alone", address("name:")), ("hash alone", address("hash:")),
@@ -594,6 +594,7 @@ class Differential(unittest.TestCase):
         expected = run(python_server(with_maps(self.workspace.environment()), self.root), requests)
         self.workspace.rebuild()
         env = with_maps(self.workspace.environment())
+        env["HYDRALYSIS_PYTHON"] = str(self.root / "no-python.exe")
         self.compare(labels, expected, run(native_host(env, self.root), requests))
 
     def test_delegated_tools_and_corners_through_the_worker(self):

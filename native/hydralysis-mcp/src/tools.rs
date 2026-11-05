@@ -238,53 +238,79 @@ fn min_length_of(args: &Map<String, Value>) -> Step<i64> {
     }
 }
 
-/// Whether the store holds an address map for this build: `address_maps.resolve` would read it, and only Python checks its provenance.
-fn address_maps_exist(digest: &str) -> Step<bool> {
-    let directory = config::root_path(&settings()?)?
+/// `address_maps.resolve(_settings(), digest, text)`: the RVA and the evidence for the header. `_settings` comes first, so with no engine
+/// ready the map is not read and the refusal is about the engine. A map that cannot be read at all is the worker's: its words are the store's.
+#[cfg(windows)]
+fn mapped_address(digest: &str, text: &str) -> Step<(i64, String)> {
+    let resolved = hy_orch::backends::resolved(&settings()?)?;
+    let folder = config::root_path(&resolved)?
         .join("address-maps")
         .join(digest);
-    let entries = match std::fs::read_dir(directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(_) => return Err(Stop::Delegate),
-    };
-    for entry in entries {
-        let entry = entry.map_err(|_| Stop::Delegate)?;
-        let file = entry.file_name();
-        if file
-            .to_string_lossy()
-            .to_ascii_lowercase()
-            .ends_with(".json")
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let found = hy_engine::address_map::resolve(&folder, digest, text)?.ok_or(Stop::Delegate)?;
+    let rva = found["rva"].as_str().ok_or(Stop::Delegate)?;
+    let number = rva
+        .strip_prefix("0x")
+        .and_then(|digits| i64::from_str_radix(digits, 16).ok())
+        .ok_or(Stop::Delegate)?;
+    Ok((number, mapped_evidence(&found)))
 }
 
-/// `api._exported_name` for `name:<export>`, when no address map can answer first: the RVA and the evidence for the header.
-/// `resolve` raises for every build with no map (the engine state only changes the words), so a name the file exports has one
-/// answer; a `hash:`, a build with maps and a name it does not export are Python's.
-fn exported_address(image: &Image, text: &str) -> Step<(i64, String)> {
-    let name = text
-        .strip_prefix("name:")
-        .filter(|name| !name.is_empty())
-        .ok_or(Stop::Delegate)?;
-    let digest = &image.fingerprint().sha256;
-    if address_maps_exist(digest)? {
-        return Err(Stop::Delegate);
-    }
+#[cfg(not(windows))]
+fn mapped_address(_digest: &str, _text: &str) -> Step<(i64, String)> {
+    Err(Stop::Delegate)
+}
+
+/// `json.dumps` of what `address_maps.resolve` returns, its keys in their order whatever the build does with a `Map`.
+#[cfg(windows)]
+fn mapped_evidence(found: &Value) -> String {
+    let shown = |value: &Value, key: &str| pytext::dumps(&value[key], Dumps::Spaced);
+    let rows: Vec<String> = found["evidence"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice)
+        .iter()
+        .map(|row| {
+            format!(
+                "{{\"rva\": {}, \"source\": {}, \"map_sha256\": {}, \"map_file\": {}}}",
+                shown(row, "rva"),
+                shown(row, "source"),
+                shown(row, "map_sha256"),
+                shown(row, "map_file")
+            )
+        })
+        .collect();
+    format!(
+        "{{\"selector\": {}, \"sha256\": {}, \"rva\": {}, \"evidence\": [{}]}}",
+        shown(found, "selector"),
+        shown(found, "sha256"),
+        shown(found, "rva"),
+        rows.join(", ")
+    )
+}
+
+/// `api._exported_name` for `name:<export>`: the RVA and the evidence for the header, or `None` when the file does not export it.
+fn exported_name(image: &Image, text: &str) -> Option<(i64, String)> {
+    let name = text.strip_prefix("name:").filter(|name| !name.is_empty())?;
     let found = image
         .exports()
         .into_iter()
-        .find(|item| item.name.as_deref() == Some(name))
-        .ok_or(Stop::Delegate)?;
+        .find(|item| item.name.as_deref() == Some(name))?;
     let selector = pytext::dumps(&Value::String(text.to_string()), Dumps::Spaced);
+    let digest = &image.fingerprint().sha256;
     let rva = hy_query::tools::hex(i128::from(found.address));
     let evidence = format!(
         "{{\"selector\": {selector}, \"sha256\": \"{digest}\", \"rva\": \"{rva}\", \"evidence\": [{{\"source\": \"PE export table\"}}]}}"
     );
-    Ok((i64::from(found.address), evidence))
+    Some((i64::from(found.address), evidence))
+}
+
+/// `api._addr` for `name:` and `hash:`: the maps, then on a `ValueError` the file's export table, then that `ValueError`.
+fn exported_address(image: &Image, text: &str) -> Step<(i64, String)> {
+    match mapped_address(&image.fingerprint().sha256, text) {
+        Err(Stop::Refused(detail)) if detail.starts_with("ValueError: ") => {
+            exported_name(image, text).ok_or(Stop::Refused(detail))
+        }
+        answer => answer,
+    }
 }
 
 /// `api._addr`: the RVA and, for a resolved name, the evidence the reply's header cites.
