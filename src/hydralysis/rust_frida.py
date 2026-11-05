@@ -13,12 +13,14 @@ Any other script is refused with a clear error. rust/crates/hy-runtime/PORTING.m
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import json
 import os
 import queue
 import struct
 import threading
 import time
+import types
 from pathlib import Path
 
 from hydralysis import _mode
@@ -42,6 +44,27 @@ def agent_dll() -> str:
     if path is None:
         raise RustRuntimeUnavailable("the agent library %s is missing from the package; python tools/build_native.py builds it, "
                                      "or set HYDRALYSIS_AGENT_DLL" % _mode.AGENT_DLL)
+    return path
+
+
+def verified_agent_dll() -> str:
+    """The agent library, if it is what its build recorded: `tools/build_native.py` writes `<library>.sha256` beside it and the wheel
+    carries both. This catches a damaged, stale or swapped library; it does not stop someone who can also write the record, and
+    between this check and the injection the file stays writable (the Rust host holds it shut; see PORTING). A library named by
+    HYDRALYSIS_AGENT_DLL may lack a record; a packaged one may not."""
+    path = agent_dll()
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    next_step = "reinstall the package, or rebuild it with python tools/build_native.py"
+    try:
+        recorded = Path(path + ".sha256").read_text(encoding="ascii").strip().lower()
+    except (OSError, UnicodeError):
+        if os.environ.get("HYDRALYSIS_AGENT_DLL"):
+            return path
+        raise RuntimeError("the agent library %s has no recorded hash (%s.sha256); nothing was injected; %s"
+                           % (path, _mode.AGENT_DLL, next_step)) from None
+    if recorded != digest:
+        raise RuntimeError("the agent library %s does not match the hash recorded for it at build time (recorded %s, found %s); "
+                           "nothing was injected; %s" % (path, recorded, digest, next_step))
     return path
 
 
@@ -892,57 +915,73 @@ def is_wow64_process(pid: int) -> bool:
         kernel32.CloseHandle(handle)
 
 
+class _ProcessEntry(ctypes.Structure):
+    _fields_ = [("dwSize", ctypes.c_uint32), ("cntUsage", ctypes.c_uint32), ("th32ProcessID", ctypes.c_uint32),
+                ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", ctypes.c_uint32), ("cntThreads", ctypes.c_uint32),
+                ("th32ParentProcessID", ctypes.c_uint32), ("pcPriClassBase", ctypes.c_long), ("dwFlags", ctypes.c_uint32),
+                ("szExeFile", ctypes.c_wchar * 260)]
+
+
+def _toolhelp_processes() -> list:
+    """Every process of this machine by the system's snapshot: objects with `pid` and `name`, as Frida's device gives them."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+    kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+    snapshot = kernel32.CreateToolhelp32Snapshot(2, 0)
+    if snapshot in (None, ctypes.c_void_p(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    rows = []
+    try:
+        entry = _ProcessEntry()
+        entry.dwSize = ctypes.sizeof(entry)
+        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            rows.append(types.SimpleNamespace(pid=entry.th32ProcessID, name=entry.szExeFile))
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    return rows
+
+
+THIRTY_TWO_BIT = ("the target is 32-bit, which the native host serves (hydralysis-mcp, the default server) and this Python runtime does not; "
+                  "HYDRALYSIS_IMPL=python runs it on the optional Frida backend")
+
+
 class RustDevice:
-    """`frida.get_local_device()` as the runtime layer uses it. The agent is x64 only: a 32-bit target goes to the optional
-    Frida binding, or is refused with the reason when that is not installed."""
+    """`frida.get_local_device()` as the runtime layer uses it. This layer speaks to the x64 agent only: a 32-bit target is the native
+    host's (`hydralysis-mcp`), and is refused here with that reason. Frida is the runtime of `HYDRALYSIS_IMPL=python` alone."""
 
     def __init__(self):
         self._rt = _load_rt()
         self._pending = {}
         self._live = {}
-        self._frida_device = None
-        self._frida_pids = set()
-
-    def _frida(self):
-        if self._frida_device is None:
-            try:
-                import frida
-            except ImportError as exc:
-                raise RuntimeError("the target is 32-bit, which the Rust runtime does not serve yet; "
-                                   "backend action=install component=runtime installs the Frida binding that does") from exc
-            self._frida_device = frida.get_local_device()
-        return self._frida_device
 
     def spawn(self, argv, envp=None, cwd=None, **_ignored):
         if is_32bit_image(argv[0]):
-            pid = self._frida().spawn(argv, envp=envp, cwd=cwd, **_ignored)
-            self._frida_pids.add(int(pid))
-            return pid
+            raise RuntimeError(THIRTY_TWO_BIT)
+        verified_agent_dll()    # before anything runs: a refused library leaves no target behind
         env = None if envp is None else [(str(k), str(v)) for k, v in dict(envp).items()]
         session = self._rt.RtSession.spawn(str(argv[0]), [str(a) for a in argv[1:]], cwd=cwd, env=env)
         self._pending[session.pid] = session
         return session.pid
 
     def attach(self, pid):
-        if int(pid) in self._frida_pids or (int(pid) not in self._pending and is_wow64_process(int(pid))):
-            device = self._frida()
-            self._frida_pids.add(int(pid))
-            return device.attach(pid)
+        if int(pid) not in self._pending and is_wow64_process(int(pid)):
+            raise RuntimeError(THIRTY_TWO_BIT)
+        library = verified_agent_dll()
         raw = self._pending.pop(int(pid), None)
         if raw is None:
             raw = self._rt.RtSession.attach(int(pid))
-        raw.inject(agent_dll())
+        raw.inject(library)
         self._live[int(pid)] = raw
         return RustSession(raw, int(pid))
 
     def resume(self, pid):
-        if int(pid) in self._frida_pids:
-            self._frida().resume(pid)
-            return
         raw = self._live.get(int(pid))
         if raw is None:
             raise RuntimeError("resume: pid %d was not spawned by this device" % int(pid))
         raw.resume()
 
     def enumerate_processes(self):
-        raise NotImplementedError("process enumeration is not part of the Rust runtime surface")
+        return _toolhelp_processes()

@@ -85,6 +85,11 @@ def start(settings: dict, target: str, kind: str, address: str = "", options: di
         env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent.parent),
                    HYDRALYSIS_HARNESS=hydra.identity()["harness"])
         with Path(record["log_path"]).open("ab") as log:
+            if kind != "diff":
+                # The native worker, in Rust mode: a job's process no longer loads Python (`diff` still does: crossbuild).
+                from hydralysis import views
+                if views._native_worker(settings, path, env, "overlay-job", stdout=log) is not None:
+                    return {**status(settings, job_id), "owner_token": token}
             child = proc.popen([sys.executable, "-m", "hydralysis.overlayjobs", str(path)], env=env, stdout=log, stderr=log,
                                **({} if os.name == "nt" else {"start_new_session": True}))
         # A Windows venv launcher may have already started the real worker,

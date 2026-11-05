@@ -476,15 +476,14 @@ def transfer_checks(prepared: list[dict], pairs: dict, source: dict, destination
 # --- Rust mode --------------------------------------------------------------------------------------------------
 def _delegating_match(python_impl):
     def match_(source, destination):
-        import os
         if _mode.rust():
             try:
                 native = _mode.load()
-                text = native.crossbuild_match_rs(json.dumps(source), json.dumps(destination))
+                pairs = native.crossbuild_match_rs(source, destination)
             except (ImportError, AttributeError, TypeError, ValueError):
-                text = None
-            if text is not None:
-                return {rva: (other, method) for rva, other, method in json.loads(text)}
+                pairs = None
+            if pairs is not None:
+                return pairs
         return python_impl(source, destination)
     match_.__name__ = python_impl.__name__
     match_.__doc__ = python_impl.__doc__

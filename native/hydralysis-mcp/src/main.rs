@@ -11,8 +11,10 @@ mod env;
 mod pyerror;
 mod pyjson;
 mod pyregex;
+mod recorder;
 mod server;
 mod tools;
+mod trace_tool;
 mod wire;
 mod worker;
 
@@ -24,6 +26,14 @@ fn main() {
         Some("--version") | Some("-V") => {
             println!("hydralysis-mcp {}", catalog::Catalog::load().version);
             return;
+        }
+        Some("publish-job") => {
+            let path = std::env::args().nth(2).unwrap_or_default();
+            std::process::exit(hy_host::jobs::publish_main(std::path::Path::new(&path)));
+        }
+        Some("overlay-job") => {
+            let path = std::env::args().nth(2).unwrap_or_default();
+            std::process::exit(hy_host::jobs::overlay_main(std::path::Path::new(&path)));
         }
         Some("--help") | Some("-h") => {
             println!("hydralysis-mcp: stdio MCP server for Hydralysis (see hydralysis/mcp.py). No arguments.");
@@ -42,6 +52,15 @@ fn main() {
                 std::process::exit(1);
             }
             return;
+        }
+        // The process that owns a traced target: `hy_recorder::Runner` starts it with the session's folder.
+        #[cfg(windows)]
+        Some("--runtime-worker") => {
+            let Some(directory) = std::env::args_os().nth(2) else {
+                eprintln!("--runtime-worker needs the session folder");
+                std::process::exit(2);
+            };
+            std::process::exit(recorder::worker_main(std::path::Path::new(&directory)));
         }
         _ => {}
     }

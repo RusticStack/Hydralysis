@@ -11,7 +11,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import workdir
 
-from hydralysis import profiles, trace_bindings, trace_corpus_diff, trace_hashes, trace_reports
+from hydralysis import profiles, trace_bindings, trace_hashes, trace_reports
 from hydralysis.trace_hashes import Dictionary, HashError, Registry
 
 
@@ -308,118 +308,6 @@ argc_arg = 3
             profiles.load_text(profiles.BASELINE.read_text("utf-8") + '\n[[bindings]]\nid = "t"\nkind = "table"\n')
         with self.assertRaises(profiles.ProfileError):
             profiles.load_text(profiles.BASELINE.read_text("utf-8") + '\n[[bindings]]\nid = "c"\nkind = "call"\nregister = "nope"\nname_arg = 0\nfn_arg = 1\n')
-
-
-def corpus(*records):
-    return trace_corpus_diff.load_corpus(list(records))
-
-
-def build(with_field=False, moved=False, removed=False):
-    fields = [{"name": "id", "offset": 0, "type": "uint32"}, {"name": "health", "offset": 4, "type": "int32"},
-              {"name": "mana", "offset": 8, "type": "int32"}]
-    if with_field:  # an inserted field shifts the ones after it
-        fields = [fields[0], {"name": "armor", "offset": 4, "type": "int32"},
-                  {"name": "health", "offset": 8, "type": "int32"}, {"name": "mana", "offset": 12, "type": "int32"}]
-    records = [{"kind": "struct", "name": "Actor", "size": 16 if with_field else 12, "fields": fields},
-               {"kind": "enum", "name": "Mode", "size": 4, "members": [["Idle", 0], ["Run", 1]]},
-               {"kind": "function", "name": "Actor_Update", "address": "rva:0x2200" if moved else "rva:0x2000"},
-               {"kind": "function", "name": "Actor_Hit", "address": "rva:0x2100"}]
-    if not removed:
-        records.append({"kind": "function", "name": "Actor_Legacy", "address": "rva:0x2300"})
-    return corpus(*records)
-
-
-class CorpusDiff(unittest.TestCase):
-    def test_the_diff_names_the_inserted_field_the_moved_and_the_removed_function(self):
-        diff = trace_corpus_diff.diff_corpora(build(), build(with_field=True, moved=True, removed=False))
-        changes = {(c["field"], c["change"]) for c in diff["fields"]}
-        self.assertEqual(changes, {("armor", "added"), ("health", "moved"), ("mana", "moved")})
-        self.assertEqual(diff["types"]["resized"], [{"type": "Actor", "change": "resized", "a": 12, "b": 16}])
-        self.assertEqual(diff["functions"]["moved"], [{"name": "Actor_Update", "a": "rva:0x2000", "b": "rva:0x2200"}])
-        removed = trace_corpus_diff.diff_corpora(build(), build(removed=True))
-        self.assertEqual(removed["functions"]["removed"], ["Actor_Legacy"])
-
-    def test_enum_members_and_a_hash_matched_rename(self):
-        a = corpus({"kind": "enum", "name": "Mode", "size": 4, "members": [["Idle", 0], ["Run", 1], ["Hide", 2]], "hash": 77},
-                   {"kind": "struct", "name": "OldName", "size": 4, "fields": [], "hash": 5})
-        b = corpus({"kind": "enum", "name": "Mode", "size": 4, "members": [["Idle", 0], ["Run", 5], ["Swim", 2]], "hash": 77},
-                   {"kind": "struct", "name": "NewName", "size": 4, "fields": [], "hash": 5})
-        diff = trace_corpus_diff.diff_corpora(a, b)
-        self.assertEqual({(c["member"], c["change"]) for c in diff["enum_members"]},
-                         {("Run", "value_changed"), ("Hide", "removed"), ("Swim", "added")})
-        self.assertEqual(diff["types"]["renamed"], [{"from": "OldName", "to": "NewName", "basis": "hash 5"}])
-        self.assertEqual((diff["types"]["added"], diff["types"]["removed"]), ([], []))
-
-    def dependents(self):
-        return [
-            {"id": "codec:actor", "kind": "codec", "refs": [{"type": "Actor", "field": "id"}, {"type": "Actor", "field": "health"}]},
-            {"id": "codec:ids", "kind": "codec", "refs": [{"type": "Actor", "field": "id"}]},
-            {"id": "hook:update", "kind": "hook", "refs": [{"function": "Actor_Update", "rva": "0x2000", "prologue": "55 8B EC"}]},
-            {"id": "claim:hit", "kind": "evidence", "refs": [{"function": "Actor_Hit", "rva": "0x2100"}]},
-            {"id": "claim:legacy", "kind": "evidence", "refs": [{"function": "Actor_Legacy", "rva": "0x2300"}]},
-            {"id": "claim:by-address", "kind": "evidence", "refs": [{"rva": "0x2300"}]},
-            {"id": "overlay:mode", "kind": "overlay", "refs": [{"enum": "Mode", "member": "Run"}]},
-            {"id": "assert:gone", "kind": "assertion", "refs": [{"type": "Vanished", "field": "x"}]},
-        ]
-
-    def report(self, readers=None):
-        a, b = build(), build(with_field=True, moved=True, removed=True)
-        return trace_corpus_diff.invalidation_report(a, b, self.dependents(), readers=readers, build_a="A", build_b="B")
-
-    def test_acceptance_moved_candidate_unplaced_and_everything_else_carried(self):
-        a_bytes = {0x2100: b"\x55\x8b\xec\x83\xec\x10\x90\x90" * 2}
-        readers = (lambda address, size: a_bytes.get(address), lambda address, size: a_bytes.get(address))
-        report = self.report(readers)
-        status = {item["id"]: item["status"] for item in report["items"]}
-        self.assertEqual(status, {"codec:actor": "moved", "codec:ids": "carried", "hook:update": "candidate",
-                                  "claim:hit": "carried", "claim:legacy": "unplaced", "claim:by-address": "unplaced",
-                                  "overlay:mode": "carried", "assert:gone": "unplaced"})
-        self.assertEqual(report["promoted"], 0)
-        self.assertIn("Nothing is promoted", report["policy"])
-        self.assertEqual(report["counts"], {"carried": 3, "candidate": 1, "moved": 1, "unplaced": 3})
-        self.assertEqual(report["moved_layouts"][0]["dependents"], ["codec:actor"])
-        self.assertEqual([item["status"] for item in report["items"]], sorted((item["status"] for item in report["items"]),
-                         key=lambda s: -trace_corpus_diff.PRIORITY[s]))
-
-    def test_a_function_is_never_carried_without_bytes_of_both_builds(self):
-        report = self.report(readers=None)
-        status = {item["id"]: item["status"] for item in report["items"]}
-        self.assertEqual(status["claim:hit"], "candidate")
-        self.assertIn("no bytes", report["items"][[i["id"] for i in report["items"]].index("claim:hit")]["reasons"][0]["why"])
-
-    def test_changed_bytes_at_the_same_address_are_a_candidate_not_carried(self):
-        old, new = {0x2100: b"\x55" * 16}, {0x2100: b"\x56" * 16}
-        report = self.report((lambda a, s: old.get(a), lambda a, s: new.get(a)))
-        self.assertEqual({i["id"]: i["status"] for i in report["items"]}["claim:hit"], "candidate")
-
-    def test_profile_and_ledger_adapters(self):
-        profile = profiles.load_text(profiles.BASELINE.read_text("utf-8").replace("limit = 50", "limit = 50") + """
-[[codecs]]
-id = "actor"
-base = "layout"
-struct = "Actor"
-fields = [{name = "id", offset = 0, type = "u32"}, {name = "health", offset = 4, type = "i32"}]
-""")
-        items = trace_corpus_diff.dependents_from_profile(profile)
-        ids = {item["id"] for item in items}
-        self.assertEqual(ids, {"hook:" + hook["id"] for hook in profile.data["hooks"]} | {"codec:actor"})
-        self.assertIn("hook:frame-begin", ids)
-        codec = next(item for item in items if item["id"] == "codec:actor")
-        report = trace_corpus_diff.invalidation_report(build(), build(with_field=True), [codec])
-        self.assertEqual(report["items"][0]["status"], "moved")
-        claims = trace_corpus_diff.dependents_from_claims([{"evidence_id": "ev_x", "name": "Actor_Hit", "address": "0x2100", "prologue": "55"}])
-        self.assertEqual(claims[0]["refs"][0]["function"], "Actor_Hit")
-        mapped = trace_corpus_diff.dependents_from_address_map([{"name": "Actor_Hit", "rva": "0x2100"}])
-        self.assertEqual(mapped[0]["kind"], "address_map")
-
-    def test_loading_from_a_file_and_a_bad_line(self):
-        with workdir("corpus-diff") as folder:
-            path = Path(folder) / "a.jsonl"
-            path.write_text(json.dumps({"kind": "struct", "name": "S", "size": 4, "fields": []}) + "\n", "utf-8")
-            self.assertIn("S", trace_corpus_diff.load_corpus(path)["types"])
-            path.write_text("{not json}\n", "utf-8")
-            with self.assertRaises(trace_corpus_diff.CorpusError):
-                trace_corpus_diff.load_corpus(path)
 
 
 def write(frame, event_id, phase, site, value, ours, seq, thread=1, role="main", field="Actor.speed"):

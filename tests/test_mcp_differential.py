@@ -47,6 +47,41 @@ def request_line(ident: int, tool, arguments=None, *, omit_arguments: bool = Fal
     return json.dumps({"jsonrpc": "2.0", "id": ident, "method": "tools/call", "params": params}).encode("utf-8") + b"\n"
 
 
+def is_process(pid: int, created_ms: int) -> bool:
+    return _opened_process(pid, created_ms, end=False)
+
+
+def end_process(pid: int, created_ms: int) -> bool:
+    """Ends PID if it is still the process that started at CREATED_MS: a number used again since then is somebody else's process."""
+    return _opened_process(pid, created_ms, end=True)
+
+
+def _opened_process(pid: int, created_ms: int, end: bool) -> bool:
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    # PROCESS_TERMINATE, PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZE
+    handle = kernel.OpenProcess(0x0001 | 0x1000 | 0x00100000, False, pid)
+    if not handle:
+        return False
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *[ctypes.byref(time) for time in times]):
+            return False
+        ticks = (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+        if ticks // 10_000 - 11_644_473_600_000 != created_ms or kernel.WaitForSingleObject(handle, 0) == 0:
+            return False
+        if end:
+            kernel.TerminateProcess(handle, 1)
+            kernel.WaitForSingleObject(handle, 10_000)
+        return True
+    finally:
+        kernel.CloseHandle(handle)
+
+
 class Workspace:
     """Fixed paths under one temp folder, rebuilt for each server, so paths in replies are equal."""
 
@@ -54,7 +89,28 @@ class Workspace:
         self.root = root
         self.rebuild()
 
+    def stop_workers(self) -> list[str]:
+        """Ends the runtime workers and targets of this workspace's sessions, each by its identity: a test that fails before it detaches leaves
+        them running, and the worker's binary cannot be rebuilt while it runs. What it ended, for a test to look at."""
+        ended = []
+        for folder in (self.root / "data" / "runtime-sessions").glob("*"):
+            records = {}
+            for name in ("ready", "state"):
+                try:
+                    records[name] = json.loads((folder / (name + ".json")).read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    records[name] = {}
+            ready, state = records["ready"], records["state"]
+            if isinstance(ready.get("pid"), int) and end_process(ready["pid"], ready.get("started_ms", 0)):
+                ended.append("worker")
+            target = state.get("pid") or ready.get("target", {}).get("pid")
+            created = state.get("target_created_ms") or ready.get("target_created_ms")
+            if isinstance(target, int) and isinstance(created, int) and end_process(target, created):
+                ended.append("target")
+        return ended
+
     def rebuild(self) -> None:
+        self.stop_workers()
         shutil.rmtree(self.root, ignore_errors=True)
         (self.root / "home").mkdir(parents=True)
         (self.root / "data" / "jobs").mkdir(parents=True)
@@ -385,6 +441,11 @@ def delegated_cases(root: Path) -> list:
         ("ghidra_query bad action", "ghidra_query", {"target": "nope", "action": "nope"}),
         ("ghidra_run", "ghidra_run", {"target": "nope", "script": "nope"}),
         ("ghidra_run private", "ghidra_run", {"target": "nope", "options": {"isolation": "nope"}}),
+        ("ghidra_run readonly", "ghidra_run", {"target": "nope", "options": {"readonly": "yes"}}),
+        ("ghidra_run bad agent", "ghidra_run", {"target": "nope", "options": {"as": "../x"}}),
+        ("ghidra_run bad timeout", "ghidra_run", {"target": "nope", "script": "a", "timeout_s": "soon"}),
+        ("ghidra_run no target", "ghidra_run", {"script": "a"}),
+        ("ghidra_run no script", "ghidra_run", {"target": "nope"}),
         ("runtime no action", "runtime", {}),
         ("runtime bad action", "runtime", {"action": "nope"}),
         ("trace no action", "trace", {}),

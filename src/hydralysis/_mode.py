@@ -7,8 +7,6 @@
 * `hydralysis._native` missing, failing to load, or stamped with another version than this package: Python, with one notice
   on stderr per process. Nothing raises because of it.
 
-`HYDRALYSIS_ROUTE_HOSTED` and `HYDRALYSIS_TRACE_HELD` are finer switches read by their own routes, on top of `mode()`.
-
 The environment is read at each call (tests and tools change it inside one process); the extension is loaded once, and only
 when something needs it. This module imports only the standard library: `mcp_launch` is a lean launcher.
 """

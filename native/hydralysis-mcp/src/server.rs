@@ -5,6 +5,7 @@
 use crate::catalog::{granted_cpus, lane_sizes, Catalog, Lane, LaneSize};
 use crate::env::{self, EnvSlot};
 use crate::tools::{self, Outcome};
+use crate::trace_tool::TraceHost;
 use crate::worker::{CallState, Worker};
 use crate::{pyjson, wire};
 use serde_json::{json, Map, Value};
@@ -40,6 +41,7 @@ pub struct Server {
     accepted: (Mutex<usize>, Condvar),
     environment: Arc<EnvSlot>,
     harness: Mutex<Option<String>>,
+    trace: TraceHost,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -117,8 +119,10 @@ impl Server {
             Arc::clone(&worker),
             catalog.version.clone(),
         );
+        let trace = TraceHost::new(Arc::clone(&worker), &catalog);
         Arc::new(Server {
             catalog,
+            trace,
             sizes,
             out: Mutex::new(out),
             worker,
@@ -212,7 +216,7 @@ impl Server {
     }
 
     /// One `tools/call`: the native tool, or the worker's answer.
-    fn tool_call(&self, id: &Value, params: &Map<String, Value>, state: &CallState) -> String {
+    fn tool_call(&self, id: &Value, params: &Map<String, Value>, state: &Arc<CallState>) -> String {
         let name = match params.get("name") {
             Some(Value::String(name)) if self.catalog.tool_names.contains(name) => name,
             other => {
@@ -233,17 +237,42 @@ impl Server {
         };
         let harness = lock(&self.harness).clone();
         // A panic in a native read is a bug in this host, not in the call: the worker answers it instead.
-        let attempt = std::panic::catch_unwind(|| {
-            tools::native_call(name, params.get("arguments"), harness.as_deref())
-        });
+        let watched = Arc::clone(state);
+        let cancelled: hy_host::link::Cancel =
+            Arc::new(move || watched.cancelled.load(Ordering::SeqCst));
+        let attempt =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match name.as_str() {
+                "trace" => self
+                    .trace
+                    .call(params.get("arguments"), harness.as_deref(), state),
+                "runtime" => self
+                    .trace
+                    .runtime_call(params.get("arguments"), harness.as_deref()),
+                _ => tools::native_call(
+                    name,
+                    params.get("arguments"),
+                    harness.as_deref(),
+                    Some(cancelled),
+                ),
+            }));
         match attempt {
             Ok(Outcome::Reply(text)) => return ok(id, self.result_of(&text, false, None)),
             Ok(Outcome::Refused(text)) => return ok(id, self.result_of(&text, true, None)),
             Ok(Outcome::Delegate) | Err(_) => {}
         }
-        match self.worker.call(&Value::Object(params.clone()), state) {
+        let sent = match name.as_str() {
+            "trace" => self.trace.delegated_params(params),
+            "runtime" => self.trace.runtime_delegated_params(params),
+            _ => Value::Object(params.clone()),
+        };
+        match self.worker.call(&sent, state) {
             Ok(reply) => {
                 if let Some(result) = reply.get("result") {
+                    if name == "trace" {
+                        self.trace.note_delegated(params, result);
+                    } else if name == "runtime" {
+                        self.trace.note_runtime_delegated(params, result);
+                    }
                     ok(id, result.clone())
                 } else if let Some(failure) = reply.get("error") {
                     error(

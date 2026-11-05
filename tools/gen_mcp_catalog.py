@@ -11,17 +11,21 @@ checked-in file is stale.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+# The files hold the Python tables. In Rust mode api.py would ask the extension, which still carries the last build's catalog: a
+# build after a catalog change would write the old hash into the file the new host then embeds.
+os.environ["HYDRALYSIS_IMPL"] = "python"
 
 TARGET = ROOT / "native" / "hydralysis-mcp" / "catalog.json"
 
 
 def build() -> dict:
-    from hydralysis import __version__, api, mcp
+    from hydralysis import __version__, api, hydra, mcp
     return {
         "version": __version__,
         "epoch": api.CATALOG_EPOCH,
@@ -38,6 +42,9 @@ def build() -> dict:
         "long_slots": mcp.LONG_SLOTS,
         "engine_slots_min": mcp.ENGINE_SLOTS_MIN,
         "engine_slots_max": mcp.ENGINE_SLOTS_MAX,
+        "hydra_release": hydra.RELEASE,
+        "hydra_protocol": hydra.PROTOCOL,
+        "hydra_protocol_min": hydra.PROTOCOL_MIN,
         "error_hints": [list(row) for row in api.ERROR_HINTS],
         "tools": api.tool_table(),
     }

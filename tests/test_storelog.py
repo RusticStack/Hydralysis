@@ -285,6 +285,24 @@ class LoadCache(Base):
         second["edits"][0]["options"]["name"] = "Mutated"
         self.assertEqual(self.load(), first)
 
+    def test_a_file_that_becomes_stable_between_two_loads_stays_cached(self):
+        # stored young with its tail in the signature, looked up past STABLE_AGE_NS: the same file, so no second clean
+        store = self.load()
+        for number in range(1, 4):
+            store = self.edit(store, number)
+        workcopy._LOADED.clear()
+        age = durable.STABLE_AGE_NS
+        self.addCleanup(setattr, durable, "STABLE_AGE_NS", age)
+        durable.STABLE_AGE_NS = 10 ** 15
+        first = self.load()
+        durable.STABLE_AGE_NS = 0
+        with patch.object(workcopy, "_clean_record", wraps=workcopy._clean_record) as cleaned:
+            second = self.load()
+        self.assertEqual(cleaned.call_count, 0)
+        self.assertEqual(first, second)
+        entry = next(iter(workcopy._LOADED.values()))
+        self.assertEqual(entry[1][0][3], b"", "a settled entry keeps opening the file")
+
     def test_a_file_that_becomes_stable_during_the_load_is_still_cached(self):
         # the file is young when the load starts (its tail is part of the signature) and past STABLE_AGE_NS when it ends: the
         # re-check must read the tail too, or the entry is never stored and a loaded machine misses the cache for good

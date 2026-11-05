@@ -80,7 +80,7 @@ One hit is the site to verify; several mean the pattern is too short. Check many
 
 ## 5. Live
 
-A runtime probe needs the module's sha256 and matching live bytes, and refuses otherwise:
+A runtime probe needs the module's sha256 and matching live bytes, and refuses otherwise. Neither an x64 nor a 32-bit target needs anything installed:
 
 ```text
 > runtime action=spawn options={"exe":"D:/re/trace_app.exe","sha256":"<sha256>","argv":["D:/re/work","A"],"cwd":"D:/re/work"}
@@ -94,5 +94,17 @@ A runtime probe needs the module's sha256 and matching live bytes, and refuses o
 > runtime action=detach options={"session":"<session>"}
 {"state": "detached", "target_state": "unknown", "pid": 19844, "spawn_resumed": true, "scripts_released": true}
 ```
+
+A 32-bit target is the same session with `"arch": "ia32", "pointer_size": 4`, its own registers, and a `convention` for functions that take arguments in registers (`native`, the default, is stack slots: cdecl and stdcall; `thiscall`; `fastcall`):
+
+```text
+> runtime action=observe options={"session":"<session>","module":"fixture.exe","rva":"0x11280","sha256":"<sha256>","expect":"56 50 89 CE 8B 44 24 0C","limit":2,"convention":"fastcall","capture":[{"reg":"edx","as":"u32","label":"second"}]}
+{"hook_id": "621d32cefc7440428c9409d8e374f4bb", "verified": true, ... "instruction": false, "address": "0x3b1280", ...
+> runtime action=status options={"session":"<session>","limit":4}
+... "event": "enter", ... "return_address": "0x3abeb6", "context": {"pc": "0x3b1280", "sp": "0x12ff634", "eip": "0x3b1280", "esp": "0x12ff634", "ebp": "0x12ff784", "eax": "0x3333", "ebx": "0x1111", "ecx": "0x0", "edx": "0x1111", "esi": "0x12ff640", "edi": "0x2222"}, "arguments": ["0x0", "0x1111", "0x2222", "0x3333", ...], "backtrace": ["0x3abeb6", "0x3aaab2", "0x3b1491", ...], "decoded": [{"reg": "edx", "label": "second", "pointer": "0x1111", "value": 4369}]}
+... "event": "return", ... "value": "0xf9996"
+```
+
+On 32-bit code `backtrace` follows frame pointers: a function built without one is missing from it, and the walk ends where a link does not hold. The first entry, the caller, is always there. `return` is `eax`, without the high half of a 64-bit value. A site inside a function needs `instruction=true`, and a hook whose five bytes would hold a call, run past the function's end or be a branch's target is refused.
 
 `prologue` with `session=<id>` also compares the live bytes and names who patched them. A hook is one site; a scan of every function is not a hook list.

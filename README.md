@@ -161,7 +161,7 @@ hydralysis runtime attach --options-file attach.json
 
 A prologue table opens one PE and reports all rows; any mismatch fails the CLI/MCP result. A row may list accepted alternatives. Compact, spaced, comma-separated and escaped hexadecimal forms and `??` wildcards are accepted. Legacy `offset/prologue/names` rows require explicit `--offset-kind rva|va` unless already prefixed.
 
-The optional pinned Frida backend supports verified attach/spawn (with working directory and environment), modules/threads and bounded reads. A read can be decoded with a layout or one of the target's analysed types. It also supports observations and cooperative breakpoints with registers, arguments, return values and backtraces.
+`runtime` needs nothing installed for an x64 target. The optional pinned Frida backend is for a 32-bit target, and for `HYDRALYSIS_IMPL=python`. Both support verified attach/spawn (with working directory and environment), modules/threads and bounded reads. A read can be decoded with a layout or one of the target's analysed types. They also support observations and cooperative breakpoints with registers, arguments, return values and backtraces.
 
 Probes:
 
@@ -184,7 +184,7 @@ Hooks require the module's full hash and **matching exact live bytes** before in
 | `runtime` | Controlled local runtime sessions |
 | `trace` | Ask what a program did, from a recorded or live semantic trace: bounded, cited answers with revision and coverage gaps; `start` and `stop` capture through `runtime` |
 
-The CLI retains `sections`, `exports`, `ghidra-scripts` and `ghidra-jobs` aliases. They are not advertised as additional MCP tools. The catalog has regression budgets for tool count, total JSON bytes and individual schemas: 21 tools in about 13 KB of schema (12,915 bytes as the catalog test counts them; the limit is 13,312). `tests/test_claims.py` checks these numbers against the catalog. Listings say whether more exists and where to continue, and a refusal names the next call ([what an agent can rely on](docs/tool-mapping.md#what-an-agent-can-rely-on)). [Client setup](docs/clients.md) explains registration, the terminal path and the Python API (`hydralysis.client`, `hydralysis call <tool> --args`). No client configuration or other MCP registration is changed automatically.
+The CLI retains `sections`, `exports`, `ghidra-scripts` and `ghidra-jobs` aliases. They are not advertised as additional MCP tools. The catalog has regression budgets for tool count, total JSON bytes and individual schemas: 21 tools in about 13 KB of schema (13,015 bytes as the catalog test counts them; the limit is 13,312). `tests/test_claims.py` checks these numbers against the catalog. Listings say whether more exists and where to continue, and a refusal names the next call ([what an agent can rely on](docs/tool-mapping.md#what-an-agent-can-rely-on)). [Client setup](docs/clients.md) explains registration, the terminal path and the Python API (`hydralysis.client`, `hydralysis call <tool> --args`). No client configuration or other MCP registration is changed automatically.
 
 `ghidra-run` is an escape hatch for deliberate trusted local scripts. The script is staged into Hydralysis's script folder and runs contained on the warm engine: its changes are rolled back and never saved, but while it runs, other clients can see them. Scripts that use the headless API run unchanged; extensions that need an interactive window do not apply. Engine containment does not stop a script from writing other files. Use the query actions for routine work.
 

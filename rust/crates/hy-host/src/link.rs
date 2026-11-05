@@ -1,0 +1,494 @@
+//! One engine connection: `hydra.Engine` over the vendored `hydra-client`.
+//!
+//! One connection per process, root, role and lane, shared by every handle of that key; `reset` closes it for all of them, as
+//! the Python class does. Joining a running daemon needs no Python: its endpoint file, its lock, the native hello. Starting one
+//! is still the engine's launcher (`ghidra_session.py ensure`), which only the engine release ships: see [`launch`].
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use hy_engine::hydra::{ErrorParts, engine_error_text, idempotent_command, read_action, script_action};
+use hy_query::session::{Engine, EngineError};
+use hy_views::layout::{Settings, root_path};
+use hydra_client::{ConnectOptions, Endpoint, Error as ClientError, Session};
+use serde_json::{Map, Value, json};
+
+/// `hydra.RELEASE`, `PROTOCOL`, `PROTOCOL_MIN`, `INSTANCE`, `ATTRIBUTION`. `tests/test_native_host.py` holds them equal.
+pub const RELEASE: &str = "12.3-hydra.6";
+pub const PROTOCOL: i64 = 3;
+pub const PROTOCOL_MIN: i64 = 2;
+pub const INSTANCE: &str = "rusticre";
+pub const ATTRIBUTION: &str = "rusticre";
+const STALE_S: f64 = 30.0;
+const HELLO_DEADLINE_S: f64 = 5.0;
+/// A code of this crate only: the connection could not be made, which Python raises as `RuntimeError`, not `EngineError`.
+pub const NOT_CONNECTED: &str = "_not_connected";
+
+static RUSTIC_QUERY: &[u8] = include_bytes!("../../../../src/hydralysis/scripts/RusticQuery.java");
+static RUSTIC_SETUP: &[u8] = include_bytes!("../../../../src/hydralysis/scripts/RusticSetup.java");
+
+#[derive(Default)]
+struct Shared {
+    sessions: HashMap<String, Arc<Session>>,
+    used: HashMap<String, Instant>,
+}
+
+fn shared() -> &'static Mutex<Shared> {
+    static SHARED: OnceLock<Mutex<Shared>> = OnceLock::new();
+    SHARED.get_or_init(Mutex::default)
+}
+
+fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+type Gates = Mutex<HashMap<String, Arc<Mutex<()>>>>;
+
+fn gates() -> &'static Gates {
+    static GATES: OnceLock<Gates> = OnceLock::new();
+    GATES.get_or_init(Mutex::default)
+}
+
+/// `hydra.state_dir`.
+#[must_use]
+pub fn state_dir(settings: &Settings) -> PathBuf {
+    root_path(settings).join("hydra").join("state")
+}
+
+/// `hydra.script_dirs`: Hydralysis's own scripts, then the staged user scripts.
+#[must_use]
+pub fn script_dirs(settings: &Settings) -> [PathBuf; 2] {
+    let base = root_path(settings).join("hydra");
+    [base.join("scripts"), base.join("user-scripts")]
+}
+
+/// `hydra.sync_scripts`: the engine only loads scripts from its script path, and Hydralysis's live under its root.
+pub fn sync_scripts(settings: &Settings) -> std::io::Result<()> {
+    let [own, user] = script_dirs(settings);
+    std::fs::create_dir_all(&own)?;
+    std::fs::create_dir_all(&user)?;
+    for (name, data) in [("RusticQuery.java", RUSTIC_QUERY), ("RusticSetup.java", RUSTIC_SETUP)] {
+        let destination = own.join(name);
+        if std::fs::read(&destination).ok().as_deref() != Some(data) {
+            let temporary = own.join(format!("{name}.{}.tmp", std::process::id()));
+            std::fs::write(&temporary, data)?;
+            std::fs::rename(&temporary, &destination)?;
+        }
+    }
+    Ok(())
+}
+
+/// `hydra.write_daemon_config`: read by the engine's launcher, so plain JSON and never sealed.
+fn write_daemon_config(settings: &Settings) -> Result<(), String> {
+    let state = state_dir(settings);
+    let root = root_path(settings);
+    std::fs::create_dir_all(&state).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("hydra").join("tmp")).map_err(|e| e.to_string())?;
+    let wanted = hy_engine::hydra::daemon_config(settings, &root).map_err(|e| format!("{e:?}"))?;
+    let path = state.join("config.json");
+    let current: Option<Value> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    if current.as_ref() != Some(&wanted) {
+        let text = serde_json::to_vec_pretty(&wanted).map_err(|e| e.to_string())?;
+        hy_core::fsio::atomic_write_point(&path, &text, "daemon_config", true).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn install_ok(ghidra: &Path, endpoint: &Value) -> bool {
+    let Ok(base) = std::fs::canonicalize(ghidra) else {
+        return false;
+    };
+    let ok = base.join("Ghidra").join("application.properties").is_file()
+        && base.join("Ghidra").join("Framework").join("Utility").join("lib").join("Utility.jar").is_file()
+        && base.join("Ghidra").join("Features").join("HeadlessSession").join("lib").join("HeadlessSession.jar").is_file();
+    if !ok {
+        return false;
+    }
+    if let Some(theirs) = endpoint.get("install").and_then(Value::as_str).filter(|t| !t.is_empty())
+        && std::fs::canonicalize(theirs).ok().as_deref() != Some(base.as_path())
+    {
+        return false;
+    }
+    let low = endpoint.get("protocolMin").or_else(|| endpoint.get("protocol")).and_then(Value::as_i64);
+    let high = endpoint.get("protocolMax").or_else(|| endpoint.get("protocol")).and_then(Value::as_i64);
+    matches!((low, high), (Some(low), Some(high)) if high >= PROTOCOL_MIN && low <= PROTOCOL)
+}
+
+/// Whether a process holds the daemon's lock file (the library's `FileLock.try_acquire`, a lock of its first byte).
+fn daemon_lock_held(path: &Path) -> bool {
+    if !path.exists() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::HANDLE;
+        use windows_sys::Win32::Storage::FileSystem::{LockFile, UnlockFile};
+        let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).open(path) else {
+            return false;
+        };
+        let handle = file.as_raw_handle() as HANDLE;
+        // SAFETY: the handle is valid for the life of `file`; a granted lock is released before the file closes.
+        unsafe {
+            if LockFile(handle, 0, 0, 1, 0) == 0 {
+                return true;
+            }
+            UnlockFile(handle, 0, 0, 1, 0);
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        hy_views::locks::held(path)
+    }
+}
+
+/// The caller's name for the engine (`hydra._IDENTITY`).
+#[must_use]
+pub fn identity() -> (String, String) {
+    (format!("{ATTRIBUTION}:{}", std::process::id()), hy_views::records::agent_name())
+}
+
+/// Join the running daemon, or `None` when anything is not plain (no daemon, a stale endpoint, another install, no answer).
+#[must_use]
+pub fn attach(settings: &Settings) -> Option<Session> {
+    let ghidra = settings.get("hydra_dir").and_then(Value::as_str)?;
+    let state = state_dir(settings);
+    let endpoint = Endpoint::from_state(&state, INSTANCE).ok()?;
+    if !daemon_lock_held(&state.join(format!("{INSTANCE}.lock"))) || !install_ok(Path::new(ghidra), &endpoint.value) {
+        return None;
+    }
+    let (client, harness) = identity();
+    let options = ConnectOptions { hello_deadline: Some(HELLO_DEADLINE_S), ..ConnectOptions::new(client, harness) };
+    Session::connect(endpoint, &options).ok()
+}
+
+/// Start the daemon with the engine's own launcher. The launcher is Python and belongs to the engine release; the interpreter
+/// is the one the caller named (`HYDRALYSIS_LAUNCH_PYTHON`, set by whoever started this job). Without one this process cannot
+/// start a daemon and says so.
+fn launch(settings: &Settings) -> Result<(), String> {
+    let python =
+        std::env::var("HYDRALYSIS_LAUNCH_PYTHON").map_err(|_| "no daemon is running, and this process has no launcher".to_string())?;
+    let library = settings.get("hydra_client").and_then(Value::as_str).ok_or("hydra_client is not set")?;
+    let ghidra = settings.get("hydra_dir").and_then(Value::as_str).ok_or("hydra_dir is not set")?;
+    let status = std::process::Command::new(python)
+        .arg(library)
+        .arg("--ghidra")
+        .arg(ghidra)
+        .arg("--state")
+        .arg(state_dir(settings))
+        .arg("--instance")
+        .arg(INSTANCE)
+        .arg("ensure")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() { Ok(()) } else { Err(format!("the engine's launcher ended with {status}")) }
+}
+
+fn not_connected(command: &str, message: String) -> EngineError {
+    EngineError { code: NOT_CONNECTED.into(), message: message.clone(), details: Map::new(), command: command.into(), text: message }
+}
+
+/// Asked while a request is in flight: true ends it.
+pub type Cancel = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// A handle on the connection of one (root, role, lane).
+#[derive(Clone)]
+pub struct Link {
+    settings: Settings,
+    start: bool,
+    key: String,
+    cancel: Option<Cancel>,
+}
+
+impl Link {
+    #[must_use]
+    pub fn new(settings: &Settings, role: &str, lane: &str, start: bool) -> Self {
+        let root = root_path(settings).to_string_lossy().into_owned();
+        let root = if cfg!(windows) { root.to_lowercase() } else { root };
+        let key = if lane.is_empty() { format!("{root}|{role}") } else { format!("{root}|{role}|{lane}") };
+        Self { settings: settings.clone(), start, key, cancel: None }
+    }
+
+    #[must_use]
+    pub fn reader(settings: &Settings) -> Self {
+        Self::new(settings, "reader", "", true)
+    }
+
+    /// `workcopy.writer_for`: the writer connection of one view, private to it.
+    #[must_use]
+    pub fn writer(settings: &Settings, target_key: &str, start: bool) -> Self {
+        Self::new(settings, "writer", target_key, start)
+    }
+
+    /// This handle's calls end when FLAG says so: the engine is told to cancel the request.
+    #[must_use]
+    pub fn cancelled_by(mut self, flag: Cancel) -> Self {
+        self.cancel = Some(flag);
+        self
+    }
+
+    fn connect(&self, command: &str) -> Result<Arc<Session>, EngineError> {
+        let session = match attach(&self.settings) {
+            Some(session) => session,
+            None => {
+                let log = state_dir(&self.settings).join(format!("{INSTANCE}.log"));
+                if !self.start {
+                    return Err(not_connected(command, format!("no running daemon to join; log {}", log.display())));
+                }
+                write_daemon_config(&self.settings).map_err(|e| not_connected(command, e))?;
+                sync_scripts(&self.settings).map_err(|e| not_connected(command, e.to_string()))?;
+                launch(&self.settings)
+                    .map_err(|e| not_connected(command, format!("Hydra engine did not start: {e}; log {}", log.display())))?;
+                attach(&self.settings)
+                    .ok_or_else(|| not_connected(command, format!("Hydra engine did not start: no answer; log {}", log.display())))?
+            }
+        };
+        sync_scripts(&self.settings).map_err(|e| not_connected(command, e.to_string()))?;
+        let hello = session.hello();
+        let version = hello.get("hydraVersion").and_then(Value::as_str);
+        let unpinned = self.settings.get("hydra_allow_unpinned").is_some_and(hy_views::records::truthy);
+        if version != Some(RELEASE) && !unpinned {
+            let shown = version.map_or_else(|| "None".to_string(), str::to_string);
+            return Err(not_connected(
+                command,
+                format!("the running Hydralysis daemon is Hydra {shown}, not the pinned {RELEASE}; stop it (backend action=stop)"),
+            ));
+        }
+        Ok(Arc::new(session))
+    }
+
+    fn session(&self, command: &str) -> Result<Arc<Session>, EngineError> {
+        {
+            let state = guard(shared());
+            if let Some(session) = state.sessions.get(&self.key).filter(|s| !s.is_closed()) {
+                return Ok(Arc::clone(session));
+            }
+        }
+        let gate = Arc::clone(guard(gates()).entry(self.key.clone()).or_default());
+        let _turn = guard(&gate);
+        {
+            let state = guard(shared());
+            if let Some(session) = state.sessions.get(&self.key).filter(|s| !s.is_closed()) {
+                return Ok(Arc::clone(session));
+            }
+        }
+        let session = self.connect(command)?;
+        guard(shared()).sessions.insert(self.key.clone(), Arc::clone(&session));
+        Ok(session)
+    }
+
+    /// `Engine.connected`: asking never connects, so it never starts a daemon.
+    #[must_use]
+    pub fn connected(&self) -> bool {
+        guard(shared()).sessions.get(&self.key).is_some_and(|s| !s.is_closed())
+    }
+
+    /// `Engine.reset`: drop the connection (what the engine sees as this client leaving).
+    pub fn reset(&self) {
+        let session = {
+            let mut state = guard(shared());
+            state.used.remove(&self.key);
+            state.sessions.remove(&self.key)
+        };
+        if let Some(session) = session {
+            session.close_ref();
+        }
+        crate::copies::forget(self);
+    }
+
+    /// `Engine.hello` without the token.
+    pub fn hello(&self) -> Result<Value, EngineError> {
+        let session = self.session("hello")?;
+        let mut info = session.hello().clone();
+        if let Some(map) = info.as_object_mut() {
+            map.remove("token");
+        }
+        Ok(info)
+    }
+
+    /// `Engine.capabilities`: name to version; empty on a protocol-2 engine or one that cannot say.
+    #[must_use]
+    pub fn capabilities(&self) -> BTreeMap<String, i64> {
+        let Ok(info) = self.hello() else {
+            return BTreeMap::new();
+        };
+        let Some(found) = info.get("capabilities").and_then(Value::as_object) else {
+            return BTreeMap::new();
+        };
+        if info.get("protocol").and_then(Value::as_i64).is_some_and(|p| p < 3) {
+            return BTreeMap::new();
+        }
+        found.iter().filter_map(|(name, value)| value.as_i64().map(|n| (name.clone(), n))).collect()
+    }
+
+    /// `Engine.call` with the fields given as pairs.
+    pub fn ask(&self, command: &str, fields: &[(&str, Value)]) -> Result<Value, EngineError> {
+        let map: Map<String, Value> = fields.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect();
+        self.call(command, &map)
+    }
+
+    fn idempotent(command: &str, fields: &Map<String, Value>) -> bool {
+        if command != "script" {
+            return idempotent_command(command);
+        }
+        let first = fields.get("args").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str);
+        let script = fields.get("script").and_then(Value::as_str);
+        script == Some("RusticQuery.java") && first.and_then(|f| script_action(f).ok().flatten()).is_some_and(|action| read_action(&action))
+    }
+
+    /// `Engine._probe`: ping a connection that was idle for `STALE_S` before a call that may mutate; reconnect if it is dead.
+    fn probe(&self, session: Arc<Session>, labels: &Map<String, Value>, command: &str) -> Result<Arc<Session>, EngineError> {
+        let now = Instant::now();
+        let idle = {
+            let mut state = guard(shared());
+            let last = state.used.insert(self.key.clone(), now).unwrap_or(now);
+            now.duration_since(last).as_secs_f64()
+        };
+        if idle < STALE_S {
+            return Ok(session);
+        }
+        match session.call("ping", labels.clone(), None) {
+            Err(error) if error.code() == "closed" || matches!(error, ClientError::Io(_)) => {}
+            _ => return Ok(session),
+        }
+        self.reset();
+        let fresh = self.session(command)?;
+        guard(shared()).used.insert(self.key.clone(), Instant::now());
+        Ok(fresh)
+    }
+
+    /// The request, under this handle's cancel flag when it has one.
+    fn request(&self, session: &Arc<Session>, command: &str, fields: Map<String, Value>) -> Result<Value, ClientError> {
+        let Some(flag) = self.cancel.as_ref().filter(|_| command != "cancel") else {
+            return session.call(command, fields, None);
+        };
+        let labels: Map<String, Value> = fields
+            .iter()
+            .filter(|(k, _)| matches!(k.as_str(), "client" | "harness" | "parallel"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let rid = session.send(command, fields)?;
+        let (sent, arrived) = std::sync::mpsc::channel();
+        let waiter = Arc::clone(session);
+        std::thread::spawn(move || {
+            let _ = sent.send(waiter.wait(rid, None));
+        });
+        let mut told = false;
+        loop {
+            if let Ok(answer) = arrived.recv_timeout(Duration::from_millis(50)) {
+                let response = answer?;
+                if response.get("ok") == Some(&Value::Bool(true)) {
+                    return Ok(response.get("result").cloned().unwrap_or(Value::Null));
+                }
+                let error = response.get("error").cloned().unwrap_or(Value::Null);
+                return Err(hydra_client::SessionError::from_error_object(&error).into());
+            }
+            if !told && flag() {
+                told = true;
+                let mut cancel = labels.clone();
+                cancel.insert("target".into(), json!(rid));
+                let _ = session.send("cancel", cancel);
+            }
+        }
+    }
+
+    fn error_of(error: &ClientError, command: &str, ambiguous: bool) -> EngineError {
+        let code = error.code().to_string();
+        let mut message = error.message();
+        let mut details = error.details().as_object().cloned().unwrap_or_default();
+        if ambiguous {
+            details.insert("ambiguous".into(), json!(true));
+            message = format!(
+                "{message}; the connection ended while {command} was in flight, so the engine may or may not have applied it. Read the state back before sending it again"
+            );
+        }
+        engine_error(&code, &message, details, command)
+    }
+}
+
+/// An `hydra.EngineError` with the text `str()` gives.
+#[must_use]
+pub fn engine_error(code: &str, message: &str, details: Map<String, Value>, command: &str) -> EngineError {
+    let queue = details.get("queue").cloned();
+    let text = engine_error_text(&ErrorParts {
+        code,
+        message,
+        details: &details,
+        command,
+        retry_after_ms: details.get("retryAfterMs"),
+        next: details.get("next"),
+        queue: queue.as_ref(),
+    })
+    .unwrap_or_else(|_| json!({"engine_error": code, "message": message, "command": command}).to_string());
+    EngineError { code: code.into(), message: message.into(), details, command: command.into(), text }
+}
+
+impl Engine for Link {
+    fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// A labelled, parallel request. A read is sent again once if the daemon went away; a call that may have changed something
+    /// never is: its reply was lost, not its effect, and the caller reads the state back.
+    fn call(&self, command: &str, fields: &Map<String, Value>) -> Result<Value, EngineError> {
+        let (client, harness) = identity();
+        let mut labels = Map::new();
+        labels.insert("client".into(), json!(client));
+        labels.insert("harness".into(), json!(harness));
+        labels.insert("parallel".into(), json!(true));
+        let retry = Self::idempotent(command, fields);
+        for attempt in 0..2 {
+            let mut session = self.session(command)?;
+            if !retry && attempt == 0 {
+                session = self.probe(session, &labels, command)?;
+            } else {
+                guard(shared()).used.insert(self.key.clone(), Instant::now());
+            }
+            let mut request = labels.clone();
+            for (key, value) in fields {
+                if !(key == "deadline" && value.is_null()) {
+                    request.insert(key.clone(), value.clone());
+                }
+            }
+            match self.request(&session, command, request) {
+                Ok(value) => return Ok(value),
+                Err(ClientError::Io(error)) => {
+                    self.reset();
+                    if retry && attempt == 0 {
+                        continue;
+                    }
+                    let mut details = Map::new();
+                    details.insert("ambiguous".into(), json!(!retry));
+                    details.insert("cause".into(), json!(format!("{:?}", error.kind())));
+                    return Err(engine_error(
+                        "closed",
+                        &format!(
+                            "the connection to the engine failed while {command} was in flight ({error}), so the engine may or may not have applied it. Read the state back before sending it again"
+                        ),
+                        details,
+                        command,
+                    ));
+                }
+                Err(error) if error.code() == "closed" => {
+                    self.reset();
+                    if retry && attempt == 0 {
+                        continue;
+                    }
+                    return Err(Self::error_of(&error, command, !retry));
+                }
+                Err(error) => return Err(Self::error_of(&error, command, false)),
+            }
+        }
+        Err(engine_error("closed", "the connection ended", Map::new(), command))
+    }
+
+    fn supports(&self, name: &str) -> bool {
+        self.capabilities().contains_key(name)
+    }
+}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -289,10 +290,11 @@ class RuntimeAgent(MemoryMixin, CaptureMixin, TraceMixin, ActionsMixin):
     def _publish_soon(self):
         """state.json after a message, at most every PUBLISH_EVERY_S: a sealed, fsynced write per message cannot keep up
         with a probe that fires 20 times a second (the backlog delays every later request). The durable event log, not
-        state.json, holds each event; the last publish before the worker ends is always made."""
+        state.json, holds each event; the last publish before the worker ends is always made. The interval counts from
+        the end of a publish: from its start, a disk whose fsync takes longer than the interval publishes per message."""
         with self._publish_gate:
             if time.monotonic() - self._published >= PUBLISH_EVERY_S:
-                self._published = time.monotonic()
+                self._published = math.inf  # publishing: nothing is due until it ends
                 due = True
             else:
                 due = False
@@ -301,17 +303,28 @@ class RuntimeAgent(MemoryMixin, CaptureMixin, TraceMixin, ActionsMixin):
                     self._timer.daemon = True
                     self._timer.start()
         if due:
-            self.publish()
+            try:
+                self.publish()
+            finally:
+                self._published = time.monotonic()
 
     def _publish_late(self):
         with self._publish_gate:
             self._timer = None
-            self._published = time.monotonic()
-        if self.directory.is_dir():
-            try:
+            wait = PUBLISH_EVERY_S - (time.monotonic() - self._published)
+            if wait > 0:  # another publish ran since this timer was armed: it did not see the last message, so look again
+                self._timer = threading.Timer(min(wait, PUBLISH_EVERY_S), self._publish_late)
+                self._timer.daemon = True
+                self._timer.start()
+                return
+            self._published = math.inf
+        try:
+            if self.directory.is_dir():
                 self.publish()
-            except Exception as exc:  # the next message or the final publish tries again
-                print("deferred state publish failed:", repr(exc), flush=True)
+        except Exception as exc:  # the next message or the final publish tries again
+            print("deferred state publish failed:", repr(exc), flush=True)
+        finally:
+            self._published = time.monotonic()
 
     def message(self, script_id: str, message: dict, data=None):
         original = message
@@ -409,6 +422,15 @@ class RuntimeAgent(MemoryMixin, CaptureMixin, TraceMixin, ActionsMixin):
                     print("breakpoint auto-continue failed:", repr(exc), flush=True)
             time.sleep(0.1)
 
+    def _resume_owned(self, errors: list) -> None:
+        try:
+            if _created_ms(self.pid) != self.target_created_ms:
+                raise RuntimeError("spawn PID identity changed; refusing resume")
+            self.device.resume(self.pid)
+            self.paused_spawn = False
+        except Exception as exc:
+            errors.append("resume owned spawn: " + str(exc))
+
     def cleanup(self) -> dict:
         self.memory_before_cleanup()  # raises while a watch is not verified clear: the target keeps its handler
         errors = []
@@ -424,6 +446,11 @@ class RuntimeAgent(MemoryMixin, CaptureMixin, TraceMixin, ActionsMixin):
             except Exception as exc:
                 errors.append("unload %s: %s" % (script_id, exc))
         detached = self.detached
+        resume_tried = False
+        if self.paused_spawn and self.session is not None and not detached and not self.scripts:
+            # Before the detach: on the Rust device the session holds the only handle that can resume this target.
+            resume_tried = True
+            self._resume_owned(errors)
         if self.session is not None and not detached:
             try:
                 self.session.detach()
@@ -432,14 +459,8 @@ class RuntimeAgent(MemoryMixin, CaptureMixin, TraceMixin, ActionsMixin):
                 self.pauses.clear()
             except Exception as exc:
                 errors.append("detach: " + str(exc))
-        if self.paused_spawn and (detached or not self.scripts):
-            try:
-                if _created_ms(self.pid) != self.target_created_ms:
-                    raise RuntimeError("spawn PID identity changed; refusing resume")
-                self.device.resume(self.pid)
-                self.paused_spawn = False
-            except Exception as exc:
-                errors.append("resume owned spawn: " + str(exc))
+        if self.paused_spawn and not resume_tried and (detached or not self.scripts):
+            self._resume_owned(errors)
         self.state = "cleanup_failed" if errors else "detached"
         self.publish()
         if errors:
@@ -539,9 +560,8 @@ class RequestGate:
 def main() -> int:
     from hydralysis.runtime_device import get_local_device
     if len(sys.argv) > 1 and sys.argv[1] == "--processes":
-        import frida
         limit = int(sys.argv[2])
-        processes = frida.get_local_device().enumerate_processes()
+        processes = get_local_device().enumerate_processes()
         print(json.dumps({"ok": True, "processes": [{"pid": p.pid, "name": p.name} for p in processes[:limit]],
                           "total": len(processes), "truncated": len(processes) > limit}))
         return 0

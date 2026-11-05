@@ -16,6 +16,7 @@ pub const SLOTS: usize = proto::MAX_WATCH;
 pub const DISARM_ATTEMPTS: usize = 5;
 pub const DISARM_PAUSE: Duration = Duration::from_millis(20);
 const CONTEXT_DEBUG_REGISTERS_AMD64: CONTEXT_FLAGS = 0x0010_0010;
+const WOW64_CONTEXT_DEBUG_REGISTERS: u32 = 0x0001_0010;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -83,8 +84,60 @@ impl Drop for Thread {
     }
 }
 
+/// A thread's debug registers, whichever context its process's bitness calls for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct DebugRegisters {
+    address: [u64; SLOTS],
+    dr6: u64,
+    dr7: u64,
+}
+
+fn get_debug_registers(thread: HANDLE, wow64: bool) -> Result<DebugRegisters, std::io::Error> {
+    // SAFETY: the thread is suspended and its handle has THREAD_GET_CONTEXT; all-zero is a valid context of either kind.
+    unsafe {
+        if wow64 {
+            let mut c: WOW64_CONTEXT = core::mem::zeroed();
+            c.ContextFlags = WOW64_CONTEXT_DEBUG_REGISTERS;
+            if Wow64GetThreadContext(thread, &mut c) == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            return Ok(DebugRegisters {
+                address: [c.Dr0.into(), c.Dr1.into(), c.Dr2.into(), c.Dr3.into()],
+                dr6: c.Dr6.into(),
+                dr7: c.Dr7.into(),
+            });
+        }
+        let mut c: Ctx = core::mem::zeroed();
+        c.0.ContextFlags = CONTEXT_DEBUG_REGISTERS_AMD64;
+        if GetThreadContext(thread, &mut c.0) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(DebugRegisters { address: [c.0.Dr0, c.0.Dr1, c.0.Dr2, c.0.Dr3], dr6: c.0.Dr6, dr7: c.0.Dr7 })
+    }
+}
+
+fn set_debug_registers(thread: HANDLE, wow64: bool, regs: &DebugRegisters) -> Result<(), std::io::Error> {
+    // SAFETY: the thread is suspended and its handle has THREAD_SET_CONTEXT; the flags limit the write to the debug registers.
+    let ok = unsafe {
+        if wow64 {
+            let mut c: WOW64_CONTEXT = core::mem::zeroed();
+            c.ContextFlags = WOW64_CONTEXT_DEBUG_REGISTERS;
+            (c.Dr0, c.Dr1, c.Dr2, c.Dr3) = (regs.address[0] as u32, regs.address[1] as u32, regs.address[2] as u32, regs.address[3] as u32);
+            (c.Dr6, c.Dr7) = (regs.dr6 as u32, regs.dr7 as u32);
+            Wow64SetThreadContext(thread, &c)
+        } else {
+            let mut c: Ctx = core::mem::zeroed();
+            c.0.ContextFlags = CONTEXT_DEBUG_REGISTERS_AMD64;
+            (c.0.Dr0, c.0.Dr1, c.0.Dr2, c.0.Dr3) = (regs.address[0], regs.address[1], regs.address[2], regs.address[3]);
+            (c.0.Dr6, c.0.Dr7) = (regs.dr6, regs.dr7);
+            SetThreadContext(thread, &c.0)
+        }
+    };
+    if ok == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+}
+
 /// Set or clear one slot on a thread. Returns the DR7 read back afterwards, `None` when the thread is gone.
-fn program_thread(tid: u32, slot: usize, program: Option<(u64, u64)>) -> Result<Option<u64>, std::io::Error> {
+fn program_thread(tid: u32, wow64: bool, slot: usize, program: Option<(u64, u64)>) -> Result<Option<u64>, std::io::Error> {
     unsafe {
         let h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_QUERY_INFORMATION, 0, tid);
         if h.is_null() {
@@ -96,35 +149,20 @@ fn program_thread(tid: u32, slot: usize, program: Option<(u64, u64)>) -> Result<
             return Ok(None);
         }
         let result = (|| {
-            let mut c: Ctx = core::mem::zeroed();
-            let ctx = &mut c.0;
-            ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS_AMD64;
-            if GetThreadContext(t.0, ctx) == 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            let dr = [&mut ctx.Dr0 as *mut u64, &mut ctx.Dr1, &mut ctx.Dr2, &mut ctx.Dr3];
+            let mut regs = get_debug_registers(t.0, wow64)?;
             match program {
                 Some((addr, bits)) => {
-                    dr[slot].write(addr);
-                    ctx.Dr7 = (ctx.Dr7 & !dr7_mask(slot)) | bits;
+                    regs.address[slot] = addr;
+                    regs.dr7 = (regs.dr7 & !dr7_mask(slot)) | bits;
                 }
                 None => {
-                    ctx.Dr7 &= !dr7_mask(slot);
-                    dr[slot].write(0);
+                    regs.dr7 &= !dr7_mask(slot);
+                    regs.address[slot] = 0;
                 }
             }
-            ctx.Dr6 = 0;
-            ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS_AMD64;
-            if SetThreadContext(t.0, ctx) == 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            let mut b: Ctx = core::mem::zeroed();
-            let back = &mut b.0;
-            back.ContextFlags = CONTEXT_DEBUG_REGISTERS_AMD64;
-            if GetThreadContext(t.0, back) == 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(Some(back.Dr7))
+            regs.dr6 = 0;
+            set_debug_registers(t.0, wow64, &regs)?;
+            Ok(Some(get_debug_registers(t.0, wow64)?.dr7))
         })();
         ResumeThread(t.0);
         result
@@ -132,7 +170,7 @@ fn program_thread(tid: u32, slot: usize, program: Option<(u64, u64)>) -> Result<
 }
 
 /// Read DR7 of a thread without changing it. `None` when the thread is gone or cannot be suspended.
-fn read_thread_dr7(tid: u32) -> Option<u64> {
+fn read_thread_dr7(tid: u32, wow64: bool) -> Option<u64> {
     unsafe {
         let h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, 0, tid);
         if h.is_null() {
@@ -142,11 +180,9 @@ fn read_thread_dr7(tid: u32) -> Option<u64> {
         if SuspendThread(t.0) == u32::MAX {
             return None;
         }
-        let mut c: Ctx = core::mem::zeroed();
-        c.0.ContextFlags = CONTEXT_DEBUG_REGISTERS_AMD64;
-        let ok = GetThreadContext(t.0, &mut c.0) != 0;
+        let regs = get_debug_registers(t.0, wow64);
         ResumeThread(t.0);
-        ok.then_some(c.0.Dr7)
+        regs.ok().map(|regs| regs.dr7)
     }
 }
 
@@ -177,7 +213,7 @@ impl Session {
         self.wr32(proto::H_WATCH_SEEN, 1);
         let bits = dr7_bits(slot, size, kind);
         for tid in self.threads() {
-            match program_thread(tid, slot, Some((address, bits))) {
+            match program_thread(tid, self.wow64, slot, Some((address, bits))) {
                 Ok(Some(dr7)) if dr7 & bits == bits => {
                     self.watch.slots[slot].as_mut().unwrap().threads.insert(tid);
                 }
@@ -206,7 +242,7 @@ impl Session {
             };
             let (addr, bits) = (w.address, dr7_bits(slot, w.size, w.kind));
             for &tid in tids.iter().filter(|t| !w.threads.contains(t)).collect::<Vec<_>>() {
-                if let Ok(Some(dr7)) = program_thread(tid, slot, Some((addr, bits)))
+                if let Ok(Some(dr7)) = program_thread(tid, self.wow64, slot, Some((addr, bits)))
                     && dr7 & bits == bits
                 {
                     self.watch.slots[slot].as_mut().unwrap().threads.insert(tid);
@@ -230,7 +266,7 @@ impl Session {
         for attempt in 0..DISARM_ATTEMPTS {
             clean = true;
             for tid in self.threads() {
-                match program_thread(tid, slot, None) {
+                match program_thread(tid, self.wow64, slot, None) {
                     Ok(Some(dr7)) if dr7 & mask == 0 => {}
                     Ok(None) => {}
                     _ => clean = false,
@@ -256,7 +292,7 @@ impl Session {
     pub fn read_dr7(&self) -> (Vec<(u32, u64)>, Vec<u32>) {
         let (mut rows, mut unreadable) = (Vec::new(), Vec::new());
         for tid in self.threads() {
-            match read_thread_dr7(tid) {
+            match read_thread_dr7(tid, self.wow64) {
                 Some(dr7) => rows.push((tid, dr7)),
                 None if self.threads().contains(&tid) => unreadable.push(tid),
                 None => {}

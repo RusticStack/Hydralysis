@@ -4,9 +4,10 @@
 
 src/hydralysis/_native.pyd          the extension (crate native/)
 src/hydralysis/bin/hy_agent_dll.dll the injected agent (crate hy-agent-dll)
+src/hydralysis/bin/hy_agent_dll32.dll the same crate for 32-bit targets (i686-pc-windows-msvc)
 src/hydralysis/bin/hydralysis-mcp.exe the MCP host (crate hydralysis-mcp)
 
---fixtures also builds the test targets that the live runtime tests look for in target/<profile> (hy-fixture.exe).
+--fixtures also builds the test targets that the live runtime tests look for in target/<profile> (hy-fixture.exe, hy-fixture32.exe).
 
 A process that has the extension loaded keeps the file locked. Windows refuses the copy then, and a stale extension gives hangs
 that look like anything else, so a failed or unequal copy is an error here and names the process's file. None of these files are
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import hashlib
 import os
 import shutil
 import subprocess
@@ -26,6 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "src" / "hydralysis"
 CRATES = ("hydralysis-native", "hy-agent-dll", "hydralysis-mcp")
+X86_TARGET = "i686-pc-windows-msvc"
 
 
 def copy_exact(built: Path, destination: Path) -> None:
@@ -55,6 +58,12 @@ def cargo_env(target_dir: str | None = None) -> dict[str, str]:
     return env
 
 
+def record_hash(library: Path) -> None:
+    """`<library>.sha256`: what the runtime checks before it injects this library into a target."""
+    digest = hashlib.sha256(library.read_bytes()).hexdigest()
+    library.with_name(library.name + ".sha256").write_text(digest + "\n", encoding="ascii")
+
+
 def build(profile: str = "release", *, fixtures: bool = False, target_dir: str | None = None, offline: bool = False,
           jobs: int | None = None, extension: bool = True) -> None:
     env = cargo_env(target_dir)
@@ -70,10 +79,27 @@ def build(profile: str = "release", *, fixtures: bool = False, target_dir: str |
     if jobs:
         command += ["--jobs", str(jobs)]
     subprocess.run(command, check=True, env=env, cwd=ROOT)
-    out = Path(env.get("CARGO_TARGET_DIR") or ROOT / "target") / profile
+    x86 = ["cargo", "build", "--locked", "--profile", profile, "--manifest-path", str(ROOT / "Cargo.toml"), "--target", X86_TARGET, "-p", "hy-agent-dll"]
+    if fixtures:
+        x86 += ["-p", "hy-fixture32"]
+    if offline:
+        x86.append("--offline")
+    if jobs:
+        x86 += ["--jobs", str(jobs)]
+    subprocess.run(x86, check=True, env=env, cwd=ROOT)
+    target = Path(env.get("CARGO_TARGET_DIR") or ROOT / "target")
+    out = target / profile
+    out_x86 = target / X86_TARGET / profile
     if extension:
         copy_exact(out / "_native.dll", PACKAGE / "_native.pyd")
     copy_exact(out / "hy_agent_dll.dll", PACKAGE / "bin" / "hy_agent_dll.dll")
+    record_hash(PACKAGE / "bin" / "hy_agent_dll.dll")
+    # The two libraries have one name in their own target folders: here each has its own, beside the host in the build tree too.
+    copy_exact(out_x86 / "hy_agent_dll.dll", PACKAGE / "bin" / "hy_agent_dll32.dll")
+    record_hash(PACKAGE / "bin" / "hy_agent_dll32.dll")
+    copy_exact(out_x86 / "hy_agent_dll.dll", out / "hy_agent_dll32.dll")
+    if fixtures:
+        copy_exact(out_x86 / "hy-fixture32.exe", out / "hy-fixture32.exe")
     copy_exact(out / "hydralysis-mcp.exe", PACKAGE / "bin" / "hydralysis-mcp.exe")
 
 

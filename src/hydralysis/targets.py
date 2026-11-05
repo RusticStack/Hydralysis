@@ -46,6 +46,10 @@ def register(settings: dict, names: list[str], record: dict) -> None:
             if existing and existing.get("sha256") and existing.get("sha256") != record["sha256"]:
                 raise ValueError("target %s already names another build (%s); choose a new target"
                                  % (name, existing["sha256"][:12]))
+        # Callers decide from a read outside this lock, so N publishers of one target can all arrive with the row the first of them
+        # just wrote. It is already durable: rewriting it would only hold the lock for an fsync each, past the bounded wait of the last.
+        if data.get("version") == 2 and all(data["targets"].get(name) == record for name in names):
+            return
         for name in names:
             data["targets"][name] = record
         data["version"] = 2

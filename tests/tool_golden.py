@@ -38,7 +38,7 @@ Masks (applied to every recorded reply; each one is a fixed token so a recording
 Tool replies whose text is JSON are recorded as the parsed value (key order and whitespace are not compared); other
 texts are recorded verbatim after the masks. tools/list is recorded verbatim with its catalog hash and byte size.
 
-Exit codes: 0 ok; 1 difference (compare) or a failed contract (record: catalog epoch != 6, or the tool table
+Exit codes: 0 ok; 1 difference (compare) or a failed contract (record: catalog epoch != 7, or the tool table
 is not under the 13312-byte budget, or initialize and tools/list disagree); 2 usage or harness error.
 """
 
@@ -65,7 +65,7 @@ CORPUS = HERE / "data" / "tool_golden"
 REQUESTS = CORPUS / "requests.json"
 FORMAT = "hydralysis-tool-golden/1"
 PROTOCOL = "2025-11-25"
-CATALOG_EPOCH = 6
+CATALOG_EPOCH = 7
 CATALOG_BUDGET = 13312
 DEFAULT_ENGINE = "C:/dev-overflow/hydra-engines/final2b/ghidra_12.3_DEV"
 DEFAULT_DATA = "D:/Projects/Hydra/_data/h7-toolgolden"

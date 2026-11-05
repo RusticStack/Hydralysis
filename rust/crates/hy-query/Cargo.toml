@@ -14,5 +14,6 @@ indexmap = "2"
 memmap2.workspace = true
 rayon.workspace = true
 sha2.workspace = true
+serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror.workspace = true

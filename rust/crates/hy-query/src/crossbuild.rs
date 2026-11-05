@@ -39,25 +39,31 @@ impl Row {
     /// None when a field `match` needs is missing or has another type (Python would raise; the caller falls back).
     pub fn from_json(v: &Value) -> Option<Row> {
         let o = v.as_object()?;
-        let int = |k: &str| o.get(k).and_then(Value::as_i64);
-        let list = |k: &str| o.get(k).and_then(Value::as_array).cloned();
-        let callees = o.get("callees")?.as_array()?.iter().map(|c| c.as_str().map(String::from)).collect::<Option<Vec<_>>>()?;
-        let heads = match o.get("heads") {
+        Row::from_fields(|k| o.get(k).cloned())
+    }
+
+    /// The row whose fields `field` gives: only the ones `match` reads are asked for, once each.
+    pub fn from_fields(mut field: impl FnMut(&str) -> Option<Value>) -> Option<Row> {
+        let mut int = |k: &str| field(k)?.as_i64();
+        let (size, instructions) = (int("size")?, int("instructions")?);
+        let mut list = |k: &str| match field(k)? {
+            Value::Array(items) => Some(items),
+            _ => None,
+        };
+        let (strings, imports, constants) = (list("strings")?, list("imports")?, list("constants")?);
+        let callees = list("callees")?
+            .into_iter()
+            .map(|callee| match callee {
+                Value::String(text) => Some(text),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let heads = match field("heads") {
             None | Some(Value::Null) => Vec::new(),
-            Some(Value::Array(a)) => a.clone(),
+            Some(Value::Array(items)) => items,
             Some(_) => return None,
         };
-        Some(Row {
-            bytes: o.get("bytes")?.clone(),
-            shape: o.get("shape")?.clone(),
-            size: int("size")?,
-            instructions: int("instructions")?,
-            strings: list("strings")?,
-            imports: list("imports")?,
-            constants: list("constants")?,
-            callees,
-            heads,
-        })
+        Some(Row { bytes: field("bytes")?, shape: field("shape")?, size, instructions, strings, imports, constants, callees, heads })
     }
 
     fn complete(&self) -> bool {
@@ -70,12 +76,12 @@ fn similar(a: &Row, b: &Row, ratio: f64) -> bool {
     large == 0 || (large - small) as f64 / large as f64 <= ratio
 }
 
-type Rows = IndexMap<String, Row>;
+pub type Rows = IndexMap<String, Row>;
 type Pairs = IndexMap<String, (String, &'static str)>;
 
-/// `_unique`: key -> rva for keys that occur once among the rows not excluded.
-fn unique(rows: &Rows, key: &dyn Fn(&Row) -> Option<String>, excluded: &dyn Fn(&str) -> bool) -> IndexMap<String, String> {
-    let mut seen: IndexMap<String, Option<String>> = IndexMap::new();
+/// `_unique`: key -> rva, None for the keys that occur more than once among the rows not excluded.
+fn unique<'r>(rows: &'r Rows, key: &dyn Fn(&Row) -> Option<String>, excluded: &dyn Fn(&str) -> bool) -> IndexMap<String, Option<&'r str>> {
+    let mut seen: IndexMap<String, Option<&'r str>> = IndexMap::with_capacity(rows.len());
     for (rva, row) in rows {
         if excluded(rva) {
             continue;
@@ -84,16 +90,17 @@ fn unique(rows: &Rows, key: &dyn Fn(&Row) -> Option<String>, excluded: &dyn Fn(&
             match seen.get_mut(&value) {
                 Some(slot) => *slot = None,
                 None => {
-                    seen.insert(value, Some(rva.clone()));
+                    seen.insert(value, Some(rva));
                 }
             }
         }
     }
-    seen.into_iter().filter_map(|(k, v)| v.map(|r| (k, r))).collect()
+    seen
 }
 
-fn tup(values: &[&[Value]]) -> String {
-    Value::Array(values.iter().map(|v| Value::Array(v.to_vec())).collect()).to_string()
+/// A tuple key as JSON text; the same text a JSON array of these values gives.
+fn tup(values: impl serde::Serialize) -> String {
+    serde_json::to_string(&values).expect("JSON values serialize")
 }
 
 fn floor_div(a: i64, b: i64) -> i64 {
@@ -128,32 +135,25 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
             unique(destination, &|r| rk(r, p), &|rva| t.contains(rva))
         };
         for (value, rva) in &a {
-            if let Some(other) = b.get(value)
+            if let (Some(rva), Some(Some(other))) = (*rva, b.get(value))
                 && !other.is_empty()
-                && check.is_none_or(|c| c(&source[rva], &destination[other]))
+                && check.is_none_or(|c| c(&source[rva], &destination[*other]))
             {
-                pairs.insert(rva.clone(), (other.clone(), method));
-                taken.insert(other.clone());
+                pairs.insert(rva.to_owned(), ((*other).to_owned(), method));
+                taken.insert((*other).to_owned());
             }
         }
     }
 
-    let s = |v: &Value| v.clone();
     let k_exact1 = |r: &Row, _: &Pairs| (r.size >= 24 && r.complete() && truthy(&r.bytes)).then(|| r.bytes.to_string());
     let k_exact2 = |r: &Row, _: &Pairs| {
-        (r.size >= 8 && r.complete() && (!r.strings.is_empty() || !r.imports.is_empty()))
-            .then(|| Value::Array(vec![s(&r.bytes), Value::Array(r.strings.clone()), Value::Array(r.imports.clone())]).to_string())
+        (r.size >= 8 && r.complete() && (!r.strings.is_empty() || !r.imports.is_empty())).then(|| tup((&r.bytes, &r.strings, &r.imports)))
     };
-    let k_shape1 = |r: &Row, _: &Pairs| {
-        (r.instructions >= 6 && r.complete()).then(|| Value::Array(vec![s(&r.shape), Value::from(r.size)]).to_string())
-    };
-    let k_anchor1 = |r: &Row, _: &Pairs| (!r.strings.is_empty() || r.imports.len() >= 2).then(|| tup(&[&r.strings, &r.imports]));
-    let k_anchor2 = |r: &Row, _: &Pairs| {
-        (r.constants.len() >= 2)
-            .then(|| Value::Array(vec![Value::Array(r.constants.clone()), Value::from(floor_div(r.instructions, 4))]).to_string())
-    };
+    let k_shape1 = |r: &Row, _: &Pairs| (r.instructions >= 6 && r.complete()).then(|| tup((&r.shape, r.size)));
+    let k_anchor1 = |r: &Row, _: &Pairs| (!r.strings.is_empty() || r.imports.len() >= 2).then(|| tup((&r.strings, &r.imports)));
+    let k_anchor2 = |r: &Row, _: &Pairs| (r.constants.len() >= 2).then(|| tup((&r.constants, floor_div(r.instructions, 4))));
     let k_shape2 = |r: &Row, _: &Pairs| (r.instructions >= 12 && r.complete() && truthy(&r.shape)).then(|| r.shape.to_string());
-    let k_heads = |r: &Row, _: &Pairs| (!r.heads.is_empty()).then(|| Value::Array(r.heads.clone()).to_string());
+    let k_heads = |r: &Row, _: &Pairs| (!r.heads.is_empty()).then(|| tup(&r.heads));
     let sim = |a: &Row, b: &Row| similar(a, b, 0.3);
     let sim9 = |a: &Row, b: &Row| similar(a, b, 0.9);
 

@@ -1,6 +1,6 @@
 //! Vectored exception handler for hardware watchpoints. The host arms the debug registers (SetThreadContext on
 //! every thread); this handler absorbs the single-step trap, records the hit and clears DR6.
-use crate::ring;
+use crate::{arch, ring};
 use core::sync::atomic::{AtomicU32, Ordering};
 use hy_agent_proto as p;
 use windows_sys::Win32::System::Diagnostics::Debug::*;
@@ -27,7 +27,7 @@ pub unsafe extern "system" fn veh(ep: *mut EXCEPTION_POINTERS) -> i32 {
             return CONTINUE_SEARCH;
         }
         let ctx = (*ep).ContextRecord;
-        let dr6 = (*ctx).Dr6;
+        let (pc, dr6) = arch::exception_debug_state(ctx);
         let bits = (dr6 & 0xF) as u32;
         for s in 0..p::MAX_WATCH {
             if bits & (1 << s) == 0 {
@@ -39,10 +39,10 @@ pub unsafe extern "system" fn veh(ep: *mut EXCEPTION_POINTERS) -> i32 {
             let limit = (w.add(p::W_LIMIT) as *const u32).read_volatile();
             if limit == 0 || n < limit {
                 let addr = (w.add(p::W_ADDR) as *const u64).read_volatile();
-                ring::push_event(p::EV_WATCH_HIT, 0, s as u32, [(*ctx).Rip, dr6, addr, bits as u64, 0]);
+                ring::push_event(p::EV_WATCH_HIT, 0, s as u32, [pc, dr6, addr, bits as u64, 0]);
             }
         }
-        (*ctx).Dr6 = 0;
+        arch::clear_dr6(ctx);
         CONTINUE_EXECUTION
     }
 }

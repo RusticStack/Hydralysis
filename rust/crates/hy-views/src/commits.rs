@@ -343,6 +343,16 @@ impl Intent {
         line.insert("step".into(), json!(step));
         line.insert("at".into(), json!(now_iso()));
         line.extend(data);
+        if let Some(torn) = hy_core::fault::fault("commit.intent_torn")? {
+            if let Some(parent) = self.log.path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let _guard = hy_core::lock::lock(&self.log.lock_path, self.log.lock_timeout_s, "log")?;
+            self.log.repair(true)?;
+            let framed = hy_core::appendlog::frame(&Value::Object(line));
+            hy_core::appendlog::raw_append(&self.log.path, &framed[..torn.min(framed.len())], false, false)?;
+            hy_core::fault::die();
+        }
         self.log.append(&Value::Object(line), false)?;
         Ok(())
     }

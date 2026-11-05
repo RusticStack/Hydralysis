@@ -37,6 +37,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import time
 import uuid
 from collections import OrderedDict
@@ -2081,6 +2082,30 @@ def views_status(settings: dict, template: dict, lineage_id: str | None, me: dic
 # and is as separate a process, so the publish-only path pays the import once instead of once per publish. Every publish the
 # pool does not serve (first one in a process, every worker busy, pool disabled) takes the one-shot path below unchanged.
 
+def _native_worker(settings: dict, path: Path, env: dict, command: str, stdout=None):
+    """Start `hydralysis-mcp <command> <job.json>` in Rust mode; None when this process cannot (Python mode, a test's engine, no
+    binary). The worker writes its own identity into the record; the parent records it too, for a worker that dies before."""
+    import subprocess
+    from hydralysis import mcp_launch, overlayjobs, proc, viewnative
+    from hydralysis.backends import read_json, write_json
+    from hydralysis.locks import locked
+    if viewnative.native_engine(settings) is None:
+        return None
+    binary = mcp_launch.find_binary()
+    if binary is None:
+        return None
+    env = dict(env, HYDRALYSIS_LAUNCH_PYTHON=sys.executable)
+    target = subprocess.DEVNULL if stdout is None else stdout
+    child = proc.popen([binary, command, str(path)], env=env, stdin=subprocess.DEVNULL, stdout=target, stderr=target,
+                       **({} if os.name == "nt" else {"start_new_session": True}))
+    with locked(path.with_suffix(".lock"), what="overlay job"):
+        current = read_json(path)
+        if current.get("state") == "queued" and not current.get("worker_pid"):
+            current.update(worker_pid=child.pid, worker_started_ms=overlayjobs.proc_start(child.pid), updated_at=time.time())
+            write_json(path, current)
+    return child
+
+
 def start_job(settings: dict, target: str, options: dict, view: str = "") -> dict:
     """Start the worker of a publish job for the sealed changeset in OPTIONS ({csid, lineage}). Returns the job as
     `overlayjobs.status` shows it, plus `owner_token`."""
@@ -2106,7 +2131,9 @@ def start_job(settings: dict, target: str, options: dict, view: str = "") -> dic
     # The dispatch can wait for a warm worker's hello: it runs outside the registry lock, so one slow spawn never makes
     # another publisher's job start time out (the lock covers the record and its settings only).
     env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent.parent), HYDRALYSIS_HARNESS=hydra.identity()["harness"])
-    if not viewpool.dispatch(path, env, _batch_max(settings)):
+    # The native worker needs no warm pool: it is up in milliseconds. Without the binary the Python workers below run the job.
+    worker = _native_worker(settings, path, env, "publish-job")
+    if worker is None and not viewpool.dispatch(path, env, _batch_max(settings)):
         # No log file: a raw file write outside `durable` is a site `test_durable` counts. What the worker has to say goes into
         # the job record (`error`), which `overlayjobs.status` shows; `main` below puts any uncaught exception there too.
         import subprocess   # lazy: a query-only process never starts a job, and a job worker never starts one either
@@ -2191,8 +2218,23 @@ def main(argv: list[str]) -> None:
 
 # ---- optional Rust implementation of the disk-level functions (Rust mode) ---------------------------------
 
-from hydralysis.viewnative import routed as _routed  # noqa: E402
+from hydralysis.viewnative import engine_routed as _engine_routed, routed as _routed  # noqa: E402
 
+rebase = _engine_routed("views_rebase", rebase, error=ViewError)
+merge = _engine_routed("views_merge", merge, error=ViewError)
+
+
+def _seal_error(code, message, **detail):
+    """The two classes `seal_changeset` raises; on the Rust side one error carries both."""
+    named = commits.CommitError if code in ("confirmation_required", "lineage_corrupt", "revision_changed", "nothing_to_commit", "before_unknown") else ViewError
+    return named(code, message, **detail)
+
+
+seal_changeset = _engine_routed("views_seal_changeset", seal_changeset, error=_seal_error)
+run_publish_job = _engine_routed("views_run_publish_job", run_publish_job, drop=("engine", "progress"), error=ViewError,
+                                 unless=lambda arguments: arguments.get("progress") is not None)
+drain = _engine_routed("views_drain", drain, drop=("engine", "lock"), error=ViewError,
+                       unless=lambda arguments: arguments.get("lock") is not None)
 live_generations = _routed("views_live_generations", live_generations, ViewError)
 master_ids = _routed("views_master_ids", master_ids, ViewError, finish=set)
 editors_since = _routed("views_editors_since", editors_since, ViewError,

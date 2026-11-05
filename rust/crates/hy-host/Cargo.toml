@@ -1,0 +1,29 @@
+[package]
+name = "hy-host"
+description = "The engine side of the Hydralysis views, commits and working copies: a native Host over hydra-client, the publish and commit jobs, ghidra_run"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hy-core = { path = "../hy-core" }
+hy-engine = { path = "../hy-engine" }
+hy-query = { path = "../hy-query" }
+hy-store = { path = "../hy-store" }
+hy-views = { path = "../hy-views" }
+hydra-client = { path = "../../../native/vendor/hydra-client" }
+serde_json.workspace = true
+sha2.workspace = true
+hex = "0.4"
+getrandom = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

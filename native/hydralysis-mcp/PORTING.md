@@ -23,19 +23,27 @@ requests to the Python server and to the host and compares reply bytes.
 ## Native and delegated
 
 Fully native for ordinary calls: `fingerprint`, `imports`, `disasm`, `inspect`, `xrefs`, `callers`, `callees`, `function`,
-`bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`, and on Windows `prepare`, `job`, `backend`.
+`bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`, `ghidra_run` (`hy_host::run`), and on Windows `prepare`, `job`, `backend` (`hy_orch`).
 
-Partly native: `ghidra_run` (a non-object `options`). Every tool's `_check_call` refusals are native.
+`ghidra_run` joins the running daemon itself and starts no process. The one call that goes to the worker is a run with no daemon to join
+(only the argument refusals of `_check_call` come first): Python's reply names what is missing, and starting a daemon takes the engine's Python launcher. With a
+daemon up the engine-readiness check of `backends.resolved` is not repeated: a client or JDK path gone from the config while its daemon runs is not refused. So do arguments that are neither a line
+nor a list and a `view` that is not a string, where the reply stays Python's. `test_native_host.GhidraRunDifferential` compares each reply, refusal, engine
+question and job record with the Python server; `GhidraRunStartsNoPython` proves the session starts no process.
+
+The host is also the publish and overlay worker: `hydralysis-mcp publish-job <job.json>` and `hydralysis-mcp overlay-job <job.json>`
+(`hy_host::jobs`), which `views.start_job` and `overlayjobs.start` launch instead of a Python worker.
+
+Every tool's `_check_call` refusals are native.
 
 Delegated, with what is missing in Rust:
 
 | What | Missing |
 | --- | --- |
 | `ghidra_query` | `QueryRunner` and target selection, view routing (`query.py`); `hy-static` is only reachable through it |
-| `ghidra_run` | `views.identify`, `userscripts.run` and the engine client |
 | `ghidra_scripts`, `ghidra_jobs` (CLI names, not in the MCP catalog) | not called through MCP |
-| `runtime` | the runtime worker orchestration (`runtime.py`) |
-| `trace` | the trace orchestration (`trace.py`) |
+| `runtime`, only: `setup`, `writers`, a `read` or a snapshot region that names a `type`, a session a Python worker started, an install with a Frida stand-in or no agent library | `setup` installs the Python binding; `QueryRunner` for the saved analysis (`query.py`) |
+| `trace`, only: an import file that is not clean, `options.report`, `mode=pair`, no daemon to join, an install the host cannot read plainly | Damage wording and `trace_reports` builders, `trace_pairing`, the daemon launcher (`ghidra_session.py` until the engine ships its Rust one) |
 | `backend component=runtime`, inspect and install | the runtime setup is Frida's (`runtime.setup`, `runtime.inspect`) |
 | `job` with `options` | `jobOptions` is the commit lane's (`hydralysis.commits`) |
 
@@ -47,8 +55,17 @@ a UNC or drive-relative path, an address with `_` or non-ASCII digits or quotes,
 SQLite failure.
 
 `cursor`, `truncated=true next_cursor=N`, `min_length`, `fingerprint limit/pattern/detail=functions`, `name:<export>`, every `next:`
-line of a refusal (`api.refusal_next` in `hy_engine`, from the catalog's table) and `options.topic` are native. The trace ingest at
-`stop` stays with trace orchestration.
+line of a refusal (`api.refusal_next` in `hy_engine`, from the catalog's table) and `options.topic` are native.
+
+`trace` is `hy_trace::action` over `src/trace_tool.rs`: a connection of its own to the running daemon (`hydra-client`) and the recorder
+(`hy_recorder`, in a child `hydralysis-mcp.exe --runtime-worker <folder>`). A session of an x64 target starts no Python, ingest at
+`stop` included (`tests/test_trace_native.py`, `tests/test_trace_native_live.py`).
+
+`runtime` is `hy_recorder::Runner` over the same worker, for every other action on an x64 target. `tests/test_runtime_native.py` compares
+each action's success, refusals and errors with the Python server on the same device, and proves the no-Python claim: with
+`HYDRALYSIS_PYTHON` naming nothing, all its scenarios still answer and no process under the host is Python. A session a Python worker
+started stays with it: the host notes it when it delegates a `spawn` or `attach`, and passes a session's token along when a call
+is handed over.
 
 Corners of `prepare`, `job` and `backend` that go to Python (`Fail::Delegate`), each because Python's words cannot be reproduced or the
 record is not one a worker writes:
@@ -69,6 +86,13 @@ record is not one a worker writes:
   as UTF-8. No client sends these.
 - The launch report is no longer cached in the temp folder: computing it natively takes less time than reading the cache
   did, so `HYDRALYSIS_MCP_ENV_TTL_S` is gone. It costs nothing to keep setting it.
+
+- `trace` joining the daemon: the check is TCP plus the token's `hello`, where the Python also reads the JVM's lock file; it does not
+  copy scripts or write the daemon configuration, which only starting a daemon needs. A running daemon is the host's to join; none, or
+  another install's, goes to the worker.
+- `trace` and cancellation: `notifications/cancelled` during a native `trace` call stops nothing in the engine. The Python sends the
+  engine a `cancel`. Native `trace` calls are bounded by the engine's own patience, and long work comes back as a job.
+- A profile that is not valid TOML: `profile_unreadable` in both, with the Rust parser's words after `not valid TOML: `.
 
 ## Preserved quirks
 

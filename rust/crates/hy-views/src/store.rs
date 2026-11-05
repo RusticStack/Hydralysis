@@ -1,8 +1,9 @@
 //! The view store: `overlays/<key>.json` (version 3, sealed snapshot plus append log) and what is derived from it
 //! (`workcopy.py` lines 420-860: `load_store`, `_save_store`, `pending_of`, `state_of`, `summary`, `changes`).
 //!
-//! The snapshot-plus-log mechanics are `hy_store::storelog` (storage lane). Not ported here: the in-process parsed-store
-//! cache (`_LOADED`; a CPU optimisation, answers are identical) and `analysis.validate_options` (see [`set_validator`]).
+//! The snapshot-plus-log mechanics are `hy_store::storelog` (storage lane). `_LOADED` is not ported as such: the clean store a
+//! mutation leaves stays parsed in `storelog`'s cache, see [`OpenStore`]. `analysis.validate_options` is injected (see
+//! [`set_validator`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -252,6 +253,7 @@ fn reread_closure(path: PathBuf) -> impl Fn() -> hy_core::Result<Option<Value>> 
             Error::Core(c) => c,
             Error::View(v) => hy_core::Error::value(v.message),
             Error::Runtime(m) => hy_core::Error::value(m),
+            Error::Engine(e) => hy_core::Error::value(e.text),
         })
     }
 }
@@ -260,21 +262,42 @@ fn reread_closure(path: PathBuf) -> impl Fn() -> hy_core::Result<Option<Value>> 
 /// at its first write.
 pub fn load_store(settings: &Settings, target: &Target) -> Result<Store> {
     let path = store_path(settings, target)?;
-    if path.is_file() && std::fs::metadata(&path)?.len() > MAX_HISTORY_BYTES {
-        return Err(Error::value("overlay history exceeds 20 MiB; preserved for review"));
+    refuse_oversized(&path)?;
+    let sha = tstr(target, "sha256");
+    if let Some(store) = hy_store::storelog::read_clean(&path, |held| same_answer(held, sha).then(|| held.clone())) {
+        return Ok(store);
     }
     let snapshot = store_record(&path)?;
     let reread = reread_closure(path.clone());
     let record = hy_store::storelog::read(&path, snapshot, Some(&reread))?;
-    let sha = tstr(target, "sha256");
-    let binding = lineage_binding(target);
-    let Some(mut record) = record else {
+    let Some(record) = record else {
         let mut fresh = empty_store(sha);
-        if let Some(b) = binding {
+        if let Some(b) = lineage_binding(target) {
             fresh.insert("base".into(), b); // a view created after a commit starts on the head generation
         }
         return Ok(fresh);
     };
+    Ok(clean_loaded(record, target, &path)?.0)
+}
+
+fn refuse_oversized(path: &Path) -> Result<()> {
+    if path.is_file() && std::fs::metadata(path)?.len() > MAX_HISTORY_BYTES {
+        return Err(Error::value("overlay history exceeds 20 MiB; preserved for review"));
+    }
+    Ok(())
+}
+
+/// Whether a clean STORE is what `load_store` answers for a target of this build: a store with no records may follow the head
+/// instead (which depends on the target), so that one is worked out every time, and it costs nothing.
+fn same_answer(store: &Store, sha: &str) -> bool {
+    store.get("sha256").and_then(Value::as_str) == Some(sha) && store.get("edits").and_then(Value::as_array).is_some_and(|e| !e.is_empty())
+}
+
+/// The record as `load_store` answers it, and whether that answer is the record itself: then writing the answer back changes
+/// nothing, so the record can stand for it from now on.
+fn clean_loaded(mut record: Value, target: &Target, path: &Path) -> Result<(Store, bool)> {
+    let sha = tstr(target, "sha256");
+    let binding = lineage_binding(target);
     let version = record.get("version").and_then(Value::as_i64);
     if !matches!(version, Some(1..=3)) || record.get("sha256").and_then(Value::as_str) != Some(sha) {
         return Err(Error::value(format!(
@@ -290,9 +313,11 @@ pub fn load_store(settings: &Settings, target: &Target) -> Result<Store> {
     };
     let mut clean = Vec::with_capacity(items.len());
     let mut previous = 0;
+    let mut same = true;
     for (position, item) in items.into_iter().enumerate() {
         let c = clean_record(&item, position, previous)?;
         previous = c["seq"].as_i64().unwrap_or(previous);
+        same = same && c == item;
         clean.push(c);
     }
     let ids: std::collections::BTreeSet<&str> = clean.iter().filter_map(|e| e["id"].as_str()).collect();
@@ -325,7 +350,84 @@ pub fn load_store(settings: &Settings, target: &Target) -> Result<Store> {
     out.insert("stale".into(), record.get("stale").filter(|s| s.is_string()).cloned().unwrap_or(Value::Null));
     out.insert("published_through".into(), clean_through(record.get("published_through")));
     out.insert("changesets".into(), Value::Array(clean_changesets(record.get("changesets"))));
-    Ok(out)
+    let settled = same && settled(&record, &out);
+    Ok((out, settled))
+}
+
+/// Whether RECORD (its `edits` already compared) has the fields, and only the fields, of OUT with the same values, in the form
+/// `v3` writes them.
+fn settled(record: &Value, out: &Store) -> bool {
+    const KEPT: [&str; 8] = ["base", "reverted", "journal", "commits", "archived", "stale", "published_through", "changesets"];
+    record.as_object().is_some_and(|map| map.len() == out.len())
+        && record.get("version") == Some(&json!(STORE_VERSION))
+        && record.get("revision").is_some_and(Value::is_i64)
+        && record.get("reverted").is_some_and(Value::is_array)
+        && KEPT.iter().all(|key| record.get(*key).is_some() && record.get(*key) == out.get(*key))
+}
+
+/// The store of a mutation, for the time it holds the view lock: read and changed in place, with no copy of its records.
+///
+/// A store this process wrote stays parsed and clean, so the next mutation neither parses nor re-validates it and its log row
+/// is built from what changed, not by comparing two trees. Where that is not possible (no store yet, an older format, a record
+/// that cleaning would change, a store with no records that follows the head, or files replaced while the lock was held) the
+/// mutation still gets what `load_store` answers and goes through `save_store`, with the same result on disk.
+pub struct OpenStore {
+    held: Option<hy_store::storelog::Held>,
+    loaded: Store,
+    path: PathBuf,
+}
+
+/// Open the store for a mutation. The caller holds the view lock.
+pub fn open_store(settings: &Settings, target: &Target) -> Result<OpenStore> {
+    let path = store_path(settings, target)?;
+    refuse_oversized(&path)?;
+    let sha = tstr(target, "sha256");
+    // An error here is raised by `load_store`, as it is on the read path.
+    if let Ok(Some(mut held)) = hy_store::storelog::hold(&path) {
+        if held.is_clean() && same_answer(held.store(), sha) {
+            return Ok(OpenStore { held: Some(held), loaded: Store::new(), path });
+        }
+        let (store, settled) = clean_loaded(Value::Object(held.take_store()), target, &path)?;
+        if settled {
+            held.set_clean(store);
+            return Ok(OpenStore { held: Some(held), loaded: Store::new(), path });
+        }
+        let _given_up = held.into_store();
+        return Ok(OpenStore { held: None, loaded: store, path });
+    }
+    Ok(OpenStore { held: None, loaded: load_store(settings, target)?, path })
+}
+
+impl OpenStore {
+    pub fn store(&self) -> &Store {
+        self.held.as_ref().map_or(&self.loaded, hy_store::storelog::Held::store)
+    }
+
+    /// The records, moved out: the row the caller builds carries them.
+    pub fn take_edits(&mut self) -> Vec<Value> {
+        let store = self.held.as_mut().map_or(&mut self.loaded, hy_store::storelog::Held::store_mut);
+        match store.get_mut("edits") {
+            Some(Value::Array(items)) => std::mem::take(items),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Apply BODY (`set` and `lists`, what `storelog::diff` gives for this change) and make it durable.
+    pub fn commit(self, settings: &Settings, target: &Target, body: Map<String, Value>) -> Result<()> {
+        let OpenStore { held, loaded, path } = self;
+        let store = match held {
+            Some(held) if held.is_current(&path) => {
+                held.append(&path, body, Some(MAX_HISTORY_BYTES as usize), Some(HISTORY_TOO_LARGE))?;
+                return Ok(());
+            }
+            Some(held) => held.into_store(),
+            None => loaded,
+        };
+        let mut record = Value::Object(store);
+        hy_store::storelog::apply_row_owned(&mut record, Value::Object(body));
+        let Value::Object(store) = record else { unreachable!("an object stays an object") };
+        save_store_owned(settings, target, store)
+    }
 }
 
 fn stored_version(path: &Path) -> Option<i64> {

@@ -53,6 +53,15 @@ the Rust device is chosen only when none is configured (the real binding is not 
    `GetThreadContext` of every thread and is what turns a slot `clear`.
 9. **Limits**: 16 observe/break probes at once (sites 48..63); a trace release (`detach_sites`) retires every site, probes
    included; trace `attempted` counts all sites, observe probes included, when both run together.
+10. **The agent library is checked before it is injected.** `rust_frida.verified_agent_dll` compares the file with the hash
+   `tools/build_native.py` recorded beside it (`hy_agent_dll.dll.sha256`, required in the wheel) and refuses before anything is spawned.
+   Frida has no such library.
+11. **`enumerate_processes`** is toolhelp. Its order against Frida's was not compared.
+12. **A tail call between two hooked functions: x64 hook behaviour changed on purpose.** A thunk or a `jmp` tail call reaches the second hook with the same return slot, which already holds the return stub. The x64 agent kept
+   that stub as the return address, so the return went to the stub a second time with no entry left, and its `ud2` ended the target with `0xC000001D` (`tests/live.rs`, before the fix: `E:\Projects\Hydra\_archive\h8-evidence\x86\pre_live.log`).
+   `arch/x64.rs` `pop_stale` now takes the true address from the outer entry, as `arch/x86.rs` does. The function jumped to keeps its record with its true caller. The outer call has no return of its own any more, so it leaves no record and counts as
+   `unreturned`. Every other x64 entry takes the same path as before, with the slot compared as it is popped.
+13. **A control verb ends with the target.** `Session::control` waits for the answer and for the process, so a target that has gone answers `BrokenPipe` at once and not after the verb's timeout. The first answer still counts if the target left one.
 
 ## Pure leaves of the Python runtime layer
 

@@ -12,6 +12,7 @@ use hy_views::views::Host;
 use hy_views::{generations, gens, lifecycle, options, queue, userscripts, workcopy, Error};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyString;
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -204,8 +205,11 @@ fn dispatch(name: &str, mut args: Vec<Value>) -> Result<Value, Error> {
     }
 }
 
-fn error_json(error: &Error) -> Value {
+pub(crate) fn error_json(error: &Error) -> Value {
     match error {
+        Error::Engine(e) => {
+            json!({"kind": "engine", "code": e.code, "message": e.message, "details": e.details, "command": e.command})
+        }
         Error::View(v) => {
             json!({"kind": "view", "payload": v.payload(), "code": v.code, "message": v.message})
         }
@@ -278,11 +282,15 @@ struct PyHost {
 
 impl PyHost {
     fn call(&self, method: &str, args: &[Value]) -> hy_views::Result<Value> {
-        Python::attach(|py| -> PyResult<Value> {
-            let reply = self
-                .object
-                .bind(py)
-                .call_method1(method, (Value::Array(args.to_vec()).to_string(),))?;
+        self.call_text(method, Value::Array(args.to_vec()).to_string())
+    }
+
+    fn call_text(&self, method: &str, args: String) -> hy_views::Result<Value> {
+        Python::attach(move |py| -> PyResult<Value> {
+            // Python takes its own copy of the text: this one is not kept while the store is parsed there.
+            let text = PyString::new(py, &args);
+            drop(args);
+            let reply = self.object.bind(py).call_method1(method, (text,))?;
             from_text(&reply.extract::<String>()?)
         })
         .map_err(remember)
@@ -350,17 +358,10 @@ impl Host for PyHost {
         extra: Option<&[Value]>,
         sweep: bool,
     ) -> hy_views::Result<Value> {
-        self.call(
-            "sync",
-            &[
-                Value::Object(settings.clone()),
-                Value::Object(target.clone()),
-                Value::Object(store.clone()),
-                json!(timeout_s),
-                extra.map_or(Value::Null, |e| Value::Array(e.to_vec())),
-                json!(sweep),
-            ],
-        )
+        // Written from the tree as it is: the store is thousands of records, and only Python needs a copy of it.
+        let args = serde_json::to_string(&(settings, target, store, timeout_s, extra, sweep))
+            .map_err(|e| Error::value(e.to_string()))?;
+        self.call_text("sync", args)
     }
 
     fn abandon_copy(&self, _: &Map<String, Value>, _: &Map<String, Value>, _: Option<&Value>) {}

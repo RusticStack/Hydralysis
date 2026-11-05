@@ -88,6 +88,11 @@ def _raise(failure: dict, error=None):
     if kind == "view":
         detail = {key: item for key, item in failure["payload"].items() if key not in ("error", "message")}
         raise (error or _view_error())(failure["code"], failure["message"], **detail)
+    if kind == "engine":
+        from hydralysis.hydra import EngineError
+        details = failure.get("details") or {}
+        raise EngineError(failure["code"], failure["message"], details, failure.get("command") or "",
+                          retry_after_ms=details.get("retryAfterMs"), next=details.get("next"))
     if kind == "runtime":
         raise RuntimeError(failure["message"])
     if kind == "io":
@@ -164,9 +169,67 @@ def save_store(settings: dict, target: dict, store: dict) -> bool:
     return True
 
 
+class EngineHost:
+    """What the native engine path (`hy_host::NativeHost`) asks of this process: who the caller is, and the read-only rows this
+    process holds on a working copy that is about to be discarded (the native path has its own connections and rows)."""
+
+    def __init__(self, settings: dict):
+        self.settings = settings
+
+    def attribution(self) -> str:
+        from hydralysis import workcopy
+        return json.dumps(workcopy._attribution())
+
+    def close_readers(self, text: str) -> None:
+        from hydralysis import workcopy
+        workcopy._close_reader_rows(self.settings, {workcopy._norm(gpr) for gpr in json.loads(text)})
+
+
+def native_engine(settings: dict):
+    """The native module when the engine-driven functions run in Rust: Rust mode, no Python seam replaced, and an install this
+    process could reach. A test's fake engine answers in this process, so its calls stay in Python unless the fake says it is
+    also on a socket (`native_path`, tests/fakewire.py)."""
+    native = native_views()
+    if native is None or not hasattr(native, "hosted_call_rs"):
+        return None
+    from hydralysis import hydra
+    engine = hydra.Engine
+    if not getattr(engine, "native_path", engine.__module__ == "hydralysis.hydra"):
+        return None
+    install = (settings or {}).get("hydra_dir")
+    if not install or not os.path.isfile(os.path.join(str(install), "Ghidra", "Features", "HeadlessSession", "lib", "HeadlessSession.jar")):
+        return None
+    # The daemon's launcher belongs to the engine release and is Python: a native call that has to start a daemon runs it here.
+    os.environ.setdefault("HYDRALYSIS_LAUNCH_PYTHON", sys.executable)
+    return native
+
+
+def engine_routed(name: str, python_function, drop: tuple[str, ...] = ("engine",), error=None, unless=None):
+    """PYTHON_FUNCTION answered by the native engine path when `native_engine` allows it. The parameters named in DROP do not
+    cross (the native path has its own connections); UNLESS (the bound arguments) keeps a call in Python."""
+    signature = inspect.signature(python_function)
+
+    @functools.wraps(python_function)
+    def wrapper(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        settings = next(iter(bound.arguments.values()), None)
+        native = native_engine(settings) if isinstance(settings, dict) else None
+        if native is None or (unless is not None and unless(bound.arguments)):
+            return python_function(*args, **kwargs)
+        values = [value for key, value in bound.arguments.items() if key not in drop]
+        reply = json.loads(native.hosted_call_rs(name, json.dumps(values, default=str), EngineHost(settings)))
+        if "ok" in reply:
+            return reply["ok"]
+        _raise(reply["err"], error)
+
+    wrapper.python_function = python_function
+    return wrapper
+
+
 class WorkcopyHost:
     """What the Rust `edit`, `revert` and `add_proposals` ask of Python: the engine-bound steps and the caller's identity.
-    Each method takes one JSON array text and answers one JSON text; an exception propagates to the caller unchanged. The
+    Each method takes one JSON array text and answers one JSON text; an exception propagates to the caller. The
     functions are looked up on `workcopy` at the moment of the call, so a replaced `heal` or `_sync` is the one that runs."""
 
     def heal(self, text: str) -> str:
@@ -176,9 +239,13 @@ class WorkcopyHost:
 
     def sync(self, text: str) -> str:
         from hydralysis import workcopy
+        from hydralysis.locks import LockBusy
         settings, target, store, timeout_s, extra, sweep = json.loads(text)
         extras = {} if sweep else {"sweep": False}
-        state = workcopy._sync(settings, target, store, timeout_s, extra=extra, **extras)
+        try:
+            state = workcopy._sync(settings, target, store, timeout_s, extra=extra, **extras)
+        except LockBusy as busy:  # Rust calls this under the view lock; `workcopy.view_lock` turns a busy inside it into this error
+            raise RuntimeError(json.dumps(busy.payload())) from busy
         return json.dumps(state, default=str)
 
     def attribution(self, text: str) -> str:
@@ -191,18 +258,13 @@ _HOST = WorkcopyHost()
 
 def hosted(name: str, python_function, drop: tuple[str, ...] = ("engine",), finish=None):
     """Like `routed`, for the functions whose engine-bound steps Rust asks `WorkcopyHost` for. The parameters named in DROP
-    (the engine handle) do not cross.
-
-    Opt-in (`HYDRALYSIS_ROUTE_HOSTED=1`, besides `HYDRALYSIS_IMPL=rust`): measured on a 3000-record view
-    (benchmarks/bench_workcopy.py -w edit), the Rust edit, revert and add_proposals cost about the CPU of the Python ones
-    (4.5 s against 5.0 s) but a peak of 164 MiB against 87 MiB, because the store crosses as JSON text in every call; the
-    default rust route (Rust `load_store` and `save_store`, Python `edit`/`revert`) is 119 MiB, so by default the hosted ones
-    stay Python. The Rust code is tested against Python."""
+    (the engine handle) do not cross. The store is held parsed in Rust between mutations (`hy_views::store::OpenStore`), so a
+    mutation neither reads nor re-validates the whole history; it crosses to Python only for `_sync`."""
     signature = inspect.signature(python_function)
 
     @functools.wraps(python_function)
     def wrapper(*args, **kwargs):
-        native = native_views() if os.environ.get("HYDRALYSIS_ROUTE_HOSTED") == "1" else None
+        native = native_views()
         if native is None or not hasattr(native, "workcopy_host_call_rs"):
             return python_function(*args, **kwargs)
         bound = signature.bind(*args, **kwargs)

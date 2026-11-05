@@ -63,12 +63,17 @@ fn run(op: &str, request: &Map<String, Value>) -> Result<Value, Error> {
     match op {
         "connect" => connect(request),
         "stop" => {
-            let force = if request.get("force").is_some_and(|value| value == &Value::Bool(true)) {
+            let force = if request
+                .get("force")
+                .is_some_and(|value| value == &Value::Bool(true))
+            {
                 Force::Yes
             } else {
                 Force::No
             };
-            Ok(Value::Bool(daemon(request)?.stop(force, number(request, "timeout", 30.0))?))
+            Ok(Value::Bool(
+                daemon(request)?.stop(force, number(request, "timeout", 30.0))?,
+            ))
         }
         "kill" => Ok(Value::Bool(daemon(request)?.kill())),
         "health" => Ok(PyValue::Dict(daemon(request)?.health(
@@ -77,12 +82,17 @@ fn run(op: &str, request: &Map<String, Value>) -> Result<Value, Error> {
             number(request, "deadline", 5.0),
         ))
         .to_value()),
-        "status" => Ok(daemon(request)?.status()?.as_ref().map_or(Value::Null, PyValue::to_value)),
+        "status" => Ok(daemon(request)?
+            .status()?
+            .as_ref()
+            .map_or(Value::Null, PyValue::to_value)),
         "log_file" => {
             let file = daemon(request)?.log_file()?;
             Ok(Value::String(file.to_string_lossy().into_owned()))
         }
-        other => Err(Error::Invalid(format!("unknown launcher operation {other}"))),
+        other => Err(Error::Invalid(format!(
+            "unknown launcher operation {other}"
+        ))),
     }
 }
 
@@ -109,7 +119,8 @@ fn error_object(error: &Error) -> Value {
 /// `launcher_rs(op, request_json)`: the JSON answer, see the module's documentation.
 #[pyfunction]
 fn launcher_rs(py: Python<'_>, op: &str, request: &str) -> PyResult<String> {
-    let parsed: Value = serde_json::from_str(request).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let parsed: Value =
+        serde_json::from_str(request).map_err(|e| PyValueError::new_err(e.to_string()))?;
     let Value::Object(request) = parsed else {
         return Err(PyValueError::new_err("a launcher request is a JSON object"));
     };

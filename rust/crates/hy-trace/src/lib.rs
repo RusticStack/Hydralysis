@@ -6,18 +6,27 @@
 //! accept the shapes the producers emit and answer [`Error::Unsupported`] for anything else, so the caller can run the
 //! Python implementation, which stays the specification. See `PORTING.md`.
 
+pub mod action;
 pub mod bindings;
 pub mod canon;
 #[cfg(windows)]
 pub mod capture;
+pub mod etw;
+pub mod footprint;
 pub mod hashes;
 pub mod jsonl;
 pub mod pairing;
+pub mod profile;
 pub mod pyfmt;
+pub mod pyvalue;
 pub mod reports;
 pub mod schema;
+pub mod segment;
 pub mod shape;
+pub mod stall;
 pub mod unwind;
+pub mod wire;
+pub mod writer;
 
 /// Why a call did not produce an answer.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

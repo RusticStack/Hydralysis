@@ -2475,7 +2475,8 @@ class AgentProcesses(AgentWorld, unittest.TestCase):
         self.assertIn("one-shot `hydralysis` command is a new agent", readme, "the CLI consequence is documented")
         # (4) a native tool call (no options bag) takes no identity: it never reaches a store
         native, failed = server.call("fingerprint", {"exe": str(self.exe)})
-        self.assertNotIn("view", json.dumps(native))
+        echoed = json.dumps(native).replace(json.dumps(str(self.exe))[1:-1], "")  # the path is the caller's, whatever its folders are called
+        self.assertNotIn("view", echoed)
 
     def test_restart_adopts_orphaned_view(self):
         first = self.mcp()
