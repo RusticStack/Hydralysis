@@ -137,7 +137,7 @@ A fresh copy of the tree seals that burst 170 to 480 ms slower than the warm tre
 
 Base is h8/integration 70cf7a8. Measured, same window, rotated pairs on a real engine (`h7-scope`), fx fixture, 8 agents, 3 bursts per run, 250 ms poll (`publish_bench.py`). The data dir and the project copy are on the
 drive named; the engine, the JDK and both source trees are on C: for every run. An ETW run on D: confirms it for the JVM: its 115 flushes are all on D:, and 5,015 of its 5,203 writes map to D:, 158 to no name and 30 to names on C: under the install, where a reused file object is the likely reason (not resolved). Earlier tables in this file recorded no data placement and ran the source tree from E:, so they do not compare with this one.
-Evidence: `E:\Projects\Hydra\_archive\h8-evidence\publock` (`REPORT.md`).
+Evidence: `E:\Projects\Hydra\_archive\h8-evidence\publock`: `pairs` (tags: `quiet8` and `solo2` are the windows with builds only, the name is not a claim of an idle machine; `eight` and `solo` the windows with the game; `storm24` E:), `fixprof` and `prof` (traces), `etw` (the JVM's files), `logs` (`load.tsv` from `quiet8` on, `flushprobe.jsonl`, `estorm`, `gates1`), `scripts`. The JVM on C: and E: rests on `daemon_config`, which puts its tmp, settings and cache under the data root; only D: had an ETW run.
 
 | Drive, window | Side | p50 ms | p99 ms | Over 1 s | `busy` |
 |---|---|---|---|---|---|
