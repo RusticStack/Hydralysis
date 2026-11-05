@@ -707,7 +707,7 @@ fn body(
 }
 
 /// `api._settings`: `backends.resolved(load())`, whose refusal names what is missing. The launcher is Windows only, so anywhere
-/// else the worker answers. 
+/// else the worker answers.
 pub(crate) fn engine_settings() -> Step<Map<String, Value>> {
     let loaded = settings()?;
     #[cfg(windows)]
@@ -727,10 +727,9 @@ impl From<hy_host::query::Stop> for Stop {
     fn from(stop: hy_host::query::Stop) -> Stop {
         use hy_host::query::Stop as Query;
         match stop {
-            Query::Error(error) => Stop::Refused(format!(
-                "{}: {error}",
-                hy_host::jobs::python_type(&error)
-            )),
+            Query::Error(error) => {
+                Stop::Refused(format!("{}: {error}", hy_host::jobs::python_type(&error)))
+            }
             Query::Refused(detail) => Stop::Refused(detail),
             Query::Defer(_) | Query::Capacity(_) | Query::NotNative(_) => Stop::Delegate,
         }

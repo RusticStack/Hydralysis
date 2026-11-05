@@ -33,10 +33,31 @@ use crate::targets;
 
 /// `query.ACTIONS`, without what is not a `QueryRunner` action (`export`, `address_map`).
 const ACTIONS: [&str; 22] = [
-    "decompile", "function", "functions", "xrefs", "status", "stop", "types", "type", "variables", "dossier", "blocks", "pcode", "trace", "type_edit",
-    "data", "scan", "diff", "vcalls", "vtables", "writes", "orphans", "overlay_state",
+    "decompile",
+    "function",
+    "functions",
+    "xrefs",
+    "status",
+    "stop",
+    "types",
+    "type",
+    "variables",
+    "dossier",
+    "blocks",
+    "pcode",
+    "trace",
+    "type_edit",
+    "data",
+    "scan",
+    "diff",
+    "vcalls",
+    "vtables",
+    "writes",
+    "orphans",
+    "overlay_state",
 ];
-const ADDRESS_ACTIONS: [&str; 11] = ["decompile", "function", "xrefs", "variables", "dossier", "blocks", "pcode", "trace", "data", "scan", "vtables"];
+const ADDRESS_ACTIONS: [&str; 11] =
+    ["decompile", "function", "xrefs", "variables", "dossier", "blocks", "pcode", "trace", "data", "scan", "vtables"];
 const BULK_KINDS: [&str; 2] = ["import_types", "import_archive"];
 /// `query._NO_NEW_RECORDS`: edits that make no new record, so a view is not created by them.
 const NO_NEW_RECORDS: [&str; 6] = ["revert", "commit", "commit_revert", "commit_abort", "publish", "rebase"];
@@ -344,7 +365,11 @@ impl Runner {
                 Err(other) => return Err(other),
             };
             let capacity = engine_failure.details.get("reason").and_then(Value::as_str) == Some("capacity");
-            if attempt == 0 && engine_failure.code == "busy" && capacity && GOVERNOR.evict_lru(Some(&self.release_callback()), None).is_some() {
+            if attempt == 0
+                && engine_failure.code == "busy"
+                && capacity
+                && GOVERNOR.evict_lru(Some(&self.release_callback()), None).is_some()
+            {
                 continue; // the engine refused a view for capacity: an idle one of ours was closed, so try once more
             }
             if ["busy", "sealed", "corrupt_newest"].contains(&engine_failure.code.as_str()) {
@@ -487,7 +512,8 @@ impl Runner {
         if mode != Mode::Agent {
             return Ok(selected);
         }
-        let linked = selected.get("lineage").filter(|link| truthy(link)).and_then(|link| link.get("id")).and_then(Value::as_str).map(str::to_string);
+        let linked =
+            selected.get("lineage").filter(|link| truthy(link)).and_then(|link| link.get("id")).and_then(Value::as_str).map(str::to_string);
         let (lineage_id, selected) = match linked {
             Some(id) => (id, selected),
             None => {
@@ -506,7 +532,12 @@ impl Runner {
         if let Some(id) = selected.get("lineage").filter(|link| truthy(link)).and_then(|link| link.get("id")).and_then(Value::as_str) {
             return Some(id.to_string());
         }
-        let origin = selected.get("origin_key").and_then(Value::as_str).filter(|key| !key.is_empty()).unwrap_or_else(|| text_of(selected, "key")).to_string();
+        let origin = selected
+            .get("origin_key")
+            .and_then(Value::as_str)
+            .filter(|key| !key.is_empty())
+            .unwrap_or_else(|| text_of(selected, "key"))
+            .to_string();
         let known = remember().lineages.get(&origin).cloned();
         match known {
             Some((Some(id), _)) => Some(id),
@@ -663,7 +694,8 @@ impl Runner {
         }
         let show = options.get("show").and_then(Value::as_str).unwrap_or_default();
         if action == "status" && show == "views" {
-            let status = hy_views::views::views_status(&self.settings, &selected, self.lineage_id(&selected).as_deref(), Some(&context.who))?;
+            let status =
+                hy_views::views::views_status(&self.settings, &selected, self.lineage_id(&selected).as_deref(), Some(&context.who))?;
             return Ok(py_dumps_text(&public(&status)));
         }
         if action == "status" && matches!(show, "queue" | "publish") {
@@ -685,7 +717,9 @@ impl Runner {
             Ok(Value::Object(valid)) => valid,
             Ok(_) => Map::new(),
             Err(Invalid::Value(message)) => return Err(Error::value(message).into()),
-            Err(Invalid::Fallback) => return Err(Stop::NotNative("an option only the Python reads (a file or a Python regular expression)")),
+            Err(Invalid::Fallback) => {
+                return Err(Stop::NotNative("an option only the Python reads (a file or a Python regular expression)"));
+            }
         };
         // Batch and corpus normalization construct a new object; the validated revision is kept for the eventual write.
         if action == "type_edit"
@@ -752,7 +786,13 @@ impl Runner {
             return Ok(py_dumps(&released));
         }
         if action == "type_edit" && valid_kind == "revert" {
-            let ids: Vec<String> = options.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(|id| id.as_str().map(str::to_string)).collect();
+            let ids: Vec<String> = options
+                .get("ids")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|id| id.as_str().map(str::to_string))
+                .collect();
             let cascade = options.get("cascade").is_some_and(truthy);
             let reverted = workcopy::revert(&self.host, &self.settings, &selected, &ids, expect, cascade)?;
             let mut out = reverted.as_object().cloned().unwrap_or_default();
@@ -760,7 +800,14 @@ impl Runner {
             return Ok(py_dumps(&self.stamp(Value::Object(out), context)));
         }
         if action == "type_edit" && BULK_KINDS.contains(&valid_kind.as_str()) {
-            let job = jobs::start_overlay(&self.settings, text_of(&selected, "name"), "edit", &call.address, &Value::Object(options), view.as_str().unwrap_or_default())?;
+            let job = jobs::start_overlay(
+                &self.settings,
+                text_of(&selected, "name"),
+                "edit",
+                &call.address,
+                &Value::Object(options),
+                view.as_str().unwrap_or_default(),
+            )?;
             // The job applies the edit later, under the revision it was started with; report the revision seen now.
             let mut out = job;
             out.insert("view_revision".into(), load_store(&self.settings, &selected)?.get("revision").cloned().unwrap_or(Value::Null));
@@ -768,7 +815,10 @@ impl Runner {
         }
         if action == "type_edit" {
             let mut address = call.address.clone();
-            let plain = address.strip_prefix("rva:").map(|rest| (rest.to_string(), true)).or_else(|| address.strip_prefix("va:").map(|rest| (rest.to_string(), false)));
+            let plain = address
+                .strip_prefix("rva:")
+                .map(|rest| (rest.to_string(), true))
+                .or_else(|| address.strip_prefix("va:").map(|rest| (rest.to_string(), false)));
             if let Some((rest, relative)) = plain {
                 // Overlay records hold plain VAs, so replay never depends on how an edit was typed.
                 let row = open_program(&self.engine(), text_of(&selected, "gpr"), &selected, &OpenOptions::default())?;
@@ -812,7 +862,10 @@ impl Runner {
         if context.followed == Some(false)
             && let Some(object) = response.as_object_mut()
         {
-            object.insert("follow".into(), json!({"followed": false, "reason": "the view holds records the head would conflict with; rebase it"}));
+            object.insert(
+                "follow".into(),
+                json!({"followed": false, "reason": "the view holds records the head would conflict with; rebase it"}),
+            );
         }
         Ok(py_dumps_text(&public(&self.stamp(response, context))))
     }
@@ -836,7 +889,14 @@ impl Runner {
                 _ => {}
             }
             if clean.get("dry_run").is_some_and(truthy) {
-                return Ok(with_view(crate::commit::run_commit(&self.host, &self.settings, selected, &Value::Object(clean), timeout_s, None)?));
+                return Ok(with_view(crate::commit::run_commit(
+                    &self.host,
+                    &self.settings,
+                    selected,
+                    &Value::Object(clean),
+                    timeout_s,
+                    None,
+                )?));
             }
             // Everything that can be refused before a worker is started is refused here: it creates nothing.
             crate::commit::check_preconditions(&self.settings, selected, &clean)?;
@@ -844,13 +904,27 @@ impl Runner {
             if let Some(id) = selected.get("lineage").filter(|link| truthy(link)).and_then(|link| link.get("id")).and_then(Value::as_str)
                 && held(&lifecycle::commit_lock_path(&self.settings, id)?)
             {
-                return Err(hy_views::commits::CommitError::new("commit_busy", "another commit holds this lineage's commit lock; retry when it finishes")
-                    .with("retryAfterMs", json!(5000))
-                    .into());
+                return Err(hy_views::commits::CommitError::new(
+                    "commit_busy",
+                    "another commit holds this lineage's commit lock; retry when it finishes",
+                )
+                .with("retryAfterMs", json!(5000))
+                .into());
             }
-            let cid = clean.get("cid").and_then(Value::as_str).filter(|cid| !cid.is_empty()).map_or_else(hy_views::commits::new_cid, str::to_string);
+            let cid = clean
+                .get("cid")
+                .and_then(Value::as_str)
+                .filter(|cid| !cid.is_empty())
+                .map_or_else(hy_views::commits::new_cid, str::to_string);
             clean.insert("cid".into(), json!(cid));
-            let job = jobs::start_overlay(&self.settings, text_of(selected, "name"), "commit", "", &Value::Object(clean), view.as_str().unwrap_or_default())?;
+            let job = jobs::start_overlay(
+                &self.settings,
+                text_of(selected, "name"),
+                "commit",
+                "",
+                &Value::Object(clean),
+                view.as_str().unwrap_or_default(),
+            )?;
             let mut out = job;
             out.insert("cid".into(), json!(cid));
             out.insert("view".into(), view.clone());
@@ -959,7 +1033,14 @@ impl Runner {
     }
 
     /// `_scripted`: the RusticQuery answer, with the engine's decompile where the script cannot answer.
-    fn scripted(&self, engine: &Link, program: &Row, request: &Value, timeout_s: i64, deadline: Option<f64>) -> std::result::Result<(Value, Value), Stop> {
+    fn scripted(
+        &self,
+        engine: &Link,
+        program: &Row,
+        request: &Value,
+        timeout_s: i64,
+        deadline: Option<f64>,
+    ) -> std::result::Result<(Value, Value), Stop> {
         let decompile = request.get("action").and_then(Value::as_str) == Some("decompile");
         let requests = root_path(&self.settings).join("hydra").join("requests");
         let failure = match run_script(engine, &program.key, request, timeout_s, Some(&requests), 0, deadline) {
@@ -991,7 +1072,14 @@ impl Runner {
     }
 
     /// `engine_decompile`.
-    fn complete(&self, engine: &Link, program: &Row, request: &Value, timeout_s: i64, response: &Value) -> std::result::Result<Value, Stop> {
+    fn complete(
+        &self,
+        engine: &Link,
+        program: &Row,
+        request: &Value,
+        timeout_s: i64,
+        response: &Value,
+    ) -> std::result::Result<Value, Stop> {
         engine_decompile(engine, &program.key, request, timeout_s, response, self.inline).map_err(|error| match error {
             DecompileError::Defer(deferred) => Stop::Defer(deferred.reason),
             DecompileError::Type(message) => Stop::Refused(format!("TypeError: {message}")),
@@ -1083,10 +1171,7 @@ impl Runner {
                 .into());
             }
             if let Some(object) = response.as_object_mut() {
-                object.insert(
-                    "engine".into(),
-                    json!({"program": program.key, "mode": raw.get("mode"), "script_s": raw.get("seconds")}),
-                );
+                object.insert("engine".into(), json!({"program": program.key, "mode": raw.get("mode"), "script_s": raw.get("seconds")}));
                 if let Some(wanted) = &expected {
                     let overlays = if wanted.is_empty() { Value::Null } else { serde_json::from_str(wanted).unwrap_or(Value::Null) };
                     object.insert("overlays".into(), overlays);
@@ -1098,16 +1183,27 @@ impl Runner {
     }
 
     /// `QueryRunner.status`. STORE is the copy this call already loaded.
-    fn status(&self, selected: &Target, options: &Map<String, Value>, limit: i64, context: &Context, store: Option<Map<String, Value>>) -> Result<Value> {
+    fn status(
+        &self,
+        selected: &Target,
+        options: &Map<String, Value>,
+        limit: i64,
+        context: &Context,
+        store: Option<Map<String, Value>>,
+    ) -> Result<Value> {
         let master = selected.get("master_read").is_some_and(truthy);
-        let picked = |keys: &[&str]| -> Map<String, Value> { keys.iter().map(|key| ((*key).to_string(), selected.get(*key).cloned().unwrap_or(Value::Null))).collect() };
+        let picked = |keys: &[&str]| -> Map<String, Value> {
+            keys.iter().map(|key| ((*key).to_string(), selected.get(*key).cloned().unwrap_or(Value::Null))).collect()
+        };
         let target = picked(&["name", "program", "sha256", "view"]);
         if options.get("show").and_then(Value::as_str) == Some("changes") {
             let since = options.get("since").cloned().unwrap_or(json!(0));
             let state = options.get("state").cloned().unwrap_or(json!("all"));
             if master {
-                return Ok(json!({"target": target, "view_revision": 0, "since": since, "state": state, "changes": [], "truncated": false, "archived_commits": 0,
-                                 "note": "this agent has no view yet: it reads the sealed master, which has no unpublished records"}));
+                return Ok(
+                    json!({"target": target, "view_revision": 0, "since": since, "state": state, "changes": [], "truncated": false, "archived_commits": 0,
+                                 "note": "this agent has no view yet: it reads the sealed master, which has no unpublished records"}),
+                );
             }
             let found = hy_views::store::changes(
                 &self.settings,
@@ -1127,7 +1223,8 @@ impl Runner {
             .map(|key| ((*key).to_string(), hello.get(*key).cloned().unwrap_or(Value::Null)))
             .collect();
         let who = &context.who;
-        let session = json!({"boot_id": BOOT_ID.as_str(), "agent": who.agent, "agent_kind": who.kind.as_str(), "agent_name": records::agent_name()});
+        let session =
+            json!({"boot_id": BOOT_ID.as_str(), "agent": who.agent, "agent_kind": who.kind.as_str(), "agent_name": records::agent_name()});
         let (client, harness) = identity();
         let identity = json!({"client": client, "harness": harness});
         if master {
@@ -1140,8 +1237,10 @@ impl Runner {
                 "note": "this agent has no view yet; it reads the sealed master and its first edit creates its view (expect_revision 0)"}));
         }
         let overlays = hy_views::store::summary(&self.settings, selected, store)?;
-        Ok(json!({"engine": info, "target": picked(&["name", "gpr", "program", "sha256", "view"]), "view_revision": overlays.get("view_revision"),
-                  "overlays": overlays, "identity": identity, "session": session}))
+        Ok(
+            json!({"engine": info, "target": picked(&["name", "gpr", "program", "sha256", "view"]), "view_revision": overlays.get("view_revision"),
+                  "overlays": overlays, "identity": identity, "session": session}),
+        )
     }
 
     /// `QueryRunner.stop`: release this process's use of the target's programs; the shared daemon keeps serving others.
@@ -1149,7 +1248,8 @@ impl Runner {
         let mut released: Vec<Value> = Vec::new();
         let mut failed: Vec<Value> = Vec::new();
         let master = norm(text_of(selected, "gpr"));
-        let adopted = selected.get("adopted_gpr").and_then(Value::as_str).filter(|gpr| !gpr.is_empty()).map_or_else(|| master.clone(), norm);
+        let adopted =
+            selected.get("adopted_gpr").and_then(Value::as_str).filter(|gpr| !gpr.is_empty()).map_or_else(|| master.clone(), norm);
         // Every generation of the lineage is released too (the head, the older ones the target resolved to, the shared bases).
         let mut roots: Vec<PathBuf> = vec![directory(&self.settings, selected), workcopy::bases_root(&self.settings, Some(selected))];
         if let Some(id) = selected.get("lineage").filter(|link| truthy(link)).and_then(|link| link.get("id")).and_then(Value::as_str) {
@@ -1167,7 +1267,8 @@ impl Runner {
                     continue;
                 }
                 let here = norm(&gpr);
-                let inside = (shared && (here == master || here == adopted)) || roots.iter().any(|root| here == *root || here.starts_with(&format!("{root}{}", std::path::MAIN_SEPARATOR)));
+                let inside = (shared && (here == master || here == adopted))
+                    || roots.iter().any(|root| here == *root || here.starts_with(&format!("{root}{}", std::path::MAIN_SEPARATOR)));
                 if inside {
                     rows.push((gpr, row));
                 }
@@ -1312,7 +1413,9 @@ fn analysed_name(runner: &Runner, target: &str, selector: &str, options: Option<
     };
     let scope: Map<String, Value> = options
         .and_then(Value::as_object)
-        .map(|options| ["as", "view", "scope"].iter().filter_map(|key| options.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect())
+        .map(|options| {
+            ["as", "view", "scope"].iter().filter_map(|key| options.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect()
+        })
         .unwrap_or_default();
     let call = Call {
         target: target.to_string(),
@@ -1371,10 +1474,12 @@ pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>)
         let digest = text_of(&runner.target(&call.target)?, "sha256").to_string();
         let found = match crate::address_maps::resolve(settings, &digest, &call.address) {
             Ok(found) => found,
-            Err(failure @ Error::Core(hy_core::Error::Value(_))) => match analysed_name(&runner, &call.target, &call.address, call.options.as_ref())? {
-                Some(found) => found,
-                None => return Err(failure.into()),
-            },
+            Err(failure @ Error::Core(hy_core::Error::Value(_))) => {
+                match analysed_name(&runner, &call.target, &call.address, call.options.as_ref())? {
+                    Some(found) => found,
+                    None => return Err(failure.into()),
+                }
+            }
             Err(other) => return Err(other.into()),
         };
         call.address = format!("rva:{}", found.get("rva").and_then(Value::as_str).unwrap_or_default());

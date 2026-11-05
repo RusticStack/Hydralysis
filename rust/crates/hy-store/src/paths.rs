@@ -119,10 +119,14 @@ mod tests {
             ("\\a", "\\a"),
             ("C:\\", "C:\\"),
             (".", "."),
+            ("\\\\server\\share\\a", "\\\\server\\share\\a"),
+            ("//server/share/a", "\\\\server\\share\\a"),
+            ("C:a", "C:a"),
+            ("a:b", "a:b"),
         ] {
             assert_eq!(py_path_str(given).as_deref(), Some(shown), "{given}");
         }
-        for odd in ["\\\\server\\share\\a", "//server/share/a", "C:a", "a:b", "a\0b"] {
+        for odd in ["\\\\?\\C:\\a", "\\\\.\\pipe\\a", "a:b:c", "a\0b"] {
             assert_eq!(py_path_str(odd), None, "{odd}");
         }
     }

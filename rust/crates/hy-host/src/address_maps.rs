@@ -36,8 +36,11 @@ fn maps_in(directory: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return Vec::new();
     };
-    let mut found: Vec<PathBuf> =
-        entries.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json"))).collect();
+    let mut found: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json")))
+        .collect();
     found.sort();
     found
 }
@@ -110,7 +113,8 @@ pub fn resolve(settings: &Settings, digest: &str, selector: &str) -> Result<Valu
     if !matches!(kind, "name" | "hash") || value.is_empty() {
         return Err(bad());
     }
-    let value = if kind == "hash" { clean_hash(value).ok_or_else(|| Error::value("address hash must be hexadecimal"))? } else { value.to_string() };
+    let value =
+        if kind == "hash" { clean_hash(value).ok_or_else(|| Error::value("address hash must be hexadecimal"))? } else { value.to_string() };
     let mut matches: Vec<Value> = Vec::new();
     for path in maps_in(&folder) {
         let record = read_json(&path).map_err(Error::Core)?;
@@ -187,6 +191,9 @@ mod tests {
         let mut record = read_json(&stored).unwrap();
         record.insert("source".into(), json!("changed"));
         write_json(&stored, &Value::Object(record)).unwrap();
-        assert_eq!(resolve(&settings, DIGEST, "name:main").unwrap_err().to_string(), "address map provenance does not match its build or filename");
+        assert_eq!(
+            resolve(&settings, DIGEST, "name:main").unwrap_err().to_string(),
+            "address map provenance does not match its build or filename"
+        );
     }
 }

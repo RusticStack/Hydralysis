@@ -19,6 +19,7 @@ from pathlib import Path
 
 from hydralysis.backends import read_json, write_json
 from test_engine_prepare_native import NEW, QUICK, Root, needs_engines
+from test_mcp_differential import end_process, is_process
 from test_mcp_native import needs_binary
 from test_runtime_native import HY_FIXTURE, MARKER, PYTHON_NAMES, descendants
 
@@ -93,8 +94,16 @@ class ColdSession(unittest.TestCase):
                                                                                  "argv": ["hits", "1", str(self.world.root / "never")]}}))
         self.addCleanup(shutil.rmtree, str(self.world.root / "never"), ignore_errors=True)
         session, owner = started["session"], started["owner"]
+        state = read_json(self.world.data / "runtime-sessions" / session / "state.json")
+        target = (state["pid"], state["target_created_ms"])
+        self.addCleanup(end_process, *target)
         self.ask("runtime", {"action": "status", "options": {"session": session}})
         self.ask("runtime", {"action": "detach", "options": {"session": session, "owner": owner, "force_tainted": True}})
+        # A detach leaves the target running, so the test ends what it spawned. A running image cannot be deleted on Windows, so
+        # the unlink also proves no other process was left running from it.
+        end_process(*target)
+        self.assertFalse(is_process(*target), "the fixture outlived the session")
+        marked.unlink()
         self.ask("ghidra_query", {"target": "quick", "action": "stop"})
 
     def test_each_engine_path_starts_the_daemon_itself(self):

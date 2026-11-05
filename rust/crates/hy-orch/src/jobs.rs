@@ -255,7 +255,7 @@ pub fn filtered(settings: &Value, options: &Map<String, Value>, args: &Map<Strin
             found.push((modified, name));
         }
     }
-    found.sort_by(|left, right| right.0.cmp(&left.0));
+    found.sort_by_key(|row| std::cmp::Reverse(row.0));
     let mut rows = Vec::new();
     for (_, name) in found {
         let record = overlay_status(settings, &name)?;
@@ -290,7 +290,6 @@ pub fn filtered(settings: &Value, options: &Map<String, Value>, args: &Map<Strin
     reply.insert("filters".into(), Value::Object(filters));
     Ok(hy_engine::pytext::dumps(&Value::Object(reply), hy_engine::pytext::Dumps::Indent2))
 }
-
 
 /// The job records `job` lists without an id, each kind's newest LIMIT, as `api._workflow` collects them.
 ///

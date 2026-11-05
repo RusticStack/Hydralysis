@@ -6,10 +6,10 @@
 use crate::catalog::Catalog;
 use crate::recorder::{self, Runner};
 use crate::tools::{self, Outcome};
-use hy_recorder::error::RunnerError;
-use hy_recorder::writers::Analysis;
 use hy_engine::hydra::{engine_error_text, idempotent_command, ErrorParts};
 use hy_engine::pytext::{dumps, dumps_with, Dumps, Layout};
+use hy_recorder::error::RunnerError;
+use hy_recorder::writers::Analysis;
 use hy_store::config;
 use hy_trace::action::{self, Engine, EngineFailure, Runtime, State, Stop, Tool};
 use hydra_client::error::{code, Error as ClientError};
@@ -146,8 +146,8 @@ impl TraceHost {
             })?;
             session = self.join(settings, harness);
         }
-        let session =
-            session.ok_or_else(|| "RuntimeError: the engine connection could not be made".to_string())?;
+        let session = session
+            .ok_or_else(|| "RuntimeError: the engine connection could not be made".to_string())?;
         *lock(&self.link) = Some(Link {
             session: Arc::clone(&session),
             used: Instant::now(),
@@ -172,7 +172,9 @@ impl TraceHost {
             .map(|runner| {
                 runner
                     .with_harness(harness)
-                    .with_analysis(Arc::new(SavedAnalysis { settings: settings.clone() }))
+                    .with_analysis(Arc::new(SavedAnalysis {
+                        settings: settings.clone(),
+                    }))
             })
             .map_err(|failure| Stop::Raise {
                 kind: failure.kind,
@@ -181,11 +183,7 @@ impl TraceHost {
     }
 
     /// The `trace` tool. `Outcome::Delegate` goes to the worker with [`TraceHost::delegated_params`].
-    pub fn call(
-        &self,
-        arguments: Option<&Value>,
-        harness: Option<&str>,
-    ) -> Outcome {
+    pub fn call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
         let refused =
             |detail: String| Outcome::Refused(tools::refusal_text("trace", &detail, arguments));
         if let Some(early) = tools::argument_check("trace", arguments) {
@@ -453,16 +451,28 @@ struct SavedAnalysis {
 
 impl SavedAnalysis {
     fn resolved(&self) -> Result<Map<String, Value>, RunnerError> {
-        let resolved = hy_orch::backends::resolved(&Value::Object(self.settings.clone())).map_err(|failure| match failure {
-            hy_orch::fail::Fail::Raise { class, message } => RunnerError::new(&class, message),
-            hy_orch::fail::Fail::Delegate(why) => RunnerError::new("NotNative", why),
-        })?;
-        resolved.as_object().cloned().ok_or_else(|| RunnerError::new("NotNative", "settings that are not an object"))
+        let resolved = hy_orch::backends::resolved(&Value::Object(self.settings.clone())).map_err(
+            |failure| match failure {
+                hy_orch::fail::Fail::Raise { class, message } => RunnerError::new(&class, message),
+                hy_orch::fail::Fail::Delegate(why) => RunnerError::new("NotNative", why),
+            },
+        )?;
+        resolved
+            .as_object()
+            .cloned()
+            .ok_or_else(|| RunnerError::new("NotNative", "settings that are not an object"))
     }
 }
 
 impl Analysis for SavedAnalysis {
-    fn query(&self, target: &str, action: &str, address: &str, limit: i64, options: &Map<String, Value>) -> Result<Value, RunnerError> {
+    fn query(
+        &self,
+        target: &str,
+        action: &str,
+        address: &str,
+        limit: i64,
+        options: &Map<String, Value>,
+    ) -> Result<Value, RunnerError> {
         let call = hy_host::query::Call {
             target: target.to_string(),
             action: action.to_string(),
@@ -474,31 +484,52 @@ impl Analysis for SavedAnalysis {
             options: (!options.is_empty()).then(|| Value::Object(options.clone())),
         };
         let settings = self.resolved()?;
-        let text = hy_host::query::Runner::new(&settings).query(&call).map_err(|stop| match stop {
-            hy_host::query::Stop::Error(error) => RunnerError::new(hy_host::jobs::python_type(&error), error.to_string()),
-            hy_host::query::Stop::Refused(detail) => match detail.split_once(": ") {
-                Some((kind, message)) => RunnerError::new(kind, message),
-                None => RunnerError::runtime(detail),
-            },
-            other => RunnerError::new("NotNative", format!("{other:?}")),
-        })?;
+        let text = hy_host::query::Runner::new(&settings)
+            .query(&call)
+            .map_err(|stop| match stop {
+                hy_host::query::Stop::Error(error) => {
+                    RunnerError::new(hy_host::jobs::python_type(&error), error.to_string())
+                }
+                hy_host::query::Stop::Refused(detail) => match detail.split_once(": ") {
+                    Some((kind, message)) => RunnerError::new(kind, message),
+                    None => RunnerError::runtime(detail),
+                },
+                other => RunnerError::new("NotNative", format!("{other:?}")),
+            })?;
         serde_json::from_str(&text).map_err(|error| RunnerError::value(error.to_string()))
     }
 
     fn layout_source(&self, target: &str, view: &str) -> Value {
         let mut source = Map::new();
         source.insert("target".into(), json!(target));
-        source.insert("view".into(), json!(if view.is_empty() { "shared" } else { view }));
-        match self.resolved().map_err(|error| ("RuntimeError".to_string(), error.message)).and_then(|settings| {
-            hy_host::query::view_revision(&settings, target, view).map_err(|error| (hy_host::jobs::python_type(&error).to_string(), error.to_string()))
-        }) {
+        source.insert(
+            "view".into(),
+            json!(if view.is_empty() { "shared" } else { view }),
+        );
+        match self
+            .resolved()
+            .map_err(|error| ("RuntimeError".to_string(), error.message))
+            .and_then(|settings| {
+                hy_host::query::view_revision(&settings, target, view).map_err(|error| {
+                    (
+                        hy_host::jobs::python_type(&error).to_string(),
+                        error.to_string(),
+                    )
+                })
+            }) {
             Ok((selected, revision)) => {
                 source.insert("view".into(), json!(selected));
                 source.insert("revision".into(), revision);
             }
             Err((kind, message)) => {
                 source.insert("revision".into(), Value::Null);
-                source.insert("revision_error".into(), json!(format!("{kind}: {}", message.chars().take(160).collect::<String>())));
+                source.insert(
+                    "revision_error".into(),
+                    json!(format!(
+                        "{kind}: {}",
+                        message.chars().take(160).collect::<String>()
+                    )),
+                );
             }
         }
         Value::Object(source)

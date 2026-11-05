@@ -117,8 +117,15 @@ pub fn close_superseded_readers(settings: &Settings, target: &Target, copies: &C
     let Ok(state) = working_state(settings, target) else {
         return;
     };
-    let retired: BTreeSet<String> =
-        state.get("retired").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|g| !g.is_empty()).map(norm).collect();
+    let retired: BTreeSet<String> = state
+        .get("retired")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|g| !g.is_empty())
+        .map(norm)
+        .collect();
     let current = state.get("fork_gpr").and_then(Value::as_str).filter(|gpr| !gpr.is_empty() && Path::new(gpr).is_file()).map(norm);
     let stale: Vec<String> = cached.into_iter().filter(|gpr| Some(gpr) != current.as_ref() || retired.contains(gpr)).collect();
     if stale.is_empty() {
@@ -135,7 +142,13 @@ pub fn close_superseded_readers(settings: &Settings, target: &Target, copies: &C
 
 /// `viewgov.delete_idle_folders`: delete the fork folder of every view of the lineage that nobody holds and that was idle for
 /// IDLE_DELETE_S. The store is never touched, a fork the engine still has open is kept, and a view with a live holder is skipped.
-pub fn delete_idle_folders(settings: &Settings, template: &Target, lineage_id: &str, idle_delete_s: f64, copies: &Copies) -> Result<Vec<String>> {
+pub fn delete_idle_folders(
+    settings: &Settings,
+    template: &Target,
+    lineage_id: &str,
+    idle_delete_s: f64,
+    copies: &Copies,
+) -> Result<Vec<String>> {
     let engine = Link::reader(settings);
     let now = now_f64();
     let mut removed = Vec::new();
@@ -152,8 +165,18 @@ pub fn delete_idle_folders(settings: &Settings, template: &Target, lineage_id: &
         target.insert("key".into(), record.get("key").cloned().unwrap_or(Value::Null));
         target.insert("view".into(), json!(view));
         let found = working_state(settings, &target)?;
-        let mut forks: Vec<String> = found.get("fork_gpr").and_then(Value::as_str).filter(|g| !g.is_empty()).map(str::to_string).into_iter().collect();
-        forks.extend(found.get("retired").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|g| !g.is_empty()).map(str::to_string));
+        let mut forks: Vec<String> =
+            found.get("fork_gpr").and_then(Value::as_str).filter(|g| !g.is_empty()).map(str::to_string).into_iter().collect();
+        forks.extend(
+            found
+                .get("retired")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|g| !g.is_empty())
+                .map(str::to_string),
+        );
         for path in forks_on_disk(settings, &target) {
             let shown = hy_views::workcopy::shown(&path);
             if !forks.contains(&shown) {

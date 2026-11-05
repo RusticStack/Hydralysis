@@ -28,8 +28,22 @@ pub const PATIENCE_MS: i64 = 25_000;
 /// (RusticQuery option name, engine field name).
 /// `query.PURE_ACTIONS`.
 pub const PURE_ACTIONS: [&str; 16] = [
-    "decompile", "function", "functions", "xrefs", "types", "type", "data", "scan", "variables", "dossier", "blocks", "pcode", "vcalls", "vtables",
-    "writes", "orphans",
+    "decompile",
+    "function",
+    "functions",
+    "xrefs",
+    "types",
+    "type",
+    "data",
+    "scan",
+    "variables",
+    "dossier",
+    "blocks",
+    "pcode",
+    "vcalls",
+    "vtables",
+    "writes",
+    "orphans",
 ];
 pub const ENGINE_FIELDS: [(&str, &str); 3] = [("max_result_mb", "maxResultMb"), ("max_result_kb", "maxResultKb"), ("offset", "offset")];
 const GONE: [&str; 4] = ["no_program", "no_project", "not_found", "closed"];

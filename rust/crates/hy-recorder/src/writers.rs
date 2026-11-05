@@ -41,7 +41,8 @@ fn int_16(value: &Value) -> Result<i64> {
     let shown = py_str(value);
     let digits = shown.trim();
     let digits = digits.strip_prefix("0x").or_else(|| digits.strip_prefix("0X")).unwrap_or(digits);
-    i64::from_str_radix(digits, 16).map_err(|_| RunnerError::value(format!("invalid literal for int() with base 16: {}", py_repr(&json!(shown)))))
+    i64::from_str_radix(digits, 16)
+        .map_err(|_| RunnerError::value(format!("invalid literal for int() with base 16: {}", py_repr(&json!(shown)))))
 }
 
 fn prefix(text: &str, characters: usize) -> String {
@@ -82,7 +83,9 @@ impl Source {
     fn capture(&self) -> Option<Value> {
         match self {
             Source::Register(name) => Some(json!({"reg": name, "as": "pointer", "label": name})),
-            Source::Stack(index) => Some(json!({"reg": "esp", "deref": [4 * index], "as": "hex", "size": 1, "label": format!("stack argument {index}")})),
+            Source::Stack(index) => {
+                Some(json!({"reg": "esp", "deref": [4 * index], "as": "hex", "size": 1, "label": format!("stack argument {index}")}))
+            }
             Source::Fixed(_) => None,
         }
     }
@@ -164,15 +167,17 @@ fn argument_at_return(listing: &[Value], call: i64, source: &Source, bits: u32) 
                 }
             }
             let pushed = usize::try_from(*index).ok().and_then(|index| pushes.get(index)).copied();
-            if let Some(text) = pushed.and_then(|text| text.strip_prefix("0x").map(|digits| (text, digits))) {
-                if !text.1.is_empty() && text.1.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                    return Ok(Some(Source::Fixed(int_16(&json!(text.0))?)));
-                }
+            if let Some(text) = pushed.and_then(|text| text.strip_prefix("0x").map(|digits| (text, digits)))
+                && !text.1.is_empty()
+                && text.1.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Ok(Some(Source::Fixed(int_16(&json!(text.0))?)));
             }
-            if let Some(next) = after.first() {
-                if field(next, "mnemonic")? == "ADD" && field(next, "operands")?.to_uppercase().starts_with("ESP") {
-                    return Ok(Some(Source::Stack(*index)));
-                }
+            if let Some(next) = after.first()
+                && field(next, "mnemonic")? == "ADD"
+                && field(next, "operands")?.to_uppercase().starts_with("ESP")
+            {
+                return Ok(Some(Source::Stack(*index)));
             }
             Ok(pushed.filter(|text| PRESERVED_32.contains(&text.to_uppercase().as_str())).map(|text| Source::Register(text.to_lowercase())))
         }
@@ -328,7 +333,8 @@ pub(crate) fn layout(analysis: &dyn Analysis, args: &mut Map<String, Value>) -> 
     if rows.is_empty() {
         return Err(RunnerError::value(format!("type {name} has no fields to read")));
     }
-    let size = match args.get("size").filter(|given| py_truthy(given)).or_else(|| described.get("length").filter(|given| py_truthy(given))) {
+    let size = match args.get("size").filter(|given| py_truthy(given)).or_else(|| described.get("length").filter(|given| py_truthy(given)))
+    {
         Some(given) => py::int(given)?,
         None => 0,
     };
@@ -382,7 +388,8 @@ pub(crate) fn writers(runner: &Runner, analysis: &dyn Analysis, driven: &Driven<
         return primary;
     }
     let detail: Vec<String> = failures.iter().map(|(hook, failure)| format!("{hook}: {}: {}", failure.kind, failure.message)).collect();
-    let mut message = format!("writer probe cleanup failed ({}); inspect the session and retry unloading the listed probes", detail.join("; "));
+    let mut message =
+        format!("writer probe cleanup failed ({}); inspect the session and retry unloading the listed probes", detail.join("; "));
     let mut permission = failures.iter().any(|(_, failure)| failure.kind == "PermissionError");
     if let Err(first) = &primary {
         message = format!("{}: {}; {message}", first.kind, first.message);
@@ -420,7 +427,7 @@ fn observe(runner: &Runner, driven: &Driven<'_>, module: &str, rva: i64, image: 
     hook.get("hook_id").map(py_str).ok_or_else(|| missing_key("hook_id"))
 }
 
-fn object_of<'value>(entry: &'value mut Value) -> &'value mut Map<String, Value> {
+fn object_of(entry: &mut Value) -> &mut Map<String, Value> {
     entry.as_object_mut().expect("a report row is an object")
 }
 
@@ -468,7 +475,8 @@ fn collect(runner: &Runner, analysis: &dyn Analysis, driven: &Driven<'_>, args: 
         let landing = landings(analysis, &target, site)?;
         if !landing.is_empty() {
             object_of(&mut entry).insert("probed".into(), json!(false));
-            object_of(&mut entry).insert("reason".into(), json!(format!("a jump lands inside the bytes a probe would overwrite: {}", first_four(&landing))));
+            object_of(&mut entry)
+                .insert("reason".into(), json!(format!("a jump lands inside the bytes a probe would overwrite: {}", first_four(&landing))));
             report.push(entry);
             continue;
         }
@@ -612,7 +620,12 @@ fn count(runner: &Runner, driven: &Driven<'_>, probes: &Probes, report: &mut [Va
     modules.insert("limit".into(), json!(200));
     let listed = runner.call("modules", &modules)?;
     let wanted = counting.module.to_lowercase();
-    let loaded = listed.get("modules").and_then(Value::as_array).into_iter().flatten().find(|row| row.get("name").and_then(Value::as_str).unwrap_or_default().to_lowercase() == wanted);
+    let loaded = listed
+        .get("modules")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|row| row.get("name").and_then(Value::as_str).unwrap_or_default().to_lowercase() == wanted);
     let module_base = match loaded {
         Some(row) => int_16(row.get("base").ok_or_else(|| missing_key("base"))?)?,
         None => counting.base,

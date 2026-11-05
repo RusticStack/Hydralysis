@@ -112,13 +112,17 @@ pub fn adoptable(settings: &Settings, template: &Target, lineage_id: &str, name:
     let name = name.map_or_else(records::agent_name, str::to_string);
     let mut found = Vec::new();
     for record in records::list_records(settings, lineage_id) {
-        if record.get("agent_name").and_then(Value::as_str) != Some(name.as_str()) || records::holder_state(&record, None).as_str() != "orphaned" {
+        if record.get("agent_name").and_then(Value::as_str) != Some(name.as_str())
+            || records::holder_state(&record, None).as_str() != "orphaned"
+        {
             continue;
         }
         let row = describe(settings, template, &record);
         if row.get("pending").is_some_and(records::truthy) {
-            found.push(json!({"agent": row["agent"], "view": row["view"], "pending": row["pending"], "orphaned_since": record.get("lease_until"),
-                              "use": {"options": {"as": row["agent"]}}}));
+            found.push(
+                json!({"agent": row["agent"], "view": row["view"], "pending": row["pending"], "orphaned_since": record.get("lease_until"),
+                              "use": {"options": {"as": row["agent"]}}}),
+            );
         }
     }
     found

@@ -180,7 +180,13 @@ fn launcher_failure(settings: &Settings, command: &str, error: &ClientError) -> 
             command,
             format!("Hydra engine did not start: {error}; log {}", state_dir(settings).join(format!("{INSTANCE}.log")).display()),
         ),
-        _ => EngineError { code: NOT_CONNECTED_OS.into(), message: error.to_string(), details: Map::new(), command: command.into(), text: error.to_string() },
+        _ => EngineError {
+            code: NOT_CONNECTED_OS.into(),
+            message: error.to_string(),
+            details: Map::new(),
+            command: command.into(),
+            text: error.to_string(),
+        },
     }
 }
 
@@ -201,7 +207,8 @@ fn launch(settings: &Settings, command: &str) -> Result<Session, EngineError> {
     let _turn = guard(starting());
     let daemon = Daemon::new(DaemonOptions { ghidra, state, instance: INSTANCE.to_string(), ..DaemonOptions::default() })
         .map_err(|error| launcher_failure(settings, command, &ClientError::from(error)))?;
-    let joined = daemon.connect(&client, &harness, Start::IfAbsent, ENDPOINT_WAIT_S).map_err(|error| launcher_failure(settings, command, &error))?;
+    let joined =
+        daemon.connect(&client, &harness, Start::IfAbsent, ENDPOINT_WAIT_S).map_err(|error| launcher_failure(settings, command, &error))?;
     Ok(joined.session)
 }
 
@@ -402,7 +409,13 @@ impl Link {
     }
 
     /// The request, under this handle's cancel flag when it has one.
-    fn request(&self, session: &Arc<Session>, command: &str, fields: Map<String, Value>, deadline: Option<f64>) -> Result<Value, ClientError> {
+    fn request(
+        &self,
+        session: &Arc<Session>,
+        command: &str,
+        fields: Map<String, Value>,
+        deadline: Option<f64>,
+    ) -> Result<Value, ClientError> {
         let Some(flag) = self.cancel.as_ref().filter(|_| command != "cancel") else {
             return session.call(command, fields, deadline);
         };

@@ -185,9 +185,12 @@ fn spawn_worker(path: &Path, command: &str, output: Option<&Path>) -> Result<()>
     }
     let pid = child.spawn()?.id();
     let lock = path.with_extension("lock");
-    let _guard = locked(&lock, JOB_LOCK_S, "overlay job").map_err(|busy| Error::Core(hy_core::Error::lock_busy("overlay job", &lock, busy.waited_s)))?;
+    let _guard = locked(&lock, JOB_LOCK_S, "overlay job")
+        .map_err(|busy| Error::Core(hy_core::Error::lock_busy("overlay job", &lock, busy.waited_s)))?;
     let mut current = read_json(path).map_err(Error::Core)?;
-    if current.get("state").and_then(Value::as_str) == Some("queued") && current.get("worker_pid").is_none_or(|known| !hy_views::records::truthy(known)) {
+    if current.get("state").and_then(Value::as_str) == Some("queued")
+        && current.get("worker_pid").is_none_or(|known| !hy_views::records::truthy(known))
+    {
         current.insert("worker_pid".into(), json!(pid));
         current.insert("worker_started_ms".into(), json!(process_start_ms(pid)));
         current.insert("updated_at".into(), json!(now_f64()));
@@ -212,13 +215,22 @@ fn kept(settings: &Settings, keys: &[&str]) -> Value {
 
 /// `overlayjobs.start`: kind `edit` (apply and record one bulk overlay), `commit` or `sync` (rebuild the working copy), in this
 /// binary. A sync that is already running is reused. The answer is the job as `status` shows it, plus `owner_token`.
-pub fn start_overlay(settings: &Settings, name: &str, kind: &str, address: &str, options: &Value, view: &str) -> Result<Map<String, Value>> {
+pub fn start_overlay(
+    settings: &Settings,
+    name: &str,
+    kind: &str,
+    address: &str,
+    options: &Value,
+    view: &str,
+) -> Result<Map<String, Value>> {
     let root = root_path(settings);
     let view = if view == "shared" { "" } else { view };
     let lock = root.join("overlay-jobs").join(".start.lock");
-    let _guard = locked(&lock, 30.0, "overlay jobs").map_err(|busy| Error::Core(hy_core::Error::lock_busy("overlay jobs", &lock, busy.waited_s)))?;
+    let _guard =
+        locked(&lock, 30.0, "overlay jobs").map_err(|busy| Error::Core(hy_core::Error::lock_busy("overlay jobs", &lock, busy.waited_s)))?;
     if kind == "sync"
-        && let Some(mut running) = active(settings, name, view).filter(|running| running.get("kind").and_then(Value::as_str) == Some("sync"))
+        && let Some(mut running) =
+            active(settings, name, view).filter(|running| running.get("kind").and_then(Value::as_str) == Some("sync"))
     {
         running.insert("reused".into(), json!(true));
         return Ok(running);
@@ -268,7 +280,8 @@ pub fn start_publish(settings: &Settings, name: &str, options: &Value, view: &st
     let view = if view == "shared" { "" } else { view };
     let (path, token) = {
         let lock = root.join("overlay-jobs").join(".start.lock");
-        let _guard = locked(&lock, 30.0, "overlay jobs").map_err(|busy| Error::Core(hy_core::Error::lock_busy("overlay jobs", &lock, busy.waited_s)))?;
+        let _guard = locked(&lock, 30.0, "overlay jobs")
+            .map_err(|busy| Error::Core(hy_core::Error::lock_busy("overlay jobs", &lock, busy.waited_s)))?;
         let id = new_id("overlay");
         let folder = root.join("overlay-jobs").join(&id);
         std::fs::create_dir_all(&folder)?;
@@ -345,7 +358,8 @@ fn worker_settings(settings: &Settings, target: &str, project: Value) -> Value {
         "fork_max_copy_mb",
         "forbidden_drives",
     ];
-    let mut result: Map<String, Value> = FIELDS.iter().filter_map(|key| settings.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect();
+    let mut result: Map<String, Value> =
+        FIELDS.iter().filter_map(|key| settings.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect();
     result.insert("root".into(), json!(root_path(settings).to_string_lossy()));
     let mut targets = Map::new();
     targets.insert(target.to_string(), project);
@@ -375,7 +389,8 @@ pub fn start_decompile(settings: &Settings, call: &Value, reason: &str) -> Resul
         return Ok(as_map(found));
     }
     let target = call.get("target").and_then(Value::as_str).unwrap_or_default();
-    let project = crate::targets::configured(settings)?.get(target).cloned().ok_or_else(|| Error::value(format!("unknown target {target}")))?;
+    let project =
+        crate::targets::configured(settings)?.get(target).cloned().ok_or_else(|| Error::value(format!("unknown target {target}")))?;
     let id = new_id("decompile");
     let path = job_path(&root, &id).map_err(job_failure)?;
     let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
@@ -394,7 +409,13 @@ fn spawn_decompile(path: &Path, log_path: &Path) -> std::io::Result<()> {
     let (_, harness) = crate::link::identity();
     let log = std::fs::OpenOptions::new().create(true).append(true).open(log_path)?;
     let mut child = std::process::Command::new(std::env::current_exe()?);
-    child.arg("decompile-job").arg(path).env("HYDRALYSIS_HARNESS", &harness).stdin(std::process::Stdio::null()).stdout(log.try_clone()?).stderr(log);
+    child
+        .arg("decompile-job")
+        .arg(path)
+        .env("HYDRALYSIS_HARNESS", &harness)
+        .stdin(std::process::Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

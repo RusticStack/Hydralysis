@@ -54,7 +54,7 @@ impl Decoder {
         let insns = self.cs.disasm_all(code, address).map_err(|e| DisasmError::Capstone(e.to_string()))?;
         let mut out = Vec::new();
         for insn in insns.iter() {
-            let detail = self.cs.insn_detail(&insn).map_err(|e| DisasmError::Capstone(e.to_string()))?;
+            let detail = self.cs.insn_detail(insn).map_err(|e| DisasmError::Capstone(e.to_string()))?;
             let mut ids: Vec<capstone::RegId> = detail.regs_write().to_vec();
             for operand in detail.arch_detail().operands() {
                 if let ArchOperand::X86Operand(operand) = operand
@@ -65,7 +65,7 @@ impl Decoder {
                 }
             }
             let written = ids.into_iter().filter_map(|id| self.cs.reg_name(id)).collect();
-            out.push((self.to_decoded(&insn), written));
+            out.push((self.to_decoded(insn), written));
         }
         Ok(out)
     }
