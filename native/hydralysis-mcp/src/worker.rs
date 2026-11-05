@@ -223,6 +223,21 @@ impl Worker {
         )
     }
 
+    /// `api.call(tool, arguments)` in the worker, for the command line: the reply text, or the exception's `Type: message`.
+    pub fn api_call(&self, tool: &str, arguments: &Value) -> Result<String, String> {
+        let reply = self
+            .roundtrip(
+                |id| json!({"op": "api", "id": id, "tool": tool, "args": arguments}),
+                None,
+            )
+            .map_err(|why| format!("RuntimeError: {why}"))?;
+        match (reply.get("text"), reply.get("raised")) {
+            (Some(Value::String(text)), _) => Ok(text.clone()),
+            (_, Some(Value::String(raised))) => Err(raised.clone()),
+            _ => Err("RuntimeError: the Python worker returned no answer".to_string()),
+        }
+    }
+
     /// `environment.describe()` of the worker's Python, and the launch banner text for stderr.
     pub fn environment(&self) -> Result<(Value, String), String> {
         let reply = self.roundtrip(|id| json!({"op": "environment", "id": id}), None)?;

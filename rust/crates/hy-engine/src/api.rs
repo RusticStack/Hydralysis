@@ -152,6 +152,14 @@ pub fn validate_call(name: &Value, args: &Value, tool_names: &[String]) -> Res<(
         if matches!(value, Value::Bool(_)) {
             return Err(Failure::value(format!("{key} must be 1..{maximum}")));
         }
+        // `int()` is unbounded: digits past an i64 are simply out of range.
+        let past_i64 = value.as_str().is_some_and(|text| {
+            let digits = text.strip_prefix('-').unwrap_or(text);
+            !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) && text.parse::<i64>().is_err()
+        });
+        if past_i64 {
+            return Err(Failure::value(format!("{key} must be 1..{maximum}")));
+        }
         let number = py_int_value(value)?;
         if !(1..=maximum).contains(&number) {
             return Err(Failure::value(format!("{key} must be 1..{maximum}")));

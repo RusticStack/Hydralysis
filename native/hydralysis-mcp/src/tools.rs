@@ -14,6 +14,7 @@ use hy_store::config::{self, py_path_str, py_str, py_truthy};
 use hy_store::evidence::{self, Claim, Ctx, EvidenceError, Filter};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::pyregex::{self, Reading};
 
@@ -95,8 +96,19 @@ impl From<hy_core::Error> for Stop {
     }
 }
 
+/// The command line prints the exception alone: only an MCP refusal says what to call next (`docs/tool-mapping.md`).
+static PLAIN_REFUSALS: AtomicBool = AtomicBool::new(false);
+
+/// This process answers as the command line does: from now on a refusal is its `Type: message`.
+pub fn plain_refusals() {
+    PLAIN_REFUSALS.store(true, Ordering::SeqCst);
+}
+
 /// `api.refusal_text`: the refusal DETAIL (`Type: message`), then `next: ` and the call to make when one is known.
 pub fn refusal_text(tool: &str, detail: &str, arguments: Option<&Value>) -> String {
+    if PLAIN_REFUSALS.load(Ordering::SeqCst) {
+        return detail.to_string();
+    }
     let message = detail
         .split_once(": ")
         .map_or(detail, |(_, message)| message);
@@ -575,6 +587,25 @@ fn body(
     use hy_query::tools;
     match name {
         "fingerprint" => fingerprint(args),
+        // CLI names, not in the catalog.
+        "sections" => Ok(tools::sections_text(&image_of(args)?)),
+        "exports" => {
+            let image = image_of(args)?;
+            let limit = count(args, "limit", 80)?;
+            let cursor = cursor_of(args)?;
+            Ok(tools::exports_text(
+                &image,
+                limit,
+                cursor,
+                &pattern_of(args)?,
+            )?)
+        }
+        "ghidra_scripts" => {
+            let settings = settings()?;
+            let settings = settings.as_object().ok_or(Stop::Delegate)?;
+            hy_host::run::list_scripts(settings, &target_of(args), &text(args, "filter"))
+                .map_err(Stop::Refused)
+        }
         "imports" => {
             let image = image_of(args)?;
             let limit = count(args, "limit", 80)?;

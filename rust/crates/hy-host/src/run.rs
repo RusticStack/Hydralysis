@@ -70,6 +70,18 @@ fn refused(error: &Error) -> RunOutcome {
     RunOutcome::Refused(format!("{}: {error}", jobs::python_type(error)))
 }
 
+/// `userscripts.list_scripts` (the command line's `ghidra-scripts`): the reply, or the refusal's `Type: message`.
+///
+/// # Errors
+/// What Python raises, as its `Type: message`.
+pub fn list_scripts(settings: &Settings, target: &str, name_filter: &str) -> std::result::Result<String, String> {
+    let words = |error: Error| format!("{}: {error}", jobs::python_type(&error));
+    let selected = targets::resolve(settings, target).map_err(words)?;
+    let scripts = selected.get("scripts").and_then(Value::as_str).unwrap_or_default();
+    let folder = shown(&PathBuf::from(scripts));
+    hy_views::userscripts::list_scripts(target, Some(scripts), &folder, name_filter).map_err(words)
+}
+
 fn cold_or_refused(error: Error) -> RunOutcome {
     match &error {
         Error::Runtime(message) if message.contains("no running daemon to join") => RunOutcome::Cold,

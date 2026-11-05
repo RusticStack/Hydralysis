@@ -22,7 +22,7 @@ requests to the Python server and to the host and compares reply bytes.
 ## Native and delegated
 
 Fully native for ordinary calls: `fingerprint`, `imports`, `disasm`, `inspect`, `xrefs`, `callers`, `callees`, `function`,
-`bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`, `ghidra_run` (`hy_host::run`).
+`bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`, `ghidra_run` (`hy_host::run`), and the CLI names `sections`, `exports`, `ghidra_scripts`.
 
 `ghidra_run` joins the running daemon itself and starts no process. The one call that goes to the worker is a run with no daemon to join
 (only the argument refusals of `_check_call` come first): Python's reply names what is missing, and starting a daemon takes the engine's Python launcher. With a
@@ -41,7 +41,7 @@ Delegated, with what is missing in Rust:
 | What | Missing |
 | --- | --- |
 | `ghidra_query` | `QueryRunner` and target selection, view routing (`query.py`); `hy-static` is only reachable through it |
-| `ghidra_scripts`, `ghidra_jobs` (CLI names, not in the MCP catalog) | not called through MCP |
+| `ghidra_jobs` (a CLI name, not in the MCP catalog) | `job` listing, as below |
 | `runtime`, only: `setup`, `writers`, a `read` or a snapshot region that names a `type`, a session a Python worker started, an install with a Frida stand-in or no agent library | `setup` installs the Python binding; `QueryRunner` for the saved analysis (`query.py`) |
 | `trace`, only: an import file that is not clean, `options.report`, `mode=pair`, no daemon to join, an install the host cannot read plainly | Damage wording and `trace_reports` builders, `trace_pairing`, the daemon launcher (`ghidra_session.py` until the engine ships its Rust one) |
 | `backend` inspect, status, stop, doctor, backups, install | `hydra.load_client`, `inspect_engine` with `_settings`, the engine client, `preparation.start_install`, `backups.handle` |
@@ -68,6 +68,36 @@ each action's success, refusals and errors with the Python server on the same de
 `HYDRALYSIS_PYTHON` naming nothing, all its scenarios still answer and no process under the host is Python. A session a Python worker
 started stays with it: the host notes it when it delegates a `spawn` or `attach`, and passes a session's token along when a call
 is handed over.
+
+## The command line
+
+`hydralysis <command>` is this binary: `src/cli/` is `hydralysis/cli.py` and `_entry.py`. `_entry.py` stays only so the console script of a Python install reaches it.
+`tests/test_cli_differential.py` is the definition of "same": every parser's refusals and help, every command's success, refusal and error, in the same bytes
+as `cli.py`, with `DIFFERS` empty; a copy of the binary named `hydralysis.exe` beside no Python proves the rest (`NoPython`).
+
+| Python | Rust |
+| --- | --- |
+| `argparse`, as Python 3.15 behaves | `cli/argparse.rs` |
+| `cli.main`'s parser tables | `cli/table.rs`, and the help text `cli_help.json` (from `tools/gen_cli_help.py`, which `CommandLine.test_generated_help_is_current` checks) |
+| `cli._pair`, `_options`, reading a checks file | `cli/payload.rs` |
+| the `OSError` words | `cli/pyos.rs` |
+| `cli.main`'s commands, `_await_decompile_job` | `cli/mod.rs` |
+| `_entry.main`, `mcp_launch` for `hydralysis mcp` | `main.rs`, `cli::main` |
+
+A command runs on the tool the MCP host would answer with (`tools::body`), and what that delegates goes to the worker's op `api` (`Worker::api_call`) and starts Python. So a command is native
+exactly when its tool is. Without a host in the package `_entry.py` keeps the Python `cli.py`; `HYDRALYSIS_IMPL=python` asks for it and exits 2 when there is no Python to ask.
+
+Differences of the command line:
+
+- `hydralysis --version` is new; Python's parser refuses it with exit 2.
+- Help and usage are the bytes of Python 3.15's `argparse` at 80 columns with no colour, whatever `COLUMNS` or the terminal say. Python's own text moves between 3.13, 3.14 and 3.15.
+- Output is always UTF-8. Python writes the console's code page, or `?` and a `UnicodeEncodeError` when a name does not fit it.
+- A Python exception nothing catches (`TypeError` on `--options 5`, `OverflowError` on a huge offset) is `Type: message` and exit 1, or `call`'s JSON envelope. Python prints a traceback.
+- `hydralysis mode` reports `extension: null` and this binary as `host`.
+- `int()` takes ASCII digits here, not any Unicode digit. `--options` refuses `NaN` and `Infinity`. `difflib`'s autojunk rule is not applied (it needs 200 characters).
+- `hydralysis-mcp --help` is now the command line's help (was one line), and `hydralysis-mcp` with no arguments still serves MCP. `hydralysis` with no arguments prints help.
+- A `RUSTICRE_` deprecation note can print twice on a command that delegates: once here, once in the worker.
+- An argument holding a lone surrogate is read lossily.
 
 ## Deliberate differences
 
