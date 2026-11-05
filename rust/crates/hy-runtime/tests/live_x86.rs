@@ -19,10 +19,30 @@ use std::time::{Duration, Instant};
 const TARGET: &str = "i686-pc-windows-msvc";
 const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
 
+/// A target suspended by a test that failed would stay for good, and hold its file against the next build: everything this run starts
+/// is in a job that ends with it.
+fn targets_end_with_this_run() {
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectExtendedLimitInformation, SetInformationJobObject,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    // SAFETY: the handle stays open for the life of the process on purpose; the struct is what the call reads, with its size.
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let size = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+        assert_ne!(SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size), 0);
+        assert_ne!(AssignProcessToJobObject(job, GetCurrentProcess()), 0);
+    }
+}
+
 /// The agent and the fixture for `i686-pc-windows-msvc`, built once for the whole run.
 fn built() -> &'static (PathBuf, PathBuf) {
     static BUILT: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
     BUILT.get_or_init(|| {
+        targets_end_with_this_run();
         let exe = std::env::current_exe().unwrap();
         let root = exe.parent().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
         let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
@@ -796,6 +816,7 @@ fn a_system_export_with_a_relocated_prologue_reads_its_stack_arguments_and_the_b
 
 /// The x86 frameloop and its map, when `HY_FIXTURES_X86` names the folder (`tests/fixtures/trace_fixtures.py`).
 fn frameloop() -> Option<(PathBuf, Vec<u8>, String)> {
+    built();
     let dir = PathBuf::from(std::env::var_os("HY_FIXTURES_X86")?);
     let exe = dir.join("frameloop.exe");
     Some((exe.clone(), std::fs::read(&exe).ok()?, std::fs::read_to_string(dir.join("frameloop.map")).ok()?))
@@ -823,14 +844,15 @@ fn msvc_code_keeps_its_answers_under_hooks() {
     };
     let dir = work("frameloop");
     let out = dir.join("out.txt");
-    let sites = [
-        frameloop_site(&image, &map, "_fx_job_callback", proto::F_RETURN, 1),
-        frameloop_site(&image, &map, "_fx_frame_begin", proto::F_STACK, 1),
-    ];
-    let mut s = Session::spawn_with(&exe, &strings(&["--frames=300"]), &sites, Some(&out)).unwrap();
+    let mut s = Session::spawn_with(&exe, &strings(&["--frames=300"]), &[], Some(&out)).unwrap();
     s.inject(agent()).unwrap();
-    assert_eq!(s.site_status(0), (proto::SITE_ARMED, 0));
-    assert_eq!(s.site_status(1), (proto::SITE_ARMED, 0));
+    let base = s.modules().unwrap().into_iter().find(|m| m.name.eq_ignore_ascii_case("frameloop.exe")).unwrap().base;
+    // The file's bytes hold absolute addresses the loader relocated: what is proven is what is live, as the recorder's check does from the relocations.
+    for (slot, (name, flags)) in [("_fx_job_callback", proto::F_RETURN), ("_fx_frame_begin", proto::F_STACK)].into_iter().enumerate() {
+        let mut site = frameloop_site(&image, &map, name, flags, 1);
+        site.expect = s.read_memory(base + site.rva, 16).unwrap();
+        assert_eq!(s.arm_site(slot, &site).unwrap(), Ok(()), "{name}");
+    }
     s.resume();
     let hits = run_collect(&mut s, Duration::from_secs(60));
     assert_eq!(s.exit_code(), Some(0), "{}", text(&out));
