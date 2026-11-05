@@ -129,6 +129,10 @@ Measured, same window, rotated pairs on a real engine (`h7-scope`, stamped DEV),
 One publish alone (3 runs, 18 samples, 20 ms poll): 643 against 691 ms p50, so about 48 ms more for the group-commit step; p99 1,481 against 884 ms. Not covered: the 16-agent mix of
 the hydra.5 figure (p50 1,034 ms), whose KotOR input is no longer on this machine, so that figure cannot be compared with this table. The machine ran other builds meanwhile. The 1 s rule is met at p50 here, not at p99.
 
+On the merged tree, measured, same window, 6 rotated pairs against the lane's tip (`E:\Projects\Hydra\_archive\h8-evidence\int3\v\publish`): p50 856 against 857 ms, p99 1,042 against 3,522 ms (that run; the other five 891 to 1,016), 8 against 17 of 144 over 1 s.
+The slow p99 is always the first burst, the view's first publish: every agent waits in the seal together (2,653 and 855 ms) and later bursts are normal; base shows it too. Registry writes do not cause it: none during any burst on either side.
+A fresh copy of the tree seals that burst 170 to 480 ms slower than the warm tree (5 pairs of 5, measured, under outside load; only the paired seal is usable from that run). What takes the time, and the 2.6 s worst case, are not established.
+
 ## Not routed (Python only)
 
 Sizes are bytes of the file, in kB. "Hot" is a judgment from the call graph; no module was profiled.
@@ -189,20 +193,20 @@ Replies name the architecture `ia32`, with `pointer_size: 4`, as they did under 
 Compared: every scenario of `tests/test_runtime_native.py` against the host's own x64 session on the same fixture source, reply by reply, with what differs named in
 `X86_DIFFERS`. Frida is not installed here and nothing was installed, so **no Frida comparison happened**: Python on Frida was not a reference for any of this.
 
-Measured with `hy-arch-bench` on the same fixture source: 5 rounds, the architecture order rotated each round, on a machine other jobs were using (about 40% CPU), through the agent directly and not through MCP.
-Log: `E:\Projects\Hydra\_archive\h8-evidence\x86\arch-bench.log`.
+Measured with `hy-arch-bench` on the same fixture source on the merged tree (after the tail-call fix): 7 rounds, the architecture order rotated each round, through the agent directly and not through MCP.
+Log: `E:\Projects\Hydra\_archive\h8-evidence\int3\x\arch-bench.log`.
 
-| Measured, median of 5 | x64 | x86 | How far to trust it |
+| Measured, median of 7 | x64 | x86 | How far to trust it |
 | --- | --- | --- | --- |
-| spawn to first read | 83.8 ms (28.9 to 98.5) | 46.7 ms (32.1 to 644) | no difference shown: the ranges overlap and the x86 median being lower is noise |
-| attach to first read | 56.0 ms (21.9 to 89.8) | 74.2 ms (24.4 to 142.6) | no difference shown, for the same reason |
-| entry hook, added per call | 32.5 ns | 45.3 ns | x86 slower; per-round ratio median 1.19, one round in five inverted |
-| return hook, added per call | 58.2 ns | 88.3 ns | x86 slower; per-round ratio median 1.31, one round in five inverted |
-| working set of the target | 5716 KiB | 6880 KiB | stable across rounds |
-| private memory of the target | 2040 KiB | 2420 KiB | stable across rounds |
+| spawn to first read | 30.2 ms (28.2 to 33.0) | 32.4 ms (28.8 to 37.8) | no difference shown: the ranges overlap |
+| attach to first read | 23.9 ms (22.3 to 38.4) | 38.3 ms (24.9 to 39.4) | no difference shown: the ranges overlap |
+| entry hook, added per call | 24.7 ns | 29.4 ns | x86 slower; per-round ratio median 1.21, no round in 7 inverted |
+| return hook, added per call | 47.0 ns | 60.1 ns | x86 slower; per-round ratio median 1.24, no round in 7 inverted |
+| working set of the target | 5740 KiB | 6884 KiB | stable across rounds |
+| private memory of the target | 2084 KiB | 2472 KiB | stable across rounds |
 
-Not covered: a real game, captures or backtraces on a hit, contended rings, calls through MCP, and Frida, which is not installed. These numbers predate the x64 tail-call fix below, which adds one comparison to
-an entry that wants a return record, per entry already on the shadow stack at or under its slot. They were not measured again.
+The lane's earlier run (32.5 and 58.2 ns on x64, 45.3 and 88.3 ns on x86; `E:\Projects\Hydra\_archive\h8-evidence\x86\arch-bench.log`) was on a machine at about 40% CPU and in another window, so the lower figures here are not a gain.
+Not covered: a real game, captures or backtraces on a hit, contended rings, calls through MCP, and Frida, which is not installed. The bench hooks one function that is not nested, so the tail-call fix's one compare per entry already on the shadow stack at or under its slot is not exercised at depth: that cost is not measured.
 
 Defects this lane found and fixed:
 
