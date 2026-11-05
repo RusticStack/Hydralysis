@@ -44,7 +44,9 @@ class Root:
     def __init__(self, engine: Path):
         self.temp = tempfile.mkdtemp(prefix="hyorch-real-")
         self.root = Path(self.temp)
-        self.settings = {"hydra_dir": str(engine), "hydra_client": str(engine / CLIENT), "hydra_allow_unpinned": True, "hydra_idle_s": 900}
+        self.settings = {"hydra_dir": str(engine), "hydra_client": os.environ.get("HYDRALYSIS_ORCH_CLIENT") or str(engine / CLIENT), "hydra_idle_s": 900}
+        if not os.environ.get("HYDRALYSIS_INTEGRATION_PINNED"):
+            self.settings["hydra_allow_unpinned"] = True
         if os.environ.get("JAVA_HOME"):
             self.settings["java_home"] = os.environ["JAVA_HOME"].rstrip("\\/")
         (self.root / "config.json").write_text(json.dumps(self.settings), encoding="utf-8")
