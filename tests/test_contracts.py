@@ -37,6 +37,8 @@ CATALOG_HISTORY = {
     # Epoch 6: every description says when to use the tool, what it costs, its limits and what comes next; PE listings gain
     # cursor, strings min_length, fingerprint limit/cursor/pattern and detail=functions. The budget moved from 9,216 to 13,312.
     6: "52fac6f9055bd08726ebbc47cece6abe0d1b082b1ba40a5b365406cb1da62a5e",
+    # Epoch 7: `trace` takes a top-level `limit` (it was silently ignored) and says that start and stop answer compactly.
+    7: "1ee1d414b2fadb52413c04e03b8ef3d4ce26dda4de788769e321560f23493957",
 }
 
 

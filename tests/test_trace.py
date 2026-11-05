@@ -311,6 +311,134 @@ prologue = "{prologue}"
         self.assertEqual(engine.commands(), ["trace_open", "trace_close"])
         self.assertEqual(engine.calls[1][1]["cap"], "tok")
 
+    def test_a_bad_launch_or_capture_request_opens_no_session(self):
+        for options in ({"launch": "app.exe"},
+                        {"launch": {"action": "explode", "path": "x"}},
+                        {"launch": {"path": "x"}, "capture_options": "fast"},
+                        {"launch": {"path": "x"}, "capture_options": {"nonsense": 1}}):
+            engine = FakeEngine({"trace_open": {"session": "s1", "lease": {"cap": "tok"}}})
+            with self.assertRaises(ValueError):
+                run("start", "s1", options, engine=engine)
+            self.assertEqual(engine.commands(), [], options)
+            self.assertNotIn("s1", trace._TOKENS)
+
+    def test_a_runner_that_cannot_be_made_closes_the_session_it_opened(self):
+        class Runner:
+            def __init__(self, settings):
+                raise RuntimeError("no worker")
+
+        engine = FakeEngine({"trace_open": {"session": "s1", "lease": {"cap": "tok"}}})
+        with patch("hydralysis.runtime.RuntimeRunner", Runner):
+            with self.assertRaises(RuntimeError):
+                run("start", "s1", {"launch": {"path": "nope"}}, engine=engine)
+        self.assertEqual(engine.commands(), ["trace_open", "trace_close"])
+        self.assertEqual(engine.calls[1][1]["cap"], "tok")
+        self.assertNotIn("s1", trace._TOKENS)
+
+    def _capture_cycle(self, start_options=None, stop_options=None):
+        probes = [{"id": n, "site": "probe_%d" % n, "note": "x" * 200, "install_ms": 1.5} for n in range(30)]
+        started_reply = {"session": "r" * 32, "owner": "o" * 64, "pid": 7, "arch": "x64", "pointer_size": 8, "state": "spawn_paused",
+                         "exe": "C:/x/app.exe", "sha256": "a" * 64, "cwd": "C:/x", "env_keys": [], "worker": 9, "log": "C:/x/w.log"}
+        capture_start = {"capture": "cap_1", "name": "n", "state": "open", "from_sequence": 1, "started_ms": 2, "trace": {
+            "started": True, "script_id": "s" * 32, "probes": probes, "refusals": [{"probe": "p", "reason": "r", "limitation": "l", "required": False}],
+            "fault_context": {"veh": True, "text": "y" * 500}, "fault_policy": "fatal", "segment": "C:/nowhere/agent.seg",
+            "segment_id": "seg/agent/1", "scope": {"name": "n", "key_id": "k"}, "producer_gen": 1, "overhead_note": "z" * 100}}
+        capture_stop = {"capture": "cap_1", "state": "closed", "hooks_at_start": [], "baseline": {"hooks": {"h": "z" * 3000}}, "trace": {
+            "stopped": True, "detach": {"quiescent": True}, "watchdog": None, "etw": None, "safe_state": None,
+            "health": {"records": 12, "head": "h", "full": False, "producer": {"attempted": 12, "dropped": 0, "rings": ["r" * 3000]},
+                       "producer_state": "final", "reads_refused": 0, "transport": {"batches_missing": 0}, "errors": [],
+                       "claims": {"attached": True, "observing": True}, "verify": {"outcome": "clean", "records": 12, "head": "h"}}}}
+        replies = {"spawn": started_reply, "detach": {"detached": True, "text": "q" * 500}}
+
+        class Runner:
+            def __init__(self, settings):
+                pass
+
+            def call(self, action, args=None):
+                if action == "capture":
+                    return capture_start if args["op"] == "start" else capture_stop
+                return replies[action]
+
+        engine = FakeEngine({"trace_open": {"session": "s1", "lease": {"cap": "tok", "expires": 9}, "symbols": {"functions": 3}},
+                             "trace_close": {"revision": 77, "was_open": True, "events": 12, "sources": ["agent"] * 300}})
+        with patch("hydralysis.runtime.RuntimeRunner", Runner):
+            started, _ = run("start", "s1", {"launch": {"path": "C:/x/app.exe"}, **(start_options or {})}, engine=engine)
+            stopped, _ = run("stop", "s1", dict(stop_options or {}), engine=engine)
+        return started, stopped
+
+    def test_start_and_stop_answer_compactly_by_default(self):
+        started, stopped = self._capture_cycle()
+        self.assertLess(len(json.dumps(started)), 2048, started)
+        self.assertLess(len(json.dumps(stopped)), 2048, stopped)
+        # What a later call needs from another process, and what the coverage rests on, stays.
+        self.assertEqual(started["cap"], "tok")
+        self.assertEqual(started["runtime"]["session"], "r" * 32)
+        self.assertEqual(started["runtime"]["owner"], "o" * 64)
+        self.assertEqual(started["runtime"]["pid"], 7)
+        self.assertEqual(started["runtime"]["capture"]["probes"], 30)
+        self.assertEqual(started["runtime"]["capture"]["refusals"][0]["limitation"], "l")
+        self.assertEqual(started["next"]["arguments"]["action"], "resume")
+        self.assertNotIn("opened", started)
+        self.assertEqual(stopped["closed"]["revision"], 77)
+        self.assertTrue(stopped["closed"]["was_open"])
+        self.assertNotIn("sources", stopped["closed"])
+        capture = stopped["runtime"]["capture"]
+        self.assertTrue(capture["stopped"])
+        self.assertEqual(capture["records"], 12)
+        self.assertEqual(capture["verify"], "clean")
+        self.assertEqual(capture["dropped"], 0)
+        self.assertIn("ingested", stopped)
+        self.assertEqual(stopped["next"]["arguments"]["action"], "query")
+
+    def test_a_later_process_names_the_segment_it_stops_and_ingests(self):
+        started, _ = self._capture_cycle()
+        self.assertEqual(started["runtime"]["capture"]["segment_id"], "seg/agent/1")
+        engine = FakeEngine({"trace_close": {"revision": 1}})
+        with workdir("trace-segment") as folder:
+            path = Path(folder) / "agent.seg"
+            body = json.dumps({"kind": "core.marker", "n": 0, "hash": "h"}).encode()
+            import zlib
+            path.write_bytes(b"%08x " % zlib.crc32(body) + body + b"\n")
+            reply, _ = run("stop", "later", {"segment": str(path), "segment_id": "later/agent/1", "cap": "tok"}, engine=engine)
+        self.assertEqual(engine.commands(), ["trace_append", "trace_close"])
+        self.assertEqual(reply["ingested"]["events"], 1)
+        self.assertEqual(engine.calls[0][1]["events"], [{"kind": "core.marker", "n": 0}])
+
+    def test_options_detail_answers_in_full(self):
+        started, stopped = self._capture_cycle({"detail": True}, {"detail": True})
+        self.assertEqual(started["opened"]["symbols"]["functions"], 3)
+        self.assertEqual(len(started["runtime"]["capture"]["trace"]["probes"]), 30)
+        self.assertEqual(started["runtime"]["started"]["exe"], "C:/x/app.exe")
+        self.assertIn("baseline", stopped["runtime"]["capture"])
+        self.assertEqual(stopped["runtime"]["detach"]["detached"], True)
+
+    def test_a_recorder_that_did_not_stop_cleanly_says_so_in_the_compact_reply(self):
+        reply = trace._compact_capture_stop({"trace": {"stopped": False, "safe_state": "recorder retained", "detach": {"quiescent": False, "note": "busy"},
+                                                       "health": {"records": 1, "producer": {"dropped": 4}, "errors": ["e"], "verify": {"outcome": "torn-tail"}}}})
+        self.assertFalse(reply["stopped"])
+        self.assertEqual(reply["safe_state"], "recorder retained")
+        self.assertEqual(reply["detach_note"], "busy")
+        self.assertEqual(reply["dropped"], 4)
+        self.assertEqual(reply["errors"], ["e"])
+        self.assertEqual(reply["verify"], "torn-tail")
+
+    def test_top_level_limit_is_the_page_limit(self):
+        def answer(limit_args=None, **args):
+            engine = FakeEngine({"trace_query": {"rows": [{"event_id": "e%d" % n} for n in range(40)], "revision": 1}})
+            with patch("hydralysis.trace._engine", return_value=engine):
+                return json.loads(trace.call({"action": "query", "session": "s1", **args}, {})), engine
+        reply, engine = answer(limit=7)
+        self.assertEqual(len(reply["rows"]), 7)
+        self.assertEqual(engine.calls[0][1]["limit"], 7)
+        reply, engine = answer(limit=7, options={"limit": 3})
+        self.assertEqual(len(reply["rows"]), 3, "options.limit is the more specific one")
+        with self.assertRaises(ValueError):
+            answer(limit=0)
+        with self.assertRaises(ValueError):
+            answer(limit="9")
+        reply, _ = answer()
+        self.assertEqual(len(reply["rows"]), 25)
+
     def test_status_includes_the_runtime_session_it_is_linked_to(self):
         trace._LINKS["s1"] = "r" * 32
 

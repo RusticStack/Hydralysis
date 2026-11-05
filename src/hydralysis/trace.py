@@ -612,6 +612,13 @@ def _start(client: TraceClient, session: str | None, options: dict, settings: di
     from hydralysis import profiles
     profile = _load_profile(options)
     verification = _verify_profile(profile, options) if profile is not None else None
+    # Everything a request can get wrong is refused here, before trace_open creates a session and takes its writer lease.
+    launch = _object(options.get("launch"), "options.launch")
+    action = str(launch.get("action") or "spawn")
+    if launch and action not in ("spawn", "attach"):
+        raise ValueError("options.launch.action must be spawn or attach")
+    capture_options = _object(options.get("capture_options"), "options.capture_options")
+    _trace_option(session or "", profile, verification, capture_options)
     scope = _object(options.get("scope"), "options.scope")
     if scope.get("add") and not options.get("owner_token"):
         raise TraceError("scope_expansion_needs_owner", "adding processes or services to the scope needs the owner token")
@@ -640,20 +647,16 @@ def _start(client: TraceClient, session: str | None, options: dict, settings: di
     result = {"session": name, "opened": opened, "profile": verification and {k: verification[k] for k in
               ("profile", "profile_sha256", "counts", "limitations", "enabled")},
               "scope": scope or {"process_tree": True}, "limitations": limitations, "cap": cap}
-    launch = _object(options.get("launch"), "options.launch")
     if launch:
-        from hydralysis.runtime import RuntimeRunner
-        runner = RuntimeRunner(settings)
-        action = str(launch.get("action") or "spawn")
-        if action not in ("spawn", "attach"):
-            raise ValueError("options.launch.action must be spawn or attach")
         runtime_session = ""
+        runner = None
         try:
+            from hydralysis.runtime import RuntimeRunner
+            runner = RuntimeRunner(settings)
             started = runner.call(action, {key: value for key, value in launch.items() if key != "action"})
             runtime_session = str(started.get("session") or "")
             capture = runner.call("capture", {"op": "start", "session": runtime_session,
-                                              "trace": _trace_option(name, profile, verification,
-                                                                     _object(options.get("capture_options"), "options.capture_options"))})
+                                              "trace": _trace_option(name, profile, verification, capture_options)})
         except Exception as exc:  # noqa: BLE001 - the session was opened; close it so no orphan keeps a writer lease
             try:
                 client.close(name, cap=_TOKENS.pop(name, None))
@@ -672,7 +675,7 @@ def _start(client: TraceClient, session: str | None, options: dict, settings: di
         result.update(runtime={"session": runtime_session, "started": started, "capture": capture})
         if isinstance(started, dict) and started.get("state") == "spawn_paused":
             result["next"] = {"tool": "runtime", "arguments": {"action": "resume", "options": {"session": runtime_session}}}
-    return result
+    return result if options.get("detail") else _compact_start(result)
 
 
 def _stop(client: TraceClient, session: str, options: dict, settings: dict) -> dict:
@@ -690,13 +693,76 @@ def _stop(client: TraceClient, session: str, options: dict, settings: dict) -> d
             result["runtime"]["detach"] = runner.call("detach", {"session": runtime_session, **owner})
     cap = options.get("cap") or _TOKENS.get(session)
     segment = _SEGMENTS.pop(session, None)
+    if segment is None and options.get("segment") and options.get("segment_id"):      # another process started the capture
+        segment = (str(options["segment"]), str(options["segment_id"]))
     if segment is not None:
         result["ingested"] = _ingest_segment(client, session, cap, *segment)
     result["closed"] = client.close(session, cap=cap)
     _TOKENS.pop(session, None)
     _LINKS.pop(session, None)
     result["next"] = {"tool": "trace", "arguments": {"action": "query", "session": session, "options": {"group_by": "kind"}}}
-    return result
+    return result if options.get("detail") else _compact_stop(result)
+
+
+# `start` and `stop` answer with what the next call needs and what the coverage rests on; options.detail=true answers in full.
+
+def _scalars(value) -> dict:
+    return {key: item for key, item in value.items() if not isinstance(item, (dict, list))} if isinstance(value, dict) else {}
+
+
+def _compact_capture_start(capture) -> dict:
+    capture = capture if isinstance(capture, dict) else {}
+    recorded = capture.get("trace") if isinstance(capture.get("trace"), dict) else {}
+    probes = recorded.get("probes")
+    out = {"capture": capture.get("capture"), "state": capture.get("state"), "probes": len(probes) if isinstance(probes, list) else probes,
+           "refusals": recorded.get("refusals") or [], "fault_policy": recorded.get("fault_policy"), "segment": recorded.get("segment"),
+           "segment_id": recorded.get("segment_id")}
+    return {key: item for key, item in out.items() if item is not None}
+
+
+def _compact_capture_stop(capture) -> dict:
+    capture = capture if isinstance(capture, dict) else {}
+    recorded = capture.get("trace") if isinstance(capture.get("trace"), dict) else {}
+    health = recorded.get("health") if isinstance(recorded.get("health"), dict) else {}
+    producer = health.get("producer") if isinstance(health.get("producer"), dict) else {}
+    verify = health.get("verify") if isinstance(health.get("verify"), dict) else {}
+    transport = health.get("transport") if isinstance(health.get("transport"), dict) else {}
+    detach = recorded.get("detach") if isinstance(recorded.get("detach"), dict) else {}
+    out = {"capture": capture.get("capture"), "state": capture.get("state"), "stopped": recorded.get("stopped"),
+           "records": health.get("records"), "verify": verify.get("outcome"), "dropped": producer.get("dropped"),
+           "batches_missing": transport.get("batches_missing"), "reads_refused": health.get("reads_refused"),
+           "producer_state": health.get("producer_state"), "claims": health.get("claims")}
+    if health.get("errors"):
+        out["errors"] = health["errors"]
+    if recorded.get("safe_state"):
+        out["safe_state"] = recorded["safe_state"]
+    if detach.get("quiescent") is False:
+        out["detach_note"] = detach.get("note")
+    return {key: item for key, item in out.items() if item is not None}
+
+
+def _compact_start(result: dict) -> dict:
+    out = {key: item for key, item in result.items() if key not in ("opened", "profile", "runtime")}
+    if result.get("profile"):
+        out["profile"] = {key: result["profile"].get(key) for key in ("profile", "profile_sha256", "counts", "enabled")}
+    if result.get("runtime"):
+        started = result["runtime"].get("started")
+        out["runtime"] = {"session": result["runtime"].get("session"),
+                          **{key: started[key] for key in ("owner", "pid", "arch", "state") if isinstance(started, dict) and key in started},
+                          "capture": _compact_capture_start(result["runtime"].get("capture"))}
+    return out
+
+
+def _compact_stop(result: dict) -> dict:
+    out = dict(result)
+    if "closed" in out:
+        out["closed"] = _scalars(out["closed"])
+    if result.get("runtime"):
+        out["runtime"] = {"session": result["runtime"].get("session"), "capture": _compact_capture_stop(result["runtime"].get("capture"))}
+        detach = result["runtime"].get("detach")
+        if isinstance(detach, dict):
+            out["runtime"]["detach"] = _scalars(detach)
+    return out
 
 
 def _ingest_segment(client: TraceClient, session: str, cap, path: str, segment_id: str) -> dict:
@@ -1054,8 +1120,11 @@ def call(args: dict, settings: dict) -> str:
     if options is not None and not isinstance(options, dict):
         raise ValueError("options must be an object")
     session = args.get("session")
+    options = dict(options or {})
+    if args.get("limit") is not None:
+        options.setdefault("limit", args["limit"])      # a page limit at either level; options.limit is the more specific one
     try:
-        result = handle_action(action, session if session not in (None, "") else None, dict(options or {}), settings)
+        result = handle_action(action, session if session not in (None, "") else None, options, settings)
     except TraceError as error:
         result = error.payload()
     except Exception as error:  # noqa: BLE001

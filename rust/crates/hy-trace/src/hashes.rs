@@ -2,18 +2,20 @@
 //!
 //! * [`Codec`] / [`Algorithm`]: FNV-1/1a (any basis and prime), CRC-32, a generic bitwise CRC, Murmur3 x86 32, each with
 //!   a case fold and an encoding.
+//! * [`Registry`]: the built-ins plus the codecs a profile supplied, each proven by its vectors.
 //! * [`Dictionary`]: names with their sources and an index `(algorithm, hash) -> names`. Two names with one hash under one
 //!   algorithm are `ambiguous`; no name is ever chosen. Names are stored once; the index holds numbers, not strings.
 //! * [`annotate_constants`], [`Dictionary::interpretation`], [`scan_constants`]: the static and trace use.
 //!
 //! Text forms of hashes are lowercase `0x...` without padding ([`format_hash`]).
 
-use crate::pyfmt::{has_visible, write_json_string};
+use crate::pyfmt::{IntParse, has_visible, parse_int_base0, parse_int_radix, write_json_string};
+use crate::pyvalue::{as_int, push_escape, repr, repr_str, str_of, truthy, type_name};
 use crate::{Error, Result};
 use memchr::memmem;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 pub const MAX_NAME: usize = 512;
@@ -255,6 +257,265 @@ impl Algorithm {
             }
         }
     }
+}
+
+// ---- the registry ---------------------------------------------------------------------------------------------------
+
+/// Why [`Registry::add_codec`] refused a codec. `code` is the Python `HashError.code`, or `type_error` and `value_error`
+/// where the Python raises a `TypeError` or `ValueError` of its own, whose text `message` reproduces.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct CodecError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl CodecError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self { code, message: message.into() }
+    }
+}
+
+impl From<Error> for CodecError {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Hash { code, message } => Self { code, message },
+            Error::Encode { encoding, text, position } => Self::new("value_error", encode_error_text(encoding, &text, position)),
+            Error::Unsupported(message) => Self::new("value_error", message),
+        }
+    }
+}
+
+/// `str(UnicodeEncodeError)`: the encoders report the whole run of characters they cannot encode.
+fn encode_error_text(encoding: &str, text: &str, position: usize) -> String {
+    let limit: u32 = if encoding == "ascii" { 128 } else { 256 };
+    let run: Vec<char> = text.chars().skip(position).take_while(|&c| u32::from(c) >= limit).collect();
+    if let [single] = run[..] {
+        let mut shown = String::new();
+        push_escape(&mut shown, single);
+        format!("'{encoding}' codec can't encode character '{shown}' in position {position}: ordinal not in range({limit})")
+    } else {
+        let end = position + run.len().saturating_sub(1);
+        format!("'{encoding}' codec can't encode characters in position {position}-{end}: ordinal not in range({limit})")
+    }
+}
+
+/// `parse_hash`: `0x...` or decimal text, or an int, as an unsigned number of at most 64 bits.
+pub fn parse_hash(value: &Value) -> Result<u64> {
+    const RANGE: &str = "a hash is an unsigned value of at most 64 bits";
+    if value.is_boolean() {
+        return Err(Error::hash("bad_hash", "a hash is a number"));
+    }
+    if let Some(whole) = value.as_number().and_then(serde_json::Number::as_i128) {
+        return u64::try_from(whole).map_err(|_| Error::hash("bad_hash", RANGE));
+    }
+    match parse_int_base0(&str_of(value)) {
+        IntParse::Value(whole) => u64::try_from(whole).map_err(|_| Error::hash("bad_hash", RANGE)),
+        IntParse::Invalid | IntParse::NotAscii => Err(Error::hash("bad_hash", format!("{} is not a hash", repr(value)))),
+    }
+}
+
+/// `int(value)` of a codec width.
+fn int_of(value: &Value) -> std::result::Result<i64, CodecError> {
+    match value {
+        Value::Bool(flag) => Ok(i64::from(*flag)),
+        Value::Number(number) => Ok(number.as_i64().unwrap_or_else(|| number.as_f64().unwrap_or(0.0) as i64)),
+        Value::String(text) => match parse_int_radix(text, 10) {
+            IntParse::Value(whole) => Ok(whole.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64),
+            IntParse::Invalid | IntParse::NotAscii => {
+                Err(CodecError::new("value_error", format!("invalid literal for int() with base 10: {}", repr_str(text))))
+            }
+        },
+        other => Err(CodecError::new(
+            "type_error",
+            format!("int() argument must be a string, a bytes-like object or a real number, not '{}'", type_name(other)),
+        )),
+    }
+}
+
+/// `dict(value or {})`, with the errors `dict` raises for what is not a table.
+fn params_of(value: Option<&Value>) -> std::result::Result<Map<String, Value>, CodecError> {
+    let Some(value) = value.filter(|value| truthy(value)) else {
+        return Ok(Map::new());
+    };
+    let length_error = |index: usize, length: usize| {
+        CodecError::new("value_error", format!("dictionary update sequence element #{index} has length {length}; 2 is required"))
+    };
+    match value {
+        Value::Object(map) => Ok(map.clone()),
+        Value::String(_) => Err(length_error(0, 1)),
+        Value::Array(items) => {
+            let mut map = Map::new();
+            for (index, item) in items.iter().enumerate() {
+                let pair: Vec<Value> = match item {
+                    Value::String(text) => text.chars().map(|c| Value::String(c.to_string())).collect(),
+                    Value::Array(pair) => pair.clone(),
+                    Value::Object(inner) => inner.keys().map(|key| Value::String(key.clone())).collect(),
+                    _ => {
+                        return Err(CodecError::new(
+                            "type_error",
+                            format!("cannot convert dictionary update sequence element #{index} to a sequence"),
+                        ));
+                    }
+                };
+                let [key, item] = &pair[..] else {
+                    return Err(length_error(index, pair.len()));
+                };
+                map.insert(str_of(key), item.clone());
+            }
+            Ok(map)
+        }
+        other => Err(CodecError::new("type_error", format!("'{}' object is not iterable", type_name(other)))),
+    }
+}
+
+/// One algorithm of a [`Registry`], with what `Algorithm.describe` reports beyond the function itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Registered {
+    pub algorithm: Algorithm,
+    pub builtin: bool,
+    /// The codec's parameters, hashes in their `0x...` form.
+    pub params: Map<String, Value>,
+}
+
+/// The built-in algorithms plus the codecs a profile supplied, each proven by its vectors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Registry {
+    algorithms: BTreeMap<String, Registered>,
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Registry {
+    /// The built-ins: `fnv1a32`, `fnv1a64`, `fnv1_32`, `fnv1_64`, `crc32`, `murmur3_32`.
+    pub fn new() -> Self {
+        let fnv = |variant, bits| Codec::Fnv { variant, bits, basis: None, prime: None };
+        let table = [
+            ("fnv1a32", 32, fnv(FnvVariant::V1a, 32)),
+            ("fnv1a64", 64, fnv(FnvVariant::V1a, 64)),
+            ("fnv1_32", 32, fnv(FnvVariant::V1, 32)),
+            ("fnv1_64", 64, fnv(FnvVariant::V1, 64)),
+            ("crc32", 32, Codec::Crc32),
+            ("murmur3_32", 32, Codec::Murmur3 { seed: 0 }),
+        ];
+        let algorithms = table
+            .into_iter()
+            .map(|(name, bits, codec)| {
+                let algorithm = Algorithm { name: name.to_owned(), bits, codec, fold: Fold::None, encoding: Encoding::Utf8 };
+                let mut params = Map::new();
+                if name == "murmur3_32" {
+                    params.insert("seed".to_owned(), json!(0));
+                }
+                (name.to_owned(), Registered { algorithm, builtin: true, params })
+            })
+            .collect();
+        Self { algorithms }
+    }
+
+    /// The algorithm names, sorted.
+    pub fn names(&self) -> Vec<String> {
+        self.algorithms.keys().cloned().collect()
+    }
+
+    /// The algorithm NAME.
+    ///
+    /// # Errors
+    /// `unknown_algorithm`, naming the known ones.
+    pub fn get(&self, name: &str) -> Result<&Registered> {
+        self.algorithms.get(name).ok_or_else(|| {
+            Error::hash("unknown_algorithm", format!("no hash algorithm {}; known: {}", repr_str(name), self.names().join(", ")))
+        })
+    }
+
+    /// Register a profile codec: `{id, base, bits?, params, fold?, encoding?, vectors: [{input, output}]}`. Vectors are
+    /// mandatory and must all reproduce; the codec is registered only then. A profile cannot replace a built-in name.
+    ///
+    /// # Errors
+    /// What the Python raises, in the same order: see [`CodecError`].
+    pub fn add_codec(&mut self, codec: &Value) -> std::result::Result<&Registered, CodecError> {
+        let name = match codec.get("id").and_then(Value::as_str) {
+            Some(name) if is_codec_id(name) => name.to_owned(),
+            _ => return Err(CodecError::new("bad_codec", "codec id must be lowercase letters, digits, _ . -")),
+        };
+        if self.algorithms.get(&name).is_some_and(|known| known.builtin) {
+            return Err(CodecError::new("codec_shadows_builtin", format!("codec {name} would replace a built-in algorithm")));
+        }
+        let Some(vectors) = codec.get("vectors").and_then(Value::as_array).filter(|vectors| !vectors.is_empty()) else {
+            return Err(CodecError::new(
+                "vectors_required",
+                format!("codec {name} has no test vectors; a profile codec is refused without them"),
+            ));
+        };
+        let params = params_of(codec.get("params"))?;
+        let bits = codec.get("bits").filter(|bits| truthy(bits));
+        let optional_hash = |key: &str| params.get(key).map(parse_hash).transpose();
+        let (width, function) = match codec.get("base").and_then(Value::as_str) {
+            Some(base @ ("fnv1" | "fnv1a")) => {
+                let width = bits.map_or(Ok(32), int_of)?;
+                let variant = if base == "fnv1" { FnvVariant::V1 } else { FnvVariant::V1a };
+                (width, Codec::Fnv { variant, bits: width, basis: optional_hash("basis")?, prime: optional_hash("prime")? })
+            }
+            Some("crc") => {
+                let width = bits.or(params.get("width")).map_or(Ok(32), int_of)?;
+                let mut crc = CrcParams::with_width(width);
+                crc.poly = optional_hash("poly")?.unwrap_or(crc.poly);
+                crc.init = optional_hash("init")?.unwrap_or(crc.init);
+                crc.xorout = optional_hash("xorout")?.unwrap_or(crc.xorout);
+                crc.refin = params.get("refin").map_or(crc.refin, truthy);
+                crc.refout = params.get("refout").map_or(crc.refout, truthy);
+                (width, Codec::Crc(crc))
+            }
+            Some("murmur3_32") => (32, Codec::Murmur3 { seed: params.get("seed").map_or(Ok(0), parse_hash)? }),
+            _ => return Err(CodecError::new("bad_codec", format!("codec {name}: base must be fnv1, fnv1a, crc or murmur3_32"))),
+        };
+        let mut shown = Map::new();
+        for (key, value) in &params {
+            let is_hash = matches!(key.as_str(), "basis" | "prime" | "poly" | "init" | "xorout" | "seed");
+            let text_or_int = value.is_string() || value.is_boolean() || as_int(value).is_some();
+            let value = if is_hash && text_or_int { Value::String(format_hash(parse_hash(value)?)) } else { value.clone() };
+            shown.insert(key.clone(), value);
+        }
+        let setting = |key: &str, default: &str| codec.get(key).map_or_else(|| Some(default.to_owned()), |v| v.as_str().map(str::to_owned));
+        let fold = setting("fold", "none").and_then(|text| Fold::parse(&text));
+        let encoding = setting("encoding", "utf-8").and_then(|text| Encoding::parse(&text));
+        let (Some(fold), Some(encoding)) = (fold, encoding) else {
+            return Err(CodecError::new("bad_codec", "fold is none/lower/upper and encoding is utf-8/utf-16le/ascii/latin-1"));
+        };
+        let algorithm = Algorithm { name: name.clone(), bits: width, codec: function, fold, encoding };
+        for (index, vector) in vectors.iter().enumerate() {
+            let (Some(input), Some(output)) = (vector.get("input"), vector.get("output")) else {
+                return Err(CodecError::new("bad_vector", format!("codec {name} vector {index} needs input and output")));
+            };
+            let expected = parse_hash(output)?;
+            let actual = algorithm.hash_text(&str_of(input))?;
+            if actual != expected {
+                return Err(CodecError::new(
+                    "vector_mismatch",
+                    format!(
+                        "codec {name} vector {index}: {} hashes to {}, the profile says {}",
+                        repr(input),
+                        format_hash(actual),
+                        format_hash(expected)
+                    ),
+                ));
+            }
+        }
+        let registered = Registered { algorithm, builtin: false, params: shown };
+        self.algorithms.insert(name.clone(), registered);
+        Ok(&self.algorithms[&name])
+    }
+}
+
+/// `re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", name)`.
+fn is_codec_id(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    (1..=64).contains(&bytes.len())
+        && bytes[0].is_ascii_lowercase()
+        && bytes.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-'))
 }
 
 // ---- the dictionary -------------------------------------------------------------------------------------------------
@@ -899,5 +1160,86 @@ mod tests {
         let mut none = |_: u64| None;
         let (hits, _) = scan_constants(&sections, &[(0, 32)], 50, None, &mut none).unwrap();
         assert_eq!(hits.iter().map(|h| h.rva).collect::<Vec<_>>(), [0, 1, 2]);
+    }
+
+    // test_trace_profiles.Codecs.test_a_codec_is_accepted_only_with_vectors_it_reproduces (the registry half)
+    #[test]
+    fn a_codec_is_accepted_only_with_vectors_it_reproduces() {
+        let mut registry = Registry::new();
+        let ok = json!({"id": "names64", "base": "fnv1a", "bits": 64, "vectors": [{"input": "a", "output": "0xaf63dc4c8601ec8c"}]});
+        assert_eq!(registry.add_codec(&ok).unwrap().algorithm.bits, 64);
+        assert_eq!(registry.get("names64").unwrap().algorithm.hash_text("a").unwrap(), 0xaf63_dc4c_8601_ec8c);
+        let wrong = json!({"id": "w", "base": "fnv1a", "bits": 64, "vectors": [{"input": "a", "output": "0x1"}]});
+        let error = registry.add_codec(&wrong).unwrap_err();
+        assert_eq!(error.code, "vector_mismatch");
+        assert_eq!(error.message, "codec w vector 0: 'a' hashes to 0xaf63dc4c8601ec8c, the profile says 0x1");
+        assert!(registry.get("w").is_err(), "a refused codec is not registered");
+        for vectors in [json!([]), json!(null), json!("x")] {
+            let none = json!({"id": "n", "base": "fnv1a", "vectors": vectors});
+            assert_eq!(registry.add_codec(&none).unwrap_err().code, "vectors_required");
+        }
+    }
+
+    // test_trace_static.HashRegistry.test_a_profile_codec_needs_vectors_it_reproduces, test_a_custom_basis_and_a_seeded_murmur
+    #[test]
+    fn codec_refusals_have_the_python_codes_and_texts() {
+        let vector = json!([{"input": "a", "output": 1}]);
+        let refuse = |codec: Value| Registry::new().add_codec(&codec).unwrap_err();
+        assert_eq!(refuse(json!({"id": "Bad", "vectors": vector})).code, "bad_codec");
+        assert_eq!(refuse(json!({"id": "fnv1a32", "base": "fnv1a", "vectors": vector})).code, "codec_shadows_builtin");
+        assert_eq!(
+            refuse(json!({"id": "c", "base": "md5", "vectors": vector})).message,
+            "codec c: base must be fnv1, fnv1a, crc or murmur3_32"
+        );
+        assert_eq!(refuse(json!({"id": "c", "base": "fnv1a", "bits": 16, "vectors": vector})).code, "bad_width");
+        assert_eq!(refuse(json!({"id": "c", "base": "crc", "bits": 4, "vectors": vector})).message, "CRC width is 8..64");
+        assert_eq!(
+            refuse(json!({"id": "c", "base": "fnv1a", "fold": "title", "vectors": vector})).message,
+            "fold is none/lower/upper and encoding is utf-8/utf-16le/ascii/latin-1"
+        );
+        assert_eq!(refuse(json!({"id": "c", "base": "fnv1a", "vectors": [1]})).message, "codec c vector 0 needs input and output");
+        assert_eq!(
+            refuse(json!({"id": "c", "base": "fnv1a", "bits": "x", "vectors": vector})).message,
+            "invalid literal for int() with base 10: 'x'"
+        );
+        assert_eq!(
+            refuse(json!({"id": "c", "base": "fnv1a", "bits": [1], "vectors": vector})).message,
+            "int() argument must be a string, a bytes-like object or a real number, not 'list'"
+        );
+        assert_eq!(refuse(json!({"id": "c", "base": "fnv1a", "params": 5, "vectors": vector})).message, "'int' object is not iterable");
+        assert_eq!(
+            refuse(json!({"id": "c", "base": "fnv1a", "params": "ab", "vectors": vector})).message,
+            "dictionary update sequence element #0 has length 1; 2 is required"
+        );
+        assert_eq!(refuse(json!({"id": "c", "base": "fnv1a", "params": {"basis": "zz"}, "vectors": vector})).message, "'zz' is not a hash");
+        assert_eq!(refuse(json!({"id": "c", "base": "fnv1a", "params": {"seed": true}, "vectors": vector})).message, "a hash is a number");
+        assert_eq!(
+            refuse(json!({"id": "c", "base": "fnv1a", "params": {"prime": -1}, "vectors": vector})).message,
+            "a hash is an unsigned value of at most 64 bits"
+        );
+        assert_eq!(
+            refuse(json!({"id": "c", "base": "fnv1a", "encoding": "ascii", "vectors": [{"input": "\u{e9}", "output": 1}]})).message,
+            "'ascii' codec can't encode character '\\xe9' in position 0: ordinal not in range(128)"
+        );
+        assert_eq!(
+            refuse(json!({"id": "c", "base": "fnv1a", "encoding": "latin-1", "vectors": [{"input": "a\u{20ac}\u{20ac}", "output": 1}]}))
+                .message,
+            "'latin-1' codec can't encode characters in position 1-2: ordinal not in range(256)"
+        );
+    }
+
+    #[test]
+    fn seeded_and_parameterised_codecs_hash_from_their_params() {
+        let want = murmur3_32(b"x", 5);
+        let mut registry = Registry::new();
+        let codec = json!({"id": "m", "base": "murmur3_32", "params": {"seed": "0x5"}, "vectors": [{"input": "x", "output": want}]});
+        assert_eq!(registry.add_codec(&codec).unwrap().params["seed"], "0x5");
+        let crc = json!({"id": "crc", "base": "crc", "params": {"width": 32}, "vectors": [{"input": "123456789", "output": "0xCBF43926"}]});
+        assert_eq!(registry.add_codec(&crc).unwrap().algorithm.bits, 32);
+        assert_eq!(registry.names(), ["crc", "crc32", "fnv1_32", "fnv1_64", "fnv1a32", "fnv1a64", "m", "murmur3_32"]);
+        assert_eq!(
+            registry.get("nope").unwrap_err().to_string(),
+            "no hash algorithm 'nope'; known: crc, crc32, fnv1_32, fnv1_64, fnv1a32, fnv1a64, m, murmur3_32"
+        );
     }
 }

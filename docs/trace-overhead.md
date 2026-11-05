@@ -56,6 +56,28 @@ The last run before the release (`benchmarks/trace_overhead.py`, 3 interleaved r
 * Aggregate counters (counting without recording individual hits) are **not built**.
 * These ratios are for the `frameloop` fixture only; no game was measured.
 
+## The native recorder against the Python worker
+
+`benchmarks/trace_native_overhead.py`, paced workload (20 000 frames, 198 000 records, 105 MB of segment), 5 rotated rounds in one
+window on a shared machine, medians, with every record kept and 0 dropped. Measured with `tests/fake_trace_daemon.py` as the engine, so
+no JVM is in these figures.
+
+| | Tree CPU, resume to exit | Recorder process CPU | Mean frame |
+| --- | --- | --- | --- |
+| No capture | 4.09 s | | 207.4 us |
+| Python worker with the Rust pump | 4.53 s (+10.9%) | 0.47 s | 210.2 us |
+| Native host and recorder | 4.61 s (+15.2%) | 0.52 s | 208.0 us |
+
+The two recorders cost the same within this noise (native over Python, median of pairs: +1.7%, two native rounds of five above 5.2 s). The Python
+worker already wrote through the same Rust pump, so moving it wins no CPU while recording; what it removes is the Python process.
+At `stop`, also measured on this segment: ingest takes 1.45 to 1.6 s in the host against 3.2 to 4.1 s in Python (3 rounds per
+mode, the Python figure with a stub engine that only serialises, so the comparison is approximate). Verifying the segment takes 0.78 s against 0.97 s
+before it stopped canonicalising each line again (5 rotated pairs).
+
+The +24% tree CPU of the 16-agent soak is the engine's: its extra CPU was in the JVM (`hydra-trace` under JNI), and 60 of those 100 s were
+`trace_info` being O(session size), since made O(1) and not measured again in a soak. Neither query nor store goes through the
+front, so this lane has nothing left to win there.
+
 ## What was expensive and what changed
 
 Measured with a stand-alone Frida script on the same fixture (150 000 frames, about 10 hits per frame, mean of the medians of six

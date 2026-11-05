@@ -17,5 +17,6 @@ pub mod snapshot;
 pub mod threadinfo;
 #[cfg(windows)]
 pub mod watch;
+pub mod wire;
 
 pub use hy_agent_proto as proto;

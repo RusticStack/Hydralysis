@@ -658,19 +658,26 @@ fn body(name: &str, args: &Map<String, Value>, harness: Option<&str>) -> Step<St
 }
 
 /// One `tools/call` of a tool in the catalog. HARNESS is the client's label from `initialize`, when it set one.
+/// What `api._check_call` answers for arguments that do not fit the tool's schema, if it does not let the call through.
+pub fn argument_check(name: &str, arguments: Option<&Value>) -> Option<Outcome> {
+    let failure = api::validate_call(
+        &Value::String(name.to_string()),
+        arguments.unwrap_or(&Value::Null),
+        &[name.to_string()],
+    )
+    .err()?;
+    Some(match Stop::from(failure) {
+        Stop::Refused(text) => Outcome::Refused(refusal_text(name, &text, arguments)),
+        Stop::Delegate => Outcome::Delegate,
+    })
+}
+
 pub fn native_call(name: &str, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
     let refused = |detail: String| Outcome::Refused(refusal_text(name, &detail, arguments));
-    let arguments = arguments.unwrap_or(&Value::Null);
-    if let Err(failure) = api::validate_call(
-        &Value::String(name.to_string()),
-        arguments,
-        &[name.to_string()],
-    ) {
-        return match Stop::from(failure) {
-            Stop::Refused(text) => refused(text),
-            Stop::Delegate => Outcome::Delegate,
-        };
+    if let Some(early) = argument_check(name, arguments) {
+        return early;
     }
+    let arguments = arguments.unwrap_or(&Value::Null);
     let empty = Map::new();
     let args = arguments.as_object().unwrap_or(&empty);
     match body(name, args, harness) {

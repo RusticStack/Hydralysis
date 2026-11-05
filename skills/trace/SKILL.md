@@ -5,7 +5,7 @@ description: Find out what a program did when it ran, or compare two runs, with 
 
 # Trace: record a behaviour and ask about it
 
-Calls are written `tool key=value`, the arguments of the MCP tool. From a shell: `hydralysis call <tool> --args "<json>"`. `trace` answers from the engine's store of semantic events and never returns a raw trace: replies hold counts, groups, a few events, event ids as citations, the `revision` they were read at, the coverage and what was cut. Its options go in `options`, `limit` included. All options: `backend action=help options={"topic":"trace"}`.
+Calls are written `tool key=value`, the arguments of the MCP tool. From a shell: `hydralysis call <tool> --args "<json>"`. `trace` answers from the engine's store of semantic events and never returns a raw trace: replies hold counts, groups, a few events, event ids as citations, the `revision` they were read at, the coverage and what was cut. Its options go in `options`; `limit` also works beside them. All options: `backend action=help options={"topic":"trace"}`.
 
 ## 1. Record
 
@@ -15,25 +15,34 @@ A capture needs something to record: a profile (`options.profile`, the absolute 
 > trace action=start session=runA options={"profile":"baseline","images":{"trace_app.exe":"D:/re/trace_app.exe"},"launch":{"action":"spawn","exe":"D:/re/trace_app.exe","sha256":"<sha256 from fingerprint>","argv":["D:/re/work","A"],"cwd":"D:/re/work"}}
 {
   "session": "runA",
-  ...
+  "scope": {"process_tree": true},
+  "limitations": [],
   "cap": "cap_...",
+  "next": {"tool": "runtime", "arguments": {"action": "resume", "options": {"session": "b5907242e18f44619e4bdaff27b70373"}}},
+  "profile": {"profile": "fixtures-baseline/1", "counts": {"verified": 6, "refused_required": 0, "refused_optional": 0}, "enabled": ["file-write", ...]},
   "runtime": {
-    "session": "394226a2e00749168e6b60b0acc2bffe",
+    "session": "b5907242e18f44619e4bdaff27b70373",
+    "owner": "ce7477595de99675f18f082e15273e92",
+    "state": "spawn_paused",
+    "capture": {"state": "open", "probes": 6, "refusals": [], "segment": "...agent.seg", "segment_id": ".../agent/1", ...},
+    ...
+  },
   ...
-  "next": {"tool": "runtime", "arguments": {"action": "resume", "options": {"session": "394226a2e00749168e6b60b0acc2bffe"}}}
 }
-> runtime action=resume options={"session":"394226a2e00749168e6b60b0acc2bffe"}
-{"state": "running", "pid": 33272}
+> runtime action=resume options={"session":"b5907242e18f44619e4bdaff27b70373"}
+{"state": "running", "pid": 17748}
 > trace action=stop session=runA
 {
   "session": "runA",
-  ...
+  "runtime": {"session": "b590...", "capture": {"state": "closed", "records": 27, "verify": "clean", "dropped": 0, ...}, "detach": {"state": "detached", ...}},
   "ingested": {"events": 27, "accepted": 27, "payload_refs_omitted": 0},
+  "closed": {"ok": true, "session": "runA", "was_open": true},
+  "next": {"tool": "trace", "arguments": {"action": "query", "session": "runA", "options": {"group_by": "kind"}}},
   ...
 }
 ```
 
-The replies to `start` and `stop` run to 6 and 8 KB. A call from another process than the one that started the capture passes `options.cap`, `options.owner` and `options.runtime_session` from the `start` reply. Or skip capture: `trace action=import session=<name> options={"input":"<absolute path.jsonl>"}`; a damaged file imports its valid prefix and says where it stopped.
+The replies to `start` and `stop` run under 2 KB; `options.detail=true` answers in full (probes, capture statistics, engine replies). A trace session of an x64 target starts no Python under the native host; a 32-bit target records through the optional runtime backend. The session's writer lease belongs to the connection that opened it: a `stop` from a later process, even with `options.cap`, `options.owner`, `options.runtime_session`, `options.segment` and `options.segment_id` from the `start` reply, stops the capture and detaches, then the engine answers `not_owner` with `suggest: takeover`; the events stay in the segment. Or skip capture: `trace action=import session=<name> options={"input":"<absolute path.jsonl>"}`; a damaged file imports its valid prefix and says where it stopped.
 
 ## 2. Look
 

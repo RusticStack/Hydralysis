@@ -13,6 +13,7 @@ mod pyjson;
 mod pyregex;
 mod server;
 mod tools;
+mod trace_tool;
 mod wire;
 mod worker;
 
@@ -28,6 +29,14 @@ fn main() {
         Some("--help") | Some("-h") => {
             println!("hydralysis-mcp: stdio MCP server for Hydralysis (see hydralysis/mcp.py). No arguments.");
             return;
+        }
+        // The process that owns a traced target: `hy_recorder::Runner` starts it with the session's folder.
+        Some("--runtime-worker") => {
+            let Some(directory) = std::env::args_os().nth(2) else {
+                eprintln!("--runtime-worker needs the session folder");
+                std::process::exit(2);
+            };
+            std::process::exit(hy_recorder::worker_main(std::path::Path::new(&directory)));
         }
         _ => {}
     }

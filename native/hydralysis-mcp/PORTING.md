@@ -34,8 +34,8 @@ Delegated, with what is missing in Rust:
 | `ghidra_query` | `QueryRunner` and target selection, view routing (`query.py`); `hy-static` is only reachable through it |
 | `ghidra_run` | `views.identify`, `userscripts.run` and the engine client |
 | `ghidra_scripts`, `ghidra_jobs` (CLI names, not in the MCP catalog) | not called through MCP |
-| `runtime` | the runtime worker orchestration (`runtime.py`) |
-| `trace` | the trace orchestration (`trace.py`) |
+| `runtime`, except resume, status, detach, modules, threads, read and capture of a session the host's recorder owns | the runtime worker orchestration (`runtime.py`) |
+| `trace`, only: an import file that is not clean, `options.report`, `mode=pair`, a 32-bit target, no daemon to join, an install the host cannot read plainly | Damage wording and `trace_reports` builders, `trace_pairing`, Frida (Python binding), the daemon launcher (`ghidra_session.py` until the engine ships its Rust one) |
 | `backend` inspect, status, stop, doctor, backups, install | `hydra.load_client`, `inspect_engine` with `_settings`, the engine client, `preparation.start_install`, `backups.handle` |
 | `prepare` plan, start, adopt | `preparation.py` |
 | `job` listing, status and cancel of prepare, export, decompile and overlay jobs | `preparation`, `exporting`, `decompile_job`, `overlayjobs` |
@@ -49,8 +49,11 @@ SQLite failure.
 
 `cursor`, `truncated=true next_cursor=N`, `min_length`, `fingerprint limit/pattern/detail=functions`, `name:<export>`, every `next:`
 line of a refusal (`api.refusal_next` in `hy_engine`, from the catalog's table) and `options.topic` are native. Not part of the host:
-`_with_next` shapes `prepare` and `job` records, which are Python's bodies, and the trace ingest at `stop` stays with trace
-orchestration.
+`_with_next` shapes `prepare` and `job` records, which are Python's bodies.
+
+`trace` is `hy_trace::action` over `src/trace_tool.rs`: a connection of its own to the running daemon (`hydra-client`) and the recorder
+(`hy_recorder`, in a child `hydralysis-mcp.exe --runtime-worker <folder>`). A session of an x64 target starts no Python, ingest at
+`stop` included (`tests/test_trace_native.py`, `tests/test_trace_native_live.py`).
 
 ## Deliberate differences
 
@@ -59,6 +62,13 @@ orchestration.
   as UTF-8. No client sends these.
 - The launch report is no longer cached in the temp folder: computing it natively takes less time than reading the cache
   did, so `HYDRALYSIS_MCP_ENV_TTL_S` is gone. It costs nothing to keep setting it.
+
+- `trace` joining the daemon: the check is TCP plus the token's `hello`, where the Python also reads the JVM's lock file; it does not
+  copy scripts or write the daemon configuration, which only starting a daemon needs. A running daemon is the host's to join; none, or
+  another install's, goes to the worker.
+- `trace` and cancellation: `notifications/cancelled` during a native `trace` call stops nothing in the engine. The Python sends the
+  engine a `cancel`. Native `trace` calls are bounded by the engine's own patience, and long work comes back as a job.
+- A profile that is not valid TOML: `profile_unreadable` in both, with the Rust parser's words after `not valid TOML: `.
 
 ## Preserved quirks
 

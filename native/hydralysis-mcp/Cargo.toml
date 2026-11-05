@@ -17,7 +17,10 @@ hy-core = { path = "../../rust/crates/hy-core" }
 hy-engine = { path = "../../rust/crates/hy-engine" }
 hy-pe = { path = "../../rust/crates/hy-pe" }
 hy-query = { path = "../../rust/crates/hy-query" }
+hy-recorder = { path = "../../rust/crates/hy-recorder" }
 hy-store = { path = "../../rust/crates/hy-store" }
+hy-trace = { path = "../../rust/crates/hy-trace" }
+hydra-client = { path = "../vendor/hydra-client" }
 
 [lints.rust]
 unsafe_code = "forbid"
