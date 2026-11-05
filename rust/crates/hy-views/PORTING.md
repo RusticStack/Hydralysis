@@ -21,3 +21,11 @@ The Rust ones hold one parsed store per path between mutations and build the row
   or the cache is cleared; Python's `_LOADED` keeps the text. A read does not add a store to the cache: only a mutation does.
 
 `edit` does not consume the caller's `options` (see `TESTMAP.md`); `query.py` and `overlayjobs.py` do not read them afterwards.
+
+## Flushes
+
+- `queue::write_done` takes one flush for `done/<csid>.json`, where Python's takes one write-through replace and one fsync, and Rust took two. Its `CURRENT.log`
+  line is forced first, so `publish::reconcile` rebuilds a lost result from the manifest (`test_a_power_cut_that_loses_the_result_and_the_job_state_loses_nothing`).
+  `declined/` stays fully forced: nothing can rebuild it, and its caller may have acted on the refusal.
+- `publish.leader.json` is not forced: it is a label and the OS lock is the truth.
+- A `.bak` is not forced anywhere. `atomic_write_point(sync=false)` said so (H16) but the replace flushed it all the same, which was 30 to 43 of the 235 flushes of a burst of eight on E:.

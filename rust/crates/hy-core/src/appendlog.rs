@@ -503,7 +503,7 @@ impl AppendLog {
         {
             let handle = OpenOptions::new().write(true).open(&self.path)?;
             handle.set_len(offset)?;
-            handle.sync_all()?;
+            crate::fsio::flush(&handle, &self.path, "flush-log")?;
         }
         fault("log.repair.after_truncate")?;
         let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
@@ -548,14 +548,14 @@ pub fn raw_append(path: &Path, data: &[u8], repair_tail: bool, faults: bool) -> 
     let torn = if faults { fault("log.torn_append")? } else { None };
     if let Some(n) = torn {
         handle.write_all(&data[..n.min(data.len())])?;
-        handle.sync_all()?;
+        crate::fsio::flush(&handle, path, "flush-log")?;
         die();
     }
     if faults {
         fault("log.before_write")?;
     }
     handle.write_all(&data)?;
-    handle.sync_all()?;
+    crate::fsio::flush(&handle, path, "flush-log")?;
     drop(handle);
     if fresh && let Some(parent) = path.parent() {
         fsync_directory(parent);

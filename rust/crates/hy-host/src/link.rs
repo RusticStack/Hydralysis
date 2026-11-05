@@ -456,7 +456,7 @@ impl Engine for Link {
                     request.insert(key.clone(), value.clone());
                 }
             }
-            match self.request(&session, command, request) {
+            match hy_core::iotrace::timed("engine", command, || self.request(&session, command, request)) {
                 Ok(value) => return Ok(value),
                 Err(ClientError::Io(error)) => {
                     self.reset();

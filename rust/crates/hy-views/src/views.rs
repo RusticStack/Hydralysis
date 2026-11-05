@@ -642,12 +642,16 @@ pub fn seal_changeset(host: &dyn Host, settings: &Settings, selected: &Target, o
     opts.insert("kind".into(), json!("publish"));
     let options = validate(&Value::Object(opts))?;
     plan_confirmation(&options)?;
+    point("seal_begin")?;
     let link = host.ensure_lineage(settings, selected)?;
+    point("seal_lineage")?;
     let lineage_id = link["id"].as_str().unwrap_or_default().to_string();
     let resolved = host.resolve_target(settings, s_of(selected, "name"))?;
     let view = selected.get("view").and_then(Value::as_str).unwrap_or_default();
     let selected = with_view(&resolved, view)?;
+    point("seal_resolved")?;
     host.heal(settings, &selected)?;
+    point("seal_healed")?;
     let head = gens::head(settings, &lineage_id)?;
     if head.get("corrupt").is_some_and(truthy) {
         return Err(CommitError::new(

@@ -308,7 +308,9 @@ pub fn locked(path: &Path, timeout_s: f64, what: &str) -> Result<Guard, LockBusy
         #[cfg(windows)]
         {
             let remaining = deadline.saturating_duration_since(Instant::now());
-            let attempt = seed(path).and_then(|()| sys::queued(path, remaining.as_millis().min(0xFFFF_FFFE) as u32, &[]));
+            let attempt = hy_core::iotrace::timed_path("lock", path, || {
+                seed(path).and_then(|()| sys::queued(path, remaining.as_millis().min(0xFFFF_FFFE) as u32, &[]))
+            });
             match attempt {
                 Ok(Some(handle)) => {
                     return Ok(Guard { handle: Some(handle) });

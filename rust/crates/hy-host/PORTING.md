@@ -41,6 +41,13 @@ The wire is `tests/fakewire.py`: `fakehydra` behind the socket `hydra-client` sp
 - **A new leader gathers a burst before its first build** (`hy_views::publish::gather`: 40 ms steps, at most 4, while the queue grows). A
   warm Python worker took long enough to start that a burst had sealed by then; a native worker built alone and the others waited for a
   second build (p99 1,733 ms in `publish1-before`). A publish with nobody behind it pays one step. The outcome of each changeset is decided as before.
+- **A publish job takes no lock to start** (`jobs::start_publish`, `views.start_job` in Rust mode). Python holds `.start.lock` across its two
+  sealed writes, a lock with nothing to protect here: the job's folder is its own and no check depends on it. On an HDD the eight job starts of a
+  burst stood in line behind it (one worker started every 200 to 700 ms) and past 5 s a publisher got `busy` with its changeset sealed. The Python
+  body keeps the lock: it only runs in Python mode, or without the binary. `start_sync` holds it for its check and the record, not across the
+  settings and the process start, where Python's `overlayjobs.start` still holds it for both.
+- **Job records and job settings take fewer flushes than Python's** (`hy_core::fsio::Durability`): one for a job record, none for `settings.json`,
+  where Python's `write_json` forces both. A power cut can then show an older state of a job, whose worker it has ended anyway.
 - **A cold daemon goes to Python.** Starting the daemon takes the engine's Python launcher (`HYDRALYSIS_LAUNCH_PYTHON`, `<py> <hydra_client>
   ensure`). `ghidra_run` with no daemon to join answers through the Python worker; a publish worker uses that launcher itself. When the
   engine ships a native launcher this goes.

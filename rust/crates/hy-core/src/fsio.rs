@@ -1,11 +1,12 @@
 //! Durable file IO (`durable.atomic_write` / `replace_file`, `localio.read_bytes`).
 //!
-//! `atomic_write` writes a sibling temporary file, fsyncs it and replaces the target (a POSIX-semantics rename on
+//! Flushes are counted by level in [`Durability`]. `atomic_write` writes a sibling temporary file, fsyncs it and replaces the target (a POSIX-semantics rename on
 //! Windows, so readers holding the target open do not block it; rename plus a directory fsync elsewhere). A permission or sharing error (an antivirus scan or an
 //! indexer holding the target) is retried with backoff.
 
 use crate::error::{Error, Result};
 use crate::fault::{die, fault};
+use crate::iotrace;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -15,6 +16,20 @@ pub const RETRY_FIRST_S: f64 = 0.05;
 pub const RETRY_MAX_DELAY_S: f64 = 0.5;
 pub const RETRY_TOTAL_S: f64 = 10.0;
 pub const DEFAULT_MAX_BYTES: u64 = 32 * 1024 * 1024;
+
+/// What an atomic write promises if the machine loses power. A killed process costs nothing at any level: what the OS has accepted stays.
+/// Each level is a number of flushes, and a flush is what a slow disk runs out of first (an HDD does about 80 a second with several
+/// writers), so a record takes the lowest level its readers can recover from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Durability {
+    /// Two flushes: when the call returns the new version is on the disk. For anything acknowledged that nothing else can rebuild.
+    Acknowledged,
+    /// One flush, of the bytes before the rename: the old version or the whole new one, and the new one may be lost. For a record that
+    /// something else can rebuild, or that only says how far some other work has come.
+    Whole,
+    /// No flush: for a copy that is never the sole valid version (`.bak`), a label, or what only a process that dies with the machine reads.
+    Cached,
+}
 
 /// `os.path.abspath` for a path that may not exist (no symlink resolution, no `\\?\` prefix added).
 pub fn abspath(path: &Path) -> PathBuf {
@@ -28,18 +43,22 @@ pub fn abspath(path: &Path) -> PathBuf {
 /// unlinks the old file under its readers, who keep reading the version they opened. The bytes were fsynced before this
 /// call; the destination is flushed once more afterwards, as MOVEFILE_WRITE_THROUGH did, best effort.
 #[cfg(windows)]
-fn replace_once(source: &Path, destination: &Path) -> std::io::Result<()> {
-    fs::rename(source, destination)?;
-    if let Ok(handle) = OpenOptions::new().write(true).open(destination) {
-        let _ = handle.sync_all();
+fn replace_once(source: &Path, destination: &Path, durability: Durability) -> std::io::Result<()> {
+    iotrace::timed_path("rename", destination, || fs::rename(source, destination))?;
+    if durability == Durability::Acknowledged
+        && let Ok(handle) = OpenOptions::new().write(true).open(destination)
+    {
+        let _ = flush(&handle, destination, "flush-name");
     }
     Ok(())
 }
 
 #[cfg(not(windows))]
-fn replace_once(source: &Path, destination: &Path) -> std::io::Result<()> {
+fn replace_once(source: &Path, destination: &Path, durability: Durability) -> std::io::Result<()> {
     fs::rename(source, destination)?;
-    if let Some(parent) = destination.parent() {
+    if durability == Durability::Acknowledged
+        && let Some(parent) = destination.parent()
+    {
         fsync_directory(parent);
     }
     Ok(())
@@ -53,6 +72,17 @@ pub fn fsync_directory(directory: &Path) {
     }
     #[cfg(windows)]
     let _ = directory;
+}
+
+/// Force a file to the disk: the one call every durable write of this crate goes through. KIND names why, in the IO trace.
+/// `HYDRALYSIS_TEST_FLUSH_MS` (test mode) makes each flush take that much longer: a slow disk, on any disk.
+pub fn flush(handle: &File, path: &Path, kind: &str) -> std::io::Result<()> {
+    if std::env::var("HYDRALYSIS_TEST_MODE").as_deref() == Ok("1")
+        && let Some(delay) = std::env::var("HYDRALYSIS_TEST_FLUSH_MS").ok().and_then(|text| text.parse().ok())
+    {
+        std::thread::sleep(Duration::from_millis(delay));
+    }
+    iotrace::timed_path(kind, path, || handle.sync_all())
 }
 
 /// Python maps ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION (and lock violation) to PermissionError.
@@ -71,11 +101,15 @@ pub fn retry_delays() -> Vec<f64> {
     out
 }
 
-/// Replace `destination` with `source`, retrying a permission error with backoff.
+/// Replace `destination` with `source` and force the new name, retrying a permission error with backoff.
 pub fn replace_file(source: &Path, destination: &Path) -> Result<()> {
+    replace_file_as(source, destination, Durability::Acknowledged)
+}
+
+fn replace_file_as(source: &Path, destination: &Path, durability: Durability) -> Result<()> {
     let mut delays = retry_delays().into_iter();
     loop {
-        match replace_once(source, destination) {
+        match replace_once(source, destination, durability) {
             Ok(()) => return Ok(()),
             Err(error) if is_permission_error(&error) => match delays.next() {
                 Some(delay) => std::thread::sleep(Duration::from_secs_f64(delay)),
@@ -87,10 +121,10 @@ pub fn replace_file(source: &Path, destination: &Path) -> Result<()> {
 }
 
 fn write_new(path: &Path, data: &[u8], sync: bool) -> std::io::Result<()> {
-    let mut handle = OpenOptions::new().write(true).create_new(true).open(path)?;
+    let mut handle = iotrace::timed_path("create", path, || OpenOptions::new().write(true).create_new(true).open(path))?;
     handle.write_all(data)?;
     if sync {
-        handle.sync_all()?;
+        flush(&handle, path, "flush-data")?;
     }
     Ok(())
 }
@@ -111,9 +145,13 @@ pub fn create_parent(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Write bytes so that a reader sees the old file or the new one, never a mixture. `sync = false` skips the fsync of
-/// the new bytes: only for a copy that is never the sole valid version (the `.bak` of `write_sealed`).
+/// Write bytes so that a reader sees the old file or the new one, never a mixture. `sync = false` is [`Durability::Cached`].
 pub fn atomic_write_point(path: &Path, data: &[u8], point: &str, sync: bool) -> Result<()> {
+    atomic_write_as(path, data, point, if sync { Durability::Acknowledged } else { Durability::Cached })
+}
+
+/// [`atomic_write_point`] at a stated [`Durability`].
+pub fn atomic_write_as(path: &Path, data: &[u8], point: &str, durability: Durability) -> Result<()> {
     create_parent(path)?;
     let temporary = with_suffix(path, &format!(".{}.tmp", uuid::Uuid::new_v4().simple()));
     let outcome = (|| -> Result<()> {
@@ -124,9 +162,9 @@ pub fn atomic_write_point(path: &Path, data: &[u8], point: &str, sync: bool) -> 
             handle.sync_all()?;
             die();
         }
-        write_new(&temporary, data, sync)?;
+        write_new(&temporary, data, durability != Durability::Cached)?;
         fault(&format!("{point}.before_replace"))?;
-        replace_file(&temporary, path)?;
+        replace_file_as(&temporary, path, durability)?;
         fault(&format!("{point}.after_replace"))?;
         Ok(())
     })();
@@ -145,7 +183,7 @@ pub fn read_bytes_max(path: &Path, max_bytes: u64) -> Result<Vec<u8>> {
     if max_bytes == 0 || max_bytes > DEFAULT_MAX_BYTES {
         return Err(Error::value(format!("metadata read budget must be 1..{DEFAULT_MAX_BYTES} bytes")));
     }
-    let mut handle = File::open(path)?;
+    let mut handle = iotrace::timed_path("open", path, || File::open(path))?;
     let size = handle.metadata().map(|m| m.len()).unwrap_or(0);
     let over = || Error::value(format!("metadata exceeds {max_bytes}-byte read budget: {}", path.display()));
     if size > max_bytes {

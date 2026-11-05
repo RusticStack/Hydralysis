@@ -12,6 +12,7 @@ pub mod appendlog;
 pub mod error;
 pub mod fault;
 pub mod fsio;
+pub mod iotrace;
 pub mod json;
 pub mod lock;
 pub mod pyjson;

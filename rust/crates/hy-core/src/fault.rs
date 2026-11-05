@@ -7,6 +7,7 @@
 use crate::error::{Error, Result};
 
 pub fn fault(name: &str) -> Result<Option<usize>> {
+    crate::iotrace::mark("point", name);
     let Ok(spec) = std::env::var("HYDRALYSIS_TEST_FAULT") else { return Ok(None) };
     if spec.is_empty() || std::env::var("HYDRALYSIS_TEST_MODE").as_deref() != Ok("1") {
         return Ok(None);
