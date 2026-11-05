@@ -231,8 +231,7 @@ def one(name: str, impl: str, template: Path | None, scratch: Path) -> dict:
         root.mkdir(parents=True)
     env = {key: value for key, value in os.environ.items() if not key.startswith("HYDRALYSIS_")}
     env.update(PYTHONPATH=os.pathsep.join([str(REPOSITORY / "src"), str(REPOSITORY / "tests")]), PYTHONIOENCODING="utf-8")
-    if impl == "rust":
-        env["HYDRALYSIS_IMPL"] = "rust"
+    env["HYDRALYSIS_IMPL"] = impl  # stated both ways: with no variable the default is Rust
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(Path(__file__).resolve()), "--child", name, str(root)],
                           env=env, capture_output=True, text=True, timeout=600, cwd=str(scratch))
     shutil.rmtree(root, ignore_errors=True)

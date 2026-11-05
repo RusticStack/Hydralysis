@@ -639,10 +639,19 @@ def load_store(settings: dict, target: dict) -> dict:
     binding = lineage_binding(target)
     key = (os.path.normcase(os.path.abspath(path)), target["sha256"],
            (binding["lineage"], binding["generation"]) if binding else None)
-    signature = (_file_id(path, True), _file_id(durable.backup_path(path)), _file_id(storelog.log_path(path)))
     with _LOADED_GUARD:
         cached = _LOADED.get(key[0])
+    # An entry stored while the file was young holds its tail: compare the tail too, or the same file reads as another
+    # one once it is past STABLE_AGE_NS, and that load cleans every record again.
+    young = bool(cached is not None and cached[1][0] is not None and cached[1][0][3])
+    signature = (_file_id(path, True, force_tail=young), _file_id(durable.backup_path(path)), _file_id(storelog.log_path(path)))
     if cached is not None and signature[0] is not None and cached[0] == key and cached[1] == signature:
+        if young:   # settled now: later looks need no open
+            settled = _file_id(path, True)
+            if settled is not None and not settled[3] and settled[:3] == signature[0][:3]:
+                with _LOADED_GUARD:
+                    if _LOADED.get(key[0]) is cached:
+                        _LOADED[key[0]] = (key, (settled, *signature[1:]), cached[2])
         return json.loads(cached[2])
     text = _native_store_text(settings, target)
     if text is None:
