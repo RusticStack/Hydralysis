@@ -25,7 +25,8 @@ Fully native for ordinary calls: `fingerprint`, `imports`, `disasm`, `inspect`, 
 `bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`, `ghidra_run` (`hy_host::run`).
 
 `ghidra_run` joins the running daemon itself and starts no process. The one call that goes to the worker is a run with no daemon to join
-(nothing has happened yet at that point): starting a daemon takes the engine's Python launcher. So do arguments that are neither a line
+(only the argument refusals of `_check_call` come first): Python's reply names what is missing, and starting a daemon takes the engine's Python launcher. With a
+daemon up the engine-readiness check of `backends.resolved` is not repeated: a client or JDK path gone from the config while its daemon runs is not refused. So do arguments that are neither a line
 nor a list and a `view` that is not a string, where the reply stays Python's. `test_native_host.GhidraRunDifferential` compares each reply, refusal, engine
 question and job record with the Python server; `GhidraRunStartsNoPython` proves the session starts no process.
 

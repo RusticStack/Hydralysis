@@ -671,10 +671,6 @@ fn ghidra_run(
         Some(Value::Object(map)) => map.clone(),
         Some(_) => return Err(value_error("options must be an object")),
     };
-    if let Some(harness) = harness {
-        hy_views::records::set_harness(harness);
-    }
-    let who = hy_views::records::identify(&mut options).map_err(value_error)?;
     if !options.is_empty() {
         let isolation = options.get("isolation").filter(|value| !value.is_null());
         if isolation.is_some_and(|value| {
@@ -693,6 +689,14 @@ fn ghidra_run(
     }
     let settings = settings()?;
     let settings = settings.as_object().cloned().ok_or(Stop::Delegate)?;
+    // `backends.resolved` comes next in Python, and its refusal names what is missing: with no daemon to join the worker answers.
+    if !hy_host::run::daemon_up(&settings) {
+        return Err(Stop::Delegate);
+    }
+    if let Some(harness) = harness {
+        hy_views::records::set_harness(harness);
+    }
+    let who = hy_views::records::identify(&mut options).map_err(value_error)?;
     let listed = match args.get("args") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::String(line)) => line.split_whitespace().map(str::to_string).collect(),

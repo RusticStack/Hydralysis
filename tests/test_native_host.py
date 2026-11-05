@@ -304,8 +304,9 @@ class GhidraRunStartsNoPython(RunWorld):
         """Starting a daemon takes the engine's Python launcher: this is the one path of ghidra_run with Python in it."""
         self.wire.close()
         with self.host() as host:
-            host.call("ghidra_run", {"target": "owned", "script": "Missing"})
-            self.assertEqual([], children_of(host.process.pid), "a refusal needs no daemon")
+            reply = host.call("ghidra_run", {"target": "owned", "options": {"isolation": "global"}})
+            self.assertIn("options.isolation", reply["content"][0]["text"])
+            self.assertEqual([], children_of(host.process.pid), "a refusal of the arguments needs no daemon")
             host.call("ghidra_run", {"target": "owned", "script": "Names"})
             self.assertEqual(1, len(children_of(host.process.pid)))
 

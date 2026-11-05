@@ -153,6 +153,12 @@ fn round_to(value: f64, places: i32) -> f64 {
     (value * scale).round() / scale
 }
 
+/// A running daemon of this install to join.
+#[must_use]
+pub fn daemon_up(settings: &Settings) -> bool {
+    Link::new(settings, "reader", "", false).hello().is_ok()
+}
+
 /// `userscripts.run`, entered from `api`'s `ghidra_run` branch.
 #[allow(clippy::too_many_lines)]
 pub fn ghidra_run(
