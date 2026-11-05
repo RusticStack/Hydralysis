@@ -1,0 +1,14 @@
+//! The engine side of the Hydralysis views, commits and working copies, in Rust.
+
+// `hy_query::session::EngineError` is the engine's whole refusal, and every engine call of this crate returns it.
+#![allow(clippy::result_large_err)]
+
+pub mod candidate;
+pub mod commit;
+pub mod copies;
+pub mod host;
+pub mod jobs;
+pub mod link;
+pub mod proof;
+pub mod run;
+pub mod targets;

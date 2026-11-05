@@ -216,7 +216,7 @@ impl Server {
     }
 
     /// One `tools/call`: the native tool, or the worker's answer.
-    fn tool_call(&self, id: &Value, params: &Map<String, Value>, state: &CallState) -> String {
+    fn tool_call(&self, id: &Value, params: &Map<String, Value>, state: &Arc<CallState>) -> String {
         let name = match params.get("name") {
             Some(Value::String(name)) if self.catalog.tool_names.contains(name) => name,
             other => {
@@ -237,6 +237,9 @@ impl Server {
         };
         let harness = lock(&self.harness).clone();
         // A panic in a native read is a bug in this host, not in the call: the worker answers it instead.
+        let watched = Arc::clone(state);
+        let cancelled: hy_host::link::Cancel =
+            Arc::new(move || watched.cancelled.load(Ordering::SeqCst));
         let attempt =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match name.as_str() {
                 "trace" => self
@@ -245,7 +248,12 @@ impl Server {
                 "runtime" => self
                     .trace
                     .runtime_call(params.get("arguments"), harness.as_deref()),
-                _ => tools::native_call(name, params.get("arguments"), harness.as_deref()),
+                _ => tools::native_call(
+                    name,
+                    params.get("arguments"),
+                    harness.as_deref(),
+                    Some(cancelled),
+                ),
             }));
         match attempt {
             Ok(Outcome::Reply(text)) => return ok(id, self.result_of(&text, false, None)),

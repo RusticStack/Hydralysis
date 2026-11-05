@@ -253,6 +253,7 @@ fn reread_closure(path: PathBuf) -> impl Fn() -> hy_core::Result<Option<Value>> 
             Error::Core(c) => c,
             Error::View(v) => hy_core::Error::value(v.message),
             Error::Runtime(m) => hy_core::Error::value(m),
+            Error::Engine(e) => hy_core::Error::value(e.text),
         })
     }
 }

@@ -68,6 +68,18 @@ impl PublishFailure {
     }
 }
 
+/// A refusal from the engine (`hydra.EngineError`), kept whole so a caller can tell a refused request from a lost connection.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{text}")]
+pub struct EngineFailure {
+    pub code: String,
+    pub message: String,
+    pub details: Value,
+    pub command: String,
+    /// `str(EngineError)`.
+    pub text: String,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
@@ -77,6 +89,9 @@ pub enum Error {
     /// Python `RuntimeError(message)`: the structured refusals (`busy`, `stale_view`, conflicts) carry a JSON text.
     #[error("{0}")]
     Runtime(String),
+    /// Python `hydra.EngineError`. Only a host with an engine raises it.
+    #[error(transparent)]
+    Engine(Box<EngineFailure>),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

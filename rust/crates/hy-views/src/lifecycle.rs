@@ -23,7 +23,7 @@ use crate::revisions;
 use crate::settle::{archive_path, attribution, finalize_commit, py_dumps, view_lock};
 use crate::store::{MAX_OVERLAYS, Store, Target, clean_record, digest_of, load_store, save_store, with_view};
 
-fn commit_lock_path(settings: &Settings, lineage_id: &str) -> Result<std::path::PathBuf> {
+pub fn commit_lock_path(settings: &Settings, lineage_id: &str) -> Result<std::path::PathBuf> {
     Ok(lineage_dir(settings, lineage_id)?.join(".commit.lock"))
 }
 

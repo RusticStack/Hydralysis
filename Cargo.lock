@@ -474,6 +474,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "hy-host"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "hex",
+ "hy-core",
+ "hy-engine",
+ "hy-query",
+ "hy-store",
+ "hy-views",
+ "hydra-client",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "windows-sys",
+]
+
+[[package]]
 name = "hy-pe"
 version = "0.1.0"
 dependencies = [
@@ -621,11 +639,13 @@ version = "0.1.0"
 dependencies = [
  "hy-core",
  "hy-engine",
+ "hy-host",
  "hy-pe",
  "hy-query",
  "hy-recorder",
  "hy-store",
  "hy-trace",
+ "hy-views",
  "hydra-client",
  "regex",
  "serde_json",
@@ -638,6 +658,7 @@ dependencies = [
  "crc32fast",
  "hmac",
  "hy-engine",
+ "hy-host",
  "hy-py",
  "hy-query",
  "hy-rt-py",

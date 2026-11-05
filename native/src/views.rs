@@ -205,8 +205,11 @@ fn dispatch(name: &str, mut args: Vec<Value>) -> Result<Value, Error> {
     }
 }
 
-fn error_json(error: &Error) -> Value {
+pub(crate) fn error_json(error: &Error) -> Value {
     match error {
+        Error::Engine(e) => {
+            json!({"kind": "engine", "code": e.code, "message": e.message, "details": e.details, "command": e.command})
+        }
         Error::View(v) => {
             json!({"kind": "view", "payload": v.payload(), "code": v.code, "message": v.message})
         }

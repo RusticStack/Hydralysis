@@ -22,17 +22,25 @@ requests to the Python server and to the host and compares reply bytes.
 ## Native and delegated
 
 Fully native for ordinary calls: `fingerprint`, `imports`, `disasm`, `inspect`, `xrefs`, `callers`, `callees`, `function`,
-`bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`.
+`bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`, `ghidra_run` (`hy_host::run`).
 
-Partly native: `backend` (help and every refusal), `prepare` (refusals), `job` (refusals, `job-<12 hex>` records),
-`ghidra_run` (a non-object `options`). Every tool's `_check_call` refusals are native.
+`ghidra_run` joins the running daemon itself and starts no process. The one call that goes to the worker is a run with no daemon to join
+(only the argument refusals of `_check_call` come first): Python's reply names what is missing, and starting a daemon takes the engine's Python launcher. With a
+daemon up the engine-readiness check of `backends.resolved` is not repeated: a client or JDK path gone from the config while its daemon runs is not refused. So do arguments that are neither a line
+nor a list and a `view` that is not a string, where the reply stays Python's. `test_native_host.GhidraRunDifferential` compares each reply, refusal, engine
+question and job record with the Python server; `GhidraRunStartsNoPython` proves the session starts no process.
+
+The host is also the publish and overlay worker: `hydralysis-mcp publish-job <job.json>` and `hydralysis-mcp overlay-job <job.json>`
+(`hy_host::jobs`), which `views.start_job` and `overlayjobs.start` launch instead of a Python worker.
+
+Partly native: `backend` (help and every refusal), `prepare` (refusals), `job` (refusals, `job-<12 hex>` records). Every tool's
+`_check_call` refusals are native.
 
 Delegated, with what is missing in Rust:
 
 | What | Missing |
 | --- | --- |
 | `ghidra_query` | `QueryRunner` and target selection, view routing (`query.py`); `hy-static` is only reachable through it |
-| `ghidra_run` | `views.identify`, `userscripts.run` and the engine client |
 | `ghidra_scripts`, `ghidra_jobs` (CLI names, not in the MCP catalog) | not called through MCP |
 | `runtime`, only: `setup`, `writers`, a `read` or a snapshot region that names a `type`, a 32-bit target, a session a Python worker started, an install with a Frida stand-in or no agent library | `setup` installs the Python binding; `QueryRunner` for the saved analysis (`query.py`); an x86 agent |
 | `trace`, only: an import file that is not clean, `options.report`, `mode=pair`, a 32-bit target, no daemon to join, an install the host cannot read plainly | Damage wording and `trace_reports` builders, `trace_pairing`, Frida (Python binding), the daemon launcher (`ghidra_session.py` until the engine ships its Rust one) |

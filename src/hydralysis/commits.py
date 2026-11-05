@@ -1586,8 +1586,10 @@ def handle(capability: str, request: dict) -> str:
 
 # ---- optional Rust implementation of the disk-level commit functions (Rust mode) ----------------------
 
-from hydralysis.viewnative import routed as _routed  # noqa: E402
+from hydralysis.viewnative import engine_routed as _engine_routed, routed as _routed  # noqa: E402
 
+run_commit = _engine_routed("commits_run_commit", run_commit, drop=("engine", "progress"), error=CommitError,
+                            unless=lambda arguments: arguments.get("progress") is not None)
 recover = _routed("commits_recover", recover, CommitError)
 in_flight_ids = _routed("commits_in_flight_ids", in_flight_ids, CommitError)
 request_abort = _routed("commits_request_abort", request_abort, CommitError)

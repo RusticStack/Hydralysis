@@ -36,6 +36,8 @@ Frida device, or a 32-bit target on the Rust device. Under the native host an x6
 | Static read plane | staticplane | hy-static |
 | Trace | trace_pairing, trace_bindings, trace_hashes, trace_schema, trace_reports, `trace.shape`, `trace.read_jsonl`, `trace_watchdog.capture_stacks` | hy-trace, native/src/trace |
 | Runtime | runtime_decode, runtime_snapshot (`compare`, `stable_sha256`, `snapshot_id`), runtime_device and rust_frida (Rust device) | hy-runtime, hy-rt-py |
+| Views, commits and working copy (engine paths) | views: `rebase`, `merge`, `seal_changeset`, `drain`, `run_publish_job`, `start_job` (a native worker); commits: `run_commit`; workcopy: `edit`, `revert`, `add_proposals`, `repair`, `_sync`; overlayjobs: `start` (a native worker, every kind but `diff`) | hy-host, hy-views, native/src/hosted.rs, `hydralysis-mcp publish-job`, `overlay-job`; `viewnative.engine_routed` |
+| `ghidra_run` | userscripts: `run`, on the MCP host | hy-host, native/hydralysis-mcp |
 
 Ported in Rust and tested there, but **not routed** from Python:
 
@@ -43,7 +45,7 @@ Ported in Rust and tested there, but **not routed** from Python:
 |---|---|
 | `locks.py`, `viewgov.py` | Have Rust twins in `hy-views` (`locks.rs`, `viewgov.rs`, unit tested). The Python modules contain no call into native code and `native/src/views.rs` binds neither, so Python runs them in every mode. |
 | `trace_canon.py` | The Python module is never replaced. Rust canonical JSON is used inside the extension's chain walk and pump (`NATIVE`) and the importer, not through this module. `trace_pump` still calls `trace_canon` on its Python path. |
-| Engine-driven publish, lifecycle and the rest of the working-copy code in `hy-views` | Implemented and tested differentially in Rust only. Not called: `views.py`, `commits.py` and the rest of `workcopy.py` still run in Python. |
+| The Python bodies of the routed engine paths | Stay as the fallback: `HYDRALYSIS_IMPL=python`, a fake engine that answers in the process, a Python seam replaced (fault injection, a patched `workcopy` function), or a `progress` callback or a held lane lock passed in. `native_engine` decides, and `tests/test_native_host.py` holds the Rust path to the Python tests. |
 
 ## Measurements
 
@@ -114,6 +116,19 @@ machine with other builds running; `hy-fixture` as the target, server already wa
 Not covered: the Frida device, which is not installed where this ran, so "Python" here is not the `HYDRALYSIS_IMPL=python` path; a target larger than the
 fixture; a session that has run for long. The cold start of each server is not in these numbers. Both rows include one `conhost.exe` of the test's console (about 8 MiB).
 
+### `hy_publish` on the native leader (2026-11-05)
+
+Measured, same window, rotated pairs on a real engine (`h7-scope`, stamped DEV), 8 agents publishing at once on the fx fixture, 3 bursts per run, 4 runs per side
+(`publish_bench.py`, `E:\Projects\Hydra\_archive\h8-evidence\views\publish2`). Base is h8/integration 66972db, the warm Python worker. The op is `multiagent_bench.py`'s, with its 250 ms poll.
+
+| | p50 ms | p99 ms | Over 1 s |
+|---|---|---|---|
+| Base | 937 | 1,419 | 36 of 96 |
+| Native leader | 865 | 1,910 (one run; the other three 914 to 1,041) | 16 of 96 |
+
+One publish alone (3 runs, 18 samples, 20 ms poll): 643 against 691 ms p50, so about 48 ms more for the group-commit step; p99 1,481 against 884 ms. Not covered: the 16-agent mix of
+the hydra.5 figure (p50 1,034 ms), whose KotOR input is no longer on this machine, so that figure cannot be compared with this table. The machine ran other builds meanwhile. The 1 s rule is met at p50 here, not at p99.
+
 ## Not routed (Python only)
 
 Sizes are bytes of the file, in kB. "Hot" is a judgment from the call graph; no module was profiled.
@@ -121,7 +136,7 @@ Sizes are bytes of the file, in kB. "Hot" is a judgment from the call graph; no 
 | Files | Notes |
 |---|---|
 | `runtime_agents` (62 kB, Frida JS templates), `runtime` (48), `runtime_memory` (32), `runtime_capture` (31), `runtime_worker` (28), `runtime_trace` (26), `runtime_actions` (20) | Also ported, except the Frida JS (`hy_recorder`, what the native host runs for an x64 target). Python stays for `HYDRALYSIS_IMPL=python`, 32-bit targets, `setup`, and `writers` and typed reads, which need the saved analysis through `QueryRunner`. |
-| `workcopy` (93), `userscripts` (18), `viewpool` (21), `views` (139), `commits` (99), `hydra` (86) | Orchestration around the routed leaves: engine IPC, heal, sync, publish. The engine does the work in these, so a Rust port is expected to move little CPU or memory (estimate, not measured). |
+| The rest of `workcopy` (93), `userscripts` (18), `views` (139), `commits` (99), `hydra` (86); `viewpool` (21) | Query-side readers (`QueryRunner` holds a Python engine), `heal`, and the Python fallback of the routed engine paths. `viewpool` is the Python worker pool, unused on the Rust path. |
 | `trace` (63, also ported: `hy_trace::action`, what the native host runs) | Command dispatch. Python stays for `HYDRALYSIS_IMPL=python`, 32-bit targets and what the host's `trace` delegates (`native/hydralysis-mcp/PORTING.md`). |
 | Cold tooling: `annotations` (18), `trace_footprint` (10), `trace_etw` (5), `environment`, `preparation*`, `workflow_help`, `cli`, `paths`, `targets` | Not on a request path. `mcp` is served by the native host when present. |
 

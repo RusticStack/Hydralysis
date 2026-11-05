@@ -566,7 +566,12 @@ fn job(args: &Map<String, Value>) -> Step<String> {
     }
 }
 
-fn body(name: &str, args: &Map<String, Value>, harness: Option<&str>) -> Step<String> {
+fn body(
+    name: &str,
+    args: &Map<String, Value>,
+    harness: Option<&str>,
+    cancelled: Option<hy_host::link::Cancel>,
+) -> Step<String> {
     use hy_query::tools;
     match name {
         "fingerprint" => fingerprint(args),
@@ -649,15 +654,82 @@ fn body(name: &str, args: &Map<String, Value>, harness: Option<&str>) -> Step<St
         "backend" => backend(args),
         "prepare" => prepare(args),
         "job" => job(args),
-        "ghidra_run" => match args.get("options") {
-            Some(Value::Null | Value::Object(_)) | None => Err(Stop::Delegate),
-            Some(_) => Err(value_error("options must be an object")),
-        },
+        "ghidra_run" => ghidra_run(args, harness, cancelled),
         _ => Err(Stop::Delegate),
     }
 }
 
-/// One `tools/call` of a tool in the catalog. HARNESS is the client's label from `initialize`, when it set one.
+/// `api`'s `ghidra_run` branch: who the caller is, the script options, then `userscripts.run` (`hy_host::run`). With no daemon to
+/// join nothing has happened yet, and the worker answers the call: starting a daemon takes the engine's Python launcher.
+fn ghidra_run(
+    args: &Map<String, Value>,
+    harness: Option<&str>,
+    cancelled: Option<hy_host::link::Cancel>,
+) -> Step<String> {
+    let mut options = match args.get("options") {
+        None | Some(Value::Null) => Map::new(),
+        Some(Value::Object(map)) => map.clone(),
+        Some(_) => return Err(value_error("options must be an object")),
+    };
+    if !options.is_empty() {
+        let isolation = options.get("isolation").filter(|value| !value.is_null());
+        if isolation.is_some_and(|value| {
+            !matches!(value.as_str(), Some("private" | "shared" | "exclusive"))
+        }) {
+            return Err(value_error(
+                "ghidra_run options.isolation must be private, shared or exclusive",
+            ));
+        }
+        if options
+            .get("readonly")
+            .is_some_and(|value| !value.is_boolean())
+        {
+            return Err(value_error("ghidra_run options.readonly must be a boolean"));
+        }
+    }
+    let settings = settings()?;
+    let settings = settings.as_object().cloned().ok_or(Stop::Delegate)?;
+    // `backends.resolved` comes next in Python, and its refusal names what is missing: with no daemon to join the worker answers.
+    if !hy_host::run::daemon_up(&settings) {
+        return Err(Stop::Delegate);
+    }
+    if let Some(harness) = harness {
+        hy_views::records::set_harness(harness);
+    }
+    let who = hy_views::records::identify(&mut options).map_err(value_error)?;
+    let listed = match args.get("args") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::String(line)) => line.split_whitespace().map(str::to_string).collect(),
+        Some(Value::Array(items)) => items.iter().map(py_str).collect(),
+        Some(_) => return Err(Stop::Delegate),
+    };
+    let view = match args.get("view") {
+        None => String::new(),
+        Some(Value::String(view)) => view.clone(),
+        Some(_) => return Err(Stop::Delegate),
+    };
+    let call = hy_host::run::RunCall {
+        target: target_of(args),
+        script: text(args, "script"),
+        args: listed,
+        timeout_s: count(args, "timeout_s", 600)?,
+        view,
+        options,
+    };
+    let catalog = hy_engine::api::catalog();
+    match hy_host::run::ghidra_run(
+        &settings,
+        &call,
+        &who,
+        (catalog.epoch, catalog.hash.as_str()),
+        cancelled,
+    ) {
+        hy_host::run::RunOutcome::Reply(text) => Ok(text),
+        hy_host::run::RunOutcome::Refused(detail) => Err(Stop::Refused(detail)),
+        hy_host::run::RunOutcome::Cold => Err(Stop::Delegate),
+    }
+}
+
 /// What `api._check_call` answers for arguments that do not fit the tool's schema, if it does not let the call through.
 pub fn argument_check(name: &str, arguments: Option<&Value>) -> Option<Outcome> {
     let failure = api::validate_call(
@@ -672,7 +744,13 @@ pub fn argument_check(name: &str, arguments: Option<&Value>) -> Option<Outcome> 
     })
 }
 
-pub fn native_call(name: &str, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
+/// One `tools/call` of a tool in the catalog. HARNESS is the client's label from `initialize`, when it set one.
+pub fn native_call(
+    name: &str,
+    arguments: Option<&Value>,
+    harness: Option<&str>,
+    cancelled: Option<hy_host::link::Cancel>,
+) -> Outcome {
     let refused = |detail: String| Outcome::Refused(refusal_text(name, &detail, arguments));
     if let Some(early) = argument_check(name, arguments) {
         return early;
@@ -680,7 +758,7 @@ pub fn native_call(name: &str, arguments: Option<&Value>, harness: Option<&str>)
     let arguments = arguments.unwrap_or(&Value::Null);
     let empty = Map::new();
     let args = arguments.as_object().unwrap_or(&empty);
-    match body(name, args, harness) {
+    match body(name, args, harness, cancelled) {
         Ok(text) => Outcome::Reply(text),
         Err(Stop::Refused(text)) => refused(text),
         Err(Stop::Delegate) => Outcome::Delegate,
@@ -693,7 +771,7 @@ mod tests {
     use serde_json::json;
 
     fn refused(name: &str, arguments: Value) -> String {
-        match native_call(name, Some(&arguments), None) {
+        match native_call(name, Some(&arguments), None, None) {
             Outcome::Refused(text) => text,
             Outcome::Reply(text) => panic!("{name} replied: {text}"),
             Outcome::Delegate => panic!("{name} delegated"),
@@ -752,7 +830,7 @@ mod tests {
         for tool in ["ghidra_query", "trace", "runtime"] {
             assert!(!NATIVE_TOOLS.contains(&tool));
             assert!(matches!(
-                native_call(tool, Some(&json!({})), None),
+                native_call(tool, Some(&json!({})), None, None),
                 Outcome::Delegate
             ));
         }
