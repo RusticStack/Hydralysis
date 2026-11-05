@@ -9,6 +9,7 @@ use windows_sys::Win32::System::Diagnostics::Debug::*;
 use windows_sys::Win32::System::Threading::*;
 
 const CONTEXT_AMD64_CONTROL_INTEGER: CONTEXT_FLAGS = 0x0010_0003;
+const WOW64_CONTEXT_CONTROL_INTEGER: u32 = 0x0001_0003;
 const SYSTEM_PROCESS_INFORMATION_CLASS: u32 = 5;
 const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004_u32 as i32;
 
@@ -113,6 +114,45 @@ fn system_process_buffer() -> Option<Vec<u8>> {
 #[repr(C, align(16))]
 struct Ctx(CONTEXT);
 
+/// The names and order of a 32-bit thread's registers are what Frida reports for ia32.
+fn regs_32(x: &WOW64_CONTEXT) -> Vec<(&'static str, u64)> {
+    vec![
+        ("pc", u64::from(x.Eip)),
+        ("sp", u64::from(x.Esp)),
+        ("eip", u64::from(x.Eip)),
+        ("esp", u64::from(x.Esp)),
+        ("ebp", u64::from(x.Ebp)),
+        ("eax", u64::from(x.Eax)),
+        ("ebx", u64::from(x.Ebx)),
+        ("ecx", u64::from(x.Ecx)),
+        ("edx", u64::from(x.Edx)),
+        ("esi", u64::from(x.Esi)),
+        ("edi", u64::from(x.Edi)),
+    ]
+}
+
+fn read_regs_32(tid: u32) -> Vec<(&'static str, u64)> {
+    // SAFETY: the handle is checked and closed here; all-zero is a valid WOW64_CONTEXT, sized for the call.
+    unsafe {
+        let h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, 0, tid);
+        if h.is_null() {
+            return Vec::new();
+        }
+        let mut regs = Vec::new();
+        if Wow64SuspendThread(h) != u32::MAX {
+            let mut c: WOW64_CONTEXT = core::mem::zeroed();
+            c.ContextFlags = WOW64_CONTEXT_CONTROL_INTEGER;
+            let ok = Wow64GetThreadContext(h, &mut c) != 0;
+            ResumeThread(h);
+            if ok {
+                regs = regs_32(&c);
+            }
+        }
+        CloseHandle(h);
+        regs
+    }
+}
+
 fn read_regs(tid: u32) -> Vec<(&'static str, u64)> {
     unsafe {
         let h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, 0, tid);
@@ -166,7 +206,11 @@ impl Session {
             .map(|tid| ThreadReport {
                 tid,
                 state: states.get(&tid).copied().unwrap_or(ThreadState::Running),
-                regs: if tid == agent { Vec::new() } else { read_regs(tid) },
+                regs: match (tid == agent, self.wow64) {
+                    (true, _) => Vec::new(),
+                    (false, true) => read_regs_32(tid),
+                    (false, false) => read_regs(tid),
+                },
             })
             .collect()
     }

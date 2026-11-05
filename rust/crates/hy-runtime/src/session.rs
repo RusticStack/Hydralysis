@@ -38,6 +38,8 @@ pub struct SiteSpec {
     pub buf_fixed: u32,
     pub buf_max: u32,
     pub stack_depth: u32,
+    /// `proto::CONV_*`: how a 32-bit target's arguments are read.
+    pub convention: u32,
 }
 
 impl SiteSpec {
@@ -56,6 +58,7 @@ impl SiteSpec {
             buf_fixed: 0,
             buf_max: 0,
             stack_depth: 0,
+            convention: proto::CONV_NATIVE,
         }
     }
 }
@@ -127,6 +130,8 @@ pub struct Session {
     pub process: HANDLE,
     pub thread: HANDLE,
     pub pid: u32,
+    /// The target is a 32-bit process on this 64-bit host: its agent, thread contexts and address space are the 32-bit ones.
+    pub wow64: bool,
     /// Random per-session tag that names every kernel object of the session and is handed to the agent.
     tag: u64,
     pub identity: ProcessIdentity,
@@ -290,6 +295,7 @@ unsafe fn put_site(view: *mut u8, i: usize, s: &SiteSpec) {
         (c.add(proto::S_BUF_FIXED) as *mut u32).write(s.buf_fixed);
         (c.add(proto::S_BUF_MAX) as *mut u32).write(s.buf_max.min(proto::BUF_MAX as u32));
         (c.add(proto::S_STACK_DEPTH) as *mut u32).write(s.stack_depth.min(proto::MAX_STACK as u32));
+        (c.add(proto::S_CONVENTION) as *mut u32).write(s.convention);
         let m = s.module.as_bytes();
         core::ptr::copy_nonoverlapping(m.as_ptr(), c.add(proto::S_MODULE), m.len().min(63));
         if let Some(e) = &s.export {
@@ -306,6 +312,7 @@ impl Session {
     fn build(process: HANDLE, thread: HANDLE, pid: u32, sites: &[SiteSpec]) -> io::Result<Session> {
         unsafe {
             let identity = ProcessIdentity::capture(pid).map_err(|e| io::Error::other(e.to_string()))?;
+            let wow64 = inject::is_wow64(process)?;
             let tag = random_tag()?;
             let sec_name = wide(&proto::object_name("agent", pid, tag));
             let section = CreateFileMappingW(
@@ -344,6 +351,7 @@ impl Session {
                 process,
                 thread,
                 pid,
+                wow64,
                 tag,
                 identity,
                 clock: Clock::new(false, 0, 0, 0),
@@ -487,7 +495,7 @@ impl Session {
         }
     }
 
-    /// Attach to a running process of the same bitness. The caller has authority over `pid`; identity is captured now.
+    /// Attach to a running process. The caller has authority over `pid`; identity is captured now.
     pub fn attach(pid: u32, sites: &[SiteSpec]) -> io::Result<Session> {
         unsafe {
             let access = PROCESS_CREATE_THREAD
@@ -525,15 +533,24 @@ impl Session {
         }
         unsafe {
             let image = std::fs::read(dll).map_err(|e| ctx("reading the agent", e))?;
-            let (rva, _) =
+            let (rva, is64) =
                 pe_exports::find_export(&image, "hy_agent_init").ok_or_else(|| io::Error::other("agent has no hy_agent_init"))?;
+            if is64 == self.wow64 {
+                let (library, target) = if is64 { ("64-bit", "32-bit") } else { ("32-bit", "64-bit") };
+                return Err(io::Error::other(format!("the agent library {} is {library} and the target is {target}", dll.display())));
+            }
             // A process resumed a moment ago may still be starting up; CreateRemoteThread then reports access denied
             // (5) or not-enough-memory (8). Retry for a short, bounded time. A process we spawned suspended never
             // needs this.
             let retry = |e: &io::Error, tries: u32| tries < 200 && matches!(e.raw_os_error(), Some(5) | Some(8));
             let mut tries = 0;
             let base = loop {
-                match inject::load_library(self.process, self.pid, dll) {
+                let loaded = if self.wow64 {
+                    inject::load_library_wow64(self.process, self.pid, dll)
+                } else {
+                    inject::load_library(self.process, self.pid, dll)
+                };
+                match loaded {
                     Ok(b) => break b,
                     Err(e) if retry(&e, tries) => {
                         tries += 1;
@@ -542,9 +559,15 @@ impl Session {
                     Err(e) => return Err(ctx("loading the agent", e)),
                 }
             };
+            // A 32-bit thread parameter cannot hold the 64-bit tag: it stays in the target, and the parameter is its address.
+            let parameter = if self.wow64 {
+                inject::RemoteBlock::write(self.process, &self.tag.to_le_bytes()).map_err(|e| ctx("writing the session tag", e))?
+            } else {
+                inject::RemoteBlock::value(self.tag as usize)
+            };
             tries = 0;
             let code = loop {
-                match inject::run_remote(self.process, base + rva as usize, self.tag as usize as *const core::ffi::c_void, 20_000) {
+                match inject::run_remote(self.process, base + rva as usize, parameter.address(), 20_000) {
                     Ok(c) => break c,
                     Err(e) if retry(&e, tries) => {
                         tries += 1;
@@ -553,6 +576,7 @@ impl Session {
                     Err(e) => return Err(ctx("running hy_agent_init", e)),
                 }
             };
+            drop(parameter);
             if code != 0 || self.rd32(proto::H_STATUS) != 1 {
                 return Err(io::Error::other(format!("agent init failed: code {code}, status {}", self.rd32(proto::H_STATUS))));
             }
@@ -924,12 +948,25 @@ impl Session {
             let mut ok = Module32FirstW(snap, &mut e);
             let s = |w: &[u16]| String::from_utf16_lossy(&w[..w.iter().position(|&c| c == 0).unwrap_or(w.len())]);
             while ok != 0 {
-                out.push(ModuleInfo { name: s(&e.szModule), path: s(&e.szExePath), base: e.modBaseAddr as u64, size: e.modBaseSize });
+                // A 32-bit target also holds the 64-bit layer that runs it (ntdll, wow64*): not modules of the program, and out of its reach.
+                if !self.wow64 || inject::in_32bit_space(e.modBaseAddr as usize) {
+                    out.push(ModuleInfo { name: s(&e.szModule), path: s(&e.szExePath), base: e.modBaseAddr as u64, size: e.modBaseSize });
+                }
                 ok = Module32NextW(snap, &mut e);
             }
             CloseHandle(snap);
             Ok(out)
         }
+    }
+
+    /// A 32-bit program has no addresses past 4 GiB. This host could reach the 64-bit layer that runs it there: what the program cannot
+    /// address, a session on it does not touch. The answer is what a read past user space gets from the system.
+    fn check_reachable(&self, address: u64) -> io::Result<()> {
+        const ERROR_INVALID_PARAMETER: i32 = 87;
+        if self.wow64 && address > u64::from(u32::MAX) {
+            return Err(io::Error::from_raw_os_error(ERROR_INVALID_PARAMETER));
+        }
+        Ok(())
     }
 
     /// Kernel-checked read: an unreadable range fails with an error code, no fault is raised in the target.
@@ -938,6 +975,7 @@ impl Session {
     /// `InvalidInput` when `len` exceeds [`MAX_READ`] (the length comes from the caller's request and must not be
     /// able to abort the host on allocation failure); `OutOfMemory` when the buffer cannot be reserved.
     pub fn read_memory(&self, address: u64, len: usize) -> io::Result<Vec<u8>> {
+        self.check_reachable(address)?;
         let mut buf = zeroed_buffer(len)?;
         let mut got = 0usize;
         let ok = unsafe { ReadProcessMemory(self.process, address as *const _, buf.as_mut_ptr().cast(), len, &mut got) };
@@ -948,6 +986,7 @@ impl Session {
     }
 
     pub(crate) fn write_raw(&self, address: u64, bytes: &[u8]) -> io::Result<()> {
+        self.check_reachable(address)?;
         let mut put = 0usize;
         let ok = unsafe { WriteProcessMemory(self.process, address as *const _, bytes.as_ptr().cast(), bytes.len(), &mut put) };
         if ok == 0 || put != bytes.len() {
@@ -958,6 +997,7 @@ impl Session {
 
     /// Memory protection of the page holding `address`: `(base, size, protect)`.
     pub fn query(&self, address: u64) -> io::Result<(u64, u64, u32)> {
+        self.check_reachable(address)?;
         unsafe {
             let mut mbi: MEMORY_BASIC_INFORMATION = core::mem::zeroed();
             if VirtualQueryEx(self.process, address as *const _, &mut mbi, core::mem::size_of::<MEMORY_BASIC_INFORMATION>()) == 0 {
