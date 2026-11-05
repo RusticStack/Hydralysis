@@ -17,7 +17,7 @@ other module reads `HYDRALYSIS_IMPL`, `HYDRALYSIS_NATIVE` or `HYDRALYSIS_MCP` (`
 |---|---|---|
 | `HYDRALYSIS_IMPL` | unset: Rust | Unset, empty, `auto` or `rust`: the functions in the tables below go to `hydralysis._native`. `python` (or any other value): Python everywhere, and the extension is not loaded. With the extension missing, failing to load, or stamped with a version other than `hydralysis.__version__`, the mode is Python with one notice on stderr, whatever this variable says; nothing raises `ImportError`. |
 | `HYDRALYSIS_NATIVE` | unset | `0` is an older spelling of `HYDRALYSIS_IMPL=python` and wins over it. The parts it used to gate alone (engine client `engine_client.NativeClient`, `durable.frame_lines`, trace chain walk `trace_pump.scan_chain`, `TracePump` and segment verify in `trace_capture`, `trace_keys.annotate_events`, `trace_wire.make_encoder`) follow the mode. |
-| `HYDRALYSIS_MCP` (also `RUSTICRE_MCP`) | auto | `python`: Python server. `native`: requires the `hydralysis-mcp` binary (exit 2 if absent). Unset or anything else: Python server when the mode asked for is Python, else the native host if the binary is found (`HYDRALYSIS_MCP_BIN`, the package's `bin/`, the interpreter's folder, `PATH`), else the Python server. The host answers 14 of the 21 tools itself, and parts of `backend`, `prepare`, `job` and `ghidra_run` (`native/hydralysis-mcp/PORTING.md`); the rest go to a Python worker it starts on the first such call. |
+| `HYDRALYSIS_MCP` (also `RUSTICRE_MCP`) | auto | `python`: Python server. `native`: requires the `hydralysis-mcp` binary (exit 2 if absent). Unset or anything else: Python server when the mode asked for is Python, else the native host if the binary is found (`HYDRALYSIS_MCP_BIN`, the package's `bin/`, the interpreter's folder, `PATH`), else the Python server. The host answers most tools itself, in full or in part (`native/hydralysis-mcp/PORTING.md` lists what it hands on); the rest go to a Python worker it starts on the first such call. |
 | `HYDRALYSIS_AGENT_DLL` | unset | Names the agent library instead of the package's `bin/hy_agent_dll.dll`. Checked against `<file>.sha256` when that file exists; the package's own library must have its record. |
 | `HYDRALYSIS_AGENT_DLL32` | unset | The same for a 32-bit target's library, `bin/hy_agent_dll32.dll`. Read by the native recorder. |
 
@@ -46,6 +46,23 @@ Ported in Rust and tested there, but **not routed** from Python:
 | `locks.py`, `viewgov.py` | Have Rust twins in `hy-views` (`locks.rs`, `viewgov.rs`, unit tested). The Python modules contain no call into native code and `native/src/views.rs` binds neither, so Python runs them in every mode. |
 | `trace_canon.py` | The Python module is never replaced. Rust canonical JSON is used inside the extension's chain walk and pump (`NATIVE`) and the importer, not through this module. `trace_pump` still calls `trace_canon` on its Python path. |
 | The Python bodies of the routed engine paths | Stay as the fallback: `HYDRALYSIS_IMPL=python`, a fake engine that answers in the process, a Python seam replaced (fault injection, a patched `workcopy` function), or a `progress` callback or a held lane lock passed in. `native_engine` decides, and `tests/test_native_host.py` holds the Rust path to the Python tests. |
+
+## Command line (lane `r/h8-cli`)
+
+`hydralysis` is the host binary (`native/hydralysis-mcp/src/cli`). `_entry.py` forwards to `bin/hydralysis-mcp.exe` when the package has one and keeps `cli.py` for `HYDRALYSIS_IMPL=python` or no host. A command is native exactly when its tool is; what a tool delegates goes to the worker's op `api`. `tests/test_cli_differential.py` compares every parser's refusals and help and every command's success, refusal and error with `cli.py`, byte for byte, with `DIFFERS` empty, and `NoPython` proves no process starts. Deliberate differences: `native/hydralysis-mcp/PORTING.md`. Every module is classified in `docs/python-removal-inventory.md`.
+
+New native routes in this lane: `trace options.report` (survival, writers, bypass, links, footprint, names, discovery) and `mode=pair`, `prologue session=`, `ghidra-scripts`, `sections`, `exports`, `runtime setup` and `backend inspect|install component=runtime` (deliberately no Frida), `hydralysis environment` and `hydralysis evidence-bundle` (new names for `python -m hydralysis.environment` and `.evidence_bundle`).
+
+`benchmarks/bench_cli.py`, this machine with other lanes building, 5 rounds of 5 fresh processes, three variants rotated within each round, median over 25 runs each. Measured; log `E:\Projects\Hydra\_archive\h8-evidence\cli\bench-cli.json`. `native` is the binary alone, `forward` is the console script of a Python install today (Python, then the binary), `python` is `HYDRALYSIS_IMPL=python`. Python here has no `--version`: that row is its parser refusing the flag.
+
+| row | native ms / peak MB | forward ms | python ms / peak MB | python / native, median of the rounds' medians |
+|---|---|---|---|---|
+| `--version` | 10.1 / 5.4 | 87 | 202 / 23.8 | 19x |
+| `tools` | 9.2 / 5.4 | 98 | 169 / 21.5 | 19x |
+| `sections --exe <the host>` | 36 / 24.6 | 107 | 230 / 52.6 | 8.4x |
+| `mcp`, start to the reply to tools/list | 11.6 / 6.3, 1 process | 100 | 185 / 24.0, 1 process | 16x |
+
+Not covered: a first run after a reboot, a command that delegates (that pays for the worker on top), and any run on a quiet machine. `forward`'s peak is not shown: it would be the Python parent alone.
 
 ## Measurements
 

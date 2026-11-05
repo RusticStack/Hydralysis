@@ -43,6 +43,92 @@ pub fn record_hash(record: &Map<String, Value>) -> String {
     hex_of(&Sha256::digest(text.as_bytes()))
 }
 
+/// `address_maps.resolve`, for when the host has `backends.resolved` to ask first (`api._addr` asks it before any map): the maps of the build in FOLDER (`<root>/address-maps/<digest>`) answer SELECTOR, `name:<name>` or
+/// `hash:0x<hex>`. A refusal is the `ValueError` Python raises; a map that cannot be read at all is `Ok(None)`, for the caller to
+/// hand on, because its words are the store's.
+///
+/// # Errors
+/// What `resolve` raises as `ValueError`.
+pub fn resolve(folder: &std::path::Path, digest: &str, selector: &str) -> Res<Option<Value>> {
+    if !digest_ok(digest) {
+        return Err(Failure::value("address map requires the full build SHA-256"));
+    }
+    let (kind, value) = selector.split_once(':').unwrap_or((selector, ""));
+    if !matches!(kind, "name" | "hash") || value.is_empty() {
+        return Err(Failure::value("address selector must be name:<name> or hash:0x<hex>"));
+    }
+    let hashed;
+    let value = if kind == "hash" {
+        let Some(digits) = hash_digits(value) else {
+            return Err(Failure::value("address hash must be hexadecimal"));
+        };
+        let digits = digits.trim_start_matches('0');
+        hashed = format!("0x{}", if digits.is_empty() { "0".to_owned() } else { digits.to_ascii_lowercase() });
+        hashed.as_str()
+    } else {
+        value
+    };
+    let mut files = Vec::new();
+    match std::fs::read_dir(folder) {
+        Ok(entries) => {
+            for entry in entries {
+                let Ok(entry) = entry else {
+                    return Ok(None);
+                };
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.to_ascii_lowercase().ends_with(".json") {
+                    files.push((name, entry.path()));
+                }
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Ok(None),
+    }
+    files.sort();
+    let mut matches: Vec<Value> = Vec::new();
+    for (name, path) in &files {
+        let Ok(Value::Object(record)) = hy_core::sealed::read_sealed(path) else {
+            return Ok(None);
+        };
+        let stem = name.rsplit_once('.').map_or(name.as_str(), |(stem, _)| stem);
+        if record.get("sha256").and_then(Value::as_str) != Some(digest)
+            || record.get("map_sha256").and_then(Value::as_str) != Some(stem)
+            || record.get("record_sha256").and_then(Value::as_str) != Some(record_hash(&record).as_str())
+        {
+            return Err(Failure::value("address map provenance does not match its build or filename"));
+        }
+        let rows = record.get("entries").map_or(Some(&[][..]), |rows| rows.as_array().map(Vec::as_slice));
+        let Some(rows) = rows else {
+            return Ok(None);
+        };
+        for row in rows {
+            if row.get(kind).and_then(Value::as_str) == Some(value) {
+                let (Some(rva), Some(source)) = (row.get("rva"), row.get("source")) else {
+                    return Ok(None);
+                };
+                let mut found = Map::new();
+                found.insert("rva".into(), rva.clone());
+                found.insert("source".into(), source.clone());
+                found.insert("map_sha256".into(), record.get("map_sha256").cloned().unwrap_or(Value::Null));
+                found.insert("map_file".into(), record.get("file").cloned().unwrap_or(Value::Null));
+                matches.push(Value::Object(found));
+            }
+        }
+    }
+    let Some(first) = matches.first() else {
+        return Err(Failure::value(format!("no address map entry for {selector} in build {digest}")));
+    };
+    if matches.iter().any(|row| row.get("rva") != first.get("rva")) {
+        return Err(Failure::value(format!("ambiguous address map entry for {selector}; conflicting cited RVAs")));
+    }
+    let mut out = Map::new();
+    out.insert("selector".into(), Value::String(selector.to_owned()));
+    out.insert("sha256".into(), Value::String(digest.to_owned()));
+    out.insert("rva".into(), first.get("rva").cloned().unwrap_or(Value::Null));
+    out.insert("evidence".into(), Value::Array(matches));
+    Ok(Some(Value::Object(out)))
+}
+
 /// `_HASH`: `0x` and 1 to 32 hexadecimal digits; the digits.
 fn hash_digits(text: &str) -> Option<&str> {
     let digits = text.strip_prefix("0x")?;
@@ -451,4 +537,84 @@ pub fn normalise_text(raw: &[u8], digest: &str, file: &str) -> Res<Text> {
     out.extend_from_slice(b"\"}");
     let record_json = String::from_utf8(out).map_err(|_| Failure::fallback("record text is not UTF-8"))?;
     Ok(Text { map_sha256, entries: cleaned.len(), record_json, indent2_bytes: size })
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::*;
+    use serde_json::json;
+
+    const DIGEST: &str = "ab00000000000000000000000000000000000000000000000000000000000000";
+
+    fn map_in(folder: &std::path::Path, entries: Value, tamper: bool) {
+        let mut record = json!({"sha256": DIGEST, "map_sha256": "", "file": "m.json", "entries": entries});
+        let stem = format!("{:064x}", entries_stem(&record));
+        record["map_sha256"] = json!(stem);
+        let object = record.as_object().expect("an object").clone();
+        record["record_sha256"] = json!(if tamper { "0".repeat(64) } else { record_hash(&object) });
+        std::fs::create_dir_all(folder).unwrap();
+        hy_core::sealed::write_sealed_default(&folder.join(format!("{stem}.json")), &record).unwrap();
+    }
+
+    fn entries_stem(record: &Value) -> u64 {
+        record["entries"].to_string().bytes().fold(7u64, |sum, byte| sum.wrapping_mul(31).wrapping_add(u64::from(byte)))
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("hy-engine-maps-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        folder
+    }
+
+    fn words(result: Res<Option<Value>>) -> String {
+        match result {
+            Err(failure) => failure.to_string(),
+            Ok(found) => panic!("expected a refusal, got {found:?}"),
+        }
+    }
+
+    #[test]
+    fn a_selector_is_refused_in_the_words_of_resolve() {
+        let folder = scratch("words");
+        assert!(words(resolve(&folder, "short", "name:x")).contains("requires the full build SHA-256"));
+        assert!(words(resolve(&folder, DIGEST, "name:")).contains("must be name:<name> or hash:0x<hex>"));
+        assert!(words(resolve(&folder, DIGEST, "other:x")).contains("must be name:<name> or hash:0x<hex>"));
+        assert!(words(resolve(&folder, DIGEST, "hash:12")).contains("address hash must be hexadecimal"));
+        assert!(words(resolve(&folder, DIGEST, "name:x")).contains(&format!("no address map entry for name:x in build {DIGEST}")));
+    }
+
+    #[test]
+    fn a_map_answers_a_name_and_a_hash_in_its_normal_form() {
+        let folder = scratch("answers");
+        map_in(&folder, json!([{"name": "Mapped", "hash": "0xab", "rva": "0x10", "source": "a citation"}]), false);
+        for selector in ["name:Mapped", "hash:0x00AB"] {
+            let found = resolve(&folder, DIGEST, selector).unwrap().unwrap();
+            assert_eq!(found["selector"], selector);
+            assert_eq!(found["sha256"], DIGEST);
+            assert_eq!(found["rva"], "0x10");
+            assert_eq!(found["evidence"][0]["source"], "a citation");
+            assert_eq!(found["evidence"][0]["map_file"], "m.json");
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn two_maps_that_disagree_are_ambiguous_and_two_that_agree_are_not() {
+        let folder = scratch("conflict");
+        map_in(&folder, json!([{"name": "Both", "rva": "0x20", "source": "a"}, {"name": "Clash", "rva": "0x30", "source": "a"}]), false);
+        map_in(&folder, json!([{"name": "Both", "rva": "0x20", "source": "b"}, {"name": "Clash", "rva": "0x40", "source": "b"}]), false);
+        assert_eq!(resolve(&folder, DIGEST, "name:Both").unwrap().unwrap()["evidence"].as_array().unwrap().len(), 2);
+        assert!(
+            words(resolve(&folder, DIGEST, "name:Clash")).contains("ambiguous address map entry for name:Clash; conflicting cited RVAs")
+        );
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_record_that_is_not_what_it_says_is_refused() {
+        let folder = scratch("tampered");
+        map_in(&folder, json!([{"name": "Mapped", "rva": "0x10", "source": "a"}]), true);
+        assert!(words(resolve(&folder, DIGEST, "name:Mapped")).contains("provenance does not match its build or filename"));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 }

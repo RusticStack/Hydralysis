@@ -1,5 +1,5 @@
 import sys
 
-from hydralysis.cli import main
+from hydralysis._entry import main
 
 sys.exit(main())

@@ -7,6 +7,7 @@
 //! Environment: HYDRALYSIS_PYTHON (the interpreter of the worker, default `python`), HYDRALYSIS_WORKER_IDLE_S (default 30).
 
 mod catalog;
+mod cli;
 mod env;
 mod pyerror;
 mod pyjson;
@@ -24,7 +25,7 @@ fn main() {
     let first = std::env::args().nth(1);
     match first.as_deref() {
         Some("--version") | Some("-V") => {
-            println!("hydralysis-mcp {}", catalog::Catalog::load().version);
+            println!("{} {}", invoked_as(), catalog::Catalog::load().version);
             return;
         }
         Some("publish-job") => {
@@ -35,10 +36,6 @@ fn main() {
             let path = std::env::args().nth(2).unwrap_or_default();
             std::process::exit(hy_host::jobs::overlay_main(std::path::Path::new(&path)));
         }
-        Some("--help") | Some("-h") => {
-            println!("hydralysis-mcp: stdio MCP server for Hydralysis (see hydralysis/mcp.py). No arguments.");
-            return;
-        }
         // The process that owns a traced target: `hy_recorder::Runner` starts it with the session's folder.
         #[cfg(windows)]
         Some("--runtime-worker") => {
@@ -48,8 +45,36 @@ fn main() {
             };
             std::process::exit(recorder::worker_main(std::path::Path::new(&directory)));
         }
+        // `hydralysis-mcp` alone is the server, for a client registered on that name; any other name with no arguments prints the help.
+        None if invoked_as() == "hydralysis-mcp" => {
+            serve();
+            return;
+        }
         _ => {}
     }
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    std::process::exit(cli::main(&args, &|| {
+        serve();
+        0
+    }));
+}
+
+/// The executable's own name.
+fn invoked_as() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| {
+            path.file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| "hydralysis-mcp".to_string())
+}
+
+/// The stdio MCP server, to the end of its input.
+fn serve() {
     let worker = worker::Worker::new();
     let server = server::Server::new(Box::new(std::io::stdout()), worker);
     let stdin = std::io::stdin();

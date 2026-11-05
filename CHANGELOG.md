@@ -6,6 +6,9 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
+- `hydralysis` is one Rust executable: `hydralysis mcp` and every command run with no interpreter unless a tool still hands a call to the Python worker. Same commands, flags, exit codes and bytes as before; `hydralysis --version` is new. `hydralysis environment` and `hydralysis evidence-bundle` are the new names of `python -m hydralysis.environment` and `python -m hydralysis.evidence_bundle`.
+- `runtime action=setup` and `backend inspect|install component=runtime` answer `ready` and name the package's agent library: nothing is installed and no job starts. `HYDRALYSIS_IMPL=python` still installs the pinned Frida.
+
 - `trace`: `start` and `stop` answer compactly by default (about 1 KB in place of 6 to 8 KB); `options.detail=true` answers in full.
   A top-level `limit` is now honoured; it was silently ignored. A bad `options.launch` or `options.capture_options` is refused before
   a session opens, so no failed start leaves an orphan writer lease. Catalog epoch 7: restart MCP clients once.

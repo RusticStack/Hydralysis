@@ -119,6 +119,18 @@ fn same_path(first: &Path, second: &Path) -> bool {
     shown(first) == shown(second)
 }
 
+/// The agent library this package's recorder uses, when the recorder can serve: not with no library, an unreadable configuration
+/// or the test suite's Frida stand-in, which the worker's device is for.
+pub fn native_recorder() -> Option<std::path::PathBuf> {
+    let library = recorder::agent_dll().ok()?;
+    let settings = config::load().ok()?;
+    let stand_in = config::root_path(&settings).ok().is_some_and(|root| {
+        std::fs::read_to_string(root.join(STAND_IN_PATH))
+            .is_ok_and(|text| text.contains(STAND_IN_MARKER))
+    });
+    (!stand_in).then_some(library)
+}
+
 impl TraceHost {
     pub fn new(worker: Arc<Worker>, catalog: &Catalog) -> TraceHost {
         TraceHost {
@@ -418,18 +430,21 @@ impl TraceHost {
             .and_then(Value::as_object)
             .unwrap_or(&no_arguments);
         let action = args.get("action").and_then(Value::as_str).unwrap_or("");
-        if action == "setup" || recorder::agent_dll().is_err() {
+        let Some(library) = native_recorder() else {
             return Outcome::Delegate;
-        }
+        };
         let Ok(settings) = config::load() else {
             return Outcome::Delegate;
         };
-        let stand_in = config::root_path(&settings).ok().is_some_and(|root| {
-            std::fs::read_to_string(root.join(STAND_IN_PATH))
-                .is_ok_and(|text| text.contains(STAND_IN_MARKER))
-        });
-        if stand_in {
-            return Outcome::Delegate;
+        if action == "setup" {
+            // The recorder is the package's agent library: nothing to fetch. (The Python installed a pinned Frida with pip.)
+            let reply = json!({
+                "state": "ready",
+                "version": Catalog::load().version,
+                "path": library.to_string_lossy(),
+                "reused": true,
+            });
+            return Outcome::Reply(dumps(&reply, Dumps::Spaced));
         }
         // `args.get("options") or {}`
         let empty = Map::new();
@@ -455,6 +470,26 @@ impl TraceHost {
             Err(failure) if failure.kind == "NotNative" => Outcome::Delegate,
             Err(failure) => refused(format!("{}: {}", failure.kind, failure.message)),
         }
+    }
+
+    /// `prologue`, whose runtime session's live bytes this host's recorder answers.
+    pub fn prologue_call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
+        tools::prologue_call(arguments, &|options: &Map<String, Value>| {
+            if native_recorder().is_none() {
+                return Err(None);
+            }
+            let settings = config::load().map_err(|_| None)?;
+            let session = options.get("session").and_then(Value::as_str);
+            if session.is_some_and(|session| lock(&self.python_runtime).contains(session)) {
+                return Err(None);
+            }
+            let runner = self.runner(&settings, harness).map_err(|_| None)?;
+            match runner.call("patches", options) {
+                Ok(reply) => Ok(reply),
+                Err(failure) if failure.kind == "NotNative" => Err(None),
+                Err(failure) => Err(Some(format!("{}: {}", failure.kind, failure.message))),
+            }
+        })
     }
 
     /// The params a delegated `runtime` call goes to the worker with: a session this host started has its token here, not there.

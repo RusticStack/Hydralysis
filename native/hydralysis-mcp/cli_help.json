@@ -1,0 +1,158 @@
+{
+ "hydralysis": {
+  "usage": "usage: hydralysis [-h]\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\n",
+  "help": "usage: hydralysis [-h]\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\n\nReverse engineering for a PE you own.\n\npositional arguments:\n  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call}\n    ghidra-query        Warm read-only Ghidra query; numeric addresses are VAs\n    backend             Discover or privately install analysis/runtime\n                        engines; doctor and backups take --options (the tool's\n                        options object)\n    prepare             Adopt an analysed project in place, or import/analyse\n                        once as a background job\n    job                 Durable setup/analysis status or cancellation\n    runtime             Generic runtime debugging/instrumentation; backend\n                        help documents options\n    environment         Report or pin where Hydralysis runs: describe, banner,\n                        doctor, init\n    evidence-bundle     Export, verify, compare or import evidence bundles\n    mode                Which implementation runs (rust or python, and why),\n                        and where its binaries were found\n    call                Any MCP tool with its MCP arguments; prints one JSON\n                        envelope\n\noptions:\n  -h, --help            show this help message and exit\n"
+ },
+ "hydralysis fingerprint": {
+  "usage": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                              [--pattern PATTERN]\n                              [--detail {header,sections,exports,functions}]\n",
+  "help": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                              [--pattern PATTERN]\n                              [--detail {header,sections,exports,functions}]\n\noptions:\n  -h, --help            show this help message and exit\n  --exe EXE\n  --limit LIMIT\n  --cursor CURSOR       continue a listing: its next_cursor\n  --pattern PATTERN     case-insensitive regex over the export name\n  --detail {header,sections,exports,functions}\n"
+ },
+ "hydralysis sections": {
+  "usage": "usage: hydralysis sections [-h] --exe EXE\n",
+  "help": "usage: hydralysis sections [-h] --exe EXE\n\noptions:\n  -h, --help  show this help message and exit\n  --exe EXE\n"
+ },
+ "hydralysis imports": {
+  "usage": "usage: hydralysis imports [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                          [--pattern PATTERN]\n",
+  "help": "usage: hydralysis imports [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                          [--pattern PATTERN]\n\noptions:\n  -h, --help         show this help message and exit\n  --exe EXE\n  --limit LIMIT\n  --cursor CURSOR    continue a listing: its next_cursor\n  --pattern PATTERN  case-insensitive regex over 'DLL name'\n"
+ },
+ "hydralysis exports": {
+  "usage": "usage: hydralysis exports [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                          [--pattern PATTERN]\n",
+  "help": "usage: hydralysis exports [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                          [--pattern PATTERN]\n\noptions:\n  -h, --help         show this help message and exit\n  --exe EXE\n  --limit LIMIT\n  --cursor CURSOR    continue a listing: its next_cursor\n  --pattern PATTERN  case-insensitive regex over the export name\n"
+ },
+ "hydralysis disasm": {
+  "usage": "usage: hydralysis disasm [-h] --exe EXE [--count COUNT] address\n",
+  "help": "usage: hydralysis disasm [-h] --exe EXE [--count COUNT] address\n\npositional arguments:\n  address        rva:0x... or va:0x...; unprefixed addresses must be\n                 unambiguous\n\noptions:\n  -h, --help     show this help message and exit\n  --exe EXE\n  --count COUNT\n"
+ },
+ "hydralysis inspect": {
+  "usage": "usage: hydralysis inspect [-h] --exe EXE address\n",
+  "help": "usage: hydralysis inspect [-h] --exe EXE address\n\npositional arguments:\n  address     rva:0x... or va:0x...; unprefixed addresses must be unambiguous\n\noptions:\n  -h, --help  show this help message and exit\n  --exe EXE\n"
+ },
+ "hydralysis xrefs": {
+  "usage": "usage: hydralysis xrefs [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                        address\n",
+  "help": "usage: hydralysis xrefs [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                        address\n\npositional arguments:\n  address          rva:0x... or va:0x...; unprefixed addresses must be\n                   unambiguous\n\noptions:\n  -h, --help       show this help message and exit\n  --exe EXE\n  --limit LIMIT\n  --cursor CURSOR  continue a listing: its next_cursor\n"
+ },
+ "hydralysis callers": {
+  "usage": "usage: hydralysis callers [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                          address\n",
+  "help": "usage: hydralysis callers [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                          address\n\npositional arguments:\n  address          rva:0x... or va:0x...; unprefixed addresses must be\n                   unambiguous\n\noptions:\n  -h, --help       show this help message and exit\n  --exe EXE\n  --limit LIMIT\n  --cursor CURSOR  continue a listing: its next_cursor\n"
+ },
+ "hydralysis callees": {
+  "usage": "usage: hydralysis callees [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                          address\n",
+  "help": "usage: hydralysis callees [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                          address\n\npositional arguments:\n  address          rva:0x... or va:0x...; unprefixed addresses must be\n                   unambiguous\n\noptions:\n  -h, --help       show this help message and exit\n  --exe EXE\n  --limit LIMIT\n  --cursor CURSOR  continue a listing: its next_cursor\n"
+ },
+ "hydralysis function": {
+  "usage": "usage: hydralysis function [-h] --exe EXE address\n",
+  "help": "usage: hydralysis function [-h] --exe EXE address\n\npositional arguments:\n  address     rva:0x... or va:0x...; unprefixed addresses must be unambiguous\n\noptions:\n  -h, --help  show this help message and exit\n  --exe EXE\n"
+ },
+ "hydralysis bytes": {
+  "usage": "usage: hydralysis bytes [-h] --exe EXE [--size SIZE] address\n",
+  "help": "usage: hydralysis bytes [-h] --exe EXE [--size SIZE] address\n\npositional arguments:\n  address      rva:0x... or va:0x...; unprefixed addresses must be unambiguous\n\noptions:\n  -h, --help   show this help message and exit\n  --exe EXE\n  --size SIZE\n"
+ },
+ "hydralysis strings": {
+  "usage": "usage: hydralysis strings [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                          [--min-length MIN_LENGTH]\n                          pattern\n",
+  "help": "usage: hydralysis strings [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                          [--min-length MIN_LENGTH]\n                          pattern\n\npositional arguments:\n  pattern\n\noptions:\n  -h, --help            show this help message and exit\n  --exe EXE\n  --limit LIMIT\n  --cursor CURSOR       continue a listing: its next_cursor\n  --min-length MIN_LENGTH\n                        shortest string, in characters\n"
+ },
+ "hydralysis sigscan": {
+  "usage": "usage: hydralysis sigscan [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                          pattern\n",
+  "help": "usage: hydralysis sigscan [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                          pattern\n\npositional arguments:\n  pattern\n\noptions:\n  -h, --help       show this help message and exit\n  --exe EXE\n  --limit LIMIT\n  --cursor CURSOR  continue a listing: its next_cursor\n"
+ },
+ "hydralysis prologue": {
+  "usage": "usage: hydralysis prologue [-h] --exe EXE [--expect EXPECT]\n                           [--checks-file CHECKS_FILE]\n                           [--offset-kind {rva,va}]\n                           [address]\n",
+  "help": "usage: hydralysis prologue [-h] --exe EXE [--expect EXPECT]\n                           [--checks-file CHECKS_FILE]\n                           [--offset-kind {rva,va}]\n                           [address]\n\npositional arguments:\n  address               rva:0x... or va:0x...; unprefixed addresses must be\n                        unambiguous\n\noptions:\n  -h, --help            show this help message and exit\n  --exe EXE\n  --expect EXPECT\n  --checks-file CHECKS_FILE\n                        JSON array of address/expect/name rows or\n                        offset/prologue/names rows\n  --offset-kind {rva,va}\n                        Explicit interpretation for legacy table offsets\n"
+ },
+ "hydralysis evidence-add": {
+  "usage": "usage: hydralysis evidence-add [-h] --target TARGET --build BUILD --kind KIND\n                               --name NAME --note NOTE --source SOURCE\n                               [--address ADDRESS] [--prologue PROLOGUE]\n                               [--subsystem SUBSYSTEM]\n                               [--supersedes SUPERSEDES] [--db DB]\n",
+  "help": "usage: hydralysis evidence-add [-h] --target TARGET --build BUILD --kind KIND\n                               --name NAME --note NOTE --source SOURCE\n                               [--address ADDRESS] [--prologue PROLOGUE]\n                               [--subsystem SUBSYSTEM]\n                               [--supersedes SUPERSEDES] [--db DB]\n\noptions:\n  -h, --help            show this help message and exit\n  --target TARGET\n  --build BUILD\n  --kind KIND\n  --name NAME\n  --note NOTE\n  --source SOURCE\n  --address ADDRESS\n  --prologue PROLOGUE\n  --subsystem SUBSYSTEM\n  --supersedes SUPERSEDES\n  --db DB\n"
+ },
+ "hydralysis evidence-list": {
+  "usage": "usage: hydralysis evidence-list [-h] [--target TARGET] [--limit LIMIT]\n                                [--subsystem SUBSYSTEM] [--address ADDRESS]\n                                [--build BUILD] [--include-superseded]\n                                [--export EXPORT] [--db DB]\n",
+  "help": "usage: hydralysis evidence-list [-h] [--target TARGET] [--limit LIMIT]\n                                [--subsystem SUBSYSTEM] [--address ADDRESS]\n                                [--build BUILD] [--include-superseded]\n                                [--export EXPORT] [--db DB]\n\noptions:\n  -h, --help            show this help message and exit\n  --target TARGET\n  --limit LIMIT\n  --subsystem SUBSYSTEM\n  --address ADDRESS\n  --build BUILD\n  --include-superseded\n  --export EXPORT       Absolute .md path: the subsystem's claims (and a\n                        .jsonl)\n  --db DB\n"
+ },
+ "hydralysis ghidra-run": {
+  "usage": "usage: hydralysis ghidra-run [-h] --target TARGET [--view VIEW]\n                             [--timeout TIMEOUT]\n                             script [script_args ...]\n",
+  "help": "usage: hydralysis ghidra-run [-h] --target TARGET [--view VIEW]\n                             [--timeout TIMEOUT]\n                             script [script_args ...]\n\npositional arguments:\n  script\n  script_args\n\noptions:\n  -h, --help         show this help message and exit\n  --target TARGET\n  --view VIEW        named annotation view (default: shared)\n  --timeout TIMEOUT\n"
+ },
+ "hydralysis ghidra-scripts": {
+  "usage": "usage: hydralysis ghidra-scripts [-h] --target TARGET [--filter FILTER]\n",
+  "help": "usage: hydralysis ghidra-scripts [-h] --target TARGET [--filter FILTER]\n\noptions:\n  -h, --help       show this help message and exit\n  --target TARGET\n  --filter FILTER\n"
+ },
+ "hydralysis ghidra-query": {
+  "usage": "usage: hydralysis ghidra-query [-h] --target TARGET\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\n                               [--limit LIMIT] [--cursor CURSOR]\n                               [--contains CONTAINS] [--timeout TIMEOUT]\n                               [--max-characters N] [--max-result-mb MB]\n                               [--max-result-kb KB] [--offset N]\n                               [--wait SECONDS] [--options OPTIONS |\n                               --options-file OPTIONS_FILE]\n                               [address]\n",
+  "help": "usage: hydralysis ghidra-query [-h] --target TARGET\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\n                               [--limit LIMIT] [--cursor CURSOR]\n                               [--contains CONTAINS] [--timeout TIMEOUT]\n                               [--max-characters N] [--max-result-mb MB]\n                               [--max-result-kb KB] [--offset N]\n                               [--wait SECONDS] [--options OPTIONS |\n                               --options-file OPTIONS_FILE]\n                               [address]\n\npositional arguments:\n  address\n\noptions:\n  -h, --help            show this help message and exit\n  --target TARGET\n  --action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}\n  --limit LIMIT\n  --cursor CURSOR\n  --contains CONTAINS\n  --timeout TIMEOUT\n  --max-characters N    decompile: keep at most N characters (1..2097152,\n                        default 32000) of the C text; the rest is cut and the\n                        reply says truncated with total_characters. A\n                        presentation clip of one function's text\n  --max-result-mb MB    decompile: bound the engine's WHOLE reply (C text,\n                        fragments, metadata) to MB MiB (1..1024). Unlike\n                        --max-characters, which only clips the text after\n                        decompiling, this stops the engine early on a huge\n                        function; the reply is then partial (truncated,\n                        bytes_emitted, reason, fragments of class\n                        code/data/unknown), not a failure. Omit it for the\n                        engine's adaptive budget\n  --max-result-kb KB    decompile: like --max-result-mb in KiB (1..1048576);\n                        wins when both are given\n  --offset N            decompile: return the page of the C text from\n                        character N (pages are --max-characters long); the\n                        reply's next_offset is where the next page starts\n  --wait SECONDS        decompile: a function the script cannot decompile runs\n                        as an engine job; wait for it up to SECONDS, reporting\n                        progress on stderr (0 = print the job and return)\n  --options OPTIONS\n  --options-file OPTIONS_FILE\n                        UTF-8 JSON object; avoids shell quoting and command\n                        length limits\n"
+ },
+ "hydralysis backend": {
+  "usage": "usage: hydralysis backend [-h]\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\n                          [--component {analysis,runtime}]\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\n                          [{inspect,install,status,stop,help,doctor,backups}]\n",
+  "help": "usage: hydralysis backend [-h]\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\n                          [--component {analysis,runtime}]\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\n                          [{inspect,install,status,stop,help,doctor,backups}]\n\npositional arguments:\n  {inspect,install,status,stop,help,doctor,backups}\n                        same as --action; default inspect\n\noptions:\n  -h, --help            show this help message and exit\n  --action {inspect,install,status,stop,help,doctor,backups}\n  --component {analysis,runtime}\n  --options OPTIONS\n  --options-file OPTIONS_FILE\n                        UTF-8 JSON object; avoids shell quoting and command\n                        length limits\n"
+ },
+ "hydralysis prepare": {
+  "usage": "usage: hydralysis prepare [-h] [--exe EXE] [--adopt PATH] [--sha256 SHA256]\n                          [--program PROGRAM] [--target TARGET]\n                          [--timeout TIMEOUT] [--install] [--plan]\n",
+  "help": "usage: hydralysis prepare [-h] [--exe EXE] [--adopt PATH] [--sha256 SHA256]\n                          [--program PROGRAM] [--target TARGET]\n                          [--timeout TIMEOUT] [--install] [--plan]\n\noptions:\n  -h, --help         show this help message and exit\n  --exe EXE\n  --adopt PATH       Register an analysed project (.gpr, its folder or a\n                     parent) without importing or copying it\n  --sha256 SHA256    With --adopt: the build hash, when the executable is not\n                     at hand\n  --program PROGRAM  With --adopt: the program path when the project holds\n                     several\n  --target TARGET\n  --timeout TIMEOUT\n  --install          Also download and install missing engines (about 700 MB);\n                     off by default\n  --plan             Inspect the proposed setup/analysis without creating a\n                     job or importing\n"
+ },
+ "hydralysis job": {
+  "usage": "usage: hydralysis job [-h] [--action {status,cancel}] [--limit LIMIT]\n                      [--owner OWNER]\n                      [id]\n",
+  "help": "usage: hydralysis job [-h] [--action {status,cancel}] [--limit LIMIT]\n                      [--owner OWNER]\n                      [id]\n\npositional arguments:\n  id\n\noptions:\n  -h, --help            show this help message and exit\n  --action {status,cancel}\n  --limit LIMIT\n  --owner OWNER         the owner_token the job's start returned (needed to\n                        cancel it)\n"
+ },
+ "hydralysis runtime": {
+  "usage": "usage: hydralysis runtime [-h] [--options OPTIONS |\n                          --options-file OPTIONS_FILE]\n                          action\n",
+  "help": "usage: hydralysis runtime [-h] [--options OPTIONS |\n                          --options-file OPTIONS_FILE]\n                          action\n\npositional arguments:\n  action\n\noptions:\n  -h, --help            show this help message and exit\n  --options OPTIONS\n  --options-file OPTIONS_FILE\n                        UTF-8 JSON object; avoids shell quoting and command\n                        length limits\n"
+ },
+ "hydralysis ghidra-jobs": {
+  "usage": "usage: hydralysis ghidra-jobs [-h]\n",
+  "help": "usage: hydralysis ghidra-jobs [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis tools": {
+  "usage": "usage: hydralysis tools [-h]\n",
+  "help": "usage: hydralysis tools [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis mcp": {
+  "usage": "usage: hydralysis mcp [-h]\n",
+  "help": "usage: hydralysis mcp [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis mode": {
+  "usage": "usage: hydralysis mode [-h]\n",
+  "help": "usage: hydralysis mode [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis call": {
+  "usage": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\n",
+  "help": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\n\npositional arguments:\n  {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\n\noptions:\n  -h, --help            show this help message and exit\n  --args ARGS\n  --args-file ARGS_FILE\n                        UTF-8 JSON object of the tool's arguments\n"
+ },
+ "hydralysis environment": {
+  "usage": "usage: hydralysis environment [-h] {describe,banner,doctor,init} ...\n",
+  "help": "usage: hydralysis environment [-h] {describe,banner,doctor,init} ...\n\nReport or pin where Hydralysis runs. Starts no JVM.\n\npositional arguments:\n  {describe,banner,doctor,init}\n    describe            print the environment report (default)\n    banner              print the one-line launch banner\n    doctor              print the environment findings; exit 1 on an error\n                        finding\n    init                write the per-user configuration that pins the data\n                        root\n\noptions:\n  -h, --help            show this help message and exit\n"
+ },
+ "hydralysis environment describe": {
+  "usage": "usage: hydralysis environment describe [-h]\n",
+  "help": "usage: hydralysis environment describe [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis environment banner": {
+  "usage": "usage: hydralysis environment banner [-h]\n",
+  "help": "usage: hydralysis environment banner [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis environment doctor": {
+  "usage": "usage: hydralysis environment doctor [-h]\n",
+  "help": "usage: hydralysis environment doctor [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis environment init": {
+  "usage": "usage: hydralysis environment init [-h] [--root ROOT] [--config CONFIG]\n                                   [--force]\n",
+  "help": "usage: hydralysis environment init [-h] [--root ROOT] [--config CONFIG]\n                                   [--force]\n\noptions:\n  -h, --help       show this help message and exit\n  --root ROOT      data root to pin (default: the current resolution)\n  --config CONFIG  configuration file to write (default: the per-user file)\n  --force          replace an existing configuration file\n"
+ },
+ "hydralysis evidence-bundle": {
+  "usage": "usage: hydralysis evidence-bundle [-h] {export,verify,compare,import} ...\n",
+  "help": "usage: hydralysis evidence-bundle [-h] {export,verify,compare,import} ...\n\nExportable evidence bundles: export, verify, compare, import (PROTOCOL-3.md\nZ9, audit C1-42, C2-28).\n\npositional arguments:\n  {export,verify,compare,import}\n    export              write the ledger's claims as a bundle folder\n    verify              prove a bundle: file hashes, every evidence id,\n                        bundle_id\n    compare             classify the differences between two bundles\n    import              verify a bundle and store its claims in the ledger\n\noptions:\n  -h, --help            show this help message and exit\n"
+ },
+ "hydralysis evidence-bundle export": {
+  "usage": "usage: hydralysis evidence-bundle export [-h] [--db DB] [--target GAME]\n                                         [--subsystem SUBSYSTEM]\n                                         [--build BUILD] [--captures CAPTURES]\n                                         [--traces TRACES] [--overwrite]\n                                         out\n",
+  "help": "usage: hydralysis evidence-bundle export [-h] [--db DB] [--target GAME]\n                                         [--subsystem SUBSYSTEM]\n                                         [--build BUILD] [--captures CAPTURES]\n                                         [--traces TRACES] [--overwrite]\n                                         out\n\npositional arguments:\n  out\n\noptions:\n  -h, --help            show this help message and exit\n  --db DB\n  --target, --game GAME\n  --subsystem SUBSYSTEM\n  --build BUILD\n  --captures CAPTURES   folder with <capture_id>.json files to include\n  --traces TRACES       folder with <session>.json trace pins to include\n  --overwrite\n"
+ },
+ "hydralysis evidence-bundle verify": {
+  "usage": "usage: hydralysis evidence-bundle verify [-h] bundle\n",
+  "help": "usage: hydralysis evidence-bundle verify [-h] bundle\n\npositional arguments:\n  bundle\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis evidence-bundle compare": {
+  "usage": "usage: hydralysis evidence-bundle compare [-h] left right\n",
+  "help": "usage: hydralysis evidence-bundle compare [-h] left right\n\npositional arguments:\n  left\n  right\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis evidence-bundle import": {
+  "usage": "usage: hydralysis evidence-bundle import [-h] [--db DB] bundle\n",
+  "help": "usage: hydralysis evidence-bundle import [-h] [--db DB] bundle\n\npositional arguments:\n  bundle\n\noptions:\n  -h, --help  show this help message and exit\n  --db DB\n"
+ }
+}

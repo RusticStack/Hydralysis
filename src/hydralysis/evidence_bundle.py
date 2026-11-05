@@ -589,8 +589,8 @@ def handle(capability: str, request: dict) -> str:
     return json.dumps({"op": op, **result}, indent=2)
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m hydralysis.evidence_bundle", description=__doc__.split("\n")[0])
+def main(argv: list[str] | None = None, prog: str = "python -m hydralysis.evidence_bundle") -> int:
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     export = sub.add_parser("export", help="write the ledger's claims as a bundle folder")
     export.add_argument("out")

@@ -184,12 +184,61 @@ def cases(root: Path) -> list:
     ]
 
 
+def report(name: str, params=None, session: str = "report1", **options) -> dict:
+    return {"action": "query", "session": session, "options": {"report": name, **({} if params is None else {"params": params}), **options}}
+
+
+SNAPSHOT = {"a": {"sha256": "1", "readable": True}, "b": {"sha256": "2", "readable": True}}
+BINDINGS = {"rows": [{"status": "resolved", "script_name": "Spawn", "native_rva": "rva:1000"}, {"status": "resolved", "script_name": "Wait", "native_rva": "rva:9", "implementation_rva": "rva:a"},
+                     {"status": "missing", "script_name": "Absent", "native_rva": "rva:2"}]}
+REPORTS = [
+    ("report bad", report("nope")),
+    ("params not an object", report("survival", [1])),
+    ("kinds refused", report("survival", {}, kinds=[1])),
+    ("refused session", report("survival", {"field": "hp", "consumer": "x"}, session="denied")),
+    ("survival no field", report("survival", {})),
+    ("survival no consumer", report("survival", {"field": "hp"})),
+    ("survival", report("survival", {"field": "hp", "consumer": "render.use"})),
+    ("survival phases and gaps", report("survival", {"field": "hp", "consumer": "render.use", "phases": ["update", "render"], "gaps": [{"frame": 3}, {"first_frame": 7, "last_frame": 8}, {"first_frame": 9}, {"other": 1}]})),
+    ("survival symbols and names", report("survival", {"field": "hp", "consumer": "FUN_1400"}, symbols=True, names={"1400": "Update"})),
+    ("survival kinds", report("survival", {"field": "hp", "consumer": "render.use"}, kinds=["core.state.write"])),
+    ("writers no object", report("writers", {})),
+    ("writers no size", report("writers", {"object": 4096, "offset": 16})),
+    ("writers", report("writers", {"object": 4096, "offset": 16, "size": 4})),
+    ("writers text numbers", report("writers", {"object": "4096", "offset": 16.0, "size": 4})),
+    ("writers static", report("writers", {"object": 4096, "offset": 16, "size": 4, "names": {"0x1400": "Update"},
+                                          "static_sites": [{"function": "0x1400", "function_name": "F", "site": "s1", "instruction": "mov"}, {"function": 5, "site": "s2"}, {"function": None}]})),
+    ("bypass no hook", report("bypass", {"dispatch_sites": {}})),
+    ("bypass sites not an object", report("bypass", {"dispatch_sites": [1]})),
+    ("bypass", report("bypass", {"hook": "hook.a", "field": "hp", "dispatch_sites": {"disp.a": {"slot": 4}}, "receivers": {"8192": "Actor"}, "siblings": ["other.b"]})),
+    ("bypass candidates", report("bypass", {"hook": "hook.a", "field": "hp", "dispatch_sites": {"disp.a": {"slot": 4}}, "static_candidates": {"disp.a": ["nope"], "disp.z": ["target.q", "target.r"]}, "ignore": ["target.b"]})),
+    ("links no table", report("links", {})),
+    ("links", report("links", {"table": BINDINGS, "script_field": "buf.preview"})),
+    ("links window", report("links", {"table": BINDINGS, "script_field": "buf.preview", "window": 1})),
+    ("links no field", report("links", {"table": BINDINGS})),
+    ("footprint nothing", report("footprint", {})),
+    ("footprint not an object", report("footprint", {"baseline": 3})),
+    ("footprint", report("footprint", {"baseline": {}, "control": SNAPSHOT, "intervened": {**SNAPSHOT, "c": {"sha256": "3", "readable": False}}, "removed": {**SNAPSHOT, "c": {"sha256": "3", "readable": True}}})),
+    ("footprint round trip", report("footprint", {"baseline": {}, "control": {}, "intervened": SNAPSHOT, "removed": {}, "saved": {"x": 1, "y": 2}, "reloaded": {"x": 1, "y": 3}})),
+    ("names", report("names", {"dictionary": {"b": ["door"], "a": ["door", "gate"]}, "fields": ["name_hash", "other", "site", "absent"]})),
+    ("names algorithm and parent", report("names", {"algorithm": "crc32", "dictionary": {"a": ["door"]}, "fields": ["name_hash"], "parent": "hn_1"})),
+    ("names unknown algorithm", report("names", {"algorithm": "nope", "dictionary": {"a": ["door"]}, "fields": ["name_hash"]})),
+    ("names fields refused", report("names", {"dictionary": {}, "fields": 3})),
+    ("names dictionary refused", report("names", {"dictionary": 3, "fields": []})),
+    ("discovery", report("discovery", {"candidates": [{"key": "hook.a"}, {"key": "never", "why": "x"}], "gaps": [{"frame": 2}]})),
+    ("discovery nothing", report("discovery")),
+    ("pair", {"action": "diff", "session": "pairo", "options": {"against": "pairr", "mode": "pair"}}),
+    ("pair spec", {"action": "diff", "session": "pairo", "options": {"against": "pairr", "mode": "pair", "pair": {"replica_sync": "app.never", "gap_factor": 2, "max_error": 0.1}}}),
+    ("pair not an object", {"action": "diff", "session": "pairo", "options": {"against": "pairr", "mode": "pair", "pair": 3}}),
+    ("pair no other", {"action": "diff", "session": "pairo", "options": {"mode": "pair"}}),
+    ("pair refused", {"action": "diff", "session": "denied", "options": {"against": "pairr", "mode": "pair"}}),
+]
+
 DELEGATED = [
+    ("pair kinds refused", {"action": "diff", "session": "pairo", "options": {"against": "pairr", "mode": "pair", "pair": {"truth": 3}}}),
     ("offline import damaged", {"action": "import", "session": "o1", "options": {"offline": True, "input": "{root}/bad.toml"}}),
     ("import no file", {"action": "import", "session": "i1", "options": {"input": "{root}/gone.jsonl"}}),
     ("import damaged", {"action": "import", "session": "i2", "options": {"input": "{root}/bad.toml"}}),
-    ("report bad", {"action": "query", "session": "s1", "options": {"report": "nope"}}),
-    ("pair", {"action": "diff", "session": "s1", "options": {"against": "s2", "mode": "pair"}}),
 ]
 
 
@@ -270,6 +319,11 @@ class Differential(unittest.TestCase):
         replies, calls = self.run_both(listed, str(self.root / "no-python.exe"))
         self.assert_same([label for label, _ in listed], replies, calls)
         self.assertGreater(len(calls[0]), 30, "the daemon was asked")
+
+    def test_the_report_builders_and_the_paired_diff_with_no_python(self):
+        replies, calls = self.run_both(REPORTS, str(self.root / "no-python.exe"))
+        self.assert_same([label for label, _ in REPORTS], replies, calls)
+        self.assertIn(b"events_read", replies[1][7], "a report came back")
 
     def test_an_engine_without_the_capability(self):
         listed = [("status", {"action": "status"}), ("query", {"action": "query", "session": "s1"}), ("bad action", {"action": "explode"})]

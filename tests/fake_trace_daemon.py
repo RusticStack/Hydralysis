@@ -24,6 +24,54 @@ LABELS = ("client", "harness", "parallel")
 ROWS = [{"event_id": "ev_%d" % n, "kind": "core.marker", "seq": n, "t_mono_ns": 100 + n, "payload": {"note": "caf\u00e9 %d" % n}} for n in range(40)]
 
 
+def _row(n: int, kind: str, payload, thread: int | None = 2, va: int | None = None) -> dict:
+    row = {"event_id": "ev_%d" % n, "kind": kind, "seq": n, "t_mono_ns": 1000 * n, "process_gen": 1, "thread_gen": thread, "payload": payload}
+    return {**row, "va": va} if va is not None else row
+
+
+# What a session named report* holds: two pages over the shapes the report builders read.
+REPORT_PAGES = [[
+    _row(1, "core.state.write", {"key": "hp", "frame": 1, "phase": "update", "role": "owner", "site": "hook.a", "ours": True, "value": 5}),
+    _row(2, "core.state.read", {"state_key": "hp", "frame": 1, "phase": "render", "site": "render.use", "value": 5}),
+    _row(3, "core.state.write", {"key": "hp", "frame": 2, "phase": "update", "site": "other.b", "value": 6}, va=0x140001000),
+    _row(4, "core.state.read", '{"key": "hp", "frame": 2, "phase": "render", "site": "render.use", "value": 6}'),
+    _row(5, "core.state.read", {"key": "hp", "frame": 3, "phase": "render", "site": "render.use", "value": 6}),
+], [
+    _row(6, "core.state.write", {"object": 4096, "offset": 16, "size": 4, "site": "writer.c", "callee": "callee.x"}, thread=3),
+    _row(7, "app.escape", {"object": 4096, "offset": 0, "size": 8, "site": "escape.d", "callee": "callee.y"}, thread=3),
+    _row(8, "app.dispatch", {"site": "disp.a", "receiver": 8192, "frame": 4}, thread=4),
+    _row(9, "core.function.enter", {"site": "target.b", "rva": "0x1000", "buf": {"preview": "Spawn now"}, "script_function_id": "0x77"}, thread=4),
+    _row(10, "app.edge", {"site": "disp.z", "target": "target.q", "receiver_class": "Actor", "slot": 3, "frame": 5}, thread=5),
+    _row(11, "core.marker", {"site": "hook.a", "name_hash": "0xaf63dc4c8601ec8c", "other": [1]}, thread=None),
+    _row(12, "core.function.enter", {"site": "target.c", "rva": 8192, "buf": {"preview": "Absent call"}}, thread=4),
+    _row(13, "core.marker", None),
+]]
+REPORT_SYMBOLS = {"rows": [{"seq": 1, "function": "FUN_1400", "stack": ["FUN_1400", "", "main"]}, {"seq": 3, "function": "FUN_zz", "stack": []}]}
+# What a session named pair* holds, by the kind asked for.
+PAIR_ROWS = {
+    "app.sync": [{"event_id": "o1", "kind": "app.sync", "seq": 1, "t_mono_ns": 100, "payload": {"n": 1}}, {"event_id": "o2", "kind": "app.sync", "seq": 2, "t_mono_ns": 200, "payload": '{"n": 2}'}],
+    "app.sync_recv": [{"event_id": "r1", "kind": "app.sync_recv", "seq": 1, "t_mono_ns": 150, "payload": {"n": 1}}],
+    "app.truth": [{"event_id": "o3", "kind": "app.truth", "seq": 3, "t_mono_ns": 300, "payload": {"obj": "a", "seq": 1, "value": 1.5}}],
+    "app.mirror": [{"event_id": "r2", "kind": "app.mirror", "seq": 2, "t_mono_ns": 350, "payload": {"obj": "a", "seq": 1, "value": 2.0}}],
+    "app.create": [{"event_id": "o4", "kind": "app.create", "seq": 4, "t_mono_ns": 90, "payload": {"obj": "a"}}],
+}
+
+
+def report_query(session: str, fields: dict) -> dict:
+    if session.startswith("pair"):
+        rows = [row for kind in fields.get("kinds") or [] for row in PAIR_ROWS.get(kind, [])]
+        return {"rows": rows, "revision": 8 if session.endswith("o") else 9}
+    page = 1 if fields.get("after") else 0
+    wanted = fields.get("kinds")
+    rows = [row for row in REPORT_PAGES[page] if not wanted or row["kind"] in wanted]
+    reply = {"rows": rows, "revision": 5, "up_to": 13}
+    if not page:
+        reply["next"] = "page-2"
+    if fields.get("with_symbols"):
+        reply["symbols"] = REPORT_SYMBOLS
+    return reply
+
+
 def answer(command: str, fields: dict) -> tuple[dict | None, dict | None]:
     """(result, error) of one command. A session named `denied` is refused the way the engine refuses a non-owner."""
     if fields.get("session") == "denied":
@@ -41,6 +89,8 @@ def answer(command: str, fields: dict) -> tuple[dict | None, dict | None]:
     if command == "trace_mark":
         return {"accepted": 1, "event_id": "ev_mark", "revision": 6}, None
     if command == "trace_query":
+        if session.startswith(("report", "pair")):
+            return report_query(session, fields), None
         if fields.get("group_by"):
             return {"groups": [{"key": "core.marker", "count": 40, "representative": "ev_0"}], "revision": 5, "coverage": {"revision": 5, "gaps": []}}, None
         return {"rows": ROWS, "next": "cursor-1", "up_to": 5, "revision": 5, "coverage": {"revision": 5, "gaps": [{"reason": "ring-overflow", "dropped": 3}]}}, None

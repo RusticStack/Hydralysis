@@ -10,10 +10,12 @@ Protocol: one JSON object per line on stdin and stdout (UTF-8, ASCII-escaped, ne
                   {"op": "cancel", "id": N, "reason": "..."}
                   {"op": "harness", "name": <clientInfo.name>}
                   {"op": "environment", "id": N}
+                  {"op": "api", "id": N, "tool": T, "args": A}        api.call itself, for the command line
                   {"op": "exit"}
   worker -> host  {"id": N, "result": <tools/call result>}      the exact result mcp.Server.handle builds
                   {"id": N, "error": {"code": C, "message": M}}  an internal error (Server's -32603)
                   {"id": N, "environment": <environment.describe()>, "announce": <the launch banner text>}
+                  {"id": N, "text": <the reply>} or {"id": N, "raised": "<Type>: <message>"}
                   {"ready": true}                                 once, after the imports
 
 A call runs `mcp.Server.handle` itself, so a delegated tool's reply, error envelope and truncation are the Python
@@ -91,6 +93,16 @@ def main() -> int:
             sys.stderr.write(traceback.format_exc())
             send({"id": ident, "error": {"code": -32603, "message": "internal error"}})
 
+    def run_api(ident: int, tool: str, args) -> None:
+        # What cli.py does with the dispatcher: no MCP envelope, no `next:` line, no output cap.
+        try:
+            from hydralysis.api import call
+            # The host holds UTF-8: a lone surrogate in a reply cannot cross, and a reply it cannot read would never end the call.
+            text = call(tool, args).encode("utf-8", "replace").decode("utf-8")
+            send({"id": ident, "text": text})
+        except Exception as exc:
+            send({"id": ident, "raised": ("%s: %s" % (type(exc).__name__, exc)).encode("utf-8", "replace").decode("utf-8")})
+
     send({"ready": True})
     for raw in sys.stdin.buffer:
         raw = raw.strip()
@@ -111,10 +123,12 @@ def main() -> int:
             if token is not None:
                 reason = message.get("reason")
                 token.cancel(str(reason) if isinstance(reason, str) else "cancelled by the client")
-        elif op in ("call", "environment"):
+        elif op in ("call", "environment", "api"):
             ident = message.get("id")
             if op == "environment":
                 worker = threading.Thread(target=run_environment, args=(ident,), daemon=False)
+            elif op == "api":
+                worker = threading.Thread(target=run_api, args=(ident, message.get("tool"), message.get("args")), daemon=False)
             else:
                 params = message.get("params") if isinstance(message.get("params"), dict) else {}
                 token = cancel.Token()

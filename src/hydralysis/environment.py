@@ -196,8 +196,8 @@ def init(root: str | None = None, config_file: str | None = None, force: bool = 
     return {"written": True, "config": str(target), "root": str(resolved), "environment": describe()}
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m hydralysis.environment",
+def main(argv: list[str] | None = None, prog: str = "python -m hydralysis.environment") -> int:
+    parser = argparse.ArgumentParser(prog=prog,
                                      description="Report or pin where Hydralysis runs. Starts no JVM.")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("describe", help="print the environment report (default)")

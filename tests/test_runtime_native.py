@@ -754,8 +754,57 @@ class RuntimeDifferential(unittest.TestCase):
                 self.assertEqual([], needed, "these calls needed Python")
         self.assertIn("fixture.exe", {name.lower() for name in seen})      # the watcher did see the live tree
 
+    def test_the_recorder_has_nothing_to_install(self):
+        """`setup` and `backend inspect|install component=runtime` start no Python and name the package's library. Deliberately not Frida."""
+        self.workspace.rebuild()
+        self.workspace.settings()
+        server = native({**self.workspace.environment(), "HYDRALYSIS_PYTHON": str(self.root / "no-python.exe")}, self.root)
+        try:
+            server.ask(INITIALIZE)
+            texts = []
+            for number, (tool, arguments) in enumerate((("runtime", {"action": "setup"}), ("backend", {"action": "inspect", "component": "runtime"}), ("backend", {"action": "install", "component": "runtime"}))):
+                result = json.loads(server.ask(request_line(900 + number, tool, arguments), timeout=30))["result"]
+                self.assertFalse(result.get("isError"), result)
+                texts.append(json.loads(result["content"][0]["text"]))
+            self.assertEqual(texts[0]["state"], "ready")
+            self.assertTrue(texts[1]["ready"])
+            self.assertIn("hash", texts[1]["catalog"])
+            self.assertEqual(texts[2]["state"], "ready")
+            self.assertTrue(texts[0]["path"].lower().endswith("hy_agent_dll.dll"))
+        finally:
+            server.close()
+
+    def test_prologue_with_a_session_starts_no_python(self):
+        """`prologue session=` on the host's recorder against the Python server's: the live columns are the same."""
+        replies = []
+        for side in ("python", "native"):
+            self.workspace.rebuild()
+            self.workspace.settings()
+            env = self.workspace.environment()
+            if side == "python":
+                server = python_rust_mode(env, self.root)
+            else:
+                server = native({**env, "HYDRALYSIS_PYTHON": str(self.root / "no-python.exe")}, self.root)
+            script = Script(server, self.workspace)
+            try:
+                server.ask(INITIALIZE)
+                session = script.spawn("spawn", self.workspace.marked, self.workspace.digest, "hits", 1, self.root / "never")
+                checks = [{"name": "site", "address": "rva:" + hex(self.workspace.site_rva), "expect": self.workspace.prologue}]
+                exe = str(self.workspace.marked)
+                rows = []
+                for number, arguments in enumerate(({"exe": exe, "checks": checks, "session": session}, {"exe": exe, "checks": checks, "session": "nope"},
+                                                    {"exe": exe, "checks": [{**checks[0], "expect": "00 00"}], "session": session})):
+                    reply = json.loads(server.ask(request_line(800 + number, "prologue", arguments), timeout=60))["result"]
+                    rows.append((reply.get("isError"), masked(reply["content"][0]["text"].replace(session, "<session>"), str(self.root))))
+                replies.append(rows)
+            finally:
+                script.finish()
+                server.close()
+        self.assertEqual(replies[0], replies[1])
+        self.assertIn("live_bytes", replies[1][0][1])
+
     def test_what_still_goes_to_python_is_this_and_says_so(self):
-        """`setup`, and the calls that read the target's saved analysis. Everything else was proved above."""
+        """The calls that read the target's saved analysis. Everything else was proved above."""
         self.workspace.rebuild()
         self.workspace.settings()
         server = native({**self.workspace.environment(), "HYDRALYSIS_PYTHON": str(self.root / "no-python.exe")}, self.root)
@@ -764,7 +813,7 @@ class RuntimeDifferential(unittest.TestCase):
             server.ask(INITIALIZE)
             session = script.spawn("spawn", self.workspace.marked, self.workspace.digest, "hits", 1, self.root / "never")
             module = {"session": session, "module": self.workspace.marked.name, "rva": hex(self.workspace.site_rva)}
-            for action, options in (("setup", {}), ("writers", {"session": session}), ("read", {**module, "type": "Declared", "target": "x"}),
+            for action, options in (("writers", {"session": session}), ("read", {**module, "type": "Declared", "target": "x"}),
                                     ("snapshot", {"session": session, "regions": [{**module, "type": "Declared", "target": "x"}]})):
                 with self.subTest(action):
                     refused, value = script.quiet(action, options)
