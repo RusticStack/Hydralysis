@@ -11,9 +11,9 @@ use crate::pyfmt::{float_repr, json_string_len};
 use serde_json::{Map, Value};
 
 pub const MAX_REPLY_BYTES: usize = 48 * 1024;
-const MAX_CITATIONS: usize = 50;
+pub const MAX_CITATIONS: usize = 50;
 
-const LIST_KEYS: [&str; 27] = [
+pub const LIST_KEYS: [&str; 27] = [
     "rows",
     "groups",
     "nodes",
@@ -42,10 +42,10 @@ const LIST_KEYS: [&str; 27] = [
     "evicted",
     "reasons",
 ];
-const NESTED: [&str; 4] = ["diff", "aligned", "symbols", "decoded"];
-const ID_KEYS: [&str; 9] =
+pub const NESTED: [&str; 4] = ["diff", "aligned", "symbols", "decoded"];
+pub const ID_KEYS: [&str; 9] =
     ["event_id", "from_event", "to_event", "representative", "first_event", "last_event", "first_a", "first_b", "root"];
-const ID_LISTS: [&str; 4] = ["event_ids", "counterexamples", "representatives", "events"];
+pub const ID_LISTS: [&str; 4] = ["event_ids", "counterexamples", "representatives", "events"];
 
 fn list_keys() -> impl Iterator<Item = &'static str> {
     LIST_KEYS.iter().copied()
@@ -85,7 +85,7 @@ fn map_len(map: &Map<String, Value>) -> usize {
 }
 
 /// `_EVENT_ID.match(text)` for `^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,119}$` (Python's `$` also matches before one final newline).
-fn is_event_id(text: &str) -> bool {
+pub fn is_event_id(text: &str) -> bool {
     let body = text.strip_suffix('\n').unwrap_or(text).as_bytes();
     let Some((first, rest)) = body.split_first() else { return false };
     (first.is_ascii_alphanumeric() || *first == b'_')

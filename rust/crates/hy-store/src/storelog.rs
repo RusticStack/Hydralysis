@@ -217,10 +217,14 @@ pub fn read_with(
 
 type Signature = (Option<(i128, u64)>, Option<(i128, u64)>);
 
+/// The store of one path as this process knows it. `record` never carries `log_anchor` or `log_prev`: they say where the
+/// snapshot is, not what the store holds, and `anchor` and `prev` keep them.
 #[derive(Clone)]
 struct Cached {
     signature: Signature,
     record: Value,
+    /// The owner of the record says it is a fixed point of its cleaning (see [`Held::set_clean`]); any other writer resets it.
+    clean: bool,
     anchor: Option<String>,
     n: u64,
     prev: Option<String>,
@@ -266,6 +270,13 @@ fn remember(key: &str, entry: Cached) {
                 cache.entries.remove(&oldest);
             }
         }
+    }
+}
+
+/// What a snapshot says about its own place, which is not part of the store.
+fn strip_anchors(record: &mut Value) {
+    if let Some(map) = record.as_object_mut() {
+        map.retain(|field, _| field != "log_anchor" && field != "log_prev");
     }
 }
 
@@ -329,9 +340,11 @@ fn current(path: &Path) -> Result<Option<Cached>> {
         let since = sizes.iter().filter(|(anchor, _)| *anchor == position.anchor).map(|(_, size)| size).sum();
         (position, since)
     };
+    strip_anchors(&mut snapshot);
     let found = Cached {
         signature: sig,
         record: snapshot,
+        clean: false,
         anchor: position.anchor,
         n: position.n,
         prev,
@@ -489,11 +502,18 @@ fn upkeep_failed(path: &Path, what: &str, error: &Error) {
 }
 
 fn snapshot(path: &Path, record: &Value, prev: Option<&str>, max_bytes: Option<usize>, too_large: Option<&str>) -> Result<()> {
-    snapshot_owned(path, record.clone(), prev, max_bytes, too_large)
+    snapshot_owned(path, record.clone(), prev, max_bytes, too_large, false)
 }
 
 /// [`snapshot`] of a RECORD the caller gives up: it becomes the cached store, not a copy of it.
-fn snapshot_owned(path: &Path, record: Value, prev: Option<&str>, max_bytes: Option<usize>, too_large: Option<&str>) -> Result<()> {
+fn snapshot_owned(
+    path: &Path,
+    record: Value,
+    prev: Option<&str>,
+    max_bytes: Option<usize>,
+    too_large: Option<&str>,
+    clean: bool,
+) -> Result<()> {
     let anchor = uuid::Uuid::new_v4().simple().to_string();
     let mut body = record;
     if let Some(map) = body.as_object_mut() {
@@ -521,11 +541,13 @@ fn snapshot_owned(path: &Path, record: Value, prev: Option<&str>, max_bytes: Opt
         }
         return Err(error);
     }
+    strip_anchors(&mut body);
     remember(
         &key,
         Cached {
             signature: signature(path),
             record: body,
+            clean,
             anchor: Some(anchor),
             n: 0,
             prev: prev.map(str::to_string),
@@ -545,7 +567,19 @@ fn trim(path: &Path, keep_from: Option<&str>) -> Result<()> {
     }
     let log = AppendLog::new(&target);
     let _guard = lock::lock(&log.lock_path, log.lock_timeout_s, &format!("log {}", file_name(&target)))?;
-    let scan = appendlog::scan_file(&target, 0, true)?;
+    // One row at a time: a log due for compaction can hold several whole stores (a revert's row carries the list it leaves).
+    let mut position = 0;
+    let mut first_kept = None;
+    let scan = appendlog::scan_file_each(&target, &mut |row| {
+        if first_kept.is_none()
+            && let Some(keep) = keep_from
+            && row.is_object()
+            && row.get("a").and_then(Value::as_str) == Some(keep)
+        {
+            first_kept = Some(position);
+        }
+        position += 1;
+    })?;
     if scan.corrupt.is_some() {
         return Ok(()); // leave it for review; readers report it
     }
@@ -556,15 +590,8 @@ fn trim(path: &Path, keep_from: Option<&str>) -> Result<()> {
         buffer
     };
     let mut data = Vec::new();
-    let mut keeping = false;
-    for (line, row) in raw.split_inclusive(|&b| b == b'\n').zip(scan.records.iter()) {
-        if let Some(keep) = keep_from
-            && row.is_object()
-            && row.get("a").and_then(Value::as_str) == Some(keep)
-        {
-            keeping = true;
-        }
-        if keeping {
+    if let Some(first) = first_kept {
+        for line in raw.split_inclusive(|&b| b == b'\n').take(position).skip(first) {
             data.extend_from_slice(line);
         }
     }
@@ -650,7 +677,7 @@ fn write(path: &Path, input: Input<'_>, max_bytes: Option<usize>, too_large: Opt
     let Some(mut current) = current(path)? else {
         return match input {
             Input::Borrowed(record) => snapshot(path, record, None, max_bytes, too_large),
-            Input::Owned(record) => snapshot_owned(path, record, None, max_bytes, too_large),
+            Input::Owned(record) => snapshot_owned(path, record, None, max_bytes, too_large, false),
         };
     };
     // With an owned record the row takes its values (`moved`); the store the process keeps, the old one with the row
@@ -668,6 +695,21 @@ fn write(path: &Path, input: Input<'_>, max_bytes: Option<usize>, too_large: Opt
         remember(&current.key.clone(), current);
         return Ok(()); // nothing changed: the store on disk already is RECORD
     }
+    current.clean = false; // the caller's record: nothing says it is clean
+    append_row(path, current, body, moved, given, max_bytes, too_large)
+}
+
+/// Append BODY as the next log row of the store CURRENT and keep the store that results: with MOVED the row is applied to
+/// CURRENT, otherwise the store is GIVEN.
+fn append_row(
+    path: &Path,
+    mut current: Cached,
+    body: Map<String, Value>,
+    moved: bool,
+    given: Option<&Value>,
+    max_bytes: Option<usize>,
+    too_large: Option<&str>,
+) -> Result<()> {
     let after = current.n + 1;
     let mut row = Map::new();
     row.insert("a".into(), current.anchor.clone().map_or(Value::Null, Value::String));
@@ -717,11 +759,113 @@ fn write(path: &Path, input: Input<'_>, max_bytes: Option<usize>, too_large: Opt
     if due && moved {
         // Nothing but the store itself is left to write: it is handed to the snapshot, which keeps it as the cached one.
         let record = std::mem::take(&mut current.record);
-        return compaction(snapshot_owned(path, record, anchor.as_deref(), max_bytes, too_large));
+        return compaction(snapshot_owned(path, record, anchor.as_deref(), max_bytes, too_large, current.clean));
     }
     remember(&key, Cached { n: after, size: estimate, signature: signature(path), since, ..current });
     if due && let Some(record) = given {
         compaction(snapshot(path, record, anchor.as_deref(), max_bytes, too_large))?;
     }
     Ok(())
+}
+
+// ------------------------------------------------------------------------------------------------- the store in place
+
+/// The store of one path taken out of the process cache, so its owner reads and changes it without a copy: a mutation of a
+/// store of thousands of records then costs what it changes, not the store. It goes back to the cache when dropped, unless it
+/// was given up.
+pub struct Held {
+    entry: Option<Cached>,
+}
+
+/// The store at PATH with its log applied, held. `None` when the next write would be a snapshot anyway (no sealed version-3
+/// snapshot, the log switched off), so there is nothing to append to.
+///
+/// The caller holds the store's lock. Another thread that reads meanwhile finds no cached store and reads the files.
+pub fn hold(path: &Path) -> Result<Option<Held>> {
+    if !enabled() {
+        return Ok(None);
+    }
+    Ok(current(path)?.filter(|found| found.record.is_object()).map(|found| Held { entry: Some(found) }))
+}
+
+impl Held {
+    fn entry(&self) -> &Cached {
+        self.entry.as_ref().expect("a held store is only emptied by consuming it")
+    }
+
+    fn map(entry: &mut Cached) -> &mut Map<String, Value> {
+        entry.record.as_object_mut().expect("hold keeps objects only")
+    }
+
+    /// Whether the owner has said the record is a fixed point of its cleaning, and nothing else wrote since.
+    pub fn is_clean(&self) -> bool {
+        self.entry().clean
+    }
+
+    pub fn store(&self) -> &Map<String, Value> {
+        self.entry().record.as_object().expect("hold keeps objects only")
+    }
+
+    pub fn store_mut(&mut self) -> &mut Map<String, Value> {
+        Self::map(self.entry.as_mut().expect("a held store is only emptied by consuming it"))
+    }
+
+    /// The store, moved out to be cleaned; put back with [`Held::set_clean`], or dropped with this hold.
+    pub fn take_store(&mut self) -> Map<String, Value> {
+        let entry = self.entry.as_mut().expect("a held store is only emptied by consuming it");
+        let store = std::mem::take(Self::map(entry));
+        entry.clean = false;
+        store
+    }
+
+    /// STORE is what the files hold (each value equal to the stored one), and cleaning it gives it back.
+    pub fn set_clean(&mut self, store: Map<String, Value>) {
+        let entry = self.entry.as_mut().expect("a held store is only emptied by consuming it");
+        entry.record = Value::Object(store);
+        entry.clean = true;
+    }
+
+    /// Give the store up: it does not go back to the cache.
+    pub fn into_store(mut self) -> Map<String, Value> {
+        match self.entry.take().map(|entry| entry.record) {
+            Some(Value::Object(store)) => store,
+            _ => Map::new(),
+        }
+    }
+
+    /// Whether the files at PATH are still the ones this store was read from or written to.
+    pub fn is_current(&self, path: &Path) -> bool {
+        self.entry().signature == signature(path)
+    }
+
+    /// Append BODY (`set` and `lists` of a row, exactly what [`diff`] gives for this change) and apply it to the store, which
+    /// goes back to the cache. The rules are those of [`save`]: the budget, durable before it returns, compaction when due.
+    pub fn append(mut self, path: &Path, body: Map<String, Value>, max_bytes: Option<usize>, too_large: Option<&str>) -> Result<()> {
+        let entry = self.entry.take().expect("a held store is only emptied by consuming it");
+        if body.is_empty() {
+            remember(&entry.key.clone(), entry);
+            return Ok(());
+        }
+        append_row(path, entry, body, true, None, max_bytes, too_large)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some(entry) = self.entry.take() {
+            remember(&entry.key.clone(), entry);
+        }
+    }
+}
+
+/// F on the store of PATH when this process holds it clean and the files are unchanged since; `None` otherwise. The cache is
+/// locked while F runs: F only reads.
+pub fn read_clean<T>(path: &Path, read: impl FnOnce(&Map<String, Value>) -> Option<T>) -> Option<T> {
+    let sig = signature(path);
+    let cache = CACHE.lock().ok()?;
+    let (_, found) = cache.entries.get(&path_key(path))?;
+    if found.signature != sig || !found.clean {
+        return None;
+    }
+    read(found.record.as_object()?)
 }

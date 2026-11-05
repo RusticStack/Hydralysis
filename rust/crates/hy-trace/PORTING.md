@@ -10,11 +10,11 @@ always did. `HYDRALYSIS_NATIVE=0` turns the routing off again. Windows x64 only.
 | Python | Rust | Routed (`HYDRALYSIS_IMPL=rust`) |
 |---|---|---|
 | `trace_hashes`: `fnv`, `crc_generic`, `murmur3_32`, `Algorithm`, `Dictionary` (add, resolve, collisions, digest), `annotate_constants`, `interpretation`, `interpret_events`, `scan_constants` | `hashes.rs`, `pyfmt.rs`; binding `native/src/trace/hashes.rs` | yes |
-| `trace_reports`: `write_survival`, `observed_edges`, `hook_bypass`, `discovery_report`, `field_writers`, `edges_from_dispatch`, `from_engine_rows` | `reports.rs`; binding `native/src/trace/reports.rs` | held back, see Measurements |
+| `trace_reports`: `write_survival`, `observed_edges`, `hook_bypass`, `discovery_report`, `field_writers`, `edges_from_dispatch`, `from_engine_rows` | `reports.rs`; binding `native/src/trace/reports.rs` | routed |
 | `trace_watchdog`: `Unwinder`, `_walk`, `capture_stacks`, `modules`, `thread_ids` | `unwind.rs`, `capture.rs` (the only `unsafe`, FFI to Win32); binding `native/src/trace/watchdog.rs` | yes (`capture_stacks`) |
 | `trace_watchdog.FrameStallWatchdog`, `counter_reader` | not ported | The watchdog is a polling thread over Python callbacks and an injectable clock; the work it triggers (`capture_stacks`) is the ported part. |
 | `trace.read_jsonl` (clean files), `trace_schema.validate_event` (the yes answer), `trace_canon.canonical_bytes` (as `check`) | `jsonl.rs`, `schema.rs`, `canon.rs`; binding `native/src/trace/importer.rs` | yes |
-| `trace.shape` (with `_collect_ids`, `_size`) | `shape.rs` | held back, see Measurements |
+| `trace.shape` (with `_collect_ids`, `_size`) | `shape.rs` for the logic; the binding `native/src/trace/shape_py.rs` works over the Python objects | routed |
 | `trace.py` client layer, argument handling, actions, `offline_verify`, `run_tool` | not ported | Orchestration over the engine connection, files and subprocesses; no pure hot path. `trace_canon.scan` is already Rust for the pump (`native::scan_chain`). |
 | `trace_pairing`, `trace_corpus_diff`, `trace_footprint`, `trace_bindings`, `trace_dumps`, `trace_etw` | not ported | Small per-session data, floating point least squares (exactness risk) or file and process plumbing; nothing for the Rust to win. |
 
@@ -110,11 +110,14 @@ outputs of the two modes were compared and are identical.
 | Report builders on 120k events (six functions) | 0.11 to 0.28 s each | 0.16 to 0.33 s each | 243 MB | 288 MB |
 | `shape` of 300 replies of about 45 KB | 0.45 s | 0.50 s | 58 MB | 59 MB |
 
-The report builders and `shape` are **not faster** in Rust: their cost in Python is walking dicts, and in Rust it is moving
-the same dicts across the extension boundary (and back), which costs as much as the logic it replaces. They are ported,
-parity tested and exposed (`reports_*`, `trace_shape`), but `trace_native.function` holds them back unless
-`HYDRALYSIS_TRACE_HELD=1`, so `HYDRALYSIS_IMPL=rust` does not make them slower. Making them faster needs the events to live
-in Rust (parsed from the engine rows or segments there), which changes the API and is not part of this port.
+The table above is the first port, which moved whole dicts across the extension boundary and back and was no faster. What
+changed, and is now routed with no switch (figures in `PORT-STATUS.md`):
+
+* `observed_edges`, `hook_bypass` and `field_writers` read the events one at a time (`*_each`), so an aggregate never holds them.
+* `write_survival` and `edges_from_dispatch` build `reports::Out`, a tree that borrows from the events and has static keys, and
+  it becomes Python objects directly; no `serde_json` tree with a hash table per row exists in between.
+* A row is read only as far as the report can use it, and only the payload keys it reads.
+* `shape` and `discovery_report` and `from_engine_rows` work on the Python objects, which the answer shares as the Python's does.
 
 ## Verification
 

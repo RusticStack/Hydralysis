@@ -2,6 +2,7 @@
 
 State of the tree at `r/h8-default` (lane h8-default, on top of `h7/integration` e1f8410), 2026-11-04. The routing statements come from
 reading `src/hydralysis/*.py`. `src/hydralysis/*.py` was 92 files, 1,972,375 bytes before this lane.
+Updated by lane `r/h8-slowpaths` for the routes it changed, with the figures from its benchmark run.
 
 **Rust is the default** for the functions routed below, with the Python code as the fallback and, where a differential test says so, the
 specification. A plain `pip install` of the Windows wheel (`hydralysis-<v>-cp313-abi3-win_amd64.whl`, built by `release.yml` through
@@ -17,8 +18,6 @@ other module reads `HYDRALYSIS_IMPL`, `HYDRALYSIS_NATIVE` or `HYDRALYSIS_MCP` (`
 | `HYDRALYSIS_IMPL` | unset: Rust | Unset, empty, `auto` or `rust`: the functions in the tables below go to `hydralysis._native`. `python` (or any other value): Python everywhere, and the extension is not loaded. With the extension missing, failing to load, or stamped with a version other than `hydralysis.__version__`, the mode is Python with one notice on stderr, whatever this variable says; nothing raises `ImportError`. |
 | `HYDRALYSIS_NATIVE` | unset | `0` is an older spelling of `HYDRALYSIS_IMPL=python` and wins over it. The parts it used to gate alone (engine client `engine_client.NativeClient`, `durable.frame_lines`, trace chain walk `trace_pump.scan_chain`, `TracePump` and segment verify in `trace_capture`, `trace_keys.annotate_events`, `trace_wire.make_encoder`) follow the mode. |
 | `HYDRALYSIS_MCP` (also `RUSTICRE_MCP`) | auto | `python`: Python server. `native`: requires the `hydralysis-mcp` binary (exit 2 if absent). Unset or anything else: Python server when the mode asked for is Python, else the native host if the binary is found (`HYDRALYSIS_MCP_BIN`, the package's `bin/`, the interpreter's folder, `PATH`), else the Python server. The host answers 14 of the 21 tools itself, and parts of `backend`, `prepare`, `job` and `ghidra_run` (`native/hydralysis-mcp/PORTING.md`); the rest go to a Python worker it starts on the first such call. |
-| `HYDRALYSIS_ROUTE_HOSTED=1` | off | Only in Rust mode: routes `workcopy.edit`, `revert`, `add_proposals` (`viewnative.hosted`). Off by default because of its memory use (see Measurements). |
-| `HYDRALYSIS_TRACE_HELD=1` | off | Only in Rust mode: routes the ported but held-back functions. `trace_native.HELD_BACK = ("reports_", "trace_shape")`, so this gates only the report builders and `trace.shape`. `link_events` and `pair_report` are routed in Rust mode. |
 | `HYDRALYSIS_AGENT_DLL` | unset | Names the agent library instead of the package's `bin/hy_agent_dll.dll`. |
 
 The runtime device is the Rust one in Rust mode when the agent library is there and no Frida stand-in is configured, else Frida
@@ -32,9 +31,9 @@ session on either device (`_missing`), see below.
 |---|---|---|
 | Storage and logs | durable, backups, evidence, evidence_bundle, lineage, storelog, localio, runtime_events, backends and doctor leaves | hy-core, hy-store, hy-py |
 | Client and engine leaves | client, query (session twins), api, hydra (pure parts), address_maps, red4ext, integrity, jobowner (`check` only), analysis (option validation), decompile_result, decompile_job, crossbuild, exporting, export_worker, pe, proc | hy-query, hy-engine, hy-pe, native |
-| Views and working copy (disk level) | views: `live_generations`, `master_ids`, `editors_since`, `outstanding`, `reserve_generation`, `validate`; commits: `recover`, `in_flight_ids`, `request_abort`, `revert`; revisions: `dependents`; workcopy: `base_master_gpr`, `read_gpr`, `store_corpus`, `store_archive`, `verify_archive`, `_replayable`, load/save of the store; userscripts: `check_options`, `choose`, `list_scripts`, `_stage`; viewpool: `NativePool` | hy-views, native/src/views.rs |
+| Views and working copy | views: `live_generations`, `master_ids`, `editors_since`, `outstanding`, `reserve_generation`, `validate`; commits: `recover`, `in_flight_ids`, `request_abort`, `revert`; revisions: `dependents`; workcopy: `edit`, `revert`, `add_proposals` (Rust holds the parsed store, `_sync` and `heal` stay in Python; see `rust/crates/hy-views/PORTING.md`), `base_master_gpr`, `read_gpr`, `store_corpus`, `store_archive`, `verify_archive`, `_replayable`, load/save of the store; userscripts: `check_options`, `choose`, `list_scripts`, `_stage`; viewpool: `NativePool` | hy-views, native/src/views.rs |
 | Static read plane | staticplane | hy-static |
-| Trace | trace_pairing, trace_bindings, trace_hashes, trace_schema, `trace.read_jsonl`, `trace_watchdog.capture_stacks` | hy-trace, native/src/trace |
+| Trace | trace_pairing, trace_bindings, trace_hashes, trace_schema, trace_reports, `trace.shape`, `trace.read_jsonl`, `trace_watchdog.capture_stacks` | hy-trace, native/src/trace |
 | Runtime | runtime_decode, runtime_snapshot (`compare`, `stable_sha256`, `snapshot_id`), runtime_device and rust_frida (Rust device) | hy-runtime, hy-rt-py |
 
 Ported in Rust and tested there, but **not routed** from Python:
@@ -42,10 +41,8 @@ Ported in Rust and tested there, but **not routed** from Python:
 | Module | Status |
 |---|---|
 | `locks.py`, `viewgov.py` | Have Rust twins in `hy-views` (`locks.rs`, `viewgov.rs`, unit tested). The Python modules contain no call into native code and `native/src/views.rs` binds neither, so Python runs them in every mode. |
-| `trace_canon.py` | The Python module is never replaced. Rust canonical JSON is used inside the extension's chain walk and pump and the importer, not through this module. `trace_pump` still calls `trace_canon` on its Python path. |
-| `trace_reports.py`, `trace.shape` | Routed only with `HYDRALYSIS_TRACE_HELD=1`: measured no faster (see Measurements). |
-| `workcopy.edit/revert/add_proposals` | Routed only with `HYDRALYSIS_ROUTE_HOSTED=1`. |
-| Engine-driven publish, lifecycle and working-copy code in `hy-views` | Implemented and tested differentially in Rust only. Not called: it needs a `Host` implemented by Python callbacks (`WorkcopyHost`), and `views.py`, `commits.py` and the rest of `workcopy.py` still run in Python. |
+| `trace_canon.py` | The Python module is never replaced. Rust canonical JSON is used inside the extension's chain walk and pump (`NATIVE`) and the importer, not through this module. `trace_pump` still calls `trace_canon` on its Python path. |
+| Engine-driven publish, lifecycle and the rest of the working-copy code in `hy-views` | Implemented and tested differentially in Rust only. Not called: `views.py`, `commits.py` and the rest of `workcopy.py` still run in Python. |
 
 ## Measurements
 
@@ -74,26 +71,21 @@ instead of copying events out of Python.
 single calls 0.8 us against 1.5 us (`normalize`), 0.75 against 1.8 (`decode_event`). `runtime_snapshot`: `compare` 3x, `stable_sha256`
 3.8x to 6x, `snapshot_id` 1.6x to 3.7x. `runtime_snapshot.flatten` is not routed (only the routed functions call it).
 
-`benchmarks/bench_workcopy.py` on a 3000-record view (40 edits, 10 reverts, summary/changes, engine stubbed):
+`benchmarks/both_modes.py`, 3 rotated rounds in one window on a machine shared with other sessions (`E:\Projects\Hydra\_archive\h8-evidence\slowpaths\table.md`, measured; load per run in `both_modes.json`). `bench_workcopy`, 3000-record view, Python against Rust: `edit` 4.92 s to 0.53 s CPU, 88.0 to 60.7 MiB; `proposals` 0.58 s to 0.13 s, 45.1 to 47.2 MiB (the one goal left unmet: +2.1 MiB; Rust before this work 67.4 MiB, `final-extra\proposals-*.json`, so no route is below it); `files` 0.58 s to 0.45 s, 35.0 to 31.8 MiB; `scripts` 0.28 s to 0.08 s, 28.9 to 26.8 MiB; `viewpool` no difference beyond the 16 ms clock tick, 26.4 to 27.2 MiB.
 
-| Run | Python | Rust | Source |
-|---|---|---|---|
-| Default route (`IMPL=rust`: `load_store`, `_save_store`, `dependents`; Python `edit`/`revert`) | CPU 5.0 s, 87 MiB peak | CPU 4.4 s, 119 MiB peak (1.1x to 1.3x faster in CPU, +32 MiB) | commit 508f35d message; `viewnative.py` docstring |
-| Hosted (`ROUTE_HOSTED=1`), later run | CPU 5.0 s, 87 MiB | CPU 4.5 s, 164 MiB | `viewnative.py:195-205`, commit 508f35d |
-| Hosted, earlier run | CPU 5.1 to 6.7 s, 87 MiB | CPU 9.7 to 10.1 s, 172 MiB (about 1.9x the CPU) | `rust/crates/hy-views/TESTMAP.md`, commit 1b1744c |
+The +32 MiB of the Rust route was the Windows heap keeping small freed blocks plus whole-store copies per call. `hydralysis_native` now uses mimalloc with a 1 ms purge delay and Rust holds the parsed store (`rust/crates/hy-views/PORTING.md`).
 
-The two hosted figures are the same benchmark at different commits, so they are not a contradiction: the later one follows the
-store-path changes of 508f35d (streamed log, rows taking the record's values) that the hosted path also uses. Whether the hosted
-benchmark itself was re-run after 508f35d or the CPU figure was carried over is not recorded and the log is gone, so the current
-hosted CPU is **unverified**; the memory (164 MiB against 87 MiB) is the reason it stays off. `TESTMAP.md` still carries the older
-figure.
+Trace report builders and `trace.shape` are routed with no switch. `bench_trace_reports`, 120000 events, hot capture: `write_survival` 0.47 s to 0.19 s CPU, 283.9 to 284.5 MiB; `edges_from_dispatch` 0.36 s to 0.14 s, 249.8 to 254.0 MiB; `observed_edges` 0.11 s to 0.05 s, 154.8 to 156.4 MiB. Rust costs about 1.5 MiB more on the small cases: that is the extension loading.
+
+`crossbuild.match` takes the Python dicts directly: 1.73 s CPU in both modes on `benchmarks/crossbuild_match.py` (Rust was 3.02 s through JSON), 112.4 against 166.5 MiB, because the rows are copied. Where Rust still loses in that table: memory in `runtime_snapshot.compare` (5000: 108.0 against 207.3 MiB), `stable_sha256` (5000: 69.1 against 117.7 MiB), `pair_report` (100000: 91.1 against 125.3 MiB), and about 4 MiB of Python process in the engine benchmarks (the extensions). `trace_overhead` has no pair: Python mode needs `frida`, which this venv lacks.
+
+The first static `function` call of a program version costs about 3.6 ms against 0.55 ms after it (`final-extra\static_plane.json`): `ghidra-progdb` reads the whole symbol, function, data type and row tables once, then they are cached. A warm engine answers in 1.2 ms a call, so the plane pays that back within about 4 calls. The figures cover the benchmarks' own fixtures, not a whole session.
 
 Other recorded figures: `revisions.dependents` per call, Python / native: 8 records 0.57x, 16 0.73x, 32 0.95x, 48 0.99x, 64 1.24x,
 96 2.5x, 256 4.5x, 3000 36x (hence `DEPENDENTS_NATIVE_MIN_RECORDS = 64`, below it Python runs; the constant's comment in
 `revisions.py` carries the same numbers). Other workcopy workloads are in the TESTMAP table: file stores 0.516 s to 0.375 s CPU,
 script listing 0.297 s to 0.109 s, viewpool no difference beyond the 16 ms clock tick. (An earlier version of this page quoted
-1.26x, 1.3x and 2.4x for these; they do not match that table and are not repeated.) Report builders and `trace.shape` measured
-about 0.7x to 0.9x with more memory (`rust/crates/hy-trace/PORTING.md`), which is why they are held back.
+1.26x, 1.3x and 2.4x for these; they do not match that table and are not repeated.)
 
 `benchmarks/bench_default_start.py` (2026-11-04, measured; same window, variants rotated in 6 rounds of 5, medians of 30, shared machine; log
 `E:\Projects\Hydra\_archive\h8-evidence\default\start.json`). The installed wheel with no variable, against the old tree's `src/` with no extension and no
@@ -118,7 +110,7 @@ Sizes are bytes of the file, in kB. "Hot" is a judgment from the call graph; no 
 |---|---|
 | `runtime_agents` (62 kB, Frida JS templates), `runtime` (48), `runtime_memory` (32), `runtime_capture` (31), `runtime_worker` (28), `runtime_trace` (26), `runtime_actions` (20) | Live Frida session code. Their time is mostly Frida RPC and the target's; the event decode and the device are already covered by hy-runtime / hy-rt-py (`tests/test_rust_runtime_live.py`). |
 | `workcopy` (93), `userscripts` (18), `viewpool` (21), `views` (139), `commits` (99), `hydra` (86) | Orchestration around the routed leaves: engine IPC, heal, sync, publish. The engine does the work in these, so a Rust port is expected to move little CPU or memory (estimate, not measured). |
-| `trace` (63), `trace_reports` (29, ported, held back) | Command dispatch and report builders. |
+| `trace` (63) | Command dispatch. |
 | Cold tooling: `annotations` (18), `trace_corpus_diff` (18; no caller in `src`, tests only), `trace_footprint` (10), `trace_dumps` (10), `trace_etw` (5), `environment`, `preparation*`, `workflow_help`, `cli`, `paths`, `targets` | Not on a request path. `mcp` is served by the native host when present. |
 
 ## Remaining after the default flip
@@ -127,13 +119,11 @@ The flip itself is done: one extension and package data in the wheel, a release 
 matrix (`tests.yml`: Rust on every Python, Python on the oldest, `HYDRALYSIS_EXPECT_MODE` and `HYDRALYSIS_REQUIRE_BINARIES` so neither can
 quietly degrade; locally `tools/run_tests.py --mode rust|python`, after `tools/build_native.py --fixtures`). What is left:
 
-1. **Slow or fat paths** (lane h8 slow-paths). Hosted workcopy edit (164 MiB against 87 MiB), the default route's +32 MiB, and the held-back
-   report builders and `trace.shape`.
-2. **Runtime without Frida.** `runtime._missing` still requires `backend install component=runtime` before a session starts, even on the Rust
+1. **Runtime without Frida.** `runtime._missing` still requires `backend install component=runtime` before a session starts, even on the Rust
    device; `action=processes` uses Frida's enumeration. Lifting the first changes the reply that `tests/data/tool_golden` pins for an
    install without the backend, so it is a deliberate change of its own.
-3. **Agent library integrity.** `rust_frida.agent_dll` only checks that the file exists; nothing pins its hash before it is injected into a target.
-4. **Other platforms.** There is one wheel, Windows x64. The sdist needs a Rust toolchain, and `hy-agent-dll` and the runtime do not build elsewhere.
+2. **Agent library integrity.** `rust_frida.agent_dll` only checks that the file exists; nothing pins its hash before it is injected into a target.
+3. **Other platforms.** There is one wheel, Windows x64. The sdist needs a Rust toolchain, and `hy-agent-dll` and the runtime do not build elsewhere.
 
 The wider plan, including removing Python from the shipped product, is in `plans/rust-migration/README.md` in the hydra-workspace
 repo (not part of this repository).

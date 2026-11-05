@@ -136,10 +136,10 @@ New modules: `workcopy` (engine-free logic and the engine-bound steps behind the
 Routing (`native/src/views.rs`, `src/hydralysis/viewnative.py`, `workcopy.py`, `userscripts.py`, `viewpool.py`):
 - Routed under `HYDRALYSIS_IMPL=rust`: `workcopy.base_master_gpr, read_gpr, store_corpus, store_archive, verify_archive,
   _replayable`; `userscripts.check_options, choose, list_scripts, _stage`; the process pool of `viewpool.dispatch`
-  (`NativePool`, a `hydralysis_native.ViewPool`).
-- Opt-in only (`HYDRALYSIS_ROUTE_HOSTED=1` as well): `workcopy.edit, revert, add_proposals`, through `workcopy_host_call_rs`
-  with a Python host object (`WorkcopyHost`: heal, sync, attribution). Measured slower and fatter than Python (see the
-  benchmark), so they are not on by default. Exceptions raised by the Python host travel through Rust unchanged.
+  (`NativePool`, a `hydralysis_native.ViewPool`); `workcopy.edit, revert, add_proposals`, through `workcopy_host_call_rs` with a
+  Python host object (`WorkcopyHost`: heal, sync, attribution), over the store Rust holds parsed (`store::OpenStore`, see
+  `PORTING.md`). Exceptions raised by the Python host travel through Rust; a `LockBusy` from `_sync` arrives as the structured
+  busy error `workcopy.view_lock` makes of it.
 - The Python original runs while a seam is replaced (`workcopy._SEAMS`), `MAX_OVERLAYS` changed, `HYDRALYSIS_TEST_FAULT` set or
   `durable.replace_file` patched.
 
