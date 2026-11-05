@@ -19,12 +19,12 @@ other module reads `HYDRALYSIS_IMPL`, `HYDRALYSIS_NATIVE` or `HYDRALYSIS_MCP` (`
 | `HYDRALYSIS_NATIVE` | unset | `0` is an older spelling of `HYDRALYSIS_IMPL=python` and wins over it. The parts it used to gate alone (engine client `engine_client.NativeClient`, `durable.frame_lines`, trace chain walk `trace_pump.scan_chain`, `TracePump` and segment verify in `trace_capture`, `trace_keys.annotate_events`, `trace_wire.make_encoder`) follow the mode. |
 | `HYDRALYSIS_MCP` (also `RUSTICRE_MCP`) | auto | `python`: Python server. `native`: requires the `hydralysis-mcp` binary (exit 2 if absent). Unset or anything else: Python server when the mode asked for is Python, else the native host if the binary is found (`HYDRALYSIS_MCP_BIN`, the package's `bin/`, the interpreter's folder, `PATH`), else the Python server. The host answers 14 of the 21 tools itself, and parts of `backend`, `prepare`, `job` and `ghidra_run` (`native/hydralysis-mcp/PORTING.md`); the rest go to a Python worker it starts on the first such call. |
 | `HYDRALYSIS_AGENT_DLL` | unset | Names the agent library instead of the package's `bin/hy_agent_dll.dll`. Checked against `<file>.sha256` when that file exists; the package's own library must have its record. |
+| `HYDRALYSIS_AGENT_DLL32` | unset | The same for a 32-bit target's library, `bin/hy_agent_dll32.dll`. Read by the native recorder. |
 
 The runtime device is the Rust one in Rust mode when the agent library is there and no Frida stand-in is configured, else Frida
-(`runtime_device.py`). The Rust device hands a 32-bit target to the optional Frida binding, or refuses it with the reason when that is not
-installed (`rust_frida.RustDevice`): no x86 agent exists. `runtime._missing` asks for the Frida backend only when the target needs it: the
-Frida device, or a 32-bit target on the Rust device. Under the native host an x64 session starts no Python
-(`native/hydralysis-mcp/PORTING.md`, `tests/test_runtime_native.py`).
+(`runtime_device.py`). Python's Rust device speaks to the x64 agent and refuses a 32-bit target with the reason (`rust_frida.RustDevice`). `runtime._missing` asks for
+the Frida backend only on the Frida device. Under the native host a session of either architecture starts no Python
+(`native/hydralysis-mcp/PORTING.md`, `tests/test_runtime_native.py`, `tests/test_runtime_x86.py`).
 
 ## Routed in Rust mode
 
@@ -135,9 +135,9 @@ Sizes are bytes of the file, in kB. "Hot" is a judgment from the call graph; no 
 
 | Files | Notes |
 |---|---|
-| `runtime_agents` (62 kB, Frida JS templates), `runtime` (48), `runtime_memory` (32), `runtime_capture` (31), `runtime_worker` (28), `runtime_trace` (26), `runtime_actions` (20) | Also ported, except the Frida JS (`hy_recorder`, what the native host runs for an x64 target). Python stays for `HYDRALYSIS_IMPL=python`, 32-bit targets, `setup`, and `writers` and typed reads, which need the saved analysis through `QueryRunner`. |
+| `runtime_agents` (62 kB, Frida JS templates), `runtime` (48), `runtime_memory` (32), `runtime_capture` (31), `runtime_worker` (28), `runtime_trace` (26), `runtime_actions` (20) | Also ported, except the Frida JS (`hy_recorder`, what the native host runs for either architecture). Python stays for `HYDRALYSIS_IMPL=python`, `setup`, and `writers` and typed reads, which need the saved analysis through `QueryRunner`. |
 | The rest of `workcopy` (93), `userscripts` (18), `views` (139), `commits` (99), `hydra` (86); `viewpool` (21) | Query-side readers (`QueryRunner` holds a Python engine), `heal`, and the Python fallback of the routed engine paths. `viewpool` is the Python worker pool, unused on the Rust path. |
-| `trace` (63, also ported: `hy_trace::action`, what the native host runs) | Command dispatch. Python stays for `HYDRALYSIS_IMPL=python`, 32-bit targets and what the host's `trace` delegates (`native/hydralysis-mcp/PORTING.md`). |
+| `trace` (63, also ported: `hy_trace::action`, what the native host runs) | Command dispatch. Python stays for `HYDRALYSIS_IMPL=python` and what the host's `trace` delegates (`native/hydralysis-mcp/PORTING.md`). |
 | Cold tooling: `annotations` (18), `trace_footprint` (10), `trace_etw` (5), `environment`, `preparation*`, `workflow_help`, `cli`, `paths`, `targets` | Not on a request path. `mcp` is served by the native host when present. |
 
 ## Remaining after the default flip
@@ -147,31 +147,72 @@ matrix (`tests.yml`: Rust on every Python, Python on the oldest, `HYDRALYSIS_EXP
 quietly degrade; locally `tools/run_tests.py --mode rust|python`, after `tools/build_native.py --fixtures`). What is left:
 
 1. **Runtime: what still starts Python** under the native host. `setup`; `writers`, a `read` and a snapshot region that name a `type`, which
-   can go native once `hy_recorder::Runner` can reach a native `QueryRunner`; and a 32-bit target, below.
-2. **A 32-bit target** stays on the optional Frida worker: no x86 agent exists. The size of one is below.
-3. **Other platforms.** There is one wheel, Windows x64. The sdist needs a Rust toolchain, and `hy-agent-dll` and the runtime do not build
+   can go native once `hy_recorder::Runner` can reach a native `QueryRunner`.
+2. **Other platforms.** There is one wheel, Windows x64. The sdist needs a Rust toolchain, and `hy-agent-dll` and the runtime do not build
    elsewhere. The native host itself still type-checks for `x86_64-unknown-linux-musl`, with the recorder left out: every call that would need
    it goes to Python. That check is `cargo check` with a C compiler that does nothing, since none for that target is installed here: nothing
    was linked or run on another system.
 
-### What an x86 agent would take
+### The x86 agent
 
-Tried on 2026-11-05 with what is installed: `i686-pc-windows-msvc` links a Rust program, and `hy-agent-dll` with its stop removed fails `cargo
-check` with 28 errors, which is only the first layer: the type errors hide the assembly. `iced_x86` assembles and relocates 32-bit code.
+A 32-bit (WOW64) target has its own agent, `hy_agent_dll32.dll`: crate `hy-agent-dll` built for `i686-pc-windows-msvc`, with its own hash record on the same
+check as the x64 library. `arch/x64.rs` holds the x64 engine as it was and `arch/x86.rs` the 32-bit one; `hook.rs` keeps what the two share. The host stays
+64-bit (`inject.rs`, `threadinfo.rs`, `watch.rs`) and picks the library from the target's image. A suspended spawn has no 32-bit `kernel32` yet: the host starts a
+thread on a stub of its own, which runs the 32-bit loader with the primary thread still suspended, and then calls `LoadLibraryW`, whose address comes from the
+file's export table and the target's module list.
 
-- **The hook engine, `hook.rs` (572 lines), is x64 throughout**: the stub (`emit_main`, `make_return_stub`), the register frame and `arg`, and the
-  stack walk, which uses `RtlLookupFunctionEntry` and `RtlVirtualUnwind`. Neither exists on x86: `walk` needs an EBP chain, which frame-pointer-less
-  code breaks. Arguments need `cdecl`, `stdcall`, `thiscall` and `fastcall`, and a return stub must honour a callee that cleans its stack.
-- **The rest of the agent**: `ring.rs` reads the TEB through `gs:` (`fs:` and other offsets on x86), and `pause`, `threads` and `watch` read x64 `CONTEXT`.
-- **The host stays 64-bit and needs**: `LoadLibraryW` of the 32-bit `kernel32`, whose address is not the host's and which is not yet loaded in a
-  suspended WOW64 spawn, so `inject.rs` needs its own way in; `Wow64GetThreadContext`, `Wow64SetThreadContext` and `WOW64_CONTEXT` in `threadinfo.rs`
-  and `watch.rs`; the recorder's register names (`ecx`, `esp`) and `convention`; and a second library with its record in `tools/build_native.py` and the wheel.
-- **Tests**: a 32-bit `hy-fixture`, and the differential of `tests/test_runtime_native.py` on it. `tests/fixtures/flow_fixture.c` builds for x86 by
-  `tests/fixtures/build_fixtures.py`, which covers a static site but not the fixture modes those scenarios use.
+Under the native host a 32-bit `runtime` or `trace` session starts no Python and no Frida (`tests/test_runtime_x86.py`, `LiveTraceX86` in
+`tests/test_trace_native_live.py`). In Python's Rust mode a 32-bit target is refused with that reason. Frida runs a target only under `HYDRALYSIS_IMPL=python`; the
+Python removal lane takes that path away.
 
-This did not fit the lane that sized it. A hook engine for another instruction set is new injected code, not a port of an existing behaviour: its faults
-crash the target. Until it exists a 32-bit target needs `backend action=install component=runtime`, as the owner accepted. Estimate, not measured:
-about as much code again as `hook.rs`, plus some hundreds of lines in the host, and most of the time in testing it.
+What x86 cannot do that x64 can, and where its replies differ:
+
+- **The stack walk follows frame pointers.** x64 unwinds with `pdata`; a 32-bit image has none. The walk proves each link (inside the thread's stack, aligned, rising,
+  a return address in executable memory) and stops at the first that fails, so code built without frame pointers is missing from a `backtrace`, or ends it. The
+  caller of the hooked function is always there, being read from the stack. Pinned by `the_walk_skips_a_function_without_a_frame_pointer`.
+- **A site inside a function must say `instruction=true`.** x64 finds that out from `pdata`.
+- **A return value is `eax`.** The high half of a 64-bit return (`edx`) is not recorded.
+- **More sites are refused.** A hook's five bytes cannot take a call (`call $+5`, `__SEH_prolog4` as the first instruction: the tool's `call_in_span`, then the agent),
+  non-padding code past a function's end, or a branch into the bytes it moves (scanned up to 256 bytes or the first `ret`). x64 reads the function's extent from
+  `pdata`, and has the same refusal for calls. A refusal writes nothing.
+- **`expect` holds relocated bytes.** A 32-bit prologue can hold an absolute address (`push offset table` in `WriteFile`). The tool accepts the file's bytes when the
+  live ones differ by the module's relocations only, as on x64; 32-bit code is where it comes up.
+- **Addresses past 4 GiB answer OS error 87.** The 64-bit layer that runs a WOW64 process is up there; a `modules` list leaves it out.
+- **33 MB of shared section** sits in a 2 GiB address space, more of it than in an x64 target.
+- **No conformance stamp of its own yet.** A watch needs `watch-stamps/x86.json`, and `tools/watch_conformance.py` needs Frida. The tests write a stamp by hand, as the x64
+  ones do. The watch itself passes the same scenario as on x64. A real one is for the lane that ports that tool.
+- **A hit counter is `add`/`adc`.** Exact on its thread's ring; the host can read a torn value at a 4 G carry.
+
+Replies name the architecture `ia32`, with `pointer_size: 4`, as they did under Frida. The context of a hit has `pc sp eip esp ebp eax ebx ecx edx esi edi`, as
+`captureContext` had; a capture of any other register answers `no register rcx on ia32`.
+
+Compared: every scenario of `tests/test_runtime_native.py` against the host's own x64 session on the same fixture source, reply by reply, with what differs named in
+`X86_DIFFERS`. Frida is not installed here and nothing was installed, so **no Frida comparison happened**: Python on Frida was not a reference for any of this.
+
+Measured with `hy-arch-bench` on the same fixture source: 5 rounds, the architecture order rotated each round, on a machine other jobs were using (about 40% CPU), through the agent directly and not through MCP.
+Log: `E:\Projects\Hydra\_archive\h8-evidence\x86\arch-bench.log`.
+
+| Measured, median of 5 | x64 | x86 | How far to trust it |
+| --- | --- | --- | --- |
+| spawn to first read | 83.8 ms (28.9 to 98.5) | 46.7 ms (32.1 to 644) | no difference shown: the ranges overlap and the x86 median being lower is noise |
+| attach to first read | 56.0 ms (21.9 to 89.8) | 74.2 ms (24.4 to 142.6) | no difference shown, for the same reason |
+| entry hook, added per call | 32.5 ns | 45.3 ns | x86 slower; per-round ratio median 1.19, one round in five inverted |
+| return hook, added per call | 58.2 ns | 88.3 ns | x86 slower; per-round ratio median 1.31, one round in five inverted |
+| working set of the target | 5716 KiB | 6880 KiB | stable across rounds |
+| private memory of the target | 2040 KiB | 2420 KiB | stable across rounds |
+
+Not covered: a real game, captures or backtraces on a hit, contended rings, calls through MCP, and Frida, which is not installed. These numbers predate the x64 tail-call fix below, which adds one comparison to
+an entry that wants a return record, per entry already on the shadow stack at or under its slot. They were not measured again.
+
+Defects this lane found and fixed:
+
+- **A request after the target's exit, before the exit watcher saw it,** waited out the agent's 30 s timeout past the request's 20 s, and the worker was retired. `Session::control` waited for the answer alone; it now
+  waits for the answer and the process together, so every verb (`ping`, `arm`, `retire`, `detach`) ends when the target does. A running target whose agent does not answer still gets the verb's timeout. Reproduced on demand by
+  `rust/crates/hy-recorder/tests/target_exit.rs`, which holds the watcher. The whole-session test, 6 runs with no wait: x64 4 failures before, 0 after; x86 4 of 4 before, 0 of 6 after. Logs: `isolate_stop.log`, `proof_stop.log`, `pre_recorder.log`
+  and `fix_recorder.log` in `E:\Projects\Hydra\_archive\h8-evidence\x86`.
+- **The same window with a watch armed** marked the watch tainted, which refuses the detach and keeps the worker past the idle limit for good. A session now counts its target as gone by the process itself and not by what the watcher has
+  published, and a gone target holds no worker.
+- **x64 only: a tail call between two hooked functions ended the target** with `0xC000001D`, on the agent's `ud2`: see `rust/crates/hy-runtime/PORTING.md`. Both architectures now keep the target's record and count the outer call as `unreturned`.
 
 The wider plan, including removing Python from the shipped product, is in `plans/rust-migration/README.md` in the hydra-workspace
 repo (not part of this repository).

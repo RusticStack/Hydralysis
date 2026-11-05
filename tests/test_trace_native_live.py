@@ -1,4 +1,4 @@
-"""`trace` over MCP in the native host against the real engine and a real x64 target: live events and no Python.
+"""`trace` over MCP in the native host against the real engine and a real target, x64 and 32-bit: live events, no Python, no Frida.
 
 Runs when HYDRALYSIS_INTEGRATION_ENGINE and HYDRALYSIS_INTEGRATION_CLIENT name a Hydra install with the `trace` capability, and
 HYDRA_TRACE_EXE its `hydra-trace.exe`. The daemon is started beforehand by this test (the launcher is Python until the engine
@@ -30,6 +30,93 @@ TOOL = os.environ.get("HYDRA_TRACE_EXE", "")
 HAVE = bool(ENGINE and CLIENT and TOOL and Path(TOOL).is_file() and sys.platform == "win32" and tf.msvc_available())
 JDK = os.environ.get("JAVA_HOME", "")
 PYTHON_NAMES = ("python.exe", "pythonw.exe", "py.exe")
+# The shipped baseline is the x64 fixtures' (its prologues are x64 code). The prologues here are MSVC /O2 x86 with the absolute addresses wildcarded.
+PROFILE_X86 = """
+[profile]
+id = "fixtures-frameloop-x86/1"
+domain = "app"
+description = "The 32-bit frameloop."
+
+[target]
+bitness = 32
+modules = ["frameloop.exe"]
+fixtures_only = true
+
+[[event_kinds]]
+name = "app.frame"
+extends = "core.marker"
+description = "The main loop started or finished a frame."
+[event_kinds.payload]
+frame = "u64"
+
+[[event_kinds]]
+name = "app.stage"
+extends = "core.marker"
+description = "A frame stage began."
+[event_kinds.payload]
+stage = "u32"
+
+[[hooks]]
+id = "frame-begin"
+event = "app.frame"
+module = "frameloop.exe"
+symbol = "fx_frame_begin"
+required = true
+prologue = ["8B 44 24 04 A3 ?? ?? ?? ?? C3"]
+nargs = 1
+capture = ["frame:u64@0"]
+
+[[hooks]]
+id = "frame-end"
+event = "app.frame"
+module = "frameloop.exe"
+symbol = "fx_frame_end"
+required = true
+prologue = ["8B 44 24 04 40 A3 ?? ?? ?? ?? C3"]
+nargs = 1
+capture = ["frame:u64@0"]
+
+[[hooks]]
+id = "stage-begin"
+event = "app.stage"
+module = "frameloop.exe"
+symbol = "fx_phase_begin"
+required = true
+prologue = ["8B 44 24 04 A3 ?? ?? ?? ?? C3"]
+nargs = 1
+capture = ["stage:u32@0"]
+
+[[hooks]]
+id = "job-callback"
+event = "core.function.enter"
+module = "frameloop.exe"
+symbol = "fx_job_callback"
+required = false
+prologue = ["8B 44 24 04 BA ?? ?? ?? ?? 8B C8 F0 0F C1 0A C3"]
+nargs = 1
+
+[[roles]]
+id = "main"
+resolve = "function"
+value = "frame-begin"
+
+[[phases]]
+id = "frame"
+kind = "frame"
+open = "frame-begin"
+close = "frame-end"
+
+[[phases]]
+id = "update"
+kind = "stage"
+parent = "frame"
+open = "stage-begin"
+close = "frame-end"
+
+[diff]
+group_by = ["kind", "resource.key", "function"]
+align = ["phase", "frame_offset"]
+"""
 
 
 def process_alive(pid: int) -> bool:
@@ -45,6 +132,12 @@ def process_alive(pid: int) -> bool:
 @needs_binary
 @unittest.skipUnless(HAVE and JDK, "set HYDRALYSIS_INTEGRATION_ENGINE/CLIENT, HYDRA_TRACE_EXE and JAVA_HOME, on Windows with MSVC")
 class LiveTrace(unittest.TestCase):
+    ARCH = "x64"
+
+    @classmethod
+    def profile(cls) -> str:
+        return "baseline"
+
     @classmethod
     def setUpClass(cls):
         from hydralysis import hydra
@@ -52,7 +145,7 @@ class LiveTrace(unittest.TestCase):
         cls.temp = tempfile.mkdtemp(prefix="hydralysis-trace-live-")
         cls.root = Path(cls.temp) / "w"
         cls.workspace = Workspace(cls.root)
-        cls.fx = tf.build_group("frameloop", Path(cls.temp) / "fx", ("x64",))["x64"]["dir"]
+        cls.fx = tf.build_group("frameloop", Path(cls.temp) / "fx", (cls.ARCH,))[cls.ARCH]["dir"]
         cls.exe = cls.fx / "frameloop.exe"
         cls.data = cls.root / "data"
         cls.settings = {"hydra_dir": ENGINE, "hydra_client": CLIENT, "java_home": JDK, "hydra_idle_s": 600}
@@ -67,6 +160,7 @@ class LiveTrace(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        cls.workspace.stop_workers()
         try:
             cls.engine.stop(force=True)
             daemon = cls.engine.module().Daemon(str(cls.engine.engine_dir), str(cls.hydra.state_dir(cls.engine_settings)), cls.hydra.INSTANCE)
@@ -76,6 +170,7 @@ class LiveTrace(unittest.TestCase):
             shutil.rmtree(cls.temp, ignore_errors=True)
 
     def setUp(self):
+        self.addCleanup(self.workspace.stop_workers)  # last, after the server has closed
         env = self.workspace.environment()
         env["HYDRALYSIS_PYTHON"] = str(self.root / "no-python.exe")
         env["HYDRA_TRACE_EXE"] = TOOL
@@ -100,12 +195,12 @@ class LiveTrace(unittest.TestCase):
         return self.ask("trace", arguments)
 
     def assert_no_python(self):
-        found = [name for name in children_of(self.server.process.pid) if name.lower() in PYTHON_NAMES]
-        self.assertEqual([], found, "no Python under the host")
+        below = [name.lower() for name in children_of(self.server.process.pid)]
+        self.assertEqual([], [name for name in below if name in PYTHON_NAMES or "frida" in name], "no Python and no Frida under the host")
 
     def start(self, session: str, frames: int, spin_us: int = 1000) -> dict:
         digest = hashlib.sha256(self.exe.read_bytes()).hexdigest()
-        started = self.trace("start", session, profile="baseline", images={"frameloop.exe": str(self.exe)},
+        started = self.trace("start", session, profile=self.profile(), images={"frameloop.exe": str(self.exe)},
                              launch={"action": "spawn", "exe": str(self.exe), "sha256": digest, "argv": ["--frames=%d" % frames, "--spin-us=%d" % spin_us], "cwd": str(self.fx)})
         self.assertNotIn("error", started, json.dumps(started)[:3000])
         self.assertEqual(started["session"], session, started)
@@ -166,6 +261,18 @@ class LiveTrace(unittest.TestCase):
         self.assertGreater(stopped["ingested"]["events"], 0, stopped)
         self.assertIn("runtime", stopped)
         self.assert_no_python()
+
+
+class LiveTraceX86(LiveTrace):
+    """The same session on the 32-bit frameloop: the WOW64 agent, on its way through the recorder, the log and the engine."""
+
+    ARCH = "x86"
+
+    @classmethod
+    def profile(cls) -> str:
+        path = Path(cls.temp) / "frameloop-x86.toml"
+        path.write_text(PROFILE_X86, encoding="utf-8")
+        return str(path)
 
 
 if __name__ == "__main__":

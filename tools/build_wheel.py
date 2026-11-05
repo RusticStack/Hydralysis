@@ -3,7 +3,7 @@
     python tools/build_wheel.py [--out dist] [--jobs N] [--no-sdist] [--target-dir DIR] [--offline]
     python tools/build_wheel.py --check dist/hydralysis-*.whl
 
-The wheel carries the package, the extension, and hydralysis/bin/{hy_agent_dll.dll,hydralysis-mcp.exe}. Neither it nor the sdist
+The wheel carries the package, the extension, and hydralysis/bin/{hy_agent_dll.dll,hy_agent_dll32.dll,hydralysis-mcp.exe}. Neither it nor the sdist
 carries tests, fixtures or test data. Needs Rust and maturin (`pip install "maturin>=1.7,<2"`).
 """
 
@@ -23,6 +23,7 @@ import build_native  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 WHEEL_NAME = re.compile(r"hydralysis-[^-]+-cp313-abi3-win_amd64\.whl$")
 REQUIRED_IN_WHEEL = ("hydralysis/_native.pyd", "hydralysis/bin/hy_agent_dll.dll", "hydralysis/bin/hy_agent_dll.dll.sha256",
+                     "hydralysis/bin/hy_agent_dll32.dll", "hydralysis/bin/hy_agent_dll32.dll.sha256",
                      "hydralysis/bin/hydralysis-mcp.exe",
                      "hydralysis/_mode.py", "hydralysis/cli.py", "hydralysis/scripts/RusticQuery.java")
 # What hy-trace compiles in from the package tree: a source build fails without them.

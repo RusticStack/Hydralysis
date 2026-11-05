@@ -23,9 +23,10 @@ import sys
 import tempfile
 import time
 import unittest
+from ctypes import wintypes
 from pathlib import Path
 
-from test_mcp_differential import BINARY, INITIALIZE, Pipe, Workspace, _Entry, request_line
+from test_mcp_differential import BINARY, INITIALIZE, Pipe, Workspace, _Entry, end_process, is_process, request_line
 from test_mcp_native import REPOSITORY, SOURCE
 
 HY_FIXTURE = REPOSITORY / "target" / "release" / "hy-fixture.exe"
@@ -117,12 +118,15 @@ def alive(pid: int) -> bool:
 class Root(Workspace):
     """The test workspace plus the targets: a marked fixture (fixture mode) and an unmarked one (authorized mode)."""
 
+    FIXTURE = HY_FIXTURE
+    STAMP_ARCH = "x64"
+
     def rebuild(self) -> None:
         super().rebuild()
         self.marked = self.root / "fixture.exe"
         self.plain = self.root / "plainfix.exe"
-        shutil.copyfile(HY_FIXTURE, self.plain)
-        self.marked.write_bytes(HY_FIXTURE.read_bytes() + MARKER)
+        shutil.copyfile(self.FIXTURE, self.plain)
+        self.marked.write_bytes(self.FIXTURE.read_bytes() + MARKER)
         self.digest = hashlib.sha256(self.marked.read_bytes()).hexdigest()
         self.plain_digest = hashlib.sha256(self.plain.read_bytes()).hexdigest()
         info = subprocess.run([str(self.marked), "info"], capture_output=True, text=True, timeout=60).stdout
@@ -138,11 +142,11 @@ class Root(Workspace):
     def stamp(self) -> None:
         folder = self.root / "data" / "watch-stamps"
         folder.mkdir(parents=True, exist_ok=True)
-        stamp = {"result": "pass", "arch": "x64", "fixture_sha256": self.digest, "frida": "17.24.3", "iterations": 100}
-        (folder / "x64.json").write_text(json.dumps(stamp), encoding="utf-8")
+        stamp = {"result": "pass", "arch": self.STAMP_ARCH, "fixture_sha256": self.digest, "frida": "17.24.3", "iterations": 100}
+        (folder / (self.STAMP_ARCH + ".json")).write_text(json.dumps(stamp), encoding="utf-8")
 
     def clear_stamp(self) -> None:
-        (self.root / "data" / "watch-stamps" / "x64.json").unlink(missing_ok=True)
+        (self.root / "data" / "watch-stamps" / (self.STAMP_ARCH + ".json")).unlink(missing_ok=True)
 
 
 class Script:
@@ -311,7 +315,6 @@ def probes_and_captures(s: Script) -> None:
     s.call("observe sample for a break", "break", {**good, "sample": {}})
     s.call("observe bad sample", "observe", {**good, "sample": {"window_s": 0}, "capture": [{"arg": 0, "size": 4, "as": "u32"}]})
     s.call("observe bad convention", "observe", {**good, "convention": "pascal"})
-    s.call("observe x86 convention", "observe", {**good, "convention": "thiscall"})
     s.call("observe no such export", "observe", {"session": session, "module": name, "export": "nope", "sha256": digest})
     s.call("resume", "resume", {"session": session})
     s.call("resume twice", "resume", {"session": session})
@@ -372,6 +375,7 @@ def probes_and_captures(s: Script) -> None:
     s.call("compare bad predicate", "compare", {"session": session, "a": a, "b": b, "predicates": [{"path": "x", "op": "nope"}]})
     s.call("compare bad mask", "compare", {"session": session, "a": a, "b": b, "mask": 1})
     s.call("compare unknown option", "compare", {"session": session, "a": a, "b": b, "nope": 1})
+    s.call("observe x86 convention", "observe", {**good, "convention": "thiscall"})     # last: a 32-bit target takes it (test_runtime_x86.py)
     s.call("detach", "detach", {"session": session})
     s.gone(session)
     s.call("status after detach", "status", {"session": session}, mask=("state",))
@@ -556,6 +560,89 @@ def native(env: dict, cwd: Path) -> Pipe:
 
 
 @unittest.skipUnless(READY, WHY)
+class WorkersEnd(unittest.TestCase):
+    """What ends a worker nobody detached: the harness when a test fails, the idle limit when a host just goes away."""
+
+    ROOT = Root
+    IDLE_S = 2
+    # The idle limit, the worker's accept loop and its cleanup. Far under the default limit of 600 s, so a pass is the limit working.
+    WITHIN_S = 30
+
+    def setUp(self):
+        temp = tempfile.mkdtemp(prefix="hydralysis-workers-", dir=os.environ.get("HYDRALYSIS_TEST_DIR"))
+        self.addCleanup(shutil.rmtree, temp, ignore_errors=True)
+        self.workspace = self.ROOT(Path(temp) / "w")
+        self.addCleanup(self.workspace.stop_workers)
+        self.gate = self.workspace.root / "never"
+
+    def spawned(self, **settings) -> tuple[Pipe, dict, dict]:
+        """A session that nobody detaches: its host, and the worker's and the target's identities."""
+        self.workspace.settings(**settings)
+        server = native({**self.workspace.environment(), "HYDRALYSIS_WORKER_IDLE_S": "120"}, self.workspace.root)
+        self.addCleanup(server.close)
+        self.assertIsNotNone(server.ask(INITIALIZE))
+        options = {"exe": str(self.workspace.marked), "sha256": self.workspace.digest, "argv": ["hits", "1", str(self.gate)]}
+        reply = json.loads(server.ask(request_line(1, "runtime", {"action": "spawn", "options": options}), timeout=90))
+        started = json.loads(reply["result"]["content"][0]["text"])
+        self.assertEqual(started["state"], "spawn_paused", started)
+        resumed = json.loads(server.ask(request_line(2, "runtime", {"action": "resume", "options": {"session": started["session"]}}), timeout=90))
+        self.assertFalse(resumed["result"].get("isError"), resumed)
+        folder = self.workspace.root / "data" / "runtime-sessions" / started["session"]
+        ready = json.loads((folder / "ready.json").read_text(encoding="utf-8"))
+        state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+        worker = {"pid": ready["pid"], "created_ms": ready["started_ms"], "folder": folder}
+        target = {"pid": state["pid"], "created_ms": state["target_created_ms"]}
+        self.assertTrue(is_process(worker["pid"], worker["created_ms"]), "the worker runs")
+        self.assertTrue(is_process(target["pid"], target["created_ms"]), "the target runs")
+        return server, worker, target
+
+    def wait_gone(self, worker: dict) -> float:
+        started = time.monotonic()
+        while is_process(worker["pid"], worker["created_ms"]):
+            self.assertLess(time.monotonic() - started, self.WITHIN_S, "the worker outlived its idle limit")
+            time.sleep(0.05)
+        return time.monotonic() - started
+
+    def test_the_harness_ends_what_a_failed_test_left(self):
+        server, worker, target = self.spawned()
+        server.close()
+        self.assertTrue(is_process(worker["pid"], worker["created_ms"]), "a host that goes away leaves the worker: that is what the harness is for")
+        self.assertEqual(sorted(self.workspace.stop_workers()), ["target", "worker"])
+        self.assertFalse(is_process(worker["pid"], worker["created_ms"]))
+        self.assertFalse(is_process(target["pid"], target["created_ms"]))
+        self.assertEqual(self.workspace.stop_workers(), [], "nothing is left the second time")
+
+    def test_the_identity_guards_a_number_used_again(self):
+        self.assertFalse(end_process(os.getpid(), 1), "the same pid with another start time is another process")
+        self.assertTrue(is_process(os.getpid(), self._own_start()), "and the right pair is found")
+
+    def _own_start(self) -> int:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel.GetProcessTimes.argtypes = [ctypes.c_void_p] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        times = [wintypes.FILETIME() for _ in range(4)]
+        self.assertTrue(kernel.GetProcessTimes(kernel.GetCurrentProcess(), *[ctypes.byref(time) for time in times]))
+        return ((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime) // 10_000 - 11_644_473_600_000
+
+    def test_the_idle_limit_ends_a_worker_whose_host_and_target_have_gone(self):
+        server, worker, target = self.spawned(runtime_idle_s=self.IDLE_S)
+        server.close()
+        self.assertTrue(end_process(target["pid"], target["created_ms"]))
+        self.wait_gone(worker)
+        state = json.loads((worker["folder"] / "state.json").read_text(encoding="utf-8"))
+        self.assertTrue(state["detached"], state)
+
+    def test_the_idle_limit_ends_a_worker_whose_host_has_gone_and_leaves_the_target_running(self):
+        server, worker, target = self.spawned(runtime_idle_s=self.IDLE_S)
+        server.close()
+        self.wait_gone(worker)
+        state = json.loads((worker["folder"] / "state.json").read_text(encoding="utf-8"))
+        self.assertIn("idle", state.get("ended", ""), state)
+        self.assertTrue(is_process(target["pid"], target["created_ms"]), "a detach at the idle limit leaves the target as it found it")
+        self.assertEqual(self.workspace.stop_workers(), ["target"], "only the target is left to end")
+
+
+@unittest.skipUnless(READY, WHY)
 class RuntimeDifferential(unittest.TestCase):
     maxDiff = 4000
 
@@ -567,6 +654,7 @@ class RuntimeDifferential(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        cls.workspace.stop_workers()
         shutil.rmtree(cls.temp, ignore_errors=True)
 
     def env(self, **extra) -> dict:
@@ -581,8 +669,11 @@ class RuntimeDifferential(unittest.TestCase):
             self.assertIsNotNone(server.ask(INITIALIZE))
             scenario(script)
         finally:
-            script.finish()
-            server.close()
+            try:
+                script.finish()
+                server.close()
+            finally:
+                self.workspace.stop_workers()
         return script.rows
 
     def differential(self, name: str) -> None:
@@ -737,7 +828,7 @@ class AgentLibrary(unittest.TestCase):
 
 
 class MissingBackend(unittest.TestCase):
-    """`runtime._missing`: Frida is required only by a target that still needs it."""
+    """`runtime._missing`: the Frida device needs its backend; the Rust device needs none, and leaves a 32-bit target to the native host."""
 
     def setUp(self):
         from hydralysis import runtime
@@ -776,9 +867,11 @@ class MissingBackend(unittest.TestCase):
         self.assertIsNone(self.runtime._missing(self.settings, exe=self.x64, pid=os.getpid()))
         self.assertIsNone(self.runtime._missing(self.settings))
 
-    def test_a_32bit_target_still_needs_it(self):
+    def test_a_32bit_target_is_the_native_hosts(self):
         self.implementation("rust")
-        self.assertIn("backend action=install component=runtime", self.runtime._missing(self.settings, exe=self.x86))
+        self.assertIn("the native host serves", self.runtime._missing(self.settings, exe=self.x86))
+        (self.folder / "runtime-backend" / ("frida-" + self.runtime.FRIDA_VERSION) / "frida").mkdir(parents=True)
+        self.assertIn("the native host serves", self.runtime._missing(self.settings, exe=self.x86), "an installed Frida changes nothing")
 
     def test_an_installed_backend_is_never_missing(self):
         self.implementation("frida")

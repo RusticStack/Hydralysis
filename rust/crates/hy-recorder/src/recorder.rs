@@ -454,7 +454,7 @@ impl Recorder {
         let context = json!({"debugger_present": false, "veh": [], "veh_error": null, "uef": null, "uef_error": null,
             "frida_handler_index": null, "is_debugger_present_api": false, "engine": "hydralysis-rt"});
         let ready = json!({"event": "trace_ready", "context": context, "qpc_freq": freq.to_string(), "producer_gen": params.producer_gen,
-            "pid": control.pid, "arch": "x64", "rings": params.rings, "ring_bytes": params.ring_bytes, "batch_ms": params.batch_ms,
+            "pid": control.pid, "arch": control.arch().name(), "rings": params.rings, "ring_bytes": params.ring_bytes, "batch_ms": params.batch_ms,
             "bp_us": params.bp_us, "window": params.window, "installed": installed, "qpc": qpc_now().to_string(),
             "sampling": {"policy": sampling.get("mode"), "rate_budget_per_s": sampling.get("rate_budget"), "stride": sampling.get("stride"),
                 "exact": sampling.get("exact"), "interval_ms": sampling.get("interval_ms")}});

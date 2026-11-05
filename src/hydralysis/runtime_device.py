@@ -3,8 +3,8 @@
 A Frida stand-in that is configured wins over the mode: a `frida` package that declares `HYDRALYSIS_STAND_IN = True`
 (tests/fakefrida does) is a test double for Frida that somebody put on the path on purpose, so the Frida-shaped device keeps
 serving it even in Rust mode. The Rust device is chosen only when no stand-in is configured and the agent library is there.
-The real binding, wherever it is installed, is not a stand-in and does not stop Rust mode from selecting Rust. The Rust device
-hands 32-bit targets to the real binding when it is installed (`rust_frida.RustDevice`): no x86 agent exists yet.
+The real binding, wherever it is installed, is not a stand-in and does not stop Rust mode from selecting Rust. Frida runs a target
+only in `HYDRALYSIS_IMPL=python`: the Rust device refuses a 32-bit one, whose agent the native host (`hydralysis-mcp`) drives.
 """
 
 from __future__ import annotations

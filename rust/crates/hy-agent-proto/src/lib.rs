@@ -60,6 +60,11 @@ pub const S_ERR: usize = 56; // u32 agent: ERR_*
 pub const S_EXPECT: usize = 64; // [u8; 32]
 pub const S_MODULE: usize = 96; // [u8; 64] utf-8 module file name, empty = main module
 pub const S_EXPORT: usize = 160; // [u8; 64] utf-8 export name, empty = none
+pub const S_CONVENTION: usize = 224; // u32 CONV_*: how an x86 site's arguments are read; x64 has one convention and ignores it
+
+pub const CONV_NATIVE: u32 = 0; // x64: the Windows x64 registers then stack; x86: stack slots (cdecl, stdcall)
+pub const CONV_THISCALL: u32 = 1; // x86: `this` in ecx, the rest on the stack
+pub const CONV_FASTCALL: u32 = 2; // x86: ecx, edx, then the stack
 
 pub const SITE_UNUSED: u32 = 0;
 pub const SITE_ARMED: u32 = 1;
@@ -73,10 +78,12 @@ pub const F_BUF_ON_RETURN: u32 = 8; // read the buffer when the call returns
 pub const F_BUF_WIDE: u32 = 32; // the buffer is a UTF-16 string: read up to the terminator
 pub const F_BUF_CSTR: u32 = 64; // the buffer is a NUL-terminated byte string
 pub const F_INSTRUCTION: u32 = 16; // mid-function site: no return / args semantics beyond registers
+pub const F_REGS: u32 = 128; // x86: a record's words after its arguments are REG_WORDS registers (eax ecx edx ebx esp ebp esi edi)
 
 pub const BUF_MAX: usize = 256;
 pub const MAX_STACK: usize = 15;
 pub const MAX_ARGS: usize = 8;
+pub const REG_WORDS: usize = 8;
 pub const SHADOW_DEPTH: usize = 16;
 
 // Errors (S_ERR / H_ERROR). 0 = none.
@@ -123,7 +130,8 @@ pub const P_TID: usize = 4;
 pub const P_SITE: usize = 8;
 pub const P_ACTION: usize = 12; // u32 host: 1 continue, 2 continue (auto, watchdog)
 pub const P_TSC: usize = 16; // u64 when parked
-pub const P_FRAME: usize = 64; // [u64; 32]: the stub frame (r11 r10 r9 r8 rdx rcx rax flags retaddr + shadow/stack args)
+pub const P_FRAME: usize = 64; // [u64; 32]: the stub frame. x64: r11 r10 r9 r8 rdx rcx rax flags retaddr + shadow/stack args;
+// x86, each word widened: edi esi ebp esp ebx edx ecx eax eflags retaddr + stack args
 pub const P_FRAME_WORDS: usize = 32;
 pub const PAUSE_HARD_LIMIT_MS: u32 = 120_000;
 

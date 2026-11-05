@@ -188,6 +188,37 @@ impl Waiting {
     }
 }
 
+/// What a target runs as. The names are the ones a reply has always carried (`Process.arch` under Frida).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arch {
+    X64,
+    Ia32,
+}
+
+impl Arch {
+    pub fn name(self) -> &'static str {
+        match self {
+            Arch::X64 => "x64",
+            Arch::Ia32 => "ia32",
+        }
+    }
+
+    pub fn pointer_size(self) -> usize {
+        match self {
+            Arch::X64 => 8,
+            Arch::Ia32 => 4,
+        }
+    }
+
+    /// The name a conformance stamp has: `watch-stamps/<name>.json`, and its `arch` field.
+    pub fn stamp_name(self) -> &'static str {
+        match self {
+            Arch::X64 => "x64",
+            Arch::Ia32 => "x86",
+        }
+    }
+}
+
 /// The attached process. The session's mutex is the one the recorder's threads share.
 #[derive(Clone)]
 pub struct Control {
@@ -243,6 +274,10 @@ impl Control {
         self.session.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    pub fn arch(&self) -> Arch {
+        if self.lock().wow64 { Arch::Ia32 } else { Arch::X64 }
+    }
+
     /// The process has exited (or cannot be asked).
     pub fn exited(&self) -> bool {
         self.lock().exit_code().is_some()
@@ -261,7 +296,7 @@ impl Control {
             return Err(RunnerError::runtime("the process has no modules yet"));
         };
         Ok(
-            json!({"pid": self.pid, "arch": "x64", "pointer_size": 8, "selected_module_found": matches.len() == 1, "main": module_row(main)}),
+            json!({"pid": self.pid, "arch": self.arch().name(), "pointer_size": self.arch().pointer_size(), "selected_module_found": matches.len() == 1, "main": module_row(main)}),
         )
     }
 

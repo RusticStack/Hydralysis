@@ -42,7 +42,7 @@ A capture needs something to record: a profile (`options.profile`, the absolute 
 }
 ```
 
-The replies to `start` and `stop` run under 2 KB; `options.detail=true` answers in full (probes, capture statistics, engine replies). A trace session of an x64 target starts no Python under the native host; a 32-bit target records through the optional runtime backend. The session's writer lease belongs to the connection that opened it: a `stop` from a later process, even with `options.cap`, `options.owner`, `options.runtime_session`, `options.segment` and `options.segment_id` from the `start` reply, stops the capture and detaches, then the engine answers `not_owner` with `suggest: takeover`; the events stay in the segment. Or skip capture: `trace action=import session=<name> options={"input":"<absolute path.jsonl>"}`; a damaged file imports its valid prefix and says where it stopped.
+The replies to `start` and `stop` run under 2 KB; `options.detail=true` answers in full (probes, capture statistics, engine replies). A trace session of an x64 or a 32-bit target starts no Python and needs nothing installed under the native host. The session's writer lease belongs to the connection that opened it: a `stop` from a later process, even with `options.cap`, `options.owner`, `options.runtime_session`, `options.segment` and `options.segment_id` from the `start` reply, stops the capture and detaches, then the engine answers `not_owner` with `suggest: takeover`; the events stay in the segment. Or skip capture: `trace action=import session=<name> options={"input":"<absolute path.jsonl>"}`; a damaged file imports its valid prefix and says where it stopped.
 
 ## 2. Look
 

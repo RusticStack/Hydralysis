@@ -42,8 +42,8 @@ Delegated, with what is missing in Rust:
 | --- | --- |
 | `ghidra_query` | `QueryRunner` and target selection, view routing (`query.py`); `hy-static` is only reachable through it |
 | `ghidra_scripts`, `ghidra_jobs` (CLI names, not in the MCP catalog) | not called through MCP |
-| `runtime`, only: `setup`, `writers`, a `read` or a snapshot region that names a `type`, a 32-bit target, a session a Python worker started, an install with a Frida stand-in or no agent library | `setup` installs the Python binding; `QueryRunner` for the saved analysis (`query.py`); an x86 agent |
-| `trace`, only: an import file that is not clean, `options.report`, `mode=pair`, a 32-bit target, no daemon to join, an install the host cannot read plainly | Damage wording and `trace_reports` builders, `trace_pairing`, Frida (Python binding), the daemon launcher (`ghidra_session.py` until the engine ships its Rust one) |
+| `runtime`, only: `setup`, `writers`, a `read` or a snapshot region that names a `type`, a session a Python worker started, an install with a Frida stand-in or no agent library | `setup` installs the Python binding; `QueryRunner` for the saved analysis (`query.py`) |
+| `trace`, only: an import file that is not clean, `options.report`, `mode=pair`, no daemon to join, an install the host cannot read plainly | Damage wording and `trace_reports` builders, `trace_pairing`, the daemon launcher (`ghidra_session.py` until the engine ships its Rust one) |
 | `backend` inspect, status, stop, doctor, backups, install | `hydra.load_client`, `inspect_engine` with `_settings`, the engine client, `preparation.start_install`, `backups.handle` |
 | `prepare` plan, start, adopt | `preparation.py` |
 | `job` listing, status and cancel of prepare, export, decompile and overlay jobs | `preparation`, `exporting`, `decompile_job`, `overlayjobs` |

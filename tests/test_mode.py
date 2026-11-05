@@ -144,7 +144,7 @@ class Entry(unittest.TestCase):
 
 
 class ThirtyTwoBit(unittest.TestCase):
-    """The Rust agent is x64 only: 32-bit targets go to the optional Frida binding, or are refused with the reason."""
+    """Python's Rust device speaks to the x64 agent only: a 32-bit target is the native host's, and Frida stays out of it."""
 
     def image(self, machine: int) -> Path:
         folder = tempfile.TemporaryDirectory()
@@ -163,34 +163,18 @@ class ThirtyTwoBit(unittest.TestCase):
         self.assertFalse(rust_frida.is_32bit_image(self.image(0x8664)))
         self.assertFalse(rust_frida.is_32bit_image(self.image(0x14C).with_name("absent.exe")))
 
-    def test_a_32_bit_spawn_goes_to_frida(self):
-        class FakeDevice:
-            calls: list = []
+    def test_a_32_bit_target_is_refused_with_the_reason_and_frida_is_not_touched(self):
+        class Untouchable:
+            def __getattr__(self, name):
+                raise AssertionError("Frida was asked for %s" % name)
 
-            def spawn(self, argv, envp=None, cwd=None, **options):
-                self.calls.append(("spawn", argv[0]))
-                return 77
-
-            def attach(self, pid):
-                self.calls.append(("attach", pid))
-                return "frida-session"
-
-            def resume(self, pid):
-                self.calls.append(("resume", pid))
-
-        fake = type("frida", (), {"get_local_device": staticmethod(FakeDevice)})
-        device = self.device(fake)
-        target = str(self.image(0x14C))
-        with patch.dict(sys.modules, {"frida": fake}):
-            self.assertEqual(device.spawn([target]), 77)
-            self.assertEqual(device.attach(77), "frida-session")
-            device.resume(77)
-        self.assertEqual(FakeDevice.calls, [("spawn", target), ("attach", 77), ("resume", 77)])
-
-    def test_without_frida_a_32_bit_target_is_refused_with_the_reason(self):
         device = self.device(None)
-        with patch.dict(sys.modules, {"frida": None}), self.assertRaisesRegex(RuntimeError, "32-bit"):
-            device.spawn([str(self.image(0x14C))])
+        target = str(self.image(0x14C))
+        with patch.dict(sys.modules, {"frida": Untouchable()}):
+            with self.assertRaisesRegex(RuntimeError, "32-bit.*native host"):
+                device.spawn([target])
+            with patch.object(rust_frida, "is_wow64_process", return_value=True), self.assertRaisesRegex(RuntimeError, "32-bit.*native host"):
+                device.attach(77)
 
 
 if __name__ == "__main__":

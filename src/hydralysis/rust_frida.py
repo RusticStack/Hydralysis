@@ -944,32 +944,22 @@ def _toolhelp_processes() -> list:
     return rows
 
 
+THIRTY_TWO_BIT = ("the target is 32-bit, which the native host serves (hydralysis-mcp, the default server) and this Python runtime does not; "
+                  "HYDRALYSIS_IMPL=python runs it on the optional Frida backend")
+
+
 class RustDevice:
-    """`frida.get_local_device()` as the runtime layer uses it. The agent is x64 only: a 32-bit target goes to the optional
-    Frida binding, or is refused with the reason when that is not installed."""
+    """`frida.get_local_device()` as the runtime layer uses it. This layer speaks to the x64 agent only: a 32-bit target is the native
+    host's (`hydralysis-mcp`), and is refused here with that reason. Frida is the runtime of `HYDRALYSIS_IMPL=python` alone."""
 
     def __init__(self):
         self._rt = _load_rt()
         self._pending = {}
         self._live = {}
-        self._frida_device = None
-        self._frida_pids = set()
-
-    def _frida(self):
-        if self._frida_device is None:
-            try:
-                import frida
-            except ImportError as exc:
-                raise RuntimeError("the target is 32-bit, which the Rust runtime does not serve yet; "
-                                   "backend action=install component=runtime installs the Frida binding that does") from exc
-            self._frida_device = frida.get_local_device()
-        return self._frida_device
 
     def spawn(self, argv, envp=None, cwd=None, **_ignored):
         if is_32bit_image(argv[0]):
-            pid = self._frida().spawn(argv, envp=envp, cwd=cwd, **_ignored)
-            self._frida_pids.add(int(pid))
-            return pid
+            raise RuntimeError(THIRTY_TWO_BIT)
         verified_agent_dll()    # before anything runs: a refused library leaves no target behind
         env = None if envp is None else [(str(k), str(v)) for k, v in dict(envp).items()]
         session = self._rt.RtSession.spawn(str(argv[0]), [str(a) for a in argv[1:]], cwd=cwd, env=env)
@@ -977,10 +967,8 @@ class RustDevice:
         return session.pid
 
     def attach(self, pid):
-        if int(pid) in self._frida_pids or (int(pid) not in self._pending and is_wow64_process(int(pid))):
-            device = self._frida()
-            self._frida_pids.add(int(pid))
-            return device.attach(pid)
+        if int(pid) not in self._pending and is_wow64_process(int(pid)):
+            raise RuntimeError(THIRTY_TWO_BIT)
         library = verified_agent_dll()
         raw = self._pending.pop(int(pid), None)
         if raw is None:
@@ -990,9 +978,6 @@ class RustDevice:
         return RustSession(raw, int(pid))
 
     def resume(self, pid):
-        if int(pid) in self._frida_pids:
-            self._frida().resume(pid)
-            return
         raw = self._live.get(int(pid))
         if raw is None:
             raise RuntimeError("resume: pid %d was not spawned by this device" % int(pid))

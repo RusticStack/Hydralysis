@@ -4,9 +4,7 @@
 #![allow(clippy::missing_safety_doc)]
 #![cfg(windows)]
 
-#[cfg(not(target_arch = "x86_64"))]
-compile_error!("hy-agent-dll currently implements the x86-64 hook engine only; the x86 stub is not written yet");
-
+mod arch;
 mod hook;
 mod modules;
 mod pause;
@@ -112,7 +110,7 @@ unsafe fn arm_site(idx: usize) -> u32 {
         if live[..expect_len] != *expect {
             return fail(p::ERR_BYTES_MISMATCH);
         }
-        let prepared = match hook::prepare(idx as u16, cfg, addr) {
+        let prepared = match arch::prepare(idx as u16, cfg, addr) {
             Ok(x) => x,
             Err(c) => return fail(c),
         };
@@ -227,10 +225,10 @@ unsafe fn control_loop() -> u32 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn hy_agent_init(param: *mut core::ffi::c_void) -> u32 {
-    // `param` is the host's per-session tag; a panic here must not abort the target.
+    // `param` carries the host's per-session tag; a panic here must not abort the target.
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: runs once, in the remote thread the host created for it.
-        unsafe { agent_init(param as usize as u64) }
+        unsafe { agent_init(arch::session_tag(param)) }
     }))
     .unwrap_or(p::ERR_INTERNAL)
 }
@@ -258,12 +256,12 @@ unsafe fn agent_init(tag: u64) -> u32 {
         ring::SECTION.store(base as usize, Ordering::Release);
 
         // Clock: rdtsc unless the CPU does not promise an invariant TSC; calibration pair for the host.
-        let invariant = core::arch::x86_64::__cpuid(0x8000_0007).edx & (1 << 8) != 0;
+        let invariant = arch::invariant_tsc();
         ring::USE_QPC.store(u32::from(!invariant), Ordering::Release);
         let (mut q0, mut q1, mut f) = (0i64, 0i64, 0i64);
         QueryPerformanceFrequency(&mut f);
         QueryPerformanceCounter(&mut q0);
-        let t = core::arch::x86_64::_rdtsc();
+        let t = arch::rdtsc();
         QueryPerformanceCounter(&mut q1);
         (base.add(p::H_USE_QPC) as *mut u32).write(u32::from(!invariant));
         (base.add(p::H_TSC0) as *mut u64).write(t);
@@ -274,10 +272,10 @@ unsafe fn agent_init(tag: u64) -> u32 {
         {
             let (mut qa, mut qb) = (0i64, 0i64);
             QueryPerformanceCounter(&mut qa);
-            let ta = core::arch::x86_64::_rdtsc();
+            let ta = arch::rdtsc();
             Sleep(2);
             QueryPerformanceCounter(&mut qb);
-            let tb = core::arch::x86_64::_rdtsc();
+            let tb = arch::rdtsc();
             let us = ((qb - qa) as f64 / f as f64 * 1e6).max(1.0);
             let per_us = if invariant { (tb - ta) as f64 / us } else { f as f64 / 1e6 };
             (base.add(p::H_STALL_BUDGET) as *mut u64).write((per_us * 200.0) as u64);
@@ -287,7 +285,7 @@ unsafe fn agent_init(tag: u64) -> u32 {
             ring::TLS_IDX.store(tls, Ordering::Release);
         }
         ring::FLS_INDEX.store(FlsAlloc(Some(ring::fls_callback)), Ordering::Release);
-        match hook::make_return_stub() {
+        match arch::make_return_stub() {
             Ok(a) => hook::RET_STUB.store(a, Ordering::Release),
             Err(c) => return c,
         }

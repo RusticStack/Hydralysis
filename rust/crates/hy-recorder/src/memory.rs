@@ -217,12 +217,8 @@ impl Agent {
         if gate.get("conformance").is_some_and(py_truthy) && admitted.mode != "authorized" {
             return Ok(()); // the run that produces the stamp
         }
-        let (exe, sha256) = {
-            let state = self.lock();
-            (state.target_exe.clone(), state.target_sha256.clone())
-        };
-        let info = control.info(Some(&exe))?;
-        let arch = info.get("arch").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let sha256 = self.lock().target_sha256.clone();
+        let arch = control.arch().stamp_name().to_owned();
         let version = py::text(gate, "frida");
         if admitted.mode == "authorized" {
             let stamp = gate.get("authorized_stamp").cloned().unwrap_or(Value::Null);
@@ -261,7 +257,7 @@ impl Agent {
     }
 
     /// `_memory`: the memory agent is there from the first use; its ready message goes to the log once.
-    fn memory_ready(&self) {
+    fn memory_ready(&self, control: &Control) {
         {
             let mut memory = lock(&self.memory);
             if memory.ready {
@@ -270,7 +266,7 @@ impl Agent {
             memory.ready = true;
         }
         self.start_hub();
-        self.message("memory", json!({"event": "memory_agent_ready", "arch": "x64"}));
+        self.message("memory", json!({"event": "memory_agent_ready", "arch": control.arch().name()}));
     }
 
     /// `_target_span`: the address of a request, its module and the range that holds the whole span.
@@ -364,7 +360,7 @@ impl Agent {
         if let Some(auth) = &admitted.authorized {
             check_authorized(auth, "write", address, value.len() as u64, module.as_ref())?;
         }
-        self.memory_ready();
+        self.memory_ready(&control);
         if let Err(actual) = self.write_cas(&control, address, &expect, &value)? {
             return Err(RunnerError::value(format!(
                 "CAS MISMATCH; nothing written: expected {}, found {}",
@@ -412,7 +408,7 @@ impl Agent {
             check_authorized(auth, "write", address, size, module.as_ref())?;
         }
         let (after, before) = (parse_hex(entry.get("after"), "after")?, parse_hex(entry.get("before"), "before")?);
-        self.memory_ready();
+        self.memory_ready(&control);
         let outcome = self.write_cas(&control, address, &after, &before)?;
         let store = |entry: &Value| -> Result<()> {
             let mut memory = lock(&self.memory);
@@ -552,7 +548,7 @@ impl Agent {
             self.persist_memory(&memory)?;
             slot
         };
-        self.memory_ready();
+        self.memory_ready(&control);
         let kind = if access == "write" { Kind::Write } else { Kind::ReadWrite };
         let problem = self.arm_session(&control, &id, slot, address, size as u32, kind, limit);
         if let Err(problem) = problem {
@@ -634,7 +630,7 @@ impl Agent {
     fn rearm(&self, args: &Map<String, Value>) -> Result<Value> {
         let id = self.watch_id(args, Some("armed"))?;
         let control = self.control()?;
-        self.memory_ready();
+        self.memory_ready(&control);
         let runtime_slot = lock(&self.memory).armed.get(&id).map(|a| a.slot);
         let added: Vec<u32> = match runtime_slot {
             None => Vec::new(),
@@ -811,9 +807,14 @@ impl Agent {
 
     /// `_target_gone`: only when the target process itself is known to be gone. A session that detached for another reason leaves a live
     /// process that may still hold an armed debug register.
+    /// The target no longer exists, whether or not the exit watcher has seen that yet. While the session holds the process handle a gone pid
+    /// still opens, so the handle is asked first. No pid means no target was ever selected, which is not a gone one.
     fn target_gone(&self) -> bool {
-        let state = self.lock();
-        state.detached && (state.detach_reason == "process-terminated" || pid_gone(state.pid, state.target_created_ms))
+        let (reason_known, control, pid, created) = {
+            let state = self.lock();
+            (state.detached && state.detach_reason == "process-terminated", state.control.clone(), state.pid, state.target_created_ms)
+        };
+        reason_known || control.is_some_and(|control| control.exited()) || (pid != 0 && pid_gone(pid, created))
     }
 
     /// `memory_before_cleanup`: disarm every live watch and prove it clear before the worker lets go of the target.
@@ -869,8 +870,10 @@ impl Agent {
         out
     }
 
+    /// Whether this worker has to stay for its target. A debug register cannot kill a process that no longer exists, so a gone target holds
+    /// nobody here and the idle limit applies again.
     pub(crate) fn tainted(&self) -> bool {
-        lock(&self.memory).tainted()
+        lock(&self.memory).tainted() && !self.target_gone()
     }
 }
 
@@ -1009,6 +1012,44 @@ mod tests {
         let forced = a.handle("detach", &map(json!({"force_tainted": true}))).unwrap();
         assert_eq!(forced["target_state"], "tainted: may exit 0x80000004");
         assert!(a.closed());
+    }
+
+    /// A process of this test that has ended, with nothing holding it open.
+    fn ended_process() -> (u32, i64) {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--list", "--format=terse"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let identity = (child.id(), target::created_ms(child.id()).unwrap());
+        child.wait().unwrap();
+        identity
+    }
+
+    /// The exit watcher has not seen the exit yet: `detached` is still false. The watch is gone with the process, so the detach goes through
+    /// and nothing keeps the worker, in both states a watch can be in.
+    #[test]
+    fn a_target_gone_before_the_exit_watcher_saw_it_holds_nothing_back() {
+        for (name, watch_state) in [("window-armed", "armed"), ("window-tainted", "tainted")] {
+            let a = agent(name, "x", DIGEST);
+            let (pid, created) = ended_process();
+            {
+                let mut state = a.lock();
+                state.pid = pid;
+                state.target_created_ms = created;
+                assert!(!state.detached);
+            }
+            {
+                let mut memory = lock(&a.memory);
+                memory.watches.push(json!({"id": "w", "state": watch_state, "slot": 0, "hits": 0}));
+                memory.refresh_taint();
+            }
+            assert!(!a.tainted(), "{watch_state}: nothing to stay for");
+            let reply = a.handle("detach", &Map::new()).unwrap();
+            assert_eq!(reply["state"], "detached", "{watch_state}: {reply}");
+            assert!(a.closed());
+            assert_eq!(lock(&a.memory).watch_mut("w").unwrap()["verified"]["evidence"], "target gone", "{watch_state}");
+        }
     }
 
     #[test]

@@ -6,7 +6,6 @@ use crate::capture;
 use crate::error::{Result, RunnerError};
 use crate::ipc;
 use crate::mailbox::{self, LaneLock};
-use crate::pe::is_32bit_image;
 use crate::py;
 use crate::snapshot;
 use crate::target;
@@ -388,12 +387,6 @@ impl Runner {
         if action == "attach" && (args.get("pid").is_some_and(Value::is_boolean) || pid <= 0) {
             return Err(RunnerError::value("attach requires options.pid: a positive process id"));
         }
-        if is_32bit_image(&exe) == Some(true) {
-            return Err(RunnerError::new(
-                "NotNative",
-                format!("{} is a 32-bit image, which the native recorder does not serve", exe.display()),
-            ));
-        }
         self.external_lock(action, &exe)?;
         let session_id = uuid::Uuid::new_v4().simple().to_string();
         let token = py::token_hex(16)?;
@@ -660,22 +653,6 @@ mod tests {
         );
         assert_eq!(refuse(&r, "attach", good.clone()).message, "attach requires options.pid: a positive process id");
         assert_eq!(refuse(&r, "attach", with("pid", json!(true))).message, "attach requires options.pid: a positive process id");
-    }
-
-    #[test]
-    fn a_32bit_target_is_not_native() {
-        let (r, root) = runner("x86");
-        let mut head = vec![0u8; 256];
-        head[0] = b'M';
-        head[1] = b'Z';
-        head[60] = 128;
-        head[128..132].copy_from_slice(b"PE\0\0");
-        head[132..134].copy_from_slice(&0x14Cu16.to_le_bytes());
-        let path = root.join("x86.exe");
-        std::fs::write(&path, &head).unwrap();
-        let error = refuse(&r, "spawn", json!({"exe": path.to_string_lossy(), "sha256": sha256_hex(&head)}));
-        assert_eq!(error.kind, "NotNative");
-        assert!(!root.join("runtime-locks").exists(), "refused before the claim");
     }
 
     #[test]

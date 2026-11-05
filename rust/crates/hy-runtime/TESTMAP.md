@@ -66,6 +66,11 @@ The claims below were only tested on the Frida stand-in (it wins the device sele
 The `MCP` class starts the real stdio server with `HYDRALYSIS_IMPL=rust` and a `frida` directory that is not a stand-in, so the worker
 takes the Rust device. Differential tests of the two ported leaves: `tests/test_rust_parity_runtime.py`.
 
+## The 32-bit agent (`tests/live_x86.rs`, `tests/test_runtime_x86.py`)
+
+No Frida test is ported here, and Frida was not run: `live_x86.rs` drives the x86 agent on `hy-fixture32.exe` directly, and `test_runtime_x86.py` runs the scenarios of
+`tests/test_runtime_native.py` through the native host against its own x64 session on the same fixture source, naming what differs in `X86_DIFFERS`.
+
 ## Stage 4: the PyO3 surface (`HYDRALYSIS_IMPL=rust`)
 
 `hy-py` builds `hydralysis_rt` (a PyO3 module over `Session`); `src/hydralysis/rust_frida.py` answers the Frida-shaped calls the

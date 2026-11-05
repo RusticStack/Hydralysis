@@ -39,7 +39,7 @@ pub struct Entry {
     pub buf_len: u32,
     pub buf_mode: u32,
     pub buf_on_return: bool,
-    pub args: [MaybeUninit<u64>; p::MAX_ARGS],
+    pub args: [MaybeUninit<u64>; crate::arch::ARG_WORDS],
     pub stack: [MaybeUninit<u64>; p::MAX_STACK],
     pub buf: [MaybeUninit<u8>; p::BUF_MAX],
 }
@@ -61,7 +61,7 @@ impl Entry {
             buf_len: 0,
             buf_mode: 0,
             buf_on_return: false,
-            args: [MaybeUninit::uninit(); p::MAX_ARGS],
+            args: [MaybeUninit::uninit(); crate::arch::ARG_WORDS],
             stack: [MaybeUninit::uninit(); p::MAX_STACK],
             buf: [MaybeUninit::uninit(); p::BUF_MAX],
         }
@@ -87,20 +87,12 @@ unsafe fn a32<'a>(base: *mut u8, off: usize) -> &'a AtomicU32 {
 
 #[inline(always)]
 pub fn teb_tid() -> u32 {
-    let v: usize;
-    unsafe {
-        core::arch::asm!("mov {}, gs:[0x48]", out(reg) v, options(nostack, readonly, preserves_flags));
-    }
-    v as u32
+    crate::arch::teb_tid()
 }
 
 #[inline(always)]
 pub fn teb_last_error() -> u32 {
-    let v: u32;
-    unsafe {
-        core::arch::asm!("mov {:e}, gs:[0x68]", out(reg) v, options(nostack, readonly, preserves_flags));
-    }
-    v
+    crate::arch::teb_last_error()
 }
 
 #[inline(always)]
@@ -110,7 +102,7 @@ pub fn now() -> u64 {
         unsafe { windows_sys::Win32::System::Performance::QueryPerformanceCounter(&mut q) };
         q as u64
     } else {
-        unsafe { core::arch::x86_64::_rdtsc() }
+        crate::arch::rdtsc()
     }
 }
 
@@ -118,15 +110,7 @@ pub fn now() -> u64 {
 #[inline(always)]
 pub unsafe fn my_ring() -> *mut u8 {
     let idx = TLS_IDX.load(Ordering::Relaxed);
-    let r: usize = if idx < 64 {
-        let v: usize;
-        unsafe {
-            core::arch::asm!("mov {}, gs:[{} * 8 + 0x1480]", out(reg) v, in(reg) idx as usize, options(nostack, readonly, preserves_flags));
-        }
-        v
-    } else {
-        RING.with(|c| c.get())
-    };
+    let r: usize = if idx < 64 { unsafe { crate::arch::tls_slot(idx) } } else { RING.with(|c| c.get()) };
     if r != 0 { r as *mut u8 } else { unsafe { claim() } }
 }
 

@@ -115,13 +115,12 @@ def _backend_missing(settings: dict) -> str | None:
 
 
 def _missing(settings: dict, exe=None, pid=None) -> str | None:
-    """What stops this target from running. The Rust device needs no backend; only a 32-bit target still goes to Frida."""
-    missing = _backend_missing(settings)
-    if missing is None or runtime_device.implementation() != "rust":
-        return missing
+    """What stops this target from running. The Rust device needs no backend, and a 32-bit target is not its own (the native host's)."""
+    if runtime_device.implementation() != "rust":
+        return _backend_missing(settings)
     from hydralysis import rust_frida
     thirty_two = (exe is not None and rust_frida.is_32bit_image(exe)) or (pid and rust_frida.is_wow64_process(int(pid)))
-    return missing if thirty_two else None
+    return rust_frida.THIRTY_TWO_BIT if thirty_two else None
 
 
 def _environment(settings: dict, create: bool = True) -> dict:

@@ -1,5 +1,5 @@
 //! Breakpoints: park the hitting thread in a shared slot until the host continues it (or the hard limit passes).
-use crate::ring;
+use crate::{arch, ring};
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use hy_agent_proto as p;
 use windows_sys::Win32::Foundation::*;
@@ -13,7 +13,7 @@ fn st<'a>(slot: *mut u8, off: usize) -> &'a AtomicU32 {
 }
 
 /// Park the current thread. `fr` is the stub frame (copied for the host to inspect).
-pub unsafe fn park(site: u16, fr: *const u64) {
+pub unsafe fn park(site: u16, fr: *const usize) {
     unsafe {
         let sec = ring::section();
         for (i, event) in EVENTS.iter().enumerate() {
@@ -25,13 +25,13 @@ pub unsafe fn park(site: u16, fr: *const u64) {
             (slot.add(p::P_SITE) as *mut u32).write(site as u32);
             (slot.add(p::P_ACTION) as *mut u32).write(0);
             (slot.add(p::P_TSC) as *mut u64).write(ring::now());
-            core::ptr::copy_nonoverlapping(fr, slot.add(p::P_FRAME) as *mut u64, p::P_FRAME_WORDS);
+            arch::copy_frame(fr, slot.add(p::P_FRAME));
             let ev = event.load(Ordering::Relaxed) as HANDLE;
             if !ev.is_null() {
                 ResetEvent(ev);
             }
             st(slot, p::P_STATE).store(1, Ordering::Release);
-            ring::push_event(p::EV_BREAKPOINT, site, i as u32, [*fr.add(8), *fr.add(5), *fr.add(4), 0, 0]);
+            ring::push_event(p::EV_BREAKPOINT, site, i as u32, arch::pause_event_data(fr));
             if !ev.is_null() {
                 let r = WaitForSingleObject(ev, p::PAUSE_HARD_LIMIT_MS);
                 if r == WAIT_TIMEOUT && st(slot, p::P_ACTION).load(Ordering::Acquire) == 0 {

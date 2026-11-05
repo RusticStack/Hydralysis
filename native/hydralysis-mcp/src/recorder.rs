@@ -5,15 +5,15 @@ pub use hy_recorder::agent::agent_dll;
 #[cfg(windows)]
 pub use hy_recorder::runner::token;
 #[cfg(windows)]
-pub use hy_recorder::{is_32bit_image, worker_main, Runner};
+pub use hy_recorder::{worker_main, Runner};
 
 #[cfg(not(windows))]
-pub use elsewhere::{agent_dll, is_32bit_image, token, Runner};
+pub use elsewhere::{agent_dll, token, Runner};
 
 #[cfg(not(windows))]
 mod elsewhere {
     use serde_json::{Map, Value};
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     pub struct NotServed {
         pub kind: String,
@@ -49,10 +49,6 @@ mod elsewhere {
 
     pub fn agent_dll() -> Result<PathBuf, NotServed> {
         Err(not_served())
-    }
-
-    pub fn is_32bit_image(_path: &Path) -> Option<bool> {
-        None
     }
 
     pub fn token(_session: &str) -> Option<String> {

@@ -474,6 +474,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hy-fixture32"
+version = "0.1.0"
+dependencies = [
+ "windows-sys",
+]
+
+[[package]]
 name = "hy-host"
 version = "0.1.0"
 dependencies = [

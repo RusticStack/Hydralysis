@@ -70,14 +70,12 @@ pub fn suspend_others() -> Result<Stopped, ()> {
                 continue;
             }
             let mut c: Ctx = core::mem::zeroed();
-            c.0.ContextFlags = CONTEXT_CONTROL_AMD64;
+            c.0.ContextFlags = crate::arch::CONTEXT_CONTROL;
             // A context that cannot be read proves nothing: u64::MAX makes `any_in` refuse the patch.
-            let rip = if GetThreadContext(h, &mut c.0) != 0 { c.0.Rip } else { u64::MAX };
+            let rip = if GetThreadContext(h, &mut c.0) != 0 { crate::arch::context_pc(&c.0) } else { u64::MAX };
             out.handles.push((h, rip));
         }
         out._tids = tids;
         Ok(out)
     }
 }
-
-const CONTEXT_CONTROL_AMD64: CONTEXT_FLAGS = 0x0010_0001;

@@ -30,7 +30,8 @@ const REASON_UNLOADED: u32 = 2;
 
 type Callback = unsafe extern "system" fn(u32, *const Notification, *mut c_void);
 
-#[link(name = "ntdll", kind = "raw-dylib")]
+#[cfg_attr(target_arch = "x86", link(name = "ntdll", kind = "raw-dylib", import_name_type = "undecorated"))]
+#[cfg_attr(not(target_arch = "x86"), link(name = "ntdll", kind = "raw-dylib"))]
 unsafe extern "system" {
     fn LdrRegisterDllNotification(flags: u32, callback: Callback, context: *mut c_void, cookie: *mut *mut c_void) -> i32;
 }
