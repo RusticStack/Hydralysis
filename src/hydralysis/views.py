@@ -2094,7 +2094,6 @@ def _native_worker(settings: dict, path: Path, env: dict, command: str, stdout=N
     binary = mcp_launch.find_binary()
     if binary is None:
         return None
-    env = dict(env, HYDRALYSIS_LAUNCH_PYTHON=sys.executable)
     target = subprocess.DEVNULL if stdout is None else stdout
     child = proc.popen([binary, command, str(path)], env=env, stdin=subprocess.DEVNULL, stdout=target, stderr=target,
                        **({} if os.name == "nt" else {"start_new_session": True}))

@@ -272,9 +272,9 @@ def _client_stamps(path: Path, allow_unpinned: bool) -> dict:
 
 
 def load_client(path: str | Path, allow_unpinned: bool = False):
-    """The release's client library, after checking its stamps: the native client (`hydralysis.engine_client`, Rust) when the
-    extension is built and the library is the 1.1.0 library of protocol 3, else ghidra_session.py imported from the install
-    (`HYDRALYSIS_IMPL=python` forces the latter; both give the same results)."""
+    """The release's client library, after checking its stamps: in Rust mode the native client (`hydralysis.engine_client`), whatever
+    library file an unpinned configuration names: the file is only read for its stamps. Under `HYDRALYSIS_IMPL=python`, or where the
+    launcher is not built (it is Windows only), that file imported from the install."""
     from hydralysis import engine_client
     memo = (str(path), bool(allow_unpinned), engine_client.enabled())
     try:
@@ -287,11 +287,8 @@ def load_client(path: str | Path, allow_unpinned: bool = False):
     path = Path(path).resolve()
     if not path.is_file():
         raise ValueError("Hydra client missing: %s; run backend install" % path)
-    stamps = _client_stamps(path, allow_unpinned)
-    if engine_client.usable(stamps["PROTOCOL"], stamps["CLIENT_VERSION"], (PROTOCOL, PROTOCOL_MIN, CLIENT_VERSION)):
-        module = engine_client.NativeClient(path, _import_library)
-    else:
-        module = _import_library(path)
+    _client_stamps(path, allow_unpinned)
+    module = engine_client.NativeClient(path) if engine_client.enabled() else _import_library(path)
     if found is not None:
         _CLIENTS[memo] = (found.st_mtime_ns, found.st_size, module)
     return module

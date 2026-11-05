@@ -676,7 +676,8 @@ class NoPython(unittest.TestCase):
                 for index, (_, tool, arguments) in enumerate(native_cases(root)[-120:]):
                     self.assertIsNotNone(server.ask(request_line(index + 10, tool, arguments, omit_arguments=arguments is None)))
                     self.assertEqual([], children_of(server.process.pid), tool)
-                delegated = server.ask(request_line(9000, "backend", {}))
+                # A regular expression outside `pyregex`'s common subset is one of the few things the host still hands on.
+                delegated = server.ask(request_line(9000, "strings", {"exe": str(root / "plain.exe"), "pattern": "(?i)hello"}))
                 self.assertIn(b'"result"', delegated)
                 self.assertEqual(1, len(children_of(server.process.pid)))
             finally:

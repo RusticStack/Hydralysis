@@ -36,6 +36,24 @@ fn main() {
             let path = std::env::args().nth(2).unwrap_or_default();
             std::process::exit(hy_host::jobs::overlay_main(std::path::Path::new(&path)));
         }
+        Some("decompile-job") => {
+            let path = std::env::args().nth(2).unwrap_or_default();
+            std::process::exit(hy_host::jobs::decompile_main(std::path::Path::new(&path)));
+        }
+        // The background worker of a `prepare` or `backend action=install` job, started by this host (hidden).
+        #[cfg(windows)]
+        Some("--preparation-worker") => {
+            let Some(job) = std::env::args_os().nth(2) else {
+                eprintln!("usage: hydralysis-mcp --preparation-worker <job.json>");
+                std::process::exit(2);
+            };
+            if let Err(failure) = hy_orch::worker::run(std::path::Path::new(&job)) {
+                let (class, message) = failure.parts();
+                eprintln!("{class}: {message}");
+                std::process::exit(1);
+            }
+            return;
+        }
         // The process that owns a traced target: `hy_recorder::Runner` starts it with the session's folder.
         #[cfg(windows)]
         Some("--runtime-worker") => {
@@ -80,4 +98,5 @@ fn serve() {
     let stdin = std::io::stdin();
     let mut input = BufReader::with_capacity(64 * 1024, stdin.lock());
     server.serve(&mut input);
+    hy_host::query::end_session();
 }

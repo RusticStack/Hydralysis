@@ -12,22 +12,47 @@ import os
 import secrets
 import socket
 import threading
+import zipfile
 from pathlib import Path
 
 import fakehydra
+from hydralysis import hydra
 from hydralysis.hydra import EngineError
 
 LABELS = ("id", "cmd", "client", "harness", "parallel")
 
 
+EXECUTABLE = b"MZ" + b"\0" * 58 + (64).to_bytes(4, "little") + b"PE\0\0\x64\x86"
+
+
 def fake_install(folder: Path) -> Path:
-    """The files that make a folder look like a Hydra release to `install_ok`."""
-    for name in (Path("Ghidra") / "application.properties",
-                 Path("Ghidra") / "Framework" / "Utility" / "lib" / "Utility.jar",
-                 Path("Ghidra") / "Features" / "HeadlessSession" / "lib" / "HeadlessSession.jar"):
-        (folder / name).parent.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_bytes(b"fake")
+    """The files that make a folder look like a Hydra release to `install_ok`, and to `backends.resolved`."""
+    ghidra = folder / "Ghidra"
+    utility = ghidra / "Framework" / "Utility" / "lib"
+    session = ghidra / "Features" / "HeadlessSession" / "lib"
+    decompiler = ghidra / "Features" / "Decompiler" / "os" / "win_x86_64"
+    for directory in (utility, session, decompiler):
+        directory.mkdir(parents=True, exist_ok=True)
+    (ghidra / "application.properties").write_text("application.version=12.3\napplication.java.min=25\n", encoding="utf-8")
+    (utility / "Utility.jar").write_bytes(b"fake")
+    with zipfile.ZipFile(session / "HeadlessSession.jar", "w") as jar:
+        jar.writestr("hydra.properties", "hydra.version=%s\n" % hydra.RELEASE)
+    (decompiler / "decompile.exe").write_bytes(EXECUTABLE)
     return folder
+
+
+def fake_runtime(folder: Path) -> dict:
+    """The rest of what `backends.resolved` wants of a configuration: a pinned client file and a JDK. Their settings, to merge."""
+    folder.mkdir(parents=True, exist_ok=True)
+    client = folder / "ghidra_session.py"
+    client.write_text('PROTOCOL = %d\nCLIENT_VERSION = "%s"\nHYDRA_RELEASE = "%s"\n' % (hydra.PROTOCOL, hydra.CLIENT_VERSION, hydra.RELEASE),
+                      encoding="utf-8")
+    java = folder / "jdk"
+    (java / "bin").mkdir(parents=True, exist_ok=True)
+    for name in ("java.exe", "javac.exe"):
+        (java / "bin" / name).write_bytes(EXECUTABLE)
+    (java / "release").write_text('JAVA_VERSION="25.0.1"\n', encoding="utf-8")
+    return {"hydra_client": str(client), "java_home": str(java)}
 
 
 class WireDaemon:

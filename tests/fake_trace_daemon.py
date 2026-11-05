@@ -150,6 +150,15 @@ def serve(state: Path, install: Path, release: str, capabilities: dict) -> None:
     daemon.log, daemon.log_lock = state / "calls.jsonl", threading.Lock()
     endpoint = {"host": "127.0.0.1", "port": daemon.server_address[1], "token": daemon.token, "install": str(install), "pid": os.getpid(),
                 "protocol": 3, "protocolMin": 2, "protocolMax": 3}
+    # What says a daemon lives is its held lock, as for the real one: without it the client goes to the launcher.
+    lock = (state / "rusticre.lock").open("a+b")
+    lock.seek(0)
+    if os.name == "nt":
+        import msvcrt
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.lockf(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB, 1)
     scratch = state / "rusticre.json.tmp"
     scratch.write_text(json.dumps(endpoint), encoding="utf-8")
     os.replace(scratch, state / "rusticre.json")

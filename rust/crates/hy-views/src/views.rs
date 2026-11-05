@@ -15,7 +15,7 @@ use crate::gens::{self, editors_since, in_master, master_ids};
 use crate::layout::{Settings, new_csid, now_f64, now_iso, pending_path};
 use crate::options::{FORMAT, validate};
 use crate::queue::{self, JobLookup, MAX_HISTORY_BYTES, NoJobs, outstanding, pending_info};
-use crate::records::truthy;
+use crate::records::{self, truthy};
 use crate::revisions;
 use crate::settle::{attribution, py_dumps, view_lock};
 use crate::store::{
@@ -92,6 +92,64 @@ fn rev_json(store: &Store) -> Value {
 
 fn base_generation(store: &Store) -> i64 {
     store.get("base").and_then(|b| b.get("generation")).and_then(Value::as_i64).unwrap_or(0)
+}
+
+/// `views.describe`: one row of `status show=views`: the record, its holder state and what the store holds for it.
+#[must_use]
+pub fn describe(settings: &Settings, template: &Target, record: &Map<String, Value>) -> Value {
+    let mut target = template.clone();
+    target.insert("key".into(), record.get("key").cloned().unwrap_or(Value::Null));
+    target.insert("view".into(), record.get("view").cloned().unwrap_or(Value::Null));
+    match load_store(settings, &target) {
+        Ok(store) => records::describe(record, Some(pending_of(&store).len()), store.get("base").cloned(), None),
+        Err(_) => records::describe(record, None, record.get("base").cloned(), None),
+    }
+}
+
+/// `views.adoptable`: the orphaned views of this lineage with the same agent name that still hold pending records.
+#[must_use]
+pub fn adoptable(settings: &Settings, template: &Target, lineage_id: &str, name: Option<&str>) -> Vec<Value> {
+    let name = name.map_or_else(records::agent_name, str::to_string);
+    let mut found = Vec::new();
+    for record in records::list_records(settings, lineage_id) {
+        if record.get("agent_name").and_then(Value::as_str) != Some(name.as_str())
+            || records::holder_state(&record, None).as_str() != "orphaned"
+        {
+            continue;
+        }
+        let row = describe(settings, template, &record);
+        if row.get("pending").is_some_and(records::truthy) {
+            found.push(
+                json!({"agent": row["agent"], "view": row["view"], "pending": row["pending"], "orphaned_since": record.get("lease_until"),
+                              "use": {"options": {"as": row["agent"]}}}),
+            );
+        }
+    }
+    found
+}
+
+/// `views.views_status`: `status show=views`: every view of the lineage with its holder state, the adoptable orphans and this
+/// process's identity.
+pub fn views_status(settings: &Settings, template: &Target, lineage_id: Option<&str>, me: Option<&records::Who>) -> Result<Value> {
+    let (default_id, kind) = records::default_agent_id()?;
+    let mut out = Map::new();
+    out.insert("boot_id".into(), json!(crate::layout::BOOT_ID.as_str()));
+    out.insert("agent_name".into(), json!(records::agent_name()));
+    out.insert("default_agent".into(), json!(default_id));
+    out.insert("default_kind".into(), json!(kind.as_str()));
+    out.insert("pid".into(), json!(std::process::id()));
+    out.insert("lineage".into(), json!(lineage_id));
+    out.insert("views".into(), json!([]));
+    out.insert("adoptable".into(), json!([]));
+    if let Some(me) = me {
+        out.insert("you".into(), json!({"agent": me.agent, "view": me.name}));
+    }
+    if let Some(id) = lineage_id {
+        let rows: Vec<Value> = records::list_records(settings, id).iter().map(|record| describe(settings, template, record)).collect();
+        out.insert("views".into(), Value::Array(rows));
+        out.insert("adoptable".into(), Value::Array(adoptable(settings, template, id, None)));
+    }
+    Ok(Value::Object(out))
 }
 
 /// `workcopy.reconcile`: current, rebased, or a conflict raised as the structured `RuntimeError`.

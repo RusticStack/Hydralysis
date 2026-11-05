@@ -128,6 +128,9 @@ pub enum Error {
     BadReply(String),
     /// An argument is unusable; Python raises `ValueError` for these.
     Invalid(String),
+    /// The launcher could not start or find the daemon (`ghidra_session.LaunchError`).
+    #[cfg(windows)]
+    Launch(crate::launcher::LaunchError),
 }
 
 impl Error {
@@ -140,6 +143,8 @@ impl Error {
             Self::Json(_) | Self::BadReply(_) => code::BAD_REPLY,
             Self::Invalid(_) => code::INVALID,
             Self::Endpoint(_) => code::BAD_ENDPOINT,
+            #[cfg(windows)]
+            Self::Launch(e) => e.code_str(),
         }
     }
 
@@ -157,6 +162,8 @@ impl Error {
     pub fn details(&self) -> Value {
         match self {
             Self::Session(e) => e.details.clone(),
+            #[cfg(windows)]
+            Self::Launch(e) => e.details.to_value(),
             _ => Value::Object(serde_json::Map::new()),
         }
     }
@@ -201,6 +208,8 @@ impl fmt::Display for Error {
             Self::Io(e) => write!(f, "{e}"),
             Self::Json(e) => write!(f, "{e}"),
             Self::Endpoint(m) | Self::BadReply(m) | Self::Invalid(m) => f.write_str(m),
+            #[cfg(windows)]
+            Self::Launch(e) => fmt::Display::fmt(e, f),
         }
     }
 }
@@ -212,6 +221,8 @@ impl std::error::Error for Error {
             Self::Io(e) => Some(e),
             Self::Json(e) => Some(e),
             Self::Endpoint(_) | Self::BadReply(_) | Self::Invalid(_) => None,
+            #[cfg(windows)]
+            Self::Launch(e) => Some(e),
         }
     }
 }

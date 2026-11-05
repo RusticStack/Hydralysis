@@ -24,6 +24,17 @@ def _log(path: Path, line: str) -> None:
         output.write(time.strftime("%H:%M:%S ") + line.rstrip() + "\n")
 
 
+def _create_project(engine, directory: Path) -> dict:
+    """A project of the job's own: the engine's create_project, or on an engine before that command RusticSetup.java."""
+    try:
+        return engine.call("create_project", directory=str(directory), name="analysis")
+    except hydra.EngineError as exc:
+        if exc.code != "unknown_command":
+            raise
+    return engine.call("script", script="RusticSetup.java", program=None,
+                       args=[str(directory), "analysis"], timeout=120)
+
+
 def _prepare(path: Path, record: dict, settings: dict, cancelled) -> None:
     settings = resolved(settings)
     engine = hydra.Engine(settings, role="prepare")
@@ -38,8 +49,7 @@ def _prepare(path: Path, record: dict, settings: dict, cancelled) -> None:
         shutil.copy2(source, binary)
         if sha256(binary) != record["sha256"]:
             raise ValueError("binary changed during snapshot; no import started")
-        created = engine.call("script", script="RusticSetup.java", program=None,
-                              args=[str(directory / "project"), "analysis"], timeout=120)
+        created = _create_project(engine, directory / "project")
         gpr = directory / "project" / "analysis.gpr"
         if not gpr.is_file():
             raise RuntimeError("project creation did not produce %s: %s" % (gpr, created.get("output")))

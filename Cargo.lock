@@ -489,6 +489,7 @@ dependencies = [
  "hy-core",
  "hy-engine",
  "hy-query",
+ "hy-static",
  "hy-store",
  "hy-views",
  "hydra-client",
@@ -496,6 +497,27 @@ dependencies = [
  "sha2",
  "tempfile",
  "windows-sys",
+]
+
+[[package]]
+name = "hy-orch"
+version = "0.1.0"
+dependencies = [
+ "hy-core",
+ "hy-engine",
+ "hy-pe",
+ "hy-query",
+ "hy-static",
+ "hy-store",
+ "hy-views",
+ "hydra-client",
+ "regex",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "uuid",
+ "windows-sys",
+ "zip",
 ]
 
 [[package]]
@@ -546,6 +568,7 @@ dependencies = [
  "hy-runtime",
  "hy-store",
  "hy-trace",
+ "regex",
  "serde_json",
  "sha2",
  "uuid",
@@ -637,7 +660,9 @@ dependencies = [
 name = "hydra-client"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
+ "windows-sys",
 ]
 
 [[package]]
@@ -647,6 +672,7 @@ dependencies = [
  "hy-core",
  "hy-engine",
  "hy-host",
+ "hy-orch",
  "hy-pe",
  "hy-query",
  "hy-recorder",

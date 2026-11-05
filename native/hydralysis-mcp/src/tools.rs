@@ -28,7 +28,7 @@ pub enum Outcome {
 
 /// The tools that never need the worker for an ordinary call.
 #[cfg(test)]
-const NATIVE_TOOLS: [&str; 14] = [
+const NATIVE_TOOLS: [&str; 19] = [
     "fingerprint",
     "imports",
     "disasm",
@@ -43,10 +43,15 @@ const NATIVE_TOOLS: [&str; 14] = [
     "prologue",
     "evidence_add",
     "evidence_list",
+    "prepare",
+    "job",
+    "backend",
+    "ghidra_run",
+    "ghidra_query",
 ];
 
 /// Why a body stopped before its reply.
-enum Stop {
+pub(crate) enum Stop {
     Refused(String),
     Delegate,
 }
@@ -66,6 +71,30 @@ impl From<Failure> for Stop {
             Failure::Fallback(_) => Stop::Delegate,
         }
     }
+}
+
+#[cfg(windows)]
+impl From<hy_orch::fail::Fail> for Stop {
+    fn from(failure: hy_orch::fail::Fail) -> Stop {
+        match failure {
+            hy_orch::fail::Fail::Raise { class, message } => {
+                Stop::Refused(format!("{class}: {message}"))
+            }
+            hy_orch::fail::Fail::Delegate(_) => Stop::Delegate,
+        }
+    }
+}
+
+/// The body in `hy-orch`, where it exists (the launcher is Windows only); anywhere else the worker answers.
+#[cfg(windows)]
+fn orchestrated(
+    harness: Option<&str>,
+    call: impl FnOnce(&hy_orch::preparation::SelfWorker) -> Result<String, hy_orch::fail::Fail>,
+) -> Step<String> {
+    if let Some(label) = harness {
+        hy_orch::connection::set_harness(label);
+    }
+    Ok(call(&hy_orch::preparation::SelfWorker)?)
 }
 
 impl From<PeError> for Stop {
@@ -567,7 +596,14 @@ fn backend_help(component: &str, options: &Map<String, Value>) -> Step<String> {
     )))
 }
 
-fn backend(args: &Map<String, Value>) -> Step<String> {
+fn backend(args: &Map<String, Value>, harness: Option<&str>) -> Step<String> {
+    #[cfg(windows)]
+    let answer = || orchestrated(harness, |worker| hy_orch::tools::backend(args, worker));
+    #[cfg(not(windows))]
+    let answer = || {
+        let _ = harness;
+        Err(Stop::Delegate)
+    };
     settings()?;
     let component = args
         .get("component")
@@ -579,7 +615,7 @@ fn backend(args: &Map<String, Value>) -> Step<String> {
     match action {
         Some("backups") => {
             api::backups_op(&options)?;
-            Err(Stop::Delegate)
+            answer()
         }
         Some("help") => backend_help(component, &options),
         Some("status" | "stop") if component != "analysis" => Err(value_error(
@@ -594,7 +630,7 @@ fn backend(args: &Map<String, Value>) -> Step<String> {
                 Dumps::Indent2,
             ))
         }
-        Some("doctor" | "install" | "status" | "stop" | "inspect") => Err(Stop::Delegate),
+        Some("doctor" | "install" | "status" | "stop" | "inspect") => answer(),
         _ => Err(value_error(
             "backend action must be inspect, install, status, stop, help, doctor or backups",
         )),
@@ -622,7 +658,7 @@ fn runtime_backend(action: &str, library: &Path) -> Value {
     report
 }
 
-fn prepare(args: &Map<String, Value>) -> Step<String> {
+fn prepare(args: &Map<String, Value>, harness: Option<&str>) -> Step<String> {
     settings()?;
     let action = match args.get("action").map_or(Some("start"), Value::as_str) {
         Some(action @ ("plan" | "start" | "adopt")) => action,
@@ -636,23 +672,33 @@ fn prepare(args: &Map<String, Value>) -> Step<String> {
             return Err(value_error("install must be a boolean"));
         }
     }
-    Err(Stop::Delegate)
+    #[cfg(windows)]
+    return orchestrated(harness, |worker| hy_orch::tools::prepare(args, worker));
+    #[cfg(not(windows))]
+    {
+        let _ = harness;
+        Err(Stop::Delegate)
+    }
 }
 
 fn job(args: &Map<String, Value>) -> Step<String> {
     let settings = settings()?;
+    #[cfg(windows)]
+    let answer = || orchestrated(None, |_| hy_orch::tools::job(args));
+    #[cfg(not(windows))]
+    let answer = || Err(Stop::Delegate);
     if !api::options_bag(args)?.is_empty() {
-        return Err(Stop::Delegate);
+        return answer();
     }
     let id = text(args, "id");
     match args.get("action").map_or(Some("status"), Value::as_str) {
         Some("cancel") if id.is_empty() => Err(value_error("job id is required for cancellation")),
-        Some("cancel") => Err(Stop::Delegate),
+        Some("cancel") => answer(),
         Some("status") if id.is_empty() => {
             if count(args, "limit", 20)? > 100 {
                 return Err(value_error("job limit must be 1..100"));
             }
-            Err(Stop::Delegate)
+            answer()
         }
         Some("status") if matches!(api::job_kind(&id), api::JobKind::Script) => {
             if !api::script_job_id_ok(&id) {
@@ -665,7 +711,7 @@ fn job(args: &Map<String, Value>) -> Step<String> {
             }
             Ok(pytext::dumps(&Value::Object(record), Dumps::Indent2))
         }
-        Some("status") => Err(Stop::Delegate),
+        Some("status") => answer(),
         _ => Err(value_error("job action must be status or cancel")),
     }
 }
@@ -774,16 +820,114 @@ fn body(
         "prologue" => prologue_tool(args, None),
         "evidence_add" => evidence_add(args, harness),
         "evidence_list" => evidence_list(args),
-        "backend" => backend(args),
-        "prepare" => prepare(args),
+        "backend" => backend(args, harness),
+        "prepare" => prepare(args, harness),
         "job" => job(args),
         "ghidra_run" => ghidra_run(args, harness, cancelled),
+        "ghidra_query" => ghidra_query(args, harness, cancelled),
         _ => Err(Stop::Delegate),
     }
 }
 
-/// `api`'s `ghidra_run` branch: who the caller is, the script options, then `userscripts.run` (`hy_host::run`). With no daemon to
-/// join nothing has happened yet, and the worker answers the call: starting a daemon takes the engine's Python launcher.
+/// `api._settings`: `backends.resolved(load())`, whose refusal names what is missing. The launcher is Windows only, so anywhere
+/// else the worker answers.
+pub(crate) fn engine_settings() -> Step<Map<String, Value>> {
+    let loaded = settings()?;
+    #[cfg(windows)]
+    {
+        let resolved = hy_orch::backends::resolved(&loaded)?;
+        hy_orch::backends::require_native_client(&resolved)?;
+        resolved.as_object().cloned().ok_or(Stop::Delegate)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = loaded;
+        Err(Stop::Delegate)
+    }
+}
+
+impl From<hy_host::query::Stop> for Stop {
+    fn from(stop: hy_host::query::Stop) -> Stop {
+        use hy_host::query::Stop as Query;
+        match stop {
+            Query::Error(error) => {
+                Stop::Refused(format!("{}: {error}", hy_host::jobs::python_type(&error)))
+            }
+            Query::Refused(detail) => Stop::Refused(detail),
+            Query::Defer(_) | Query::Capacity(_) | Query::NotNative(_) => Stop::Delegate,
+        }
+    }
+}
+
+/// `analysis.with_decompile_limits(options, max_result_mb=...)`.
+fn with_limit(args: &Map<String, Value>) -> Step<Option<Value>> {
+    let options = args.get("options").filter(|value| !value.is_null());
+    let Some(limit) = args.get("max_result_mb").filter(|value| !value.is_null()) else {
+        return Ok(options.cloned());
+    };
+    let mut merged = match options {
+        None => Map::new(),
+        Some(Value::Object(map)) => map.clone(),
+        Some(_) => return Err(value_error("options must be an object")),
+    };
+    if merged
+        .get("max_result_mb")
+        .is_some_and(|given| given != limit)
+    {
+        return Err(value_error(
+            "max_result_mb is given twice with different values",
+        ));
+    }
+    merged.insert("max_result_mb".into(), limit.clone());
+    Ok(Some(Value::Object(merged)))
+}
+
+/// `int(args.get(key, default))`.
+fn int_or(args: &Map<String, Value>, key: &str, default: i64) -> Step<i64> {
+    match args.get(key) {
+        Some(value) => Ok(pytext::py_int_value(value)?),
+        None => Ok(default),
+    }
+}
+
+/// `api`'s `ghidra_query` branch over `hy_host::query`, with no worker: `export`, `diff` and the options only Python's readers
+/// decide are the exceptions, and they are handed over before anything changes.
+fn ghidra_query(
+    args: &Map<String, Value>,
+    harness: Option<&str>,
+    cancelled: Option<hy_host::link::Cancel>,
+) -> Step<String> {
+    let settings = engine_settings()?;
+    if let Some(harness) = harness {
+        hy_views::records::set_harness(harness);
+    }
+    hy_query::analysis::set_regex_reader(|pattern| match pyregex::read(pattern) {
+        Reading::Same => hy_query::analysis::RegexReading::Compiles,
+        Reading::Refused(why) => hy_query::analysis::RegexReading::Refused(why),
+        Reading::PythonOnly => hy_query::analysis::RegexReading::Unknown,
+    });
+    let call = hy_host::query::Call {
+        target: target_of(args),
+        action: if args.get("action").is_some_and(py_truthy) {
+            text(args, "action")
+        } else {
+            "decompile".to_string()
+        },
+        address: text(args, "address"),
+        limit: int_or(args, "limit", 40)?,
+        cursor: text(args, "cursor"),
+        contains: text(args, "contains"),
+        timeout_s: int_or(args, "timeout_s", 30)?,
+        options: match args.get("action").and_then(Value::as_str) {
+            // these two read `options` as they are
+            Some("export" | "address_map") => args.get("options").cloned(),
+            _ => with_limit(args)?,
+        },
+    };
+    Ok(hy_host::query::ghidra_query(&settings, &call, cancelled)?)
+}
+
+/// `api`'s `ghidra_run` branch: who the caller is, the script options, then `userscripts.run` (`hy_host::run`).
 fn ghidra_run(
     args: &Map<String, Value>,
     harness: Option<&str>,
@@ -810,16 +954,11 @@ fn ghidra_run(
             return Err(value_error("ghidra_run options.readonly must be a boolean"));
         }
     }
-    let settings = settings()?;
-    let settings = settings.as_object().cloned().ok_or(Stop::Delegate)?;
-    // `backends.resolved` comes next in Python, and its refusal names what is missing: with no daemon to join the worker answers.
-    if !hy_host::run::daemon_up(&settings) {
-        return Err(Stop::Delegate);
-    }
     if let Some(harness) = harness {
         hy_views::records::set_harness(harness);
     }
     let who = hy_views::records::identify(&mut options).map_err(value_error)?;
+    let settings = engine_settings()?;
     let listed = match args.get("args") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::String(line)) => line.split_whitespace().map(str::to_string).collect(),
@@ -849,7 +988,6 @@ fn ghidra_run(
     ) {
         hy_host::run::RunOutcome::Reply(text) => Ok(text),
         hy_host::run::RunOutcome::Refused(detail) => Err(Stop::Refused(detail)),
-        hy_host::run::RunOutcome::Cold => Err(Stop::Delegate),
     }
 }
 
@@ -949,8 +1087,8 @@ mod tests {
 
     #[test]
     fn exactly_the_listed_tools_have_no_worker_only_body() {
-        assert_eq!(NATIVE_TOOLS.len(), 14);
-        for tool in ["ghidra_query", "trace", "runtime"] {
+        assert_eq!(NATIVE_TOOLS.len(), 19);
+        for tool in ["trace", "runtime"] {
             assert!(!NATIVE_TOOLS.contains(&tool));
             assert!(matches!(
                 native_call(tool, Some(&json!({})), None, None),

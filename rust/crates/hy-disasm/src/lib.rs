@@ -48,6 +48,28 @@ impl Decoder {
         Ok(out)
     }
 
+    /// [`Decoder::decode`] with the registers each instruction writes (capstone's `regs_access`: the implicit ones and the
+    /// operands it writes).
+    pub fn decode_with_writes(&self, code: &[u8], address: u64) -> Result<Vec<(Decoded, Vec<String>)>, DisasmError> {
+        let insns = self.cs.disasm_all(code, address).map_err(|e| DisasmError::Capstone(e.to_string()))?;
+        let mut out = Vec::new();
+        for insn in insns.iter() {
+            let detail = self.cs.insn_detail(insn).map_err(|e| DisasmError::Capstone(e.to_string()))?;
+            let mut ids: Vec<capstone::RegId> = detail.regs_write().to_vec();
+            for operand in detail.arch_detail().operands() {
+                if let ArchOperand::X86Operand(operand) = operand
+                    && let X86OperandType::Reg(id) = operand.op_type
+                    && matches!(operand.access, Some(capstone::RegAccessType::WriteOnly | capstone::RegAccessType::ReadWrite))
+                {
+                    ids.push(id);
+                }
+            }
+            let written = ids.into_iter().filter_map(|id| self.cs.reg_name(id)).collect();
+            out.push((self.to_decoded(insn), written));
+        }
+        Ok(out)
+    }
+
     fn to_decoded(&self, insn: &Insn) -> Decoded {
         let mnemonic = insn.mnemonic().unwrap_or("").to_string();
         let direct_call = (mnemonic == "call").then(|| self.cs.insn_detail(insn).ok()).flatten().and_then(|detail| {
@@ -66,6 +88,17 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_which_registers_an_instruction_writes() {
+        let d = Decoder::new(32).unwrap();
+        // mov ecx, [esp+8]; push ebx; mov [ecx+4], eax
+        let out = d.decode_with_writes(&[0x8B, 0x4C, 0x24, 0x08, 0x53, 0x89, 0x41, 0x04], 0).unwrap();
+        assert_eq!(out[0].0.op_str, "ecx, dword ptr [esp + 8]");
+        assert_eq!(out[0].1, ["ecx"]);
+        assert!(out[1].1.iter().any(|register| register == "esp"));
+        assert!(out[2].1.is_empty());
+    }
 
     #[test]
     fn decodes_x64_call_and_ret() {

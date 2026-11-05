@@ -16,6 +16,24 @@ pub enum Invalid {
 
 type Res<T> = Result<T, Invalid>;
 
+/// What a reader of Python's regular expression grammar says of a pattern.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegexReading {
+    /// `re.compile` takes it.
+    Compiles,
+    /// `re.compile` raises this message.
+    Refused(String),
+    /// Only Python can say.
+    Unknown,
+}
+
+static REGEX_READER: std::sync::OnceLock<fn(&str) -> RegexReading> = std::sync::OnceLock::new();
+
+/// A process with no Python says with READER whether a `scan regex` compiles. Without one such an option is [`Invalid::Fallback`].
+pub fn set_regex_reader(reader: fn(&str) -> RegexReading) {
+    let _ = REGEX_READER.set(reader);
+}
+
 fn bad<T>(msg: impl Into<String>) -> Res<T> {
     Err(Invalid::Value(msg.into()))
 }
@@ -274,7 +292,12 @@ pub fn validate_options(action: &str, options: Option<&Map<String, Value>>, reco
             if out.contains_key("regex") {
                 let v = text(out.get("regex"), "scan regex", 256, true)?;
                 out.insert("regex".into(), json!(v));
-                return Err(Invalid::Fallback); // Python `re` decides whether it compiles (and words the error)
+                // Python `re` decides whether it compiles (and words the error), unless a reader of its grammar was set
+                match REGEX_READER.get().map(|read| read(&v)) {
+                    Some(RegexReading::Compiles) => {}
+                    Some(RegexReading::Refused(why)) => return Err(Invalid::Value(format!("scan regex does not compile: {why}"))),
+                    Some(RegexReading::Unknown) | None => return Err(Invalid::Fallback),
+                }
             }
         }
         "orphans" => {

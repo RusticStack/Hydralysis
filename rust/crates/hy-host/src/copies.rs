@@ -40,6 +40,9 @@ pub fn engine_err(error: EngineError) -> Error {
     if error.code == NOT_CONNECTED {
         return Error::Runtime(error.text);
     }
+    if error.code == crate::link::NOT_CONNECTED_OS {
+        return Error::Core(hy_core::Error::Io(std::io::Error::other(error.text)));
+    }
     Error::Engine(Box::new(EngineFailure {
         code: error.code,
         message: error.message,
@@ -77,6 +80,127 @@ pub fn forget(link: &Link) {
 #[must_use]
 pub fn rows_of(link: &Link) -> Vec<Row> {
     registry().rows(link.key())
+}
+
+/// (lowercased gpr path, program, writable, row) of a connection's rows, oldest first.
+#[must_use]
+pub fn entries_of(link: &Link) -> Vec<(String, String, bool, Row)> {
+    registry().entries(link.key())
+}
+
+/// `query._holding()`: the programs this thread's opens hand out are closed last while the guard lives.
+#[must_use]
+pub fn holding() -> hy_query::session::Holding<'static> {
+    registry().holding()
+}
+
+/// `query._drop_rows_under`: a connection's rows of programs whose project lies under one of FOLDERS.
+pub fn drop_rows_under(link: &Link, folders: &[PathBuf]) {
+    let names: Vec<String> = folders.iter().map(|folder| folder.to_string_lossy().into_owned()).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    registry().drop_rows_under(link.key(), &names);
+}
+
+/// `workcopy.close_superseded_readers`: close this process's read-only uses of the view's working copies that are not its current
+/// one, and discard what the daemon still holds of them. Cheap when there is nothing to do; a busy view is left to its next use.
+pub fn close_superseded_readers(settings: &Settings, target: &Target, copies: &Copies) {
+    let folders: Vec<String> = view_folders(settings, target).iter().map(|folder| norm(&folder.to_string_lossy())).collect();
+    let cached: BTreeSet<String> = registry()
+        .read_only_projects()
+        .iter()
+        .map(|gpr| norm(gpr))
+        .filter(|gpr| folders.iter().any(|folder| gpr.starts_with(&format!("{folder}{}", std::path::MAIN_SEPARATOR))))
+        .collect();
+    if cached.is_empty() {
+        return;
+    }
+    let Ok(state) = working_state(settings, target) else {
+        return;
+    };
+    let retired: BTreeSet<String> = state
+        .get("retired")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|g| !g.is_empty())
+        .map(norm)
+        .collect();
+    let current = state.get("fork_gpr").and_then(Value::as_str).filter(|gpr| !gpr.is_empty() && Path::new(gpr).is_file()).map(norm);
+    let stale: Vec<String> = cached.into_iter().filter(|gpr| Some(gpr) != current.as_ref() || retired.contains(gpr)).collect();
+    if stale.is_empty() {
+        return;
+    }
+    let Ok(_guard) = locked(&directory(settings, target).join(".view.lock"), DISCARD_LOCK_S, "working copy") else {
+        return; // a sync of the view owns its copies now; it sweeps them
+    };
+    let done = copies.discard_forks(settings, target, &stale, None);
+    let closed: Vec<String> = done["closed"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+    let still = still_open(&Link::reader(settings), &closed);
+    let _ = forget_current(settings, target, &still, None);
+}
+
+/// `viewgov.delete_idle_folders`: delete the fork folder of every view of the lineage that nobody holds and that was idle for
+/// IDLE_DELETE_S. The store is never touched, a fork the engine still has open is kept, and a view with a live holder is skipped.
+pub fn delete_idle_folders(
+    settings: &Settings,
+    template: &Target,
+    lineage_id: &str,
+    idle_delete_s: f64,
+    copies: &Copies,
+) -> Result<Vec<String>> {
+    let engine = Link::reader(settings);
+    let now = now_f64();
+    let mut removed = Vec::new();
+    for record in hy_views::records::list_records(settings, lineage_id) {
+        let state = record.get("state").and_then(Value::as_str);
+        if hy_views::records::holder_state(&record, Some(now)).as_str() != "orphaned" || state == Some("deleted") {
+            continue;
+        }
+        if now - record.get("last_seen").and_then(Value::as_f64).unwrap_or(now) < idle_delete_s {
+            continue;
+        }
+        let view = record.get("view").and_then(Value::as_str).unwrap_or_default().to_string();
+        let mut target = template.clone();
+        target.insert("key".into(), record.get("key").cloned().unwrap_or(Value::Null));
+        target.insert("view".into(), json!(view));
+        let found = working_state(settings, &target)?;
+        let mut forks: Vec<String> =
+            found.get("fork_gpr").and_then(Value::as_str).filter(|g| !g.is_empty()).map(str::to_string).into_iter().collect();
+        forks.extend(
+            found
+                .get("retired")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|g| !g.is_empty())
+                .map(str::to_string),
+        );
+        for path in forks_on_disk(settings, &target) {
+            let shown = hy_views::workcopy::shown(&path);
+            if !forks.contains(&shown) {
+                forks.push(shown);
+            }
+        }
+        if !forks.is_empty() {
+            // A copy its process left in the daemon holds unsaved work as an orphan, which the daemon keeps for ever: it is discarded
+            // first (its records are in the store), or the folder could never be deleted.
+            let Ok(_guard) = locked(&directory(settings, &target).join(".view.lock"), DISCARD_LOCK_S, "working copy") else {
+                continue;
+            };
+            copies.discard_forks(settings, &target, &forks, None);
+        }
+        if !forks.is_empty() && !retire_gprs(&engine, &forks).is_empty() {
+            continue; // the engine still has one open: try again later
+        }
+        let _ = std::fs::remove_dir_all(directory(settings, &target));
+        let mut fields = Map::new();
+        fields.insert("deleted_at".into(), json!(now));
+        hy_views::records::mark_state(settings, lineage_id, &view, "deleted", fields);
+        removed.push(view);
+    }
+    Ok(removed)
 }
 
 /// Drop one program's row after its `close_program`.

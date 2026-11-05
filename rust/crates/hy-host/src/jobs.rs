@@ -9,7 +9,8 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use hy_core::fsio::Durability;
 use hy_core::sealed::write_sealed_as;
-use hy_store::config::read_json;
+use hy_query::decompile_job::JobError;
+use hy_store::config::{read_json, write_json};
 use hy_views::error::{Error, Result};
 use hy_views::jobowner::Identity;
 use hy_views::layout::{Settings, now_f64, root_path};
@@ -116,7 +117,7 @@ pub fn publish_job_of(settings: &Settings, csid: &str) -> Option<Value> {
     status(&path).ok().map(Value::Object)
 }
 
-/// What a publish job's worker is started with.
+/// What a job's worker is started with.
 #[derive(Debug, Clone)]
 pub struct WorkerLaunch {
     /// The `hydralysis-mcp` executable. The caller may be another program (the Python extension), so it says.
@@ -126,8 +127,43 @@ pub struct WorkerLaunch {
     pub who: Identity,
 }
 
-/// What the worker of a publish job reads from the caller's settings (`views.start_job`).
-const PUBLISH_WORKER_KEYS: [&str; 18] = [
+impl WorkerLaunch {
+    /// A worker of this very binary, with this process's identity.
+    pub fn this_binary() -> Result<WorkerLaunch> {
+        let (client, harness) = crate::link::identity();
+        let mut env = Map::new();
+        env.insert("HYDRALYSIS_HARNESS".into(), json!(harness));
+        Ok(WorkerLaunch { program: std::env::current_exe()?, env, who: Identity { client, harness } })
+    }
+}
+
+/// The settings an overlay job's worker reads (`overlayjobs.start`'s keys and `WORKER_POLICY_KEYS`).
+const OVERLAY_KEYS: [&str; 22] = [
+    "root",
+    "hydra_dir",
+    "hydra_client",
+    "java_home",
+    "hydra_idle_s",
+    "hydra_keep_warm_s",
+    "hydra_max_heap",
+    "hydra_allow_unpinned",
+    "hydra",
+    "fork_mode",
+    "fork_max_copy_mb",
+    "forbidden_drives",
+    "targets",
+    "expected_agents",
+    "generations_root",
+    "tmp_dir",
+    "backup_roots",
+    "backup_min_verified",
+    "backup_min_independent",
+    "backup_confirm_gb",
+    "backup_root_warn_gb",
+    "tampered_cache_s",
+];
+/// The settings a publish job's worker reads (`views.start_job`'s keys).
+const PUBLISH_KEYS: [&str; 18] = [
     "root",
     "hydra_dir",
     "hydra_client",
@@ -148,13 +184,69 @@ const PUBLISH_WORKER_KEYS: [&str; 18] = [
     "backup_roots",
 ];
 
+/// `active(settings, target, view)`: the newest job of the target's view that has not ended.
+fn active(settings: &Settings, name: &str, view: &str) -> Option<Map<String, Value>> {
+    newest_jobs(settings).into_iter().find_map(|path| {
+        let record = status(&path).ok()?;
+        let same = record.get("target").and_then(Value::as_str) == Some(name)
+            && record.get("view").and_then(Value::as_str).unwrap_or_default() == view
+            && record.get("state").and_then(Value::as_str).is_some_and(|s| ACTIVE.contains(&s));
+        same.then_some(record)
+    })
+}
+
+/// Starts WORKER's `COMMAND PATH`, its output in OUTPUT (`None`: nowhere), and returns the process id.
+fn spawn_worker(worker: &WorkerLaunch, command: &'static str, path: &Path, output: Option<&Path>) -> Result<u32> {
+    let mut child = std::process::Command::new(&worker.program);
+    child.arg(command).arg(path).stdin(Stdio::null());
+    match output {
+        Some(file) => {
+            let log = std::fs::OpenOptions::new().create(true).append(true).open(file)?;
+            child.stdout(log.try_clone()?).stderr(log);
+        }
+        None => {
+            child.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+    }
+    for (key, value) in &worker.env {
+        if let Some(text) = value.as_str() {
+            child.env(key, text);
+        }
+    }
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut child, 0x0800_0000); // CREATE_NO_WINDOW
+    let started = hy_core::iotrace::timed("spawn", command, || child.spawn())?;
+    Ok(started.id())
+}
+
+/// The worker records its own identity too; this covers one that dies before it can.
+fn record_worker(path: &Path, pid: u32) -> Result<()> {
+    let current = read_json(path).map_err(Error::Core)?;
+    if current.get("state").and_then(Value::as_str) == Some("queued") && current.get("worker_pid").is_none() {
+        update(path, &[("worker_pid", json!(pid)), ("worker_started_ms", json!(process_start_ms(pid)))])?;
+    }
+    Ok(())
+}
+
+fn new_id(prefix: &str) -> String {
+    format!("{prefix}-{}", crate::copies::random_hex(6))
+}
+
+/// The settings of a job's worker. Unforced: only this job's worker reads them, and a power cut ends that worker.
+fn write_worker_settings(folder: &Path, settings: &Settings, keys: &[&str]) -> Result<()> {
+    let kept: Map<String, Value> =
+        keys.iter().filter_map(|key| settings.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect();
+    write_sealed_as(&folder.join("settings.json"), &Value::Object(kept), Some(2), None, None, Durability::Cached).map_err(Error::Core)?;
+    Ok(())
+}
+
 /// `views.start_job`: start the worker of a publish job for the sealed changeset in OPTIONS (`{csid, lineage}`). Returns the job as
 /// [`status`] shows it, plus `owner_token`.
 ///
 /// No lock: the job's folder is this call's own, and nothing here depends on another job. `.start.lock` serialises the check of
-/// `overlayjobs.start` and `start_sync` (a running sync is reused), which a publish job does not make, and holding it across these
-/// durable writes made publishers time out on a slow disk with their changesets already sealed. The settings go first, so a job that
-/// can be found can be run.
+/// [`start_overlay`] (a running sync is reused), which a publish job does not make, and holding it across these durable writes made
+/// publishers time out on a slow disk with their changesets already sealed. The settings go first, so a job that can be found can
+/// be run.
 pub fn start_publish(
     settings: &Settings,
     name: &str,
@@ -163,85 +255,112 @@ pub fn start_publish(
     worker: &WorkerLaunch,
 ) -> Result<Map<String, Value>> {
     let view = if view == "shared" { "" } else { view };
-    let id = format!("overlay-{}", crate::copies::random_hex(6));
+    let id = new_id("overlay");
     let folder = root_path(settings).join("overlay-jobs").join(&id);
     std::fs::create_dir_all(&folder)?;
-    let kept: Map<String, Value> =
-        PUBLISH_WORKER_KEYS.iter().filter_map(|key| settings.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect();
-    // Unforced: only this job's worker reads it, and a power cut ends that worker.
-    write_sealed_as(&folder.join("settings.json"), &Value::Object(kept), Some(2), None, None, Durability::Cached).map_err(Error::Core)?;
+    write_worker_settings(&folder, settings, &PUBLISH_KEYS)?;
     let mut record = json!({"id": id, "kind": "publish", "target": name, "view": view, "address": "", "options": options, "state": "queued",
                             "created_at": now_f64(), "by": {"client": worker.who.client, "harness": worker.who.harness}});
     let fields = record.as_object_mut().ok_or_else(|| Error::value("a job record is an object"))?;
     let token = hy_views::jobowner::issue(fields, &worker.who);
     let path = folder.join("job.json");
     write_job(&path, &record)?;
-    let mut command = std::process::Command::new(&worker.program);
-    command.arg("publish-job").arg(&path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    for (key, value) in &worker.env {
-        if let Some(text) = value.as_str() {
-            command.env(key, text);
-        }
-    }
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
-    let child = hy_core::iotrace::timed("spawn", "publish-job", || command.spawn())?;
-    let pid = child.id();
-    // The worker records its own identity too. This covers one that dies before it can, so a lock it still holds is no failure: the
-    // changeset is sealed and the worker is running, and an error here would tell the caller otherwise.
-    if let Ok(current) = read_json(&path)
-        && current.get("state").and_then(Value::as_str) == Some("queued")
-        && current.get("worker_pid").is_none()
-    {
-        let _ = update(&path, &[("worker_pid", json!(pid)), ("worker_started_ms", json!(process_start_ms(pid)))]);
-    }
+    let pid = spawn_worker(worker, "publish-job", &path, None)?;
+    // A lock the worker still holds is no failure: the changeset is sealed and the worker is running, and an error here would tell the
+    // caller otherwise.
+    let _ = record_worker(&path, pid);
     let mut shown = status(&path)?;
     shown.insert("owner_token".into(), json!(token));
     Ok(shown)
 }
 
-/// `overlayjobs.start(settings, name, "sync", view)`: rebuild the view's working copy as a job, in this binary. A sync that is
-/// already running is reused.
-pub fn start_sync(settings: &Settings, target: &hy_views::store::Target) -> Result<Map<String, Value>> {
+/// `overlayjobs.start`: kind `edit` (apply and record one bulk overlay), `commit` or `sync` (rebuild the working copy), in this
+/// binary. A sync that is already running is reused. The answer is the job as [`status`] shows it, plus `owner_token`.
+pub fn start_overlay(
+    settings: &Settings,
+    name: &str,
+    kind: &str,
+    address: &str,
+    options: &Value,
+    view: &str,
+) -> Result<Map<String, Value>> {
     let root = root_path(settings);
-    let name = target.get("name").and_then(Value::as_str).unwrap_or_default();
-    let view = target.get("view").and_then(Value::as_str).filter(|v| *v != "shared").unwrap_or_default();
+    let view = if view == "shared" { "" } else { view };
     let lock = root.join("overlay-jobs").join(".start.lock");
-    let id = format!("overlay-{}", crate::copies::random_hex(6));
+    let id = new_id("overlay");
     let folder = root.join("overlay-jobs").join(&id);
     let path = folder.join("job.json");
     let log_path = folder.join("worker.log");
-    let (client, harness) = crate::link::identity();
-    let mut token = [0u8; 16];
-    getrandom::fill(&mut token).map_err(|e| Error::Runtime(e.to_string()))?;
-    let hash = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(hex::encode(token).as_bytes()));
-    let record = json!({"id": id, "kind": "sync", "target": name, "view": view, "address": "", "options": {}, "state": "queued", "created_at": now_f64(),
-                        "by": {"client": client, "harness": harness}, "log_path": log_path.to_string_lossy(),
-                        "owner": {"client": client, "harness": harness, "token_sha256": hash}});
+    let worker = WorkerLaunch::this_binary()?;
+    let options = if hy_views::records::truthy(options) { options.clone() } else { json!({}) };
+    let mut record = json!({"id": id, "kind": kind, "target": name, "view": view, "address": address, "options": options, "state": "queued",
+                            "created_at": now_f64(), "by": {"client": worker.who.client, "harness": worker.who.harness},
+                            "log_path": log_path.to_string_lossy()});
+    let fields = record.as_object_mut().ok_or_else(|| Error::value("a job record is an object"))?;
+    let token = hy_views::jobowner::issue(fields, &worker.who);
     {
         // Held for the check and the record the next caller's check must see, and for nothing else: a slow disk's flushes or a process
         // start here would be a wait for every other start of the machine's clients.
         let _guard = locked(&lock, 30.0, "overlay jobs")
             .map_err(|busy| Error::Core(hy_core::Error::lock_busy("overlay jobs", &lock, busy.waited_s)))?;
-        for found in newest_jobs(settings) {
-            let Ok(mut shown) = status(&found) else {
-                continue;
-            };
-            let same = shown.get("target").and_then(Value::as_str) == Some(name)
-                && shown.get("view").and_then(Value::as_str).unwrap_or_default() == view
-                && shown.get("state").and_then(Value::as_str).is_some_and(|s| ACTIVE.contains(&s));
-            if same {
-                if shown.get("kind").and_then(Value::as_str) == Some("sync") {
-                    shown.insert("reused".into(), json!(true));
-                    return Ok(shown);
-                }
-                break;
-            }
+        if kind == "sync"
+            && let Some(mut running) =
+                active(settings, name, view).filter(|running| running.get("kind").and_then(Value::as_str) == Some("sync"))
+        {
+            running.insert("reused".into(), json!(true));
+            return Ok(running);
         }
         std::fs::create_dir_all(&folder)?;
         write_job(&path, &record)?;
     }
-    const KEYS: [&str; 22] = [
+    write_worker_settings(&folder, settings, &OVERLAY_KEYS)?;
+    let pid = spawn_worker(&worker, "overlay-job", &path, Some(&log_path))?;
+    record_worker(&path, pid)?;
+    let mut shown = status(&path)?;
+    shown.insert("owner_token".into(), json!(token));
+    Ok(shown)
+}
+
+/// `overlayjobs.start(settings, name, "sync", view)`.
+pub fn start_sync(settings: &Settings, target: &hy_views::store::Target) -> Result<Map<String, Value>> {
+    let name = target.get("name").and_then(Value::as_str).unwrap_or_default();
+    let view = target.get("view").and_then(Value::as_str).unwrap_or_default();
+    start_overlay(settings, name, "sync", "", &json!({}), view)
+}
+
+// ---- decompile jobs: `decompile_job.py` --------------------------------------------------------------------------------------
+
+struct Records;
+
+impl hy_query::decompile_job::Store for Records {
+    fn read(&self, path: &Path) -> std::result::Result<Map<String, Value>, JobError> {
+        read_json(path).map_err(|error| JobError::Store(error.to_string()))
+    }
+
+    fn write(&self, path: &Path, value: &Map<String, Value>) -> std::result::Result<(), JobError> {
+        write_json(path, &Value::Object(value.clone())).map_err(|error| JobError::Store(error.to_string()))
+    }
+}
+
+struct Starts;
+
+impl hy_query::decompile_job::Processes for Starts {
+    fn start_ms(&self, pid: i64) -> i64 {
+        u32::try_from(pid).map_or(0, process_start_ms)
+    }
+}
+
+fn job_failure(error: JobError) -> Error {
+    match error {
+        JobError::Value(message) => Error::value(message),
+        JobError::Io(error) => error.into(),
+        other => Error::Runtime(other.to_string()),
+    }
+}
+
+/// `exporting.worker_settings`.
+fn worker_settings(settings: &Settings, target: &str, project: Value) -> Value {
+    const FIELDS: [&str; 12] = [
         "root",
         "hydra_dir",
         "hydra_client",
@@ -254,35 +373,97 @@ pub fn start_sync(settings: &Settings, target: &hy_views::store::Target) -> Resu
         "fork_mode",
         "fork_max_copy_mb",
         "forbidden_drives",
-        "targets",
-        "expected_agents",
-        "generations_root",
-        "tmp_dir",
-        "backup_roots",
-        "backup_min_verified",
-        "backup_min_independent",
-        "backup_confirm_gb",
-        "backup_root_warn_gb",
-        "tampered_cache_s",
     ];
-    let kept: Map<String, Value> =
-        KEYS.iter().filter_map(|key| settings.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect();
-    write_sealed_as(&folder.join("settings.json"), &Value::Object(kept), Some(2), None, None, Durability::Cached).map_err(Error::Core)?;
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(&log_path)?;
-    let child = std::process::Command::new(std::env::current_exe()?)
-        .arg("overlay-job")
-        .arg(&path)
+    let mut result: Map<String, Value> =
+        FIELDS.iter().filter_map(|key| settings.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect();
+    result.insert("root".into(), json!(root_path(settings).to_string_lossy()));
+    let mut targets = Map::new();
+    targets.insert(target.to_string(), project);
+    result.insert("targets".into(), Value::Object(targets));
+    Value::Object(result)
+}
+
+/// `decompile_job.start`: start (or find the running job of) the decompile CALL.
+pub fn start_decompile(settings: &Settings, call: &Value, reason: &str) -> Result<Map<String, Value>> {
+    use hy_query::decompile_job::{call_key, find_running, job_path, new_record, status as job_status, update as job_update};
+    let root = root_path(settings);
+    let directory = root.join("decompile-jobs");
+    std::fs::create_dir_all(&directory)?;
+    let mut existing: Vec<(u128, PathBuf)> = std::fs::read_dir(&directory)?
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("decompile-"))
+        .filter_map(|entry| {
+            let path = entry.path().join("job.json");
+            let stamp = std::fs::metadata(&path).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+            Some((stamp, path))
+        })
+        .collect();
+    existing.sort_by_key(|item| std::cmp::Reverse(item.0));
+    let paths: Vec<PathBuf> = existing.into_iter().map(|(_, path)| path).collect();
+    let as_map = |value: Value| value.as_object().cloned().unwrap_or_default();
+    if let Some(found) = find_running(&Records, &Starts, &root, &paths, &call_key(call), now_f64()).map_err(job_failure)? {
+        return Ok(as_map(found));
+    }
+    let target = call.get("target").and_then(Value::as_str).unwrap_or_default();
+    let project =
+        crate::targets::configured(settings)?.get(target).cloned().ok_or_else(|| Error::value(format!("unknown target {target}")))?;
+    let id = new_id("decompile");
+    let path = job_path(&root, &id).map_err(job_failure)?;
+    let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
+    std::fs::create_dir_all(&folder)?;
+    let record = new_record(&id, target, call, reason, now_f64(), worker_settings(settings, target, project), &folder);
+    write_json(&path, &Value::Object(record)).map_err(Error::Core)?;
+    if let Err(error) = spawn_decompile(&path, &folder.join("worker.log")) {
+        let shown = error.to_string();
+        let _ = job_update(&Records, &path, now_f64(), &[("state", json!("failed")), ("stage", json!("launch")), ("error", json!(shown))]);
+        return Err(error.into());
+    }
+    job_status(&Records, &Starts, &root, &id, now_f64()).map(as_map).map_err(job_failure)
+}
+
+fn spawn_decompile(path: &Path, log_path: &Path) -> std::io::Result<()> {
+    let (_, harness) = crate::link::identity();
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(log_path)?;
+    let mut child = std::process::Command::new(std::env::current_exe()?);
+    child
+        .arg("decompile-job")
+        .arg(path)
         .env("HYDRALYSIS_HARNESS", &harness)
         .stdin(std::process::Stdio::null())
         .stdout(log.try_clone()?)
-        .stderr(log)
-        .spawn()?;
-    let pid = child.id();
-    let current = read_json(&path).map_err(Error::Core)?;
-    if current.get("state").and_then(Value::as_str) == Some("queued") && current.get("worker_pid").is_none() {
-        update(&path, &[("worker_pid", json!(pid)), ("worker_started_ms", json!(process_start_ms(pid)))])?;
+        .stderr(log);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        child.creation_flags(0x0800_0000);
     }
-    status(&path)
+    let pid = child.spawn()?.id();
+    let changes = [("worker_pid", json!(pid)), ("worker_started_ms", json!(process_start_ms(pid)))];
+    hy_query::decompile_job::update(&Records, path, now_f64(), &changes).map_err(|error| std::io::Error::other(error.to_string()))?;
+    Ok(())
+}
+
+/// The decompile job worker's entry point (`decompile_job.run`).
+pub fn decompile_main(path: &Path) -> i32 {
+    let tick = Duration::from_secs_f64(hy_query::decompile_job::TICK_S);
+    let settings = read_json(path).ok().and_then(|record| record.get("settings").and_then(Value::as_object).cloned()).unwrap_or_default();
+    let query = |call: &Value| -> std::result::Result<String, String> {
+        let call = crate::query::Call::from_arguments(call).map_err(|error| error.to_string())?;
+        crate::query::Runner::new(&settings).inline().query(&call).map_err(|stop| match stop {
+            crate::query::Stop::Error(error) => error.to_string(),
+            crate::query::Stop::Defer(reason) => reason,
+            crate::query::Stop::Capacity(error) => error.to_string(),
+            crate::query::Stop::NotNative(why) => format!("no native body: {why}"),
+            crate::query::Stop::Refused(detail) => detail,
+        })
+    };
+    match hy_query::decompile_job::run(&Records, &Starts, path, i64::from(std::process::id()), &now_f64, tick, &query) {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("{error}");
+            1
+        }
+    }
 }
 
 /// What the watcher thread does when `cancel.request` appears.

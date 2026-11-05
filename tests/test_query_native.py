@@ -1,0 +1,208 @@
+"""`ghidra_query` on the Rust host against the Python server, on one world: the reply, the refusal, and what the engine was asked.
+
+The world is `test_native_host.RunWorld`: the fake daemon behind a real socket. A call that starts a Python worker fails here; the
+calls that still have no native body (`export`, `diff`, bulk type imports, a batch from a file) have their own test, which says so.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from hydralysis import api
+from test_mcp_differential import children_of
+from test_mcp_native import needs_binary
+from test_native_host import RunWorld, asked, normal
+
+ENTRY = "0x140001000"
+# Clock, ids and the digest of a temporary path differ between two runs of the same call.
+# `protocol`: the fake answers Python in-process and the host on the wire, and only the wire says 3.
+MOVING = ("query_s", "script_s", "phases_ms", "boot_id", "pid", "protocol", "id", "seconds", "duration_s", "elapsed_s", "created_at", "updated_at", "last_used", "started_at")
+
+
+def same(text: str, root: Path) -> str:
+    """A reply with what legitimately moves taken out. JSON is compared by value, anything else by its words."""
+    text = normal(text, root)
+    # the agent a process is: its label and the view named after it
+    text = re.sub(r"cli@[0-9a-f]{16}", "cli@<agent>", text)
+    text = re.sub(r"[0-9a-f]{16}[^a-z0-9]+w-[0-9a-f]{10}", "<view>-<copy>", text)
+    text = re.sub(r"rusticre:\d+", "rusticre:<pid>", text)
+    text = re.sub(r"cli\.at\.[0-9a-f]{16}\.[0-9a-f]{10}", "cli.at.<agent>", text)
+    text = re.sub(r'"(id|query_s|script_s)": ("[0-9a-f]{32}"|[0-9.]+)', lambda found: '"%s": "<moves>"' % found.group(1), text)
+    try:
+        decoded = json.loads(text)
+    except ValueError:
+        return text
+    return json.dumps(_scrub(decoded), sort_keys=True, ensure_ascii=False, indent=1)
+
+
+def _scrub(value):
+    if isinstance(value, dict):
+        return {key: _scrub(item) for key, item in value.items() if key not in MOVING}
+    if isinstance(value, list):
+        return [_scrub(item) for item in value]
+    if isinstance(value, str):
+        return re.sub(r"[0-9a-f]{32}", "<hex>", value)
+    return value
+
+
+ANSWERS = [
+    # every action of the tool's schema that answers at once, through the fake's own RusticQuery
+    ("status", {"action": "status"}),
+    ("status of the changes", {"action": "status", "options": {"show": "changes"}}),
+    ("status of the queue", {"action": "status", "options": {"show": "queue"}}),
+    ("status of the views", {"action": "status", "options": {"show": "views"}}),
+    ("status of the lineage", {"action": "status", "options": {"show": "lineage"}}),
+    ("decompile", {"address": ENTRY}),
+    ("decompile by rva", {"action": "decompile", "address": "rva:0x1000"}),
+    ("decompile by va", {"action": "decompile", "address": "va:" + ENTRY}),
+    ("decompile capped", {"action": "decompile", "address": ENTRY, "options": {"max_characters": 10}}),
+    ("function", {"action": "function", "address": ENTRY}),
+    ("functions", {"action": "functions", "limit": 10}),
+    ("functions containing", {"action": "functions", "contains": "fir", "limit": 10}),
+    ("functions from a cursor", {"action": "functions", "cursor": "0x10", "limit": 10}),
+    ("xrefs", {"action": "xrefs", "address": ENTRY, "limit": 5}),
+    ("types", {"action": "types", "limit": 5}),
+    ("type by path", {"action": "type", "options": {"path": "/a"}}),
+    ("variables", {"action": "variables", "address": ENTRY}),
+    ("dossier", {"action": "dossier", "address": ENTRY}),
+    ("blocks", {"action": "blocks", "address": ENTRY}),
+    ("pcode", {"action": "pcode", "address": ENTRY}),
+    ("data", {"action": "data", "address": ENTRY, "limit": 5}),
+    ("scan", {"action": "scan", "address": ENTRY, "options": {"mnemonic": "cmp"}, "limit": 5}),
+    ("scan by a regular expression", {"action": "scan", "address": ENTRY, "options": {"regex": "^mov"}, "limit": 5}),
+    ("vtables", {"action": "vtables", "address": ENTRY, "limit": 5}),
+    ("vcalls", {"action": "vcalls", "address": ENTRY, "options": {"offset": "0xc0"}, "limit": 5}),
+    ("writes", {"action": "writes", "address": ENTRY, "options": {"offset": "0x8"}, "limit": 5}),
+    ("orphans", {"action": "orphans", "limit": 5}),
+    ("on my view", {"action": "functions", "view": "alice", "options": {"view": "alice"}}),
+    ("as an agent", {"action": "functions", "options": {"as": "alice"}}),
+    ("on the master", {"action": "functions", "options": {"scope": "master"}}),
+    ("following the head", {"action": "functions", "options": {"view": "alice", "follow": "head"}}),
+    ("stop", {"action": "stop"}),
+]
+REFUSALS = [
+    ("no target", {"target": ""}),
+    ("unknown target", {"target": "nope", "action": "status"}),
+    ("unknown action", {"action": "compile"}),
+    ("limit under", {"action": "functions", "limit": 0}),
+    ("limit over", {"action": "functions", "limit": 201}),
+    ("limit not a number", {"action": "functions", "limit": "x"}),
+    ("timeout over", {"action": "functions", "timeout_s": 301}),
+    ("no address", {"action": "decompile"}),
+    ("a symbol", {"action": "decompile", "address": "main"}),
+    ("a bad cursor", {"action": "functions", "cursor": "main"}),
+    ("no such name", {"address": "name:entry_dispatch"}),
+    ("a bad hash", {"address": "hash:12"}),
+    ("type with nothing", {"action": "type"}),
+    ("status show unknown", {"action": "status", "options": {"show": "health"}}),
+    ("status options unknown", {"action": "status", "options": {"since": "x", "state": "y", "bogus": 1}}),
+    ("options not an object", {"action": "functions", "options": 3}),
+    ("limit twice", {"action": "decompile", "address": ENTRY, "max_result_mb": 1, "options": {"max_result_mb": 2}}),
+    ("address map path", {"action": "address_map", "options": {"path": 3}}),
+    ("address map missing", {"action": "address_map"}),
+    ("address map relative", {"action": "address_map", "options": {"path": "map.json"}}),
+    ("scan without a filter", {"action": "scan", "address": ENTRY, "options": {"bogus": 1}}),
+    ("a regular expression that does not compile", {"action": "scan", "address": ENTRY, "options": {"regex": "("}}),
+    ("vcalls without an offset", {"action": "vcalls", "address": ENTRY}),
+    ("writes without an offset", {"action": "writes", "address": ENTRY}),
+    ("a reserved view", {"action": "functions", "options": {"view": "master"}}),
+    ("an unsafe view", {"action": "functions", "options": {"view": "../up"}}),
+    ("a view that is not text", {"action": "functions", "options": {"view": 3}}),
+    ("edit of the master", {"action": "type_edit", "address": ENTRY, "options": {"scope": "master", "kind": "rename", "name": "x"}}),
+    ("edit with no kind", {"action": "type_edit", "address": ENTRY, "options": {"source": "s"}}),
+    ("edit with no revision", {"action": "type_edit", "address": ENTRY, "options": {"source": "cited", "kind": "rename", "name": "x"}}),
+    ("edit with an old revision", {"action": "type_edit", "address": ENTRY, "options": {"source": "cited", "kind": "rename", "name": "x", "expect_revision": 999}}),
+    ("revert of nothing", {"action": "type_edit", "options": {"kind": "revert", "ids": ["nope"], "expect_revision": 0}}),
+]
+
+
+@needs_binary
+class Differential(RunWorld):
+    def native_query(self, host, arguments: dict) -> tuple[bool, str]:
+        reply = host.call("ghidra_query", {"target": "owned", **arguments})
+        return bool(reply.get("isError")), reply["content"][0]["text"]
+
+    def python_query(self, arguments: dict) -> tuple[bool, str]:
+        arguments = {"target": "owned", **arguments}
+        with patch("hydralysis.api._settings", return_value=self.settings), patch.dict(os.environ, self.environment):
+            try:
+                return False, api.call("ghidra_query", arguments)
+            except Exception as error:  # the server's own catch
+                return True, api.refusal_text("ghidra_query", arguments, error)
+
+    def compare(self, calls):
+        with self.host() as host:
+            for label, arguments in calls:
+                with self.subTest(label):
+                    before = len(self.daemon.calls)
+                    native_error, native_text = self.native_query(host, arguments)
+                    native_calls = self.calls()[before:]
+                    self.assertEqual([], children_of(host.process.pid), "a native ghidra_query started a worker")
+                    before = len(self.daemon.calls)
+                    python_error, python_text = self.python_query(arguments)
+                    self.assertEqual((python_error, same(python_text, self.root)), (native_error, same(native_text, self.root)))
+                    self.assertEqual(asked(self.calls()[before:]), asked(native_calls))
+
+    def test_every_answer_matches_the_python_server(self):
+        self.compare(ANSWERS)
+
+    def test_every_refusal_matches_the_python_server(self):
+        self.compare(REFUSALS)
+
+    def test_an_error_of_the_engine_matches(self):
+        self.daemon.fail_script["functions"] = 2
+        self.compare([("the script refuses", {"action": "functions"})])
+
+    def test_an_edit_and_its_revision_match(self):
+        """The same edit twice from the same revision: the second is refused the same way on both."""
+        options = {"source": "cited test evidence", "kind": "rename", "name": "Theirs", "view": "bob", "expect_revision": 0}
+        arguments = {"action": "type_edit", "address": ENTRY, "options": options}
+        with self.host() as host:
+            error, native = self.native_query(host, arguments)
+            self.assertFalse(error, native)
+            again = self.native_query(host, arguments)
+            self.assertTrue(again[0], again[1])
+            self.assertEqual([], children_of(host.process.pid), "a native type_edit started a worker")
+        options["view"] = "carol"
+        error, python = self.python_query(arguments)
+        self.assertFalse(error, python)
+        self.assertEqual(same(python, self.root).replace("carol", "bob"), same(native, self.root))
+
+    def test_an_address_map_imports_and_resolves_the_same(self):
+        source = self.root / "map.json"
+        source.write_text(json.dumps({"sha256": self.digest, "source": "the cited source",
+                                      "entries": [{"name": "entry_dispatch", "hash": "0xAB", "rva": "0x1000"}]}), encoding="utf-8")
+        self.compare([("import", {"action": "address_map", "options": {"path": str(source)}}),
+                      ("import again", {"action": "address_map", "options": {"path": str(source)}}),
+                      ("by name", {"address": "name:entry_dispatch"}),
+                      ("by hash", {"address": "hash:0xab"})])
+
+
+@needs_binary
+@unittest.skipUnless(sys.platform == "win32", "uses the Windows process snapshot")
+class StartsNoPython(RunWorld):
+    def test_a_session_of_queries_starts_no_process_and_is_the_only_client(self):
+        with self.host() as host:
+            self.wire.commands.clear()
+            for label, arguments in ANSWERS + REFUSALS:
+                host.call("ghidra_query", {"target": "owned", **arguments})
+                self.assertEqual([], children_of(host.process.pid), label)
+            self.assertIn("script", {command for _, command in self.wire.commands})
+            self.assertEqual({"rusticre:%d" % host.process.pid}, {client for client, _ in self.wire.commands})
+
+    def test_with_no_daemon_the_launcher_refuses_and_no_worker_starts(self):
+        self.wire.close()
+        with self.host() as host:
+            reply = host.call("ghidra_query", {"target": "owned", "action": "functions"})
+            self.assertTrue(reply.get("isError"), reply)
+            self.assertEqual([], children_of(host.process.pid))
+
+
+if __name__ == "__main__":
+    unittest.main()

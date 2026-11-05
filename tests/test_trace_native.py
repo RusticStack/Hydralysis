@@ -387,23 +387,18 @@ class NoProcess(unittest.TestCase):
         finally:
             server.close()
 
-    def test_with_no_daemon_the_worker_starts_it_and_the_host_joins(self):
+    def test_with_no_daemon_the_launcher_answers_and_no_worker_starts(self):
+        """The fake install's java cannot run, so the reply is the launcher's; `test_cold_session_native` starts a real one."""
         rig = Rig(self.root, daemon=False)
-        env = rig.env()
-        env["HYDRALYSIS_WORKER_IDLE_S"] = "60"
-        server = native_host(env, self.root)
+        self.addCleanup(rig.close)
+        server = native_host(rig.env(), self.root)
         try:
             self.assertIn(b'"result"', server.ask(INITIALIZE))
             first = json.loads(server.ask(request_line(10, "trace", {"action": "start", "session": "s1"})))
-            answer = json.loads(first["result"]["content"][0]["text"])
-            self.assertEqual(answer["cap"], "cap_fixed", answer)
-            self.assertEqual(1, len(children_of(server.process.pid)), "the worker started the daemon")
-            calls = fake.read_calls(rig.state)
-            self.assertEqual([call["command"] for call in calls], ["trace_list", "trace_open"], "status through the worker, then the host's own start")
+            self.assertRegex(first["result"]["content"][0]["text"], r"^OSError: |^RuntimeError: Hydra engine did not start: ")
+            self.assertEqual([], children_of(server.process.pid))
         finally:
             server.close()
-            endpoint = json.loads((rig.state / "rusticre.json").read_text(encoding="utf-8"))
-            os.kill(endpoint["pid"], 9)
 
 
 if __name__ == "__main__":

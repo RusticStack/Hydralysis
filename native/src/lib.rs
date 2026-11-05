@@ -13,6 +13,8 @@ use pyo3::prelude::*;
 mod engine;
 mod hosted;
 mod hyapi;
+#[cfg(windows)]
+mod launcher;
 mod pe;
 mod session;
 mod static_plane;
@@ -77,6 +79,8 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(frame_lines, module)?)?;
     trace::register(module)?;
     engine::register(module)?;
+    #[cfg(windows)]
+    launcher::register(module)?;
     hyapi::register(module)?;
     pe::register(module)?;
     session::register(module)?;

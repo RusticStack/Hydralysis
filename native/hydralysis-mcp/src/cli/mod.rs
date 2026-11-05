@@ -12,7 +12,7 @@ mod table;
 use crate::catalog::Catalog;
 use crate::tools::{self, Outcome};
 use crate::trace_tool::TraceHost;
-use crate::worker::{CallState, Worker};
+use crate::worker::Worker;
 use argparse::{Exit, Namespace, Val};
 use hy_engine::pytext::{self, Dumps, Layout};
 use serde_json::{json, Map, Value};
@@ -117,14 +117,13 @@ struct Dispatcher {
 impl Dispatcher {
     fn new(catalog: &Catalog) -> Dispatcher {
         let worker = Worker::new();
-        let trace = TraceHost::new(Arc::clone(&worker), catalog);
+        let trace = TraceHost::new(catalog);
         Dispatcher { worker, trace }
     }
 
     fn call(&self, tool: &str, arguments: &Value) -> Result<String, String> {
-        let state = Arc::new(CallState::default());
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match tool {
-            "trace" => self.trace.call(Some(arguments), None, &state),
+            "trace" => self.trace.call(Some(arguments), None),
             "runtime" => self.trace.runtime_call(Some(arguments), None),
             "prologue" => self.trace.prologue_call(Some(arguments), None),
             _ => tools::native_call(tool, Some(arguments), None, None),

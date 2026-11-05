@@ -44,13 +44,12 @@ The wire is `tests/fakewire.py`: `fakehydra` behind the socket `hydra-client` sp
 - **A publish job takes no lock to start** (`jobs::start_publish`, `views.start_job` in Rust mode). Python holds `.start.lock` across its two
   sealed writes, a lock with nothing to protect here: the job's folder is its own and no check depends on it. On an HDD the eight job starts of a
   burst stood in line behind it (one worker started every 200 to 700 ms) and past 5 s a publisher got `busy` with its changeset sealed. The Python
-  body keeps the lock: it only runs in Python mode, or without the binary. `start_sync` holds it for its check and the record, not across the
+  body keeps the lock: it only runs in Python mode, or without the binary. `start_overlay` holds it for its check and the record, not across the
   settings and the process start, where Python's `overlayjobs.start` still holds it for both.
 - **Job records and job settings take fewer flushes than Python's** (`hy_core::fsio::Durability`): one for a job record, none for `settings.json`,
   where Python's `write_json` forces both. A power cut can then show an older state of a job, whose worker it has ended anyway.
-- **A cold daemon goes to Python.** Starting the daemon takes the engine's Python launcher (`HYDRALYSIS_LAUNCH_PYTHON`, `<py> <hydra_client>
-  ensure`). `ghidra_run` with no daemon to join answers through the Python worker; a publish worker uses that launcher itself. When the
-  engine ships a native launcher this goes.
+- **A cold daemon is the Rust launcher's** (`hydra_client::launcher`, in-process): `link::launch`, whose failures keep `engine_client`'s words
+  (`Hydra engine did not start: ...; log ...`, `Hydra engine refused: ...`). `start_daemon` is the same for a client that holds its own connection.
 - **Cancellation goes through the engine's `cancel`**, on the worker's own connection; `ghidra_run` watches the host's call state.
 - **The stamp check of `hydra.load_client` is not repeated at attach.** A worker joins a daemon that the host already checked; the pin
   check on `hello` is kept (`hydra_allow_unpinned` included).

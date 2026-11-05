@@ -113,7 +113,6 @@ class Processes(Wired, test_views.Processes):
         env = dict(os.environ)
         for name in test_views.ENV_FAULT:
             env.pop(name, None)
-        env.pop("HYDRALYSIS_LAUNCH_PYTHON", None)
         if fault:
             env.update(HYDRALYSIS_TEST_MODE="1", HYDRALYSIS_TEST_FAULT=fault)
         env.update(extra_env or {})
@@ -219,7 +218,7 @@ class RunWorld(test_userscripts.ModesCase):
             self.skipTest("the native route needs Rust mode")
         super().setUp()
         self.install = fakewire.fake_install(self.root / "install")
-        self.settings["hydra_dir"] = str(self.install)
+        self.settings.update(hydra_dir=str(self.install), **fakewire.fake_runtime(self.root / "runtime"))
         self.daemon.hello_extra = {"protocol": 3, "capabilities": dict(self.CAPS)}
         self.wire = fakewire.WireDaemon(Path(self.settings["root"]), self.install, engine=IsolatingEngine)
         self.addCleanup(self.wire.close)
@@ -327,15 +326,16 @@ class GhidraRunStartsNoPython(RunWorld):
             self.assertIn("script", {command for _, command in self.wire.commands})
             self.assertEqual({"rusticre:%d" % host.process.pid}, {client for client, _ in self.wire.commands})
 
-    def test_with_no_daemon_the_worker_answers(self):
-        """Starting a daemon takes the engine's Python launcher: this is the one path of ghidra_run with Python in it."""
+    def test_with_no_daemon_the_launcher_answers_and_no_worker_starts(self):
+        """Starting a daemon is the Rust launcher's. On an install it cannot start, its refusal is the reply, with no worker."""
         self.wire.close()
         with self.host() as host:
             reply = host.call("ghidra_run", {"target": "owned", "options": {"isolation": "global"}})
             self.assertIn("options.isolation", reply["content"][0]["text"])
             self.assertEqual([], children_of(host.process.pid), "a refusal of the arguments needs no daemon")
-            host.call("ghidra_run", {"target": "owned", "script": "Names"})
-            self.assertEqual(1, len(children_of(host.process.pid)))
+            reply = host.call("ghidra_run", {"target": "owned", "script": "Names"})
+            self.assertTrue(reply.get("isError"), reply)
+            self.assertEqual([], children_of(host.process.pid), "no daemon is the launcher's, not a worker's")
 
 
 def _routed(module, name):
@@ -371,7 +371,7 @@ class FaultMatrixNative(Routed, test_commit.FaultMatrix):
         write_json(path, {"id": job, "kind": "commit", "target": "owned", "view": view, "address": "", "options": body, "state": "queued",
                           "created_at": time.time()})
         write_json(path.parent / "settings.json", self.settings)
-        env = {key: value for key, value in os.environ.items() if key != "HYDRALYSIS_LAUNCH_PYTHON"}
+        env = dict(os.environ)
         done = subprocess.run([str(BINARY), "overlay-job", str(path)], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
         record = read_json(path)
         if record.get("state") == "done":
@@ -525,7 +525,7 @@ class Jobs:
         write_json(path, {"id": job, "kind": kind, "target": "owned", "view": view, "address": "", "options": options, "state": "queued",
                           "created_at": time.time()})
         write_json(path.parent / "settings.json", self.settings)
-        env = {key: value for key, value in os.environ.items() if key != "HYDRALYSIS_LAUNCH_PYTHON"}
+        env = dict(os.environ)
         self.gate = path.parent / "gate"
         self.gate.mkdir()
         if point:
