@@ -1,8 +1,8 @@
 //! The `trace` tool in the host: `hy_trace::action` over a native engine connection and the native recorder.
 //!
-//! A trace session of an x64 target runs with no Python. What still goes to the worker, always for the whole call: a damaged
+//! A trace session of an x64 or a 32-bit target runs with no Python. What still goes to the worker, always for the whole call: a damaged
 //! import file, `options.report`, `mode=pair`, an engine connection this host cannot make plainly (no daemon: the worker's
-//! `Engine` starts it, then the host joins it), and a 32-bit target, whose recorder is Frida in the Python runtime.
+//! `Engine` starts it, then the host joins it).
 
 use crate::catalog::Catalog;
 use crate::recorder::{self, Runner};

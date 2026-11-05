@@ -205,6 +205,9 @@ class LiveTrace(unittest.TestCase):
         self.assertTrue(started["cap"].startswith("cap_"), started)
         return started
 
+    def after_target_exit(self, runtime_session: str) -> None:
+        """Nothing here: the x64 session stops straight after the exit, as it always has."""
+
     def test_a_whole_session_with_live_events_and_no_python(self):
         started = self.start("live1", 200)
         self.assertLess(len(json.dumps(started)), 2000, "start is compact by default")
@@ -220,6 +223,7 @@ class LiveTrace(unittest.TestCase):
         while process_alive(pid) and time.monotonic() < deadline:
             time.sleep(0.1)
         self.assertFalse(process_alive(pid), "frameloop finished its frames")
+        self.after_target_exit(hint["arguments"]["options"]["session"])
 
         stopped = self.trace("stop", "live1")
         self.assertLess(len(json.dumps(stopped)), 2000, "stop is compact by default")
@@ -271,6 +275,18 @@ class LiveTraceX86(LiveTrace):
         path = Path(cls.temp) / "frameloop-x86.toml"
         path.write_text(PROFILE_X86, encoding="utf-8")
         return str(path)
+
+    def after_target_exit(self, runtime_session: str) -> None:
+        """Waits out a defect of both architectures, present at b4f7271: a `stop` that lands before the 200 ms exit watcher has seen the exit waits on
+        `Session::control` for an agent that is gone, past the request's 20 s, and retires the worker. The x64 test above does not wait, and shows it."""
+        deadline = time.monotonic() + 10
+        status: dict = {}
+        while time.monotonic() < deadline:
+            status = self.ask("runtime", {"action": "status", "options": {"session": runtime_session}})
+            if status.get("detached"):
+                return
+            time.sleep(0.05)
+        self.fail("the session never saw its target exit: %s" % json.dumps(status)[:1000])
 
 
 if __name__ == "__main__":

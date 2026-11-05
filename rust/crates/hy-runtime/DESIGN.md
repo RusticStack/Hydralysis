@@ -51,14 +51,14 @@ hy-runtime (host crate)               hy-agent-dll (cdylib, injected)           
 
 ### Bitness
 
-A 64-bit host injects x64 targets with the x64 agent. For x86 (WOW64) targets the x86 agent
-(`i686-pc-windows-msvc`, installed in this toolchain; compiles today for the non-hook parts) is needed, and the host
-must call the 32-bit `LoadLibraryW`. A 64-bit process cannot take 32-bit kernel32's address from its own image, so the
-planned approach is: parse the target's 32-bit kernel32 export table from `C:\Windows\SysWOW64\kernel32.dll`
-(`pe_exports` already handles PE32) and add the mapped base from the Toolhelp module snapshot
-(`TH32CS_SNAPMODULE32`) once the target's loader has run, or start by running the process to its entry with a
-breakpoint. The x86 stub (cdecl/stdcall/fastcall frames, ecx/edx args, no shadow space) is a separate assembler
-routine; it is NOT implemented yet.
+A 64-bit host injects x64 targets with the x64 agent and x86 (WOW64) targets with the x86 agent (`i686-pc-windows-msvc`). A 64-bit process cannot take
+32-bit kernel32's address from its own image: `inject::load_library_wow64` parses the export table of the module the target's list names, and adds the mapped base from the
+Toolhelp snapshot. In a suspended spawn that module is not there yet, so a remote thread on a small stub of ours (`xor eax, eax; ret 4`) runs the 32-bit loader first, with the
+primary thread still suspended. A 32-bit thread parameter cannot hold the session's 64-bit tag: it stays in the target, and the parameter is its address (`RemoteBlock`).
+
+The x86 engine is `hy-agent-dll/src/arch/x86.rs`. The stub pushes `pushad` and `pushfd` over what the caller pushed, reads arguments by the site's convention (stack slots; `ecx`
+for thiscall; `ecx`, `edx` for fastcall), and needs no room near the site, since `rel32` wraps around the 32-bit space. A callee may remove its own arguments (`ret N`), so
+the return stub finds its entry as the oldest shadow entry whose slot lies under the returned stack pointer. Limits: `PORT-STATUS.md` (The x86 agent).
 
 ### Differences / hazards accepted
 
@@ -138,8 +138,6 @@ recorded) the bare loop measured p50 +10%, mean +7%, wall +5%, which is the cost
 
 ## Open items
 
-- x86 (WOW64) targets: no x86 stub, no 32-bit `LoadLibraryW` resolution. `hy-agent-dll` refuses to compile for
-  non-x86-64 until it exists.
 - The worker/tool-surface port (the PyO3 surface and the Frida-shaped device are done; see PORTING.md for what differs).
 - Feeding `Session::drain` to the h7 native TRACE-1 pump; the sampler is wired by the caller (`Session::sampling_tick`), there is no timer thread in the host crate yet.
 - ETW integration with `hydra-etw`.
