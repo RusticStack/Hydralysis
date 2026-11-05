@@ -23,9 +23,10 @@ import sys
 import tempfile
 import time
 import unittest
+from ctypes import wintypes
 from pathlib import Path
 
-from test_mcp_differential import BINARY, INITIALIZE, Pipe, Workspace, _Entry, request_line
+from test_mcp_differential import BINARY, INITIALIZE, Pipe, Workspace, _Entry, end_process, is_process, request_line
 from test_mcp_native import REPOSITORY, SOURCE
 
 HY_FIXTURE = REPOSITORY / "target" / "release" / "hy-fixture.exe"
@@ -559,6 +560,89 @@ def native(env: dict, cwd: Path) -> Pipe:
 
 
 @unittest.skipUnless(READY, WHY)
+class WorkersEnd(unittest.TestCase):
+    """What ends a worker nobody detached: the harness when a test fails, the idle limit when a host just goes away."""
+
+    ROOT = Root
+    IDLE_S = 2
+    # The idle limit, the worker's accept loop and its cleanup. Far under the default limit of 600 s, so a pass is the limit working.
+    WITHIN_S = 30
+
+    def setUp(self):
+        temp = tempfile.mkdtemp(prefix="hydralysis-workers-", dir=os.environ.get("HYDRALYSIS_TEST_DIR"))
+        self.addCleanup(shutil.rmtree, temp, ignore_errors=True)
+        self.workspace = self.ROOT(Path(temp) / "w")
+        self.addCleanup(self.workspace.stop_workers)
+        self.gate = self.workspace.root / "never"
+
+    def spawned(self, **settings) -> tuple[Pipe, dict, dict]:
+        """A session that nobody detaches: its host, and the worker's and the target's identities."""
+        self.workspace.settings(**settings)
+        server = native({**self.workspace.environment(), "HYDRALYSIS_WORKER_IDLE_S": "120"}, self.workspace.root)
+        self.addCleanup(server.close)
+        self.assertIsNotNone(server.ask(INITIALIZE))
+        options = {"exe": str(self.workspace.marked), "sha256": self.workspace.digest, "argv": ["hits", "1", str(self.gate)]}
+        reply = json.loads(server.ask(request_line(1, "runtime", {"action": "spawn", "options": options}), timeout=90))
+        started = json.loads(reply["result"]["content"][0]["text"])
+        self.assertEqual(started["state"], "spawn_paused", started)
+        resumed = json.loads(server.ask(request_line(2, "runtime", {"action": "resume", "options": {"session": started["session"]}}), timeout=90))
+        self.assertFalse(resumed["result"].get("isError"), resumed)
+        folder = self.workspace.root / "data" / "runtime-sessions" / started["session"]
+        ready = json.loads((folder / "ready.json").read_text(encoding="utf-8"))
+        state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+        worker = {"pid": ready["pid"], "created_ms": ready["started_ms"], "folder": folder}
+        target = {"pid": state["pid"], "created_ms": state["target_created_ms"]}
+        self.assertTrue(is_process(worker["pid"], worker["created_ms"]), "the worker runs")
+        self.assertTrue(is_process(target["pid"], target["created_ms"]), "the target runs")
+        return server, worker, target
+
+    def wait_gone(self, worker: dict) -> float:
+        started = time.monotonic()
+        while is_process(worker["pid"], worker["created_ms"]):
+            self.assertLess(time.monotonic() - started, self.WITHIN_S, "the worker outlived its idle limit")
+            time.sleep(0.05)
+        return time.monotonic() - started
+
+    def test_the_harness_ends_what_a_failed_test_left(self):
+        server, worker, target = self.spawned()
+        server.close()
+        self.assertTrue(is_process(worker["pid"], worker["created_ms"]), "a host that goes away leaves the worker: that is what the harness is for")
+        self.assertEqual(sorted(self.workspace.stop_workers()), ["target", "worker"])
+        self.assertFalse(is_process(worker["pid"], worker["created_ms"]))
+        self.assertFalse(is_process(target["pid"], target["created_ms"]))
+        self.assertEqual(self.workspace.stop_workers(), [], "nothing is left the second time")
+
+    def test_the_identity_guards_a_number_used_again(self):
+        self.assertFalse(end_process(os.getpid(), 1), "the same pid with another start time is another process")
+        self.assertTrue(is_process(os.getpid(), self._own_start()), "and the right pair is found")
+
+    def _own_start(self) -> int:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel.GetProcessTimes.argtypes = [ctypes.c_void_p] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        times = [wintypes.FILETIME() for _ in range(4)]
+        self.assertTrue(kernel.GetProcessTimes(kernel.GetCurrentProcess(), *[ctypes.byref(time) for time in times]))
+        return ((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime) // 10_000 - 11_644_473_600_000
+
+    def test_the_idle_limit_ends_a_worker_whose_host_and_target_have_gone(self):
+        server, worker, target = self.spawned(runtime_idle_s=self.IDLE_S)
+        server.close()
+        self.assertTrue(end_process(target["pid"], target["created_ms"]))
+        self.wait_gone(worker)
+        state = json.loads((worker["folder"] / "state.json").read_text(encoding="utf-8"))
+        self.assertTrue(state["detached"], state)
+
+    def test_the_idle_limit_ends_a_worker_whose_host_has_gone_and_leaves_the_target_running(self):
+        server, worker, target = self.spawned(runtime_idle_s=self.IDLE_S)
+        server.close()
+        self.wait_gone(worker)
+        state = json.loads((worker["folder"] / "state.json").read_text(encoding="utf-8"))
+        self.assertIn("idle", state.get("ended", ""), state)
+        self.assertTrue(is_process(target["pid"], target["created_ms"]), "a detach at the idle limit leaves the target as it found it")
+        self.assertEqual(self.workspace.stop_workers(), ["target"], "only the target is left to end")
+
+
+@unittest.skipUnless(READY, WHY)
 class RuntimeDifferential(unittest.TestCase):
     maxDiff = 4000
 
@@ -570,6 +654,7 @@ class RuntimeDifferential(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        cls.workspace.stop_workers()
         shutil.rmtree(cls.temp, ignore_errors=True)
 
     def env(self, **extra) -> dict:
@@ -584,8 +669,11 @@ class RuntimeDifferential(unittest.TestCase):
             self.assertIsNotNone(server.ask(INITIALIZE))
             scenario(script)
         finally:
-            script.finish()
-            server.close()
+            try:
+                script.finish()
+                server.close()
+            finally:
+                self.workspace.stop_workers()
         return script.rows
 
     def differential(self, name: str) -> None:

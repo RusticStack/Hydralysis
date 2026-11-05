@@ -16,6 +16,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import test_runtime_native as native_tests
 from test_mcp_differential import INITIALIZE
 from test_runtime_native import (BINARY, HY_FIXTURE, PACKAGED_DLL, PYTHON_NAMES, SCENARIOS, Pipe, READY, Root, Script,
                                  descendants, native, paths_apart, snapshot_processes)
@@ -78,6 +79,13 @@ X86_DIFFERS = {
 }
 
 
+@unittest.skipUnless(HERE, WHY)
+class WorkersEnd(native_tests.WorkersEnd):
+    """The same on a 32-bit target."""
+
+    ROOT = X86Root
+
+
 class Base(unittest.TestCase):
     maxDiff = 4000
 
@@ -89,6 +97,7 @@ class Base(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        cls.x86.stop_workers()
         shutil.rmtree(cls.temp, ignore_errors=True)
 
     def env(self, **extra) -> dict:
@@ -100,6 +109,7 @@ class Base(unittest.TestCase):
         workspace.settings()
         server = native(self.env(**(env_extra or {})), workspace.root)
         script = Script(server, workspace, after_each(server) if after_each else None)
+        self.addCleanup(workspace.stop_workers)
         self.addCleanup(server.close)
         self.addCleanup(script.finish)
         self.assertIsNotNone(server.ask(INITIALIZE))
@@ -117,8 +127,11 @@ class Differential(Base):
             self.assertIsNotNone(server.ask(INITIALIZE))
             scenario(script)
         finally:
-            script.finish()
-            server.close()
+            try:
+                script.finish()
+                server.close()
+            finally:
+                workspace.stop_workers()
         return script.rows
 
     def against_x64(self, name: str) -> None:
