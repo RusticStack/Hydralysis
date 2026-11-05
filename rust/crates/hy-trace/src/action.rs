@@ -65,6 +65,8 @@ const MODULE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[path = "action_offline.rs"]
 mod offline;
+#[path = "action_reports.rs"]
+mod report_builders;
 
 /// The compiled event schema, once.
 fn event_schema() -> Result<&'static Schema, Stop> {
@@ -379,7 +381,7 @@ impl Tool<'_> {
         let answered = |value: Map<String, Value>, command: &str| reply(Value::Object(value), Some(name), command);
         match action {
             "stop" => reply(self.stop(name, &options)?, Some(name), "trace_close"),
-            "query" if options.get("report").is_some_and(truthy) => Err(Stop::Delegate("options.report builders")),
+            "query" if options.get("report").is_some_and(truthy) => reply(self.report(name, &options)?, Some(name), "trace_query"),
             "query" => {
                 let found = self.query(name, &options, limit)?;
                 Ok(shape(&Value::Object(found), Some(name), "trace_query", limit, options.get("revision")))
@@ -388,7 +390,7 @@ impl Tool<'_> {
                 let against = present(&options, "against").or_else(|| options.get("session_b"));
                 let other = checked_session(against, "options.against")?;
                 if options.get("mode").and_then(Value::as_str) == Some("pair") {
-                    return Err(Stop::Delegate("options.mode=pair"));
+                    return reply(self.pair(name, other, &options)?, Some(name), "trace_diff");
                 }
                 let group = match options.get("group_by") {
                     Some(Value::Array(items)) if items.len() == 1 => Some(&items[0]),

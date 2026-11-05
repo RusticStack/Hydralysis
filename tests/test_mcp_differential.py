@@ -419,11 +419,10 @@ def delegated_cases(root: Path) -> list:
         ("help topic not text", "backend", {"action": "help", "options": {"topic": 3}}),
         ("disasm hash address", "disasm", {"exe": plain, "address": "hash:0x12"}),
         ("disasm name: alone", "disasm", {"exe": plain, "address": "name:"}),
-        ("cursor past the arithmetic", "imports", {"exe": plain, "cursor": str(2 ** 80)}),
         ("disasm name address", "disasm", {"exe": plain, "address": "name:nope"}),
+        ("cursor past the arithmetic", "imports", {"exe": plain, "cursor": str(2 ** 80)}),
         ("disasm underscore address", "disasm", {"exe": plain, "address": "0x1_000"}),
         ("disasm quoted address", "disasm", {"exe": plain, "address": "rva:'"}),
-        ("prologue session", "prologue", {"exe": plain, "checks": [{"name": "a", "address": "rva:0x1000", "expect": "48"}], "session": "nope"}),
         ("evidence_add bad db", "evidence_add", {"db": str(root), "game": "g", "build": "b", "kind": "function", "name": "n", "note": "x", "source": "s"}),
         ("evidence_list bad db", "evidence_list", {"db": str(root)}),
         ("exe UNC", "fingerprint", {"exe": "\\\\nowhere\\share\\a.exe"}),
@@ -567,6 +566,35 @@ class Differential(unittest.TestCase):
         requests = [INITIALIZE] + requests_of(cases, 100)
         labels = ["initialize"] + [case[0] for case in cases]
         self.compare(labels, *self.both(requests, python_for_host=str(self.root / "no-python.exe")))
+
+    def test_address_maps_through_the_worker(self):
+        """`hash:` and mapped `name:` selectors with no engine installed: `_settings()` refuses before a map is read, so these are the
+        reference for `hy_engine::address_map::resolve` once the host has `backends.resolved` (lane r/h8-orch)."""
+        plain = self.root / "plain.exe"
+        address = lambda selector, **others: {"exe": str(plain), "address": selector, **others}
+        unmapped = [("hash, no map", address("hash:0x12")), ("name alone", address("name:")), ("hash alone", address("hash:")),
+                    ("hash not hex", address("hash:12")), ("name, no map", address("name:nope"))]
+        mapped = [("mapped name", address("name:Mapped", size=8)), ("mapped hash", address("hash:0x00AB", size=8)), ("spaced", address("  name:Mapped ", size=8)),
+                  ("two maps agree", address("name:Both", size=8)), ("a conflict", address("name:Clash", size=8)), ("not in the maps", address("name:nope", size=8)),
+                  ("hash not in the maps", address("hash:0xdead", size=8))]
+        requests = [INITIALIZE] + [request_line(100 + n, "bytes", arguments) for n, (_, arguments) in enumerate(unmapped + mapped)]
+        labels = ["initialize"] + [label for label, _ in unmapped + mapped]
+
+        def with_maps(env: dict):
+            from hydralysis import address_maps, pe
+            digest = pe.Image(plain).fingerprint()["sha256"]
+            settings = {"root": str(self.root / "data")}
+            for number, rows in enumerate(([{"name": "Mapped", "hash": "0xab", "rva": "0x10"}, {"name": "Both", "rva": "0x20"}, {"name": "Clash", "rva": "0x30"}],
+                                           [{"name": "Both", "rva": "0x20"}, {"name": "Clash", "rva": "0x40"}])):
+                source = self.root / ("map%d.json" % number)
+                source.write_text(json.dumps({"sha256": digest, "source": "a citation", "entries": rows}), encoding="utf-8")
+                address_maps.import_map(settings, digest, str(source))
+            return env
+        self.workspace.rebuild()
+        expected = run(python_server(with_maps(self.workspace.environment()), self.root), requests)
+        self.workspace.rebuild()
+        env = with_maps(self.workspace.environment())
+        self.compare(labels, expected, run(native_host(env, self.root), requests))
 
     def test_delegated_tools_and_corners_through_the_worker(self):
         cases = delegated_cases(self.root)

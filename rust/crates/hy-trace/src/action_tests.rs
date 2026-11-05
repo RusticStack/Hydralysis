@@ -391,13 +391,9 @@ fn test_a_dead_runtime_session_is_part_of_the_status() {
 }
 
 #[test]
-fn offline_import_reports_and_pairing_go_to_python() {
+fn a_damaged_import_goes_to_python_and_a_report_or_a_pairing_does_not() {
     let rig = plain();
-    for (action, session, options) in [
-        ("import", Some("s1"), json!({"input": "Z:/no/such.jsonl"})),
-        ("query", Some("s1"), json!({"report": "survival"})),
-        ("diff", Some("s1"), json!({"against": "s2", "mode": "pair"})),
-    ] {
-        assert!(matches!(rig.run(action, session, options), Err(Stop::Delegate(_))), "{action}");
-    }
+    assert!(matches!(rig.run("import", Some("s1"), json!({"input": "Z:/no/such.jsonl"})), Err(Stop::Delegate(_))));
+    assert!(!matches!(rig.run("query", Some("s1"), json!({"report": "survival"})), Err(Stop::Delegate(_))));
+    assert!(!matches!(rig.run("diff", Some("s1"), json!({"against": "s2", "mode": "pair"})), Err(Stop::Delegate(_))));
 }

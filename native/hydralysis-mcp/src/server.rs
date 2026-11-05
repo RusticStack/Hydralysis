@@ -248,6 +248,9 @@ impl Server {
                 "runtime" => self
                     .trace
                     .runtime_call(params.get("arguments"), harness.as_deref()),
+                "prologue" => self
+                    .trace
+                    .prologue_call(params.get("arguments"), harness.as_deref()),
                 _ => tools::native_call(
                     name,
                     params.get("arguments"),

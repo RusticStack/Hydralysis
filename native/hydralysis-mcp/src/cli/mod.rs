@@ -4,6 +4,7 @@
 //! through `Worker::api_call`, which calls `api.call` itself: a CLI reply has no `next:` line and no output cap, unlike an MCP one.
 
 pub mod argparse;
+mod extra;
 mod payload;
 mod pyos;
 mod table;
@@ -125,6 +126,7 @@ impl Dispatcher {
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match tool {
             "trace" => self.trace.call(Some(arguments), None, &state),
             "runtime" => self.trace.runtime_call(Some(arguments), None),
+            "prologue" => self.trace.prologue_call(Some(arguments), None),
             _ => tools::native_call(tool, Some(arguments), None, None),
         }));
         match attempt {
@@ -293,6 +295,15 @@ pub fn main(args: &[String], serve: &dyn Fn() -> i32) -> i32 {
     tools::plain_refusals();
     let all: Value = serde_json::from_str(HELP_TEXTS).unwrap_or(Value::Null);
     let texts = texts_of(&all);
+    if args.first().is_some_and(|first| first == "environment") {
+        return match extra::environment_main(&args[1..], &texts) {
+            Some(code) => code,
+            None => run_python(args),
+        };
+    }
+    if args.first().is_some_and(|first| first == "evidence-bundle") {
+        return extra::bundle_main(&args[1..], &texts);
+    }
     let parser = table::build();
     let namespace = match parser.parse(args, &texts) {
         Ok(namespace) => namespace,

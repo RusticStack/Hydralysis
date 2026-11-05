@@ -1,7 +1,7 @@
 {
  "hydralysis": {
-  "usage": "usage: hydralysis [-h]\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,mcp,mode,call} ...\n",
-  "help": "usage: hydralysis [-h]\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,mcp,mode,call} ...\n\nReverse engineering for a PE you own.\n\npositional arguments:\n  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,mcp,mode,call}\n    ghidra-query        Warm read-only Ghidra query; numeric addresses are VAs\n    backend             Discover or privately install analysis/runtime\n                        engines; doctor and backups take --options (the tool's\n                        options object)\n    prepare             Adopt an analysed project in place, or import/analyse\n                        once as a background job\n    job                 Durable setup/analysis status or cancellation\n    runtime             Generic runtime debugging/instrumentation; backend\n                        help documents options\n    mode                Which implementation runs (rust or python, and why),\n                        and where its binaries were found\n    call                Any MCP tool with its MCP arguments; prints one JSON\n                        envelope\n\noptions:\n  -h, --help            show this help message and exit\n"
+  "usage": "usage: hydralysis [-h]\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\n",
+  "help": "usage: hydralysis [-h]\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\n\nReverse engineering for a PE you own.\n\npositional arguments:\n  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call}\n    ghidra-query        Warm read-only Ghidra query; numeric addresses are VAs\n    backend             Discover or privately install analysis/runtime\n                        engines; doctor and backups take --options (the tool's\n                        options object)\n    prepare             Adopt an analysed project in place, or import/analyse\n                        once as a background job\n    job                 Durable setup/analysis status or cancellation\n    runtime             Generic runtime debugging/instrumentation; backend\n                        help documents options\n    environment         Report or pin where Hydralysis runs: describe, banner,\n                        doctor, init\n    evidence-bundle     Export, verify, compare or import evidence bundles\n    mode                Which implementation runs (rust or python, and why),\n                        and where its binaries were found\n    call                Any MCP tool with its MCP arguments; prints one JSON\n                        envelope\n\noptions:\n  -h, --help            show this help message and exit\n"
  },
  "hydralysis fingerprint": {
   "usage": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\n                              [--pattern PATTERN]\n                              [--detail {header,sections,exports,functions}]\n",
@@ -114,5 +114,45 @@
  "hydralysis call": {
   "usage": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\n",
   "help": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\n\npositional arguments:\n  {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\n\noptions:\n  -h, --help            show this help message and exit\n  --args ARGS\n  --args-file ARGS_FILE\n                        UTF-8 JSON object of the tool's arguments\n"
+ },
+ "hydralysis environment": {
+  "usage": "usage: hydralysis environment [-h] {describe,banner,doctor,init} ...\n",
+  "help": "usage: hydralysis environment [-h] {describe,banner,doctor,init} ...\n\nReport or pin where Hydralysis runs. Starts no JVM.\n\npositional arguments:\n  {describe,banner,doctor,init}\n    describe            print the environment report (default)\n    banner              print the one-line launch banner\n    doctor              print the environment findings; exit 1 on an error\n                        finding\n    init                write the per-user configuration that pins the data\n                        root\n\noptions:\n  -h, --help            show this help message and exit\n"
+ },
+ "hydralysis environment describe": {
+  "usage": "usage: hydralysis environment describe [-h]\n",
+  "help": "usage: hydralysis environment describe [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis environment banner": {
+  "usage": "usage: hydralysis environment banner [-h]\n",
+  "help": "usage: hydralysis environment banner [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis environment doctor": {
+  "usage": "usage: hydralysis environment doctor [-h]\n",
+  "help": "usage: hydralysis environment doctor [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis environment init": {
+  "usage": "usage: hydralysis environment init [-h] [--root ROOT] [--config CONFIG]\n                                   [--force]\n",
+  "help": "usage: hydralysis environment init [-h] [--root ROOT] [--config CONFIG]\n                                   [--force]\n\noptions:\n  -h, --help       show this help message and exit\n  --root ROOT      data root to pin (default: the current resolution)\n  --config CONFIG  configuration file to write (default: the per-user file)\n  --force          replace an existing configuration file\n"
+ },
+ "hydralysis evidence-bundle": {
+  "usage": "usage: hydralysis evidence-bundle [-h] {export,verify,compare,import} ...\n",
+  "help": "usage: hydralysis evidence-bundle [-h] {export,verify,compare,import} ...\n\nExportable evidence bundles: export, verify, compare, import (PROTOCOL-3.md\nZ9, audit C1-42, C2-28).\n\npositional arguments:\n  {export,verify,compare,import}\n    export              write the ledger's claims as a bundle folder\n    verify              prove a bundle: file hashes, every evidence id,\n                        bundle_id\n    compare             classify the differences between two bundles\n    import              verify a bundle and store its claims in the ledger\n\noptions:\n  -h, --help            show this help message and exit\n"
+ },
+ "hydralysis evidence-bundle export": {
+  "usage": "usage: hydralysis evidence-bundle export [-h] [--db DB] [--target GAME]\n                                         [--subsystem SUBSYSTEM]\n                                         [--build BUILD] [--captures CAPTURES]\n                                         [--traces TRACES] [--overwrite]\n                                         out\n",
+  "help": "usage: hydralysis evidence-bundle export [-h] [--db DB] [--target GAME]\n                                         [--subsystem SUBSYSTEM]\n                                         [--build BUILD] [--captures CAPTURES]\n                                         [--traces TRACES] [--overwrite]\n                                         out\n\npositional arguments:\n  out\n\noptions:\n  -h, --help            show this help message and exit\n  --db DB\n  --target, --game GAME\n  --subsystem SUBSYSTEM\n  --build BUILD\n  --captures CAPTURES   folder with <capture_id>.json files to include\n  --traces TRACES       folder with <session>.json trace pins to include\n  --overwrite\n"
+ },
+ "hydralysis evidence-bundle verify": {
+  "usage": "usage: hydralysis evidence-bundle verify [-h] bundle\n",
+  "help": "usage: hydralysis evidence-bundle verify [-h] bundle\n\npositional arguments:\n  bundle\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis evidence-bundle compare": {
+  "usage": "usage: hydralysis evidence-bundle compare [-h] left right\n",
+  "help": "usage: hydralysis evidence-bundle compare [-h] left right\n\npositional arguments:\n  left\n  right\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "hydralysis evidence-bundle import": {
+  "usage": "usage: hydralysis evidence-bundle import [-h] [--db DB] bundle\n",
+  "help": "usage: hydralysis evidence-bundle import [-h] [--db DB] bundle\n\npositional arguments:\n  bundle\n\noptions:\n  -h, --help  show this help message and exit\n  --db DB\n"
  }
 }

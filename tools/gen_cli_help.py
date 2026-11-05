@@ -26,6 +26,9 @@ TARGET = ROOT / "native" / "hydralysis-mcp" / "cli_help.json"
 COMMANDS = ("fingerprint", "sections", "imports", "exports", "disasm", "inspect", "xrefs", "callers", "callees", "function", "bytes", "strings", "sigscan", "prologue",
             "evidence-add", "evidence-list", "ghidra-run", "ghidra-scripts", "ghidra-query", "backend", "prepare", "job", "runtime", "ghidra-jobs", "tools", "mcp", "mode", "call")
 
+NESTED = (("environment",), ("environment", "describe"), ("environment", "banner"), ("environment", "doctor"), ("environment", "init"),
+          ("evidence-bundle",), ("evidence-bundle", "export"), ("evidence-bundle", "verify"), ("evidence-bundle", "compare"), ("evidence-bundle", "import"))
+
 
 def _help(*argv: str) -> str:
     from hydralysis import cli
@@ -42,7 +45,8 @@ def _entry(*argv: str) -> dict:
 
 
 def build() -> dict:
-    return {"hydralysis": _entry(), **{"hydralysis " + command: _entry(command) for command in COMMANDS}}
+    return {"hydralysis": _entry(), **{"hydralysis " + command: _entry(command) for command in COMMANDS},
+            **{" ".join(("hydralysis",) + command): _entry(*command) for command in NESTED}}
 
 
 def text() -> str:

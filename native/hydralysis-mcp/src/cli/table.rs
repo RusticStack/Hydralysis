@@ -438,6 +438,11 @@ pub fn build() -> Parser {
         ),
         ("ghidra-jobs", parser("hydralysis ghidra-jobs", Vec::new())),
         ("tools", parser("hydralysis tools", Vec::new())),
+        ("environment", parser("hydralysis environment", Vec::new())),
+        (
+            "evidence-bundle",
+            parser("hydralysis evidence-bundle", Vec::new()),
+        ),
         ("mcp", parser("hydralysis mcp", Vec::new())),
         ("mode", parser("hydralysis mode", Vec::new())),
     ];
@@ -469,6 +474,107 @@ pub fn build() -> Parser {
     );
     top.commands = commands;
     top
+}
+
+fn with_commands(
+    prog: &'static str,
+    required: bool,
+    commands: Vec<(&'static str, Parser)>,
+) -> Parser {
+    let mut top = parser(
+        prog,
+        vec![Arg {
+            dest: "command",
+            flags: &[],
+            nargs: Nargs::Parser,
+            kind: Kind::Commands,
+            required,
+            choices: &[],
+            default: Val::None,
+        }],
+    );
+    top.commands = commands;
+    top
+}
+
+/// `environment.main`'s parser.
+pub fn environment() -> Parser {
+    with_commands(
+        "hydralysis environment",
+        false,
+        vec![
+            (
+                "describe",
+                parser("hydralysis environment describe", Vec::new()),
+            ),
+            (
+                "banner",
+                parser("hydralysis environment banner", Vec::new()),
+            ),
+            (
+                "doctor",
+                parser("hydralysis environment doctor", Vec::new()),
+            ),
+            (
+                "init",
+                parser(
+                    "hydralysis environment init",
+                    vec![
+                        optional_string("root", &["--root"]),
+                        optional_string("config", &["--config"]),
+                        switch("force", &["--force"]),
+                    ],
+                ),
+            ),
+        ],
+    )
+}
+
+/// `evidence_bundle.main`'s parser.
+pub fn evidence_bundle() -> Parser {
+    with_commands(
+        "hydralysis evidence-bundle",
+        true,
+        vec![
+            (
+                "export",
+                parser(
+                    "hydralysis evidence-bundle export",
+                    vec![
+                        positional("out"),
+                        string("db", DB, ""),
+                        string("game", &["--target", "--game"], ""),
+                        string("subsystem", SUBSYSTEM, ""),
+                        string("build", BUILD, ""),
+                        string("captures", &["--captures"], ""),
+                        string("traces", &["--traces"], ""),
+                        switch("overwrite", &["--overwrite"]),
+                    ],
+                ),
+            ),
+            (
+                "verify",
+                parser(
+                    "hydralysis evidence-bundle verify",
+                    vec![positional("bundle")],
+                ),
+            ),
+            (
+                "compare",
+                parser(
+                    "hydralysis evidence-bundle compare",
+                    vec![positional("left"), positional("right")],
+                ),
+            ),
+            (
+                "import",
+                parser(
+                    "hydralysis evidence-bundle import",
+                    vec![positional("bundle"), string("db", DB, "")],
+                ),
+            ),
+        ],
+    )
 }
 
 /// `api.TOOL_NAMES`, what `hydralysis tools` prints.

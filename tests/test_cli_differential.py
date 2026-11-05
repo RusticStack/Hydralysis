@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -160,7 +161,7 @@ class Commands:
         plain = self.plain
         return [
             ["fingerprint", "--exe", plain, "--detail", "exports", "--pattern", "(?P<a>x)"], ["imports", "--exe", plain, "--pattern", r"(a)\1"], ["disasm", "--exe", plain, "hash:0x12"], ["disasm", "--exe", plain, "name:nope"], ["disasm", "--exe", plain, "1_000"],
-            ["backend"], ["backend", "inspect"], ["backend", "status"], ["backend", "doctor"], ["backend", "backups"], ["backend", "--component", "runtime"], ["backend", "doctor", "--options", "{\"sections\": [\"root\"]}"],
+            ["backend"], ["backend", "inspect"], ["backend", "status"], ["backend", "doctor"], ["backend", "backups"], ["backend", "doctor", "--options", "{\"sections\": [\"root\"]}"],
             ["prepare", "--exe", plain, "--plan", "--target", "t"], ["prepare", "--exe", plain, "--plan", "--install"], ["prepare", "--adopt", str(self.root / "nowhere")],
             ["job"], ["job", "--limit", "1"], ["job", "prepare-0123456789ab"], ["job", "prepare-zz"], ["ghidra-jobs"],
             ["ghidra-run", "--target", "t", "S"], ["ghidra-run", "--target", "t", "--view", "v", "S", "a", "b", "--timeout", "5"], ["ghidra-scripts", "--target", "t"], ["ghidra-scripts", "--target", "t", "--filter", "x"],
@@ -171,7 +172,8 @@ class Commands:
         ]
 
 
-# (command, what differs on purpose). `hydralysis mode` is not compared: see `ModeReport`.
+# (command, what differs on purpose). `hydralysis mode` is not compared: see `ModeReport`. `backend --component runtime` differs on
+# purpose too, and is held by `test_runtime_native.test_the_recorder_has_nothing_to_install`.
 DIFFERS: list = []
 
 
@@ -231,6 +233,66 @@ class CommandLine(unittest.TestCase):
 
 
 @needs_binary
+class ExtraCommands(unittest.TestCase):
+    """`hydralysis environment` and `evidence-bundle` against `environment.main` and `evidence_bundle.main` under cli.py."""
+
+    def setUp(self):
+        self.temp = tempfile.mkdtemp(prefix="hydralysis-extra-")
+        self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)
+
+    def same(self, rows, volatile=()):
+        """Each row in a fresh folder at the same path, Python then the host; rows in order share that folder."""
+        root = Path(self.temp) / "w"
+        sides = []
+        for side in ("python", "native"):
+            shutil.rmtree(root, ignore_errors=True)
+            (root / "data").mkdir(parents=True)
+            (root / "home").mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("HYDRALYSIS_", "RUSTICRE_"))}
+            env |= {"HYDRALYSIS_ROOT": str(root / "data"), "HYDRALYSIS_CONFIG": str(root / "home" / "hydralysis.local.json"), "NO_COLOR": "1", "COLUMNS": "80",
+                    "PYTHONPATH": str(Path(REPOSITORY) / "src"), "PYTHONUTF8": "1"}
+            answers = []
+            for row in rows:
+                words = [word.replace("{root}", str(root)) for word in row]
+                if side == "python":
+                    command = [sys.executable, "-c", "import sys\nfrom hydralysis import cli\nsys.exit(cli.main(sys.argv[1:]))", *words]
+                    done = subprocess.run(command, env={**env, "HYDRALYSIS_IMPL": "python"}, capture_output=True, timeout=120, cwd=root)
+                else:
+                    done = subprocess.run([BINARY, *words], env={**env, "HYDRALYSIS_PYTHON": str(root / "no-python.exe")}, capture_output=True, timeout=60, cwd=root)
+                answers.append((done.returncode, done.stdout, done.stderr))
+            sides.append(answers)
+        differ = []
+        for row, left, right in zip(rows, *sides, strict=True):
+            for pattern in volatile:
+                left, right = tuple(re.sub(pattern, b"*", part) if isinstance(part, bytes) else part for part in left), tuple(re.sub(pattern, b"*", part) if isinstance(part, bytes) else part for part in right)
+            if left != right:
+                differ.append("%r\n  python: %r\n  native: %r" % (row, left, right))
+        self.assertEqual([], differ, "\n".join(differ))
+        return sides[1]
+
+    def test_environment(self):
+        answers = self.same([["environment"], ["environment", "describe"], ["environment", "banner"], ["environment", "doctor"], ["environment", "-h"], ["environment", "init", "-h"],
+                             ["environment", "nope"], ["environment", "init", "--nope"], ["environment", "init"], ["environment", "init"], ["environment", "init", "--force", "--root", "{root}/other"],
+                             ["environment", "describe"], ["environment", "init", "--config", "{root}/a/b.json", "--root", "{root}/.hidden"],
+                             ["environment", "init", "--config", "{root}/a/c.json", "--root", "{root}/third"]])
+        self.assertEqual(answers[8][0], 0)
+        self.assertIn(b'"written": true', answers[8][1])
+
+    def test_the_config_file_init_writes(self):
+        self.same([["environment", "init", "--root", "{root}/kept"]])
+        self.assertEqual(json.loads((Path(self.temp) / "w" / "home" / "hydralysis.local.json").read_text(encoding="utf-8"))["root"], str(Path(self.temp) / "w" / "kept"))
+
+    def test_evidence_bundle(self):
+        rows = [["evidence-bundle"], ["evidence-bundle", "-h"], ["evidence-bundle", "export", "-h"], ["evidence-bundle", "nope"], ["evidence-bundle", "verify"],
+                ["evidence-bundle", "verify", "{root}/gone"], ["evidence-bundle", "compare", "{root}/gone", "{root}/gone2"], ["evidence-bundle", "import", "{root}/gone"],
+                ["evidence-add", "--target", "t", "--build", "b", "--kind", "k", "--name", "n", "--note", "x", "--source", "s"],
+                ["evidence-bundle", "export", "{root}/out"], ["evidence-bundle", "export", "{root}/out"], ["evidence-bundle", "export", "{root}/out", "--overwrite", "--game", "g", "--subsystem", "s", "--build", "b"],
+                ["evidence-bundle", "verify", "{root}/out"], ["evidence-bundle", "compare", "{root}/out", "{root}/out"], ["evidence-bundle", "export", "{root}/out2", "--target", "other"],
+                ["evidence-bundle", "compare", "{root}/out", "{root}/out2"], ["evidence-bundle", "import", "{root}/out", "--db", "{root}/copy.db"]]
+        answers = self.same(rows, volatile=[rb'"exported_at": "[^"]*"', rb'"bundle_id": "[^"]*"', rb'"[a-z_]*sha256": "[^"]*"'])
+        self.assertEqual(answers[12][0], 0, answers[12])
+
+
 class NoPython(unittest.TestCase):
     """The executable, under the name it will ship with, and what it starts."""
 

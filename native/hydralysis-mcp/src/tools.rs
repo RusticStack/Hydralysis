@@ -335,8 +335,71 @@ fn fingerprint(args: &Map<String, Value>) -> Step<String> {
     }
 }
 
+/// A runtime session's live bytes: `patches` of the recorder. `Err(None)` hands the whole call to the worker.
+pub type LivePatches<'a> = &'a dyn Fn(&Map<String, Value>) -> Result<Value, Option<String>>;
+
+/// `api._live`: each row's live bytes, and who patched them if they differ.
+fn with_live_bytes(
+    result: &mut Value,
+    args: &Map<String, Value>,
+    image: &Image,
+    live: LivePatches<'_>,
+) -> Step<()> {
+    let exe = args.get("exe").ok_or(Stop::Delegate)?;
+    let exe = py_str(exe);
+    let module = exe.rsplit(['/', '\\']).next().unwrap_or(&exe).to_string();
+    let listed = result["rows"].as_array().ok_or(Stop::Delegate)?;
+    let mut rows = Vec::with_capacity(listed.len());
+    for row in listed {
+        let rva = row["rva"].as_str().and_then(|text| text.split_once(':'));
+        let (Some((_, rva)), Some(actual)) = (rva, row["actual"].as_str()) else {
+            return Err(Stop::Delegate);
+        };
+        rows.push(serde_json::json!({
+            "name": row["name"],
+            "module": module,
+            "rva": rva,
+            "size": actual.split_whitespace().count().clamp(1, 64),
+        }));
+    }
+    let options = serde_json::json!({
+        "session": py_str(&args["session"]),
+        "rows": rows,
+        "sha256": image.fingerprint().sha256,
+    });
+    let options = options.as_object().ok_or(Stop::Delegate)?;
+    let found = live(options).map_err(|detail| detail.map_or(Stop::Delegate, Stop::Refused))?;
+    let observed = found["rows"].as_array().ok_or(Stop::Delegate)?;
+    if let Some(rows) = result["rows"].as_array_mut() {
+        for (row, seen) in rows.iter_mut().zip(observed) {
+            row["live_bytes"] = seen["live_bytes"].clone();
+            row["live_patched"] = seen["patched"].clone();
+            if seen.get("patch").is_some_and(py_truthy) {
+                row["live_patch"] = seen["patch"].clone();
+            }
+        }
+    }
+    result["summary"]["live_patched"] = found["patched"].clone();
+    result["live_provenance"] = found["provenance"].clone();
+    Ok(())
+}
+
+/// `prologue`, with what can answer a runtime session.
+pub fn prologue_call(arguments: Option<&Value>, live: LivePatches<'_>) -> Outcome {
+    if let Some(early) = argument_check("prologue", arguments) {
+        return early;
+    }
+    let empty = Map::new();
+    let args = arguments.and_then(Value::as_object).unwrap_or(&empty);
+    match prologue_tool(args, Some(live)) {
+        Ok(text) => Outcome::Reply(text),
+        Err(Stop::Refused(text)) => Outcome::Refused(refusal_text("prologue", &text, arguments)),
+        Err(Stop::Delegate) => Outcome::Delegate,
+    }
+}
+
 /// The checks of `api.call`'s `prologue` branch, then the table or the single pattern.
-fn prologue_tool(args: &Map<String, Value>) -> Step<String> {
+fn prologue_tool(args: &Map<String, Value>, live: Option<LivePatches<'_>>) -> Step<String> {
     let mut image = image_of(args)?;
     if let Some(wanted) = args.get("sha256") {
         if api::prologue_sha256(wanted)? != image.fingerprint().sha256 {
@@ -355,10 +418,6 @@ fn prologue_tool(args: &Map<String, Value>) -> Step<String> {
     if let Some(checks) = args.get("checks") {
         if args.contains_key("address") || args.contains_key("expect") {
             return Err(value_error("use checks or a single address/expect pair"));
-        }
-        // the runtime session's live bytes come from the runtime worker
-        if args.get("session").is_some_and(py_truthy) {
-            return Err(Stop::Delegate);
         }
         let mut delegate = false;
         let mut resolve = |row: &str| {
@@ -379,7 +438,10 @@ fn prologue_tool(args: &Map<String, Value>) -> Step<String> {
         if delegate {
             return Err(Stop::Delegate);
         }
-        let result = table?;
+        let mut result = table?;
+        if args.get("session").is_some_and(py_truthy) {
+            with_live_bytes(&mut result, args, &image, live.ok_or(Stop::Delegate)?)?;
+        }
         let shown = pytext::dumps(&result, Dumps::Indent2);
         return if result["matched"].as_bool() == Some(true) {
             Ok(shown)
@@ -523,11 +585,41 @@ fn backend(args: &Map<String, Value>) -> Step<String> {
         Some("status" | "stop") if component != "analysis" => Err(value_error(
             "status/stop apply to the shared analysis engine",
         )),
+        Some(action @ ("inspect" | "install")) if component == "runtime" => {
+            let Some(path) = crate::trace_tool::native_recorder() else {
+                return Err(Stop::Delegate);
+            };
+            Ok(pytext::dumps(
+                &runtime_backend(action, &path),
+                Dumps::Indent2,
+            ))
+        }
         Some("doctor" | "install" | "status" | "stop" | "inspect") => Err(Stop::Delegate),
         _ => Err(value_error(
             "backend action must be inspect, install, status, stop, help, doctor or backups",
         )),
     }
+}
+
+/// `backend inspect` and `install` of `component=runtime`: the recorder is the package's agent library, so there is nothing to
+/// fetch and no job to follow. (The Python installed a pinned Frida with pip; see PORTING.md.)
+fn runtime_backend(action: &str, library: &Path) -> Value {
+    let catalog = crate::catalog::Catalog::load();
+    let path = library.to_string_lossy();
+    if action == "install" {
+        return serde_json::json!({
+            "kind": "install", "component": "runtime", "state": "ready", "version": catalog.version, "path": path, "reused": true,
+        });
+    }
+    let mut report = serde_json::json!({
+        "ready": true, "component": "runtime", "version": catalog.version, "path": path, "expected_version": catalog.version,
+        "catalog": {"epoch": catalog.epoch, "hash": catalog.hash},
+    });
+    let deprecated = config::deprecations();
+    if !deprecated.is_empty() {
+        report["deprecated"] = Value::Array(deprecated);
+    }
+    report
 }
 
 fn prepare(args: &Map<String, Value>) -> Step<String> {
@@ -679,7 +771,7 @@ fn body(
             let pattern = text(args, "pattern");
             Ok(tools::sigscan(&image, &pattern, limit, cursor_of(args)?)?)
         }
-        "prologue" => prologue_tool(args),
+        "prologue" => prologue_tool(args, None),
         "evidence_add" => evidence_add(args, harness),
         "evidence_list" => evidence_list(args),
         "backend" => backend(args),

@@ -146,6 +146,8 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("ghidra-jobs")
     sub.add_parser("tools")
+    sub.add_parser("environment", help="Report or pin where Hydralysis runs: describe, banner, doctor, init")
+    sub.add_parser("evidence-bundle", help="Export, verify, compare or import evidence bundles")
     sub.add_parser("mcp")
     sub.add_parser("mode", help="Which implementation runs (rust or python, and why), and where its binaries were found")
     called = sub.add_parser("call", help="Any MCP tool with its MCP arguments; prints one JSON envelope")
@@ -154,6 +156,13 @@ def main(argv: list[str] | None = None) -> int:
     given.add_argument("--args", type=_json_options, default={})
     given.add_argument("--args-file", help="UTF-8 JSON object of the tool's arguments")
 
+    words = sys.argv[1:] if argv is None else list(argv)
+    if words[:1] == ["environment"]:
+        from hydralysis import environment
+        return environment.main(words[1:], prog="hydralysis environment")
+    if words[:1] == ["evidence-bundle"]:
+        from hydralysis import evidence_bundle
+        return evidence_bundle.main(words[1:], prog="hydralysis evidence-bundle")
     args = parser.parse_args(argv)
     if not args.command:
         parser.print_help()
