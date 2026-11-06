@@ -1,0 +1,32 @@
+{
+ "format": 1,
+ "module": "test_mcp_native",
+ "case": "Wire.test_ids_of_every_json_type_are_echoed_like_python",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "{\"jsonrpc\": \"2.0\", \"id\": \"a\", \"method\": \"ping\"}": {
+   "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": \"a\", \"result\": {}}\n"
+  },
+  "{\"jsonrpc\": \"2.0\", \"id\": 7, \"method\": \"ping\"}": {
+   "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": 7, \"result\": {}}\n"
+  },
+  "{\"jsonrpc\": \"2.0\", \"id\": null, \"method\": \"ping\"}": {
+   "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": null, \"result\": {}}\n"
+  },
+  "{\"jsonrpc\": \"2.0\", \"id\": 1.5, \"method\": \"ping\"}": {
+   "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": 1.5, \"result\": {}}\n"
+  },
+  "{\"jsonrpc\": \"2.0\", \"id\": \"\\u00fc\", \"method\": \"ping\"}": {
+   "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": \"ü\", \"result\": {}}\n"
+  }
+ }
+}

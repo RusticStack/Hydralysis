@@ -1,0 +1,31 @@
+{
+ "format": 1,
+ "module": "test_cli_differential",
+ "case": "ExtraCommands.test_the_config_file_init_writes",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "replies": [
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  \"written\": true,\r\n  \"config\": \"<<FOLDER|json1>>\\\\w\\\\home\\\\hydralysis.local.json\",\r\n  \"root\": \"<<FOLDER|json1>>\\\\w\\\\kept\",\r\n  \"environment\": {\r\n    \"version\": \"0.8.0\",\r\n    \"root\": \"<<FOLDER|json1>>\\\\w\\\\data\",\r\n    \"root_source\": \"env\",\r\n    \"config\": \"<<FOLDER|json1>>\\\\w\\\\home\\\\hydralysis.local.json\",\r\n    \"config_source\": \"env\",\r\n    \"engine_release\": null,\r\n    \"engine_dir\": null,\r\n    \"filesystem\": {\r\n      \"fs\": \"NTFS\",\r\n      \"cow\": false,\r\n      \"drive\": \"C:\"\r\n    },\r\n    \"warnings\": [\r\n      {\r\n        \"id\": \"root_on_system_drive\",\r\n        \"level\": \"warn\",\r\n        \"what\": \"the data root <<FOLDER|json1>>\\\\w\\\\data is on the system drive C:\",\r\n        \"why\": \"projects, forks and logs grow without bound and compete with Windows for space\",\r\n        \"fix\": \"set HYDRALYSIS_ROOT or `root` in the configuration to another drive\"\r\n      },\r\n      {\r\n        \"id\": \"root_not_cow\",\r\n        \"level\": \"warn\",\r\n        \"what\": \"the data root is on NTFS, which cannot clone blocks\",\r\n        \"why\": \"a fork or a base copy duplicates every byte instead of sharing it\",\r\n        \"fix\": \"put the root on ReFS (a Dev Drive), APFS, btrfs or xfs\"\r\n      },\r\n      {\r\n        \"id\": \"engine_not_configured\",\r\n        \"level\": \"warn\",\r\n        \"what\": \"no Hydra engine is configured or installed\",\r\n        \"why\": \"analysis and every engine tool will fail until one is found\",\r\n        \"fix\": \"run `backend action=install`, or set `hydra_dir`\"\r\n      }\r\n    ],\r\n    \"error\": null\r\n  }\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   }
+  ]
+ }
+}

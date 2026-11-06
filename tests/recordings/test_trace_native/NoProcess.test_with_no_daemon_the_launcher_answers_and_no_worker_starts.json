@@ -1,0 +1,38 @@
+{
+ "format": 1,
+ "module": "test_trace_native",
+ "case": "NoProcess.test_with_no_daemon_the_launcher_answers_and_no_worker_starts",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "store": {
+   "bad.trace": {
+    "$bytes": "7fc9c8d0 {\"hash\":\"5b8be0a026d9c42efb7964ca1c632baf61898a81124a07d51b1e719455ebc6b4\",\"kind\":\"core.marker\",\"n\":0,\"note\":\"caf\\u00e9\",\"prev\":\"96755b1412bd278a7c03221f7c536c314ed0e613d076fc7fd5e753b5b97a673a\",\"seq\":0}\n8e1c4cda {\"hash\":\"1101d04fab0ce8e21b0339caff1383b539c0522ab7ec29ba7951943786675d05\",\"kind\":\"core.marker\",\"n\":1,\"note\":\"caf\\u00e9\",\"prev\":\"5b9be0a026d9c42efb7964ca1c632baf61898a81124a07d51b1e719455ebc6b4\",\"seq\":1}\nb9e3dd55 {\"hash\":\"bd0210339e069d2320503e4b3e7e93ecc7a38f8530919db112621e50210e3bdb\",\"kind\":\"core.marker\",\"n\":2,\"note\":\"caf\\u00e9\",\"prev\":\"1101d04fab0ce8e21b0339caff1383b539c0522ab7ec29ba7951943786675d05\",\"seq\":2}\n"
+   },
+   "good.trace": {
+    "$bytes": "c6837835 {\"hash\":\"7a931a996f2a2d405d49f51e914db9e8c02ba8efc26d0a2d161bb015d6e2e013\",\"kind\":\"core.marker\",\"n\":0,\"note\":\"caf\\u00e9\",\"prev\":\"75b1e46638f324ce5dc020d5babf0d034f7a0db0b493cb56057db6460762c71f\",\"seq\":0}\n59a73723 {\"hash\":\"0ca6be1f589e339e366247b5b48943543fef0f9f11e02f191bea7c630cc84474\",\"kind\":\"core.marker\",\"n\":1,\"note\":\"caf\\u00e9\",\"prev\":\"7a931a996f2a2d405d49f51e914db9e8c02ba8efc26d0a2d161bb015d6e2e013\",\"seq\":1}\n8760059b {\"hash\":\"90ff6b03afb4645a033d2cf9959986c0723d88f0ead42eb9f9561170bff0dc8e\",\"kind\":\"core.marker\",\"n\":2,\"note\":\"caf\\u00e9\",\"prev\":\"0ca6be1f589e339e366247b5b48943543fef0f9f11e02f191bea7c630cc84474\",\"seq\":2}\n"
+   },
+   "none.trace": {
+    "$bytes": ""
+   },
+   "other.txt": {
+    "$bytes": "not a segment"
+   },
+   "torn.trace": {
+    "$bytes": "1db0c6b7 {\"hash\":\"dc4301d39b3fd4e3f899ad669b60bd3458258609b222f41430c08e978ac56929\",\"kind\":\"core.marker\",\"n\":0,\"note\":\"caf\\u00e9\",\"prev\":\"5e57bbbd68835e29c9a44763eca4905336224f43a8662f13ab508cac1ac7d9ae\",\"seq\":0}\nb18b51f3 {\"hash\":\"6ac1997da1aab0f0aa90c5919dea7bdd87ab8a5d6583dff15c042cd1d90320e7\",\"kind\":\"core.marker\",\"n\":1,\"note\":\"caf\\u00e9\",\"prev\":\"dc4301d39b3fd4e3f899ad669b60bd3458258609b222f41430c08e978ac56929\",\"seq\":1}\n4860c8da {\"hash\":\"eb1f753ac417d0a0a9134ed220499c3d1810c4e1a805d44c7297a07021612460\",\"kind\":\"core.marker\",\"n\":2,\"note\":\"caf\\u00e9\",\"prev\":\"6ac1997da1aab0f0aa90c5919dea7bdd87ab8a5d6583dff15c042cd1d90320e7\",\"seq\":2}\nabcd"
+   },
+   "wrong.trace": {
+    "$bytes": "c6837835 {\"hash\":\"7a931a996f2a2d405d49f51e914db9e8c02ba8efc26d0a2d161bb015d6e2e013\",\"kind\":\"core.marker\",\"n\":0,\"note\":\"caf\\u00e9\",\"prev\":\"75b1e46638f324ce5dc020d5babf0d034f7a0db0b493cb56057db6460762c71f\",\"seq\":0}\n59a73723 {\"hash\":\"0ca6be1f589e339e366247b5b48943543fef0f9f11e02f191bea7c630cc84474\",\"kind\":\"core.marker\",\"n\":1,\"note\":\"caf\\u00e9\",\"prev\":\"7a931a996f2a2d405d49f51e914db9e8c02ba8efc26d0a2d161bb015d6e2e013\",\"seq\":1}\n8760059b {\"hash\":\"90ff6b03afb4645a033d2cf9959986c0723d88f0ead42eb9f9561170bff0dc8e\",\"kind\":\"core.marker\",\"n\":2,\"note\":\"caf\\u00e9\",\"prev\":\"0ca6be1f589e339e366247b5b48943543fef0f9f11e02f191bea7c630cc84474\",\"seq\":2}\n"
+   }
+  }
+ }
+}

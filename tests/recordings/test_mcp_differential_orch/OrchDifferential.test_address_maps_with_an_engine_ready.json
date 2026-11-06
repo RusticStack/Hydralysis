@@ -1,0 +1,89 @@
+{
+ "format": 1,
+ "module": "test_mcp_differential_orch",
+ "case": "OrchDifferential.test_address_maps_with_an_engine_ready",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none: the test's fake daemon, with the client library C:/dev-overflow/hydra-engines/v12.3-hydra.6-published/client/hydra-client-12.3-hydra.6/ghidra_session.py",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "maps": {
+   "b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43/.lock": {
+    "$bytes": "0"
+   },
+   "b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43/a548394803fefac9129b7490cc3daa51232dfa7bd2b8c2a417c65cb3568882cf.json": {
+    "$bytes": "{\n  \"sha256\": \"b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\",\n  \"map_sha256\": \"a548394803fefac9129b7490cc3daa51232dfa7bd2b8c2a417c65cb3568882cf\",\n  \"file\": \"C:\\\\hydralysis-recorded\\\\map0.json\",\n  \"source\": \"a citation\",\n  \"entries\": [\n    {\n      \"name\": \"Mapped\",\n      \"hash\": \"0xab\",\n      \"rva\": \"0x1000\",\n      \"source\": \"a citation\"\n    },\n    {\n      \"name\": \"Both\",\n      \"hash\": \"\",\n      \"rva\": \"0x1100\",\n      \"source\": \"a citation\"\n    },\n    {\n      \"name\": \"Clash\",\n      \"hash\": \"\",\n      \"rva\": \"0x1000\",\n      \"source\": \"a citation\"\n    }\n  ],\n  \"record_sha256\": \"88114e1272a721193df09c105c8f6348090eac5dbe9ba479ba954371478e01eb\",\n  \"seal\": {\n    \"algo\": \"sha256\",\n    \"value\": \"fbb17edbf0c135d12f67d61dfba42d696636c7091ae8b24002f70a58ecba807b\"\n  }\n}"
+   },
+   "b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43/a9122b14246500c67eec6a8c30f540151aba6aae05e1172693ce0bfed77b3e97.json": {
+    "$bytes": "{\n  \"sha256\": \"b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\",\n  \"map_sha256\": \"a9122b14246500c67eec6a8c30f540151aba6aae05e1172693ce0bfed77b3e97\",\n  \"file\": \"C:\\\\hydralysis-recorded\\\\map1.json\",\n  \"source\": \"a citation\",\n  \"entries\": [\n    {\n      \"name\": \"Both\",\n      \"hash\": \"\",\n      \"rva\": \"0x1100\",\n      \"source\": \"a citation\"\n    },\n    {\n      \"name\": \"Clash\",\n      \"hash\": \"\",\n      \"rva\": \"0x1100\",\n      \"source\": \"a citation\"\n    }\n  ],\n  \"record_sha256\": \"c4725c84141059ec0c7c5a9c41a7fe22dc299df7c986054f741aee9f3b49dc44\",\n  \"seal\": {\n    \"algo\": \"sha256\",\n    \"value\": \"38e7fbd1fb47c69d5cb9d53949aa3320d8ba63f66ab87132d4b33fd1be81bb99\"\n  }\n}"
+   }
+  },
+  "replies": {
+   "$tuple": [
+    [
+     "mapped name",
+     "mapped hash",
+     "spaced",
+     "two maps agree",
+     "a conflict",
+     "not in the maps",
+     "hash not in the maps",
+     "hash alone",
+     "hash not hex",
+     "name alone",
+     "an export, no map for this build",
+     "a hash, no map for this build",
+     "a renamed map"
+    ],
+    [
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"# exe plain.exe size 4096 tds 0x5f5e1000 sha256 b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43 version 1.2.3.4\\n# bits 64 image_base 0x140000000 entry_rva 0x1000\\n# address map evidence: {\\\"selector\\\": \\\"name:Mapped\\\", \\\"sha256\\\": \\\"b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\\\", \\\"rva\\\": \\\"0x1000\\\", \\\"evidence\\\": [{\\\"rva\\\": \\\"0x1000\\\", \\\"source\\\": \\\"a citation\\\", \\\"map_sha256\\\": \\\"a548394803fefac9129b7490cc3daa51232dfa7bd2b8c2a417c65cb3568882cf\\\", \\\"map_file\\\": \\\"C:\\\\\\\\hydralysis-recorded\\\\\\\\map0.json\\\"}]}\\n48 89 5C 24 08 E8 F6 00\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"# exe plain.exe size 4096 tds 0x5f5e1000 sha256 b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43 version 1.2.3.4\\n# bits 64 image_base 0x140000000 entry_rva 0x1000\\n# address map evidence: {\\\"selector\\\": \\\"hash:0x00AB\\\", \\\"sha256\\\": \\\"b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\\\", \\\"rva\\\": \\\"0x1000\\\", \\\"evidence\\\": [{\\\"rva\\\": \\\"0x1000\\\", \\\"source\\\": \\\"a citation\\\", \\\"map_sha256\\\": \\\"a548394803fefac9129b7490cc3daa51232dfa7bd2b8c2a417c65cb3568882cf\\\", \\\"map_file\\\": \\\"C:\\\\\\\\hydralysis-recorded\\\\\\\\map0.json\\\"}]}\\n48 89 5C 24 08 E8 F6 00\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"# exe plain.exe size 4096 tds 0x5f5e1000 sha256 b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43 version 1.2.3.4\\n# bits 64 image_base 0x140000000 entry_rva 0x1000\\n# address map evidence: {\\\"selector\\\": \\\"name:Mapped\\\", \\\"sha256\\\": \\\"b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\\\", \\\"rva\\\": \\\"0x1000\\\", \\\"evidence\\\": [{\\\"rva\\\": \\\"0x1000\\\", \\\"source\\\": \\\"a citation\\\", \\\"map_sha256\\\": \\\"a548394803fefac9129b7490cc3daa51232dfa7bd2b8c2a417c65cb3568882cf\\\", \\\"map_file\\\": \\\"C:\\\\\\\\hydralysis-recorded\\\\\\\\map0.json\\\"}]}\\n48 89 5C 24 08 E8 F6 00\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"# exe plain.exe size 4096 tds 0x5f5e1000 sha256 b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43 version 1.2.3.4\\n# bits 64 image_base 0x140000000 entry_rva 0x1000\\n# address map evidence: {\\\"selector\\\": \\\"name:Both\\\", \\\"sha256\\\": \\\"b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\\\", \\\"rva\\\": \\\"0x1100\\\", \\\"evidence\\\": [{\\\"rva\\\": \\\"0x1100\\\", \\\"source\\\": \\\"a citation\\\", \\\"map_sha256\\\": \\\"a548394803fefac9129b7490cc3daa51232dfa7bd2b8c2a417c65cb3568882cf\\\", \\\"map_file\\\": \\\"C:\\\\\\\\hydralysis-recorded\\\\\\\\map0.json\\\"}, {\\\"rva\\\": \\\"0x1100\\\", \\\"source\\\": \\\"a citation\\\", \\\"map_sha256\\\": \\\"a9122b14246500c67eec6a8c30f540151aba6aae05e1172693ce0bfed77b3e97\\\", \\\"map_file\\\": \\\"C:\\\\\\\\hydralysis-recorded\\\\\\\\map1.json\\\"}]}\\n48 89 5C 24 08 57 C3 00\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: ambiguous address map entry for name:Clash; conflicting cited RVAs\"}], \"isError\": true}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: no address map entry for name:nope in build b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\\nnext: list names: fingerprint exe=<<FOLDER|json1>>\\\\w\\\\plain.exe detail=exports, or ghidra_query target=<target> action=functions contains=<text>; import cited names: ghidra_query target=<target> action=address_map options={\\\"path\\\":\\\"<map.json>\\\"}\"}], \"isError\": true}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: no address map entry for hash:0xdead in build b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\\nnext: list names: fingerprint exe=<<FOLDER|json1>>\\\\w\\\\plain.exe detail=exports, or ghidra_query target=<target> action=functions contains=<text>; import cited names: ghidra_query target=<target> action=address_map options={\\\"path\\\":\\\"<map.json>\\\"}\"}], \"isError\": true}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: address selector must be name:<name> or hash:0x<hex>\"}], \"isError\": true}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: address hash must be hexadecimal\"}], \"isError\": true}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: address selector must be name:<name> or hash:0x<hex>\"}], \"isError\": true}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"# exe kernel32.dll size 862016 tds 0x7046c443 sha256 11db2fee643262b9c7916fac0b2ed592cb51d1ec480cac6a0fcc81492d6c7167 version 10.0.26100.9818 (WinBuild.160101.0800)\\n# bits 64 image_base 0x180000000 entry_rva 0x2d5f0\\n# address map evidence: {\\\"selector\\\": \\\"name:Sleep\\\", \\\"sha256\\\": \\\"11db2fee643262b9c7916fac0b2ed592cb51d1ec480cac6a0fcc81492d6c7167\\\", \\\"rva\\\": \\\"0x30e50\\\", \\\"evidence\\\": [{\\\"source\\\": \\\"PE export table\\\"}]}\\n48 FF 25 61 98 05 00 CC\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: no address map entry for hash:0x12 in build 11db2fee643262b9c7916fac0b2ed592cb51d1ec480cac6a0fcc81492d6c7167\\nnext: list names: fingerprint exe=C:\\\\WINDOWS\\\\System32\\\\kernel32.dll detail=exports, or ghidra_query target=<target> action=functions contains=<text>; import cited names: ghidra_query target=<target> action=address_map options={\\\"path\\\":\\\"<map.json>\\\"}\"}], \"isError\": true}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: address map provenance does not match its build or filename\"}], \"isError\": true}}\n"
+     }
+    ]
+   ]
+  }
+ }
+}

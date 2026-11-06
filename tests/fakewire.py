@@ -16,8 +16,12 @@ import zipfile
 from pathlib import Path
 
 import fakehydra
-from hydralysis import hydra
-from hydralysis.hydra import EngineError
+from fakehydra import EngineError
+from recordings import constant
+
+# What the fake install claims to be: the Python implementation's release, protocol and client version, recorded.
+RELEASE, PROTOCOL, CLIENT_VERSION = constant("hydra.RELEASE, PROTOCOL, CLIENT_VERSION", lambda: (
+    lambda hydra: (hydra.RELEASE, hydra.PROTOCOL, hydra.CLIENT_VERSION))(__import__("hydralysis.hydra", fromlist=["RELEASE"])))
 
 LABELS = ("id", "cmd", "client", "harness", "parallel")
 
@@ -36,7 +40,7 @@ def fake_install(folder: Path) -> Path:
     (ghidra / "application.properties").write_text("application.version=12.3\napplication.java.min=25\n", encoding="utf-8")
     (utility / "Utility.jar").write_bytes(b"fake")
     with zipfile.ZipFile(session / "HeadlessSession.jar", "w") as jar:
-        jar.writestr("hydra.properties", "hydra.version=%s\n" % hydra.RELEASE)
+        jar.writestr("hydra.properties", "hydra.version=%s\n" % RELEASE)
     (decompiler / "decompile.exe").write_bytes(EXECUTABLE)
     return folder
 
@@ -45,7 +49,7 @@ def fake_runtime(folder: Path) -> dict:
     """The rest of what `backends.resolved` wants of a configuration: a pinned client file and a JDK. Their settings, to merge."""
     folder.mkdir(parents=True, exist_ok=True)
     client = folder / "ghidra_session.py"
-    client.write_text('PROTOCOL = %d\nCLIENT_VERSION = "%s"\nHYDRA_RELEASE = "%s"\n' % (hydra.PROTOCOL, hydra.CLIENT_VERSION, hydra.RELEASE),
+    client.write_text('PROTOCOL = %d\nCLIENT_VERSION = "%s"\nHYDRA_RELEASE = "%s"\n' % (PROTOCOL, CLIENT_VERSION, RELEASE),
                       encoding="utf-8")
     java = folder / "jdk"
     (java / "bin").mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,21 @@
+{
+ "format": 1,
+ "module": "test_cli_differential",
+ "case": "ModeReport.test_the_fields_and_what_they_say",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "reply": {
+   "$bytes": "{\r\n  \"mode\": \"python\",\r\n  \"reason\": \"HYDRALYSIS_IMPL=python\",\r\n  \"package_version\": \"0.8.0\",\r\n  \"extension\": \"<<REPO|json1>>\\\\src\\\\hydralysis\\\\_native.pyd\",\r\n  \"extension_stamp\": \"0.8.0\",\r\n  \"agent_dll\": \"<<REPO|json1>>\\\\src\\\\hydralysis\\\\bin\\\\hy_agent_dll.dll\",\r\n  \"mcp\": \"python\",\r\n  \"mcp_host\": \"<<REPO|json1>>\\\\src\\\\hydralysis\\\\bin\\\\hydralysis-mcp.exe\"\r\n}\r\n"
+  }
+ }
+}

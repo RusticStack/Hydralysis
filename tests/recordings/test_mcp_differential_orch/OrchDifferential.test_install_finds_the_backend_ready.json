@@ -1,0 +1,34 @@
+{
+ "format": 1,
+ "module": "test_mcp_differential_orch",
+ "case": "OrchDifferential.test_install_finds_the_backend_ready",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none: the test's fake daemon, with the client library C:/dev-overflow/hydra-engines/v12.3-hydra.6-published/client/hydra-client-12.3-hydra.6/ghidra_session.py",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "replies": {
+   "$tuple": [
+    [
+     "install",
+     "final"
+    ],
+    [
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"job_id\\\": \\\"setup-<ID>\\\",\\n  \\\"kind\\\": \\\"install\\\",\\n  \\\"component\\\": \\\"analysis\\\",\\n  \\\"state\\\": \\\"<RACE>\\\",\\n  \\\"stage\\\": \\\"<RACE>\\\",\\n  \\\"created_at\\\": <N>,\\n  \\\"install\\\": true,\\n  \\\"log_path\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\preparation\\\\\\\\jobs\\\\\\\\setup-<ID>\\\\\\\\worker.log\\\",\\n  \\\"owner\\\": {\\n    \\\"client\\\": \\\"<CLIENT>\\\",\\n    \\\"harness\\\": \\\"difftest-1\\\",\\n    \\\"token_sha256\\\": \\\"<HASH>\\\"\\n  },\\n  \\\"updated_at\\\": <N>,\\n  \\\"owner_token\\\": \\\"<TOKEN>\\\"\\n}\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"job_id\\\": \\\"setup-<ID>\\\",\\n  \\\"kind\\\": \\\"install\\\",\\n  \\\"component\\\": \\\"analysis\\\",\\n  \\\"state\\\": \\\"done\\\",\\n  \\\"stage\\\": \\\"ready\\\",\\n  \\\"created_at\\\": <N>,\\n  \\\"install\\\": true,\\n  \\\"log_path\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\preparation\\\\\\\\jobs\\\\\\\\setup-<ID>\\\\\\\\worker.log\\\",\\n  \\\"owner\\\": {\\n    \\\"client\\\": \\\"<CLIENT>\\\",\\n    \\\"harness\\\": \\\"difftest-1\\\"\\n  },\\n  \\\"worker_pid\\\": <N>,\\n  \\\"worker_started_ms\\\": <N>,\\n  \\\"updated_at\\\": <N>,\\n  \\\"finished_at\\\": <N>,\\n  \\\"backend\\\": {\\n    \\\"hydra_dir\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\hydra-engine\\\",\\n    \\\"hydra_client\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\client\\\\\\\\ghidra_session.py\\\",\\n    \\\"java_home\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\jdk\\\"\\n  },\\n  \\\"progress_tail\\\": \\\"\\\",\\n  \\\"elapsed_s\\\": <N>\\n}\"}], \"isError\": false}}\n"
+     }
+    ]
+   ]
+  }
+ }
+}

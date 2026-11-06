@@ -1,0 +1,29 @@
+{
+ "format": 1,
+ "module": "test_cli_differential",
+ "case": "NoPython.test_with_no_arguments_it_prints_the_help_as_python_does",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "reply": {
+   "$tuple": [
+    2,
+    {
+     "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\n\r\nReverse engineering for a PE you own.\r\n\r\npositional arguments:\r\n  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call}\r\n    ghidra-query        Warm read-only Ghidra query; numeric addresses are VAs\r\n    backend             Discover or privately install analysis/runtime\r\n                        engines; doctor and backups take --options (the tool's\r\n                        options object)\r\n    prepare             Adopt an analysed project in place, or import/analyse\r\n                        once as a background job\r\n    job                 Durable setup/analysis status or cancellation\r\n    runtime             Generic runtime debugging/instrumentation; backend\r\n                        help documents options\r\n    environment         Report or pin where Hydralysis runs: describe, banner,\r\n                        doctor, init\r\n    evidence-bundle     Export, verify, compare or import evidence bundles\r\n    mode                Which implementation runs (rust or python, and why),\r\n                        and where its binaries were found\r\n    call                Any MCP tool with its MCP arguments; prints one JSON\r\n                        envelope\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n"
+    },
+    {
+     "$bytes": ""
+    }
+   ]
+  }
+ }
+}

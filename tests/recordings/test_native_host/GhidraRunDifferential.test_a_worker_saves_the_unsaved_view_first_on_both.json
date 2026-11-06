@@ -1,0 +1,30 @@
+{
+ "format": 1,
+ "module": "test_native_host",
+ "case": "GhidraRunDifferential.test_a_worker_saves_the_unsaved_view_first_on_both",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO",
+  "ROOT"
+ ],
+ "entries": {
+  "the saving run": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=alice script=Names.java mode=worker state=done duration=<s>\nisolation=worker attemptedChanges=false (0) basedOn=<rev> view_saved=yes\n--- script output ---\nnames={\"0x140001000\": \"Again\"}\n",
+    [
+     "info",
+     "info",
+     "save",
+     "script"
+    ]
+   ]
+  }
+ }
+}

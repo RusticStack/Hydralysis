@@ -1,0 +1,24 @@
+{
+ "format": 1,
+ "module": "test_query_native",
+ "case": "Differential.test_an_edit_and_its_revision_match",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO",
+  "ROOT"
+ ],
+ "entries": {
+  "the edit": {
+   "$tuple": [
+    false,
+    "{\n \"agent\": \"cli@<agent>\",\n \"base\": {\n  \"generation\": 0,\n  \"lineage\": \"\"\n },\n \"before_unknown\": true,\n \"by\": {\n  \"client\": \"rusticre:<pid>\",\n  \"harness\": \"cli\"\n },\n \"edits_applied\": 1,\n \"ok\": true,\n \"overlay_id\": \"<hex>\",\n \"persistence\": \"cited, build-bound overlay applied to the working copy; the canonical project is unchanged\",\n \"rebased\": false,\n \"revision\": 1,\n \"seq\": 1,\n \"sync\": {\n  \"applied_now\": 1,\n  \"fork\": {\n   \"bytes\": 1,\n   \"cloned\": true,\n   \"copyMs\": 7,\n   \"method\": \"clone\"\n  },\n  \"rebuilt\": true\n },\n \"view\": \"carol\",\n \"view_revision\": 1,\n \"working_copy\": \"<root>\\\\data\\\\working\\\\<view>-<copy>\\\\Owned.gpr\"\n}"
+   ]
+  }
+ }
+}

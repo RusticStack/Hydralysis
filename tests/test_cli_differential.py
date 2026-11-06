@@ -20,10 +20,16 @@ import time
 import unittest
 from pathlib import Path
 
+from recordings import Recording, needs_python
 from test_mcp_differential import Workspace, children_of, normalise
 from test_mcp_native import BINARY, REPOSITORY, needs_binary
 
 PYTHON_CLI = "import sys; from hydralysis.cli import main; sys.exit(main(sys.argv[1:]))"
+
+
+def python_version() -> str:
+    from hydralysis import __version__
+    return __version__
 
 
 def environment(workspace: Workspace, **extra) -> dict:
@@ -192,10 +198,13 @@ class CommandLine(unittest.TestCase):
         shutil.rmtree(cls.folder, ignore_errors=True)
 
     def compare(self, cases: list, **extra) -> None:
-        """All of CASES in order on one implementation, then on the other, each on a fresh workspace."""
-        self.workspace.rebuild()
-        self.prepare_files()
-        reference = [python_cli(self.workspace, argv) for argv in cases]
+        """All of CASES in order on one implementation, then on the other, each on a fresh workspace. Python's side is a recording
+        once Python is gone (`recordings`)."""
+        def python_side():
+            self.workspace.rebuild()
+            self.prepare_files()
+            return [python_cli(self.workspace, argv) for argv in cases]
+        reference = Recording(self, relocate={"FOLDER": self.folder}).reference("replies", python_side)
         self.workspace.rebuild()
         self.prepare_files()
         answers = [native_cli(self.workspace, argv, **extra) for argv in cases]
@@ -208,6 +217,7 @@ class CommandLine(unittest.TestCase):
         self.native_rows = self.commands.native()
         self.corner_rows = self.commands.corners()
 
+    @needs_python("the help is generated from the Python parsers")
     def test_generated_help_is_current(self):
         done = subprocess.run([sys.executable, str(REPOSITORY / "tools" / "gen_cli_help.py"), "--check"], capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -232,6 +242,12 @@ class CommandLine(unittest.TestCase):
         self.compare(self.corner_rows, HYDRALYSIS_PYTHON=str(self.folder / "no-python.exe"))
 
 
+def _masked(part, volatile):
+    for pattern in volatile:
+        part = re.sub(pattern, b"*", part) if isinstance(part, bytes) else part
+    return part
+
+
 @needs_binary
 class ExtraCommands(unittest.TestCase):
     """`hydralysis environment` and `evidence-bundle` against `environment.main` and `evidence_bundle.main` under cli.py."""
@@ -243,24 +259,12 @@ class ExtraCommands(unittest.TestCase):
     def same(self, rows, volatile=()):
         """Each row in a fresh folder at the same path, Python then the host; rows in order share that folder."""
         root = Path(self.temp) / "w"
-        sides = []
-        for side in ("python", "native"):
-            shutil.rmtree(root, ignore_errors=True)
-            (root / "data").mkdir(parents=True)
-            (root / "home").mkdir()
-            env = {k: v for k, v in os.environ.items() if not k.startswith(("HYDRALYSIS_", "RUSTICRE_"))}
-            env |= {"HYDRALYSIS_ROOT": str(root / "data"), "HYDRALYSIS_CONFIG": str(root / "home" / "hydralysis.local.json"), "NO_COLOR": "1", "COLUMNS": "80",
-                    "PYTHONPATH": str(Path(REPOSITORY) / "src"), "PYTHONUTF8": "1"}
-            answers = []
-            for row in rows:
-                words = [word.replace("{root}", str(root)) for word in row]
-                if side == "python":
-                    command = [sys.executable, "-c", "import sys\nfrom hydralysis import cli\nsys.exit(cli.main(sys.argv[1:]))", *words]
-                    done = subprocess.run(command, env={**env, "HYDRALYSIS_IMPL": "python"}, capture_output=True, timeout=120, cwd=root)
-                else:
-                    done = subprocess.run([BINARY, *words], env={**env, "HYDRALYSIS_PYTHON": str(root / "no-python.exe")}, capture_output=True, timeout=60, cwd=root)
-                answers.append((done.returncode, done.stdout, done.stderr))
-            sides.append(answers)
+
+        def masked(answers):
+            # the per-run values are masked on Python's side before it is recorded; the comparison below masks both sides again
+            return [tuple(_masked(part, volatile) for part in answer) for answer in answers]
+        reference = Recording(self, relocate={"FOLDER": self.temp}).reference("replies", lambda: masked(self.side(root, rows, "python")))
+        sides = [reference, self.side(root, rows, "native")]
         differ = []
         for row, left, right in zip(rows, *sides, strict=True):
             for pattern in volatile:
@@ -269,6 +273,26 @@ class ExtraCommands(unittest.TestCase):
                 differ.append("%r\n  python: %r\n  native: %r" % (row, left, right))
         self.assertEqual([], differ, "\n".join(differ))
         return sides[1]
+
+    @staticmethod
+    def side(root: Path, rows, side: str) -> list:
+        """ROWS on one implementation, in order, in a fresh folder at ROOT."""
+        shutil.rmtree(root, ignore_errors=True)
+        (root / "data").mkdir(parents=True)
+        (root / "home").mkdir()
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("HYDRALYSIS_", "RUSTICRE_"))}
+        env |= {"HYDRALYSIS_ROOT": str(root / "data"), "HYDRALYSIS_CONFIG": str(root / "home" / "hydralysis.local.json"), "NO_COLOR": "1", "COLUMNS": "80",
+                "PYTHONPATH": str(Path(REPOSITORY) / "src"), "PYTHONUTF8": "1"}
+        answers = []
+        for row in rows:
+            words = [word.replace("{root}", str(root)) for word in row]
+            if side == "python":
+                command = [sys.executable, "-c", "import sys\nfrom hydralysis import cli\nsys.exit(cli.main(sys.argv[1:]))", *words]
+                done = subprocess.run(command, env={**env, "HYDRALYSIS_IMPL": "python"}, capture_output=True, timeout=120, cwd=root)
+            else:
+                done = subprocess.run([BINARY, *words], env={**env, "HYDRALYSIS_PYTHON": str(root / "no-python.exe")}, capture_output=True, timeout=60, cwd=root)
+            answers.append((done.returncode, done.stdout, done.stderr))
+        return answers
 
     def test_environment(self):
         answers = self.same([["environment"], ["environment", "describe"], ["environment", "banner"], ["environment", "doctor"], ["environment", "-h"], ["environment", "init", "-h"],
@@ -312,7 +336,7 @@ class NoPython(unittest.TestCase):
 
     def test_with_no_arguments_it_prints_the_help_as_python_does(self):
         done = subprocess.run([self.named], capture_output=True, stdin=subprocess.DEVNULL, timeout=60, env=self.env())
-        reference = python_cli(self.workspace, [])
+        reference = Recording(self, relocate={"FOLDER": self.folder}).reference("reply", lambda: python_cli(self.workspace, []))
         self.assertEqual(reference, (done.returncode, done.stdout, done.stderr))
         self.assertEqual(done.returncode, 2)
 
@@ -334,7 +358,7 @@ class NoPython(unittest.TestCase):
 
     def test_version(self):
         done = subprocess.run([self.named, "--version"], capture_output=True, timeout=60, env=self.env())
-        from hydralysis import __version__
+        __version__ = Recording(self).reference("version", python_version)
         self.assertEqual((done.returncode, done.stdout), (0, ("hydralysis %s\n" % __version__).encode()))
 
     def test_a_native_command_starts_no_process(self):
@@ -364,7 +388,7 @@ class ModeReport(unittest.TestCase):
             done = subprocess.run([BINARY, "mode"], capture_output=True, timeout=60, env=environment(workspace))
             self.assertEqual(done.returncode, 0)
             reply = json.loads(done.stdout)
-            reference = json.loads(python_cli(workspace, ["mode"])[1])
+            reference = json.loads(Recording(self, relocate={"FOLDER": folder}).reference("reply", lambda: python_cli(workspace, ["mode"])[1]))
             self.assertEqual(list(reference), list(reply))
             self.assertEqual((reply["mode"], reply["reason"], reply["extension"], reply["extension_stamp"]), ("rust", None, None, None))
             self.assertEqual(reply["package_version"], reference["package_version"])
@@ -373,6 +397,7 @@ class ModeReport(unittest.TestCase):
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
+    @needs_python("`HYDRALYSIS_IMPL=python` runs the Python CLI")
     def test_python_fallback_runs_the_python_cli(self):
         folder = Path(tempfile.mkdtemp(prefix="hydralysis-cli-"))
         try:

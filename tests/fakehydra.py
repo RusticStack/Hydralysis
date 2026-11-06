@@ -18,10 +18,24 @@ import threading
 import time
 from pathlib import Path
 
-from hydralysis import hydra as _hydra
-from hydralysis.hydra import EngineError
+try:
+    from hydralysis import hydra as _hydra
+    from hydralysis.hydra import EngineError
+except ImportError:
+    # No Python implementation (it is deleted, or this is a replay run without it): the wire daemon still answers the native host.
+    # Only the in-process `WiredEngine` path needs the real Engine.
+    _hydra = None
 
-_RealEngine = _hydra.Engine   # captured here: tests patch `hydralysis.hydra.Engine` with the fake
+    class EngineError(RuntimeError):
+        """`hydralysis.hydra.EngineError`'s fields, for the fake's refusals on the wire."""
+
+        def __init__(self, code: str, message: str, details: dict | None = None, command: str = "",
+                     retry_after_ms: int | None = None, next: dict | None = None, queue: dict | None = None):
+            super().__init__(message)
+            self.code, self.message, self.command, self.details = code, message, command, details or {}
+            self.retry_after_ms, self.next, self.queue = retry_after_ms, next, queue
+
+_RealEngine = _hydra.Engine if _hydra else None   # captured here: tests patch `hydralysis.hydra.Engine` with the fake
 
 
 class Daemon:

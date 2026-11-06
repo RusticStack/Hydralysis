@@ -1,0 +1,106 @@
+{
+ "format": 1,
+ "module": "test_trace_native",
+ "case": "Differential.test_what_a_worker_used_to_answer_with_no_python",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "store": {
+   "bad.trace": {
+    "$bytes": "7fc9c8d0 {\"hash\":\"5b8be0a026d9c42efb7964ca1c632baf61898a81124a07d51b1e719455ebc6b4\",\"kind\":\"core.marker\",\"n\":0,\"note\":\"caf\\u00e9\",\"prev\":\"96755b1412bd278a7c03221f7c536c314ed0e613d076fc7fd5e753b5b97a673a\",\"seq\":0}\n8e1c4cda {\"hash\":\"1101d04fab0ce8e21b0339caff1383b539c0522ab7ec29ba7951943786675d05\",\"kind\":\"core.marker\",\"n\":1,\"note\":\"caf\\u00e9\",\"prev\":\"5b9be0a026d9c42efb7964ca1c632baf61898a81124a07d51b1e719455ebc6b4\",\"seq\":1}\nb9e3dd55 {\"hash\":\"bd0210339e069d2320503e4b3e7e93ecc7a38f8530919db112621e50210e3bdb\",\"kind\":\"core.marker\",\"n\":2,\"note\":\"caf\\u00e9\",\"prev\":\"1101d04fab0ce8e21b0339caff1383b539c0522ab7ec29ba7951943786675d05\",\"seq\":2}\n"
+   },
+   "good.trace": {
+    "$bytes": "c6837835 {\"hash\":\"7a931a996f2a2d405d49f51e914db9e8c02ba8efc26d0a2d161bb015d6e2e013\",\"kind\":\"core.marker\",\"n\":0,\"note\":\"caf\\u00e9\",\"prev\":\"75b1e46638f324ce5dc020d5babf0d034f7a0db0b493cb56057db6460762c71f\",\"seq\":0}\n59a73723 {\"hash\":\"0ca6be1f589e339e366247b5b48943543fef0f9f11e02f191bea7c630cc84474\",\"kind\":\"core.marker\",\"n\":1,\"note\":\"caf\\u00e9\",\"prev\":\"7a931a996f2a2d405d49f51e914db9e8c02ba8efc26d0a2d161bb015d6e2e013\",\"seq\":1}\n8760059b {\"hash\":\"90ff6b03afb4645a033d2cf9959986c0723d88f0ead42eb9f9561170bff0dc8e\",\"kind\":\"core.marker\",\"n\":2,\"note\":\"caf\\u00e9\",\"prev\":\"0ca6be1f589e339e366247b5b48943543fef0f9f11e02f191bea7c630cc84474\",\"seq\":2}\n"
+   },
+   "none.trace": {
+    "$bytes": ""
+   },
+   "other.txt": {
+    "$bytes": "not a segment"
+   },
+   "torn.trace": {
+    "$bytes": "1db0c6b7 {\"hash\":\"dc4301d39b3fd4e3f899ad669b60bd3458258609b222f41430c08e978ac56929\",\"kind\":\"core.marker\",\"n\":0,\"note\":\"caf\\u00e9\",\"prev\":\"5e57bbbd68835e29c9a44763eca4905336224f43a8662f13ab508cac1ac7d9ae\",\"seq\":0}\nb18b51f3 {\"hash\":\"6ac1997da1aab0f0aa90c5919dea7bdd87ab8a5d6583dff15c042cd1d90320e7\",\"kind\":\"core.marker\",\"n\":1,\"note\":\"caf\\u00e9\",\"prev\":\"dc4301d39b3fd4e3f899ad669b60bd3458258609b222f41430c08e978ac56929\",\"seq\":1}\n4860c8da {\"hash\":\"eb1f753ac417d0a0a9134ed220499c3d1810c4e1a805d44c7297a07021612460\",\"kind\":\"core.marker\",\"n\":2,\"note\":\"caf\\u00e9\",\"prev\":\"6ac1997da1aab0f0aa90c5919dea7bdd87ab8a5d6583dff15c042cd1d90320e7\",\"seq\":2}\nabcd"
+   },
+   "wrong.trace": {
+    "$bytes": "c6837835 {\"hash\":\"7a931a996f2a2d405d49f51e914db9e8c02ba8efc26d0a2d161bb015d6e2e013\",\"kind\":\"core.marker\",\"n\":0,\"note\":\"caf\\u00e9\",\"prev\":\"75b1e46638f324ce5dc020d5babf0d034f7a0db0b493cb56057db6460762c71f\",\"seq\":0}\n59a73723 {\"hash\":\"0ca6be1f589e339e366247b5b48943543fef0f9f11e02f191bea7c630cc84474\",\"kind\":\"core.marker\",\"n\":1,\"note\":\"caf\\u00e9\",\"prev\":\"7a931a996f2a2d405d49f51e914db9e8c02ba8efc26d0a2d161bb015d6e2e013\",\"seq\":1}\n8760059b {\"hash\":\"90ff6b03afb4645a033d2cf9959986c0723d88f0ead42eb9f9561170bff0dc8e\",\"kind\":\"core.marker\",\"n\":2,\"note\":\"caf\\u00e9\",\"prev\":\"0ca6be1f589e339e366247b5b48943543fef0f9f11e02f191bea7c630cc84474\",\"seq\":2}\n"
+   }
+  },
+  "replies and calls": {
+   "$tuple": [
+    [
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": 0, \"result\": {\"protocolVersion\": \"2025-06-18\", \"capabilities\": {\"tools\": {\"listChanged\": false}}, \"serverInfo\": {\"name\": \"hydralysis\", \"version\": \"0.8.0\"}, \"instructions\": \"Hydralysis 0.8.0. Twenty-one tools for any PE you own. Instant, from the file, no engine: fingerprint, imports, strings, sigscan, inspect (the function picture: bounds, prologue, instructions, callers; it does not start a JVM), disasm, function, bytes, xrefs, callers, callees, prologue. Their results are byte candidates unless a reply says otherwise. sigscan and prologue are how a hook site is found and checked. Saved analysis: prepare registers a build once (plan previews; adopt an analysed project in place; start imports and analyses as a durable job, and job reports progress). Do not re-import the binary. Then prefer ghidra_query for decompiled C, analysed references and types: one warm engine serves CLI, MCP and script clients; export writes bulk artifacts as a job. ghidra_run runs one of your scripts contained, so it cannot change the project. Live: runtime manages verified debugging/instrumentation sessions; trace records and queries what a program did (cited, bounded, with coverage gaps); capture itself is runtime. evidence_add stores a claim only with a source; evidence_list reads claims back. backend discovers/installs the engines, never their MCPs, and backend action=help options={\\\"topic\\\":...} gives the options of one action. Addresses: PE replies print RVAs, pass them as rva:0x...; ghidra_query also takes VAs; name:<symbol> works where a name is known. A reply cut by a limit says truncated=true and gives next_cursor, to pass back as cursor. A refusal ends with next: and the call to make.\", \"_meta\": {\"hydralysis/catalog\": {\"epoch\": 7, \"hash\": \"1ee1d414b2fadb52413c04e03b8ef3d4ce26dda4de788769e321560f23493957\"}, \"hydralysis/environment\": {\"version\": \"0.8.0\", \"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"root_source\": \"env\", \"config\": \"<<FOLDER|json1>>\\\\w\\\\home\\\\hydralysis.local.json\", \"config_source\": \"env\", \"engine_release\": \"12.3-hydra.6\", \"engine_dir\": \"<<FOLDER|json1>>\\\\w\\\\install\\\\engine\", \"filesystem\": {\"fs\": \"NTFS\", \"cow\": false, \"drive\": \"C:\"}, \"warnings\": [{\"id\": \"root_on_system_drive\", \"level\": \"warn\", \"what\": \"the data root <<FOLDER|json1>>\\\\w\\\\data is on the system drive C:\", \"why\": \"projects, forks and logs grow without bound and compete with Windows for space\", \"fix\": \"set HYDRALYSIS_ROOT or `root` in the configuration to another drive\"}, {\"id\": \"root_not_cow\", \"level\": \"warn\", \"what\": \"the data root is on NTFS, which cannot clone blocks\", \"why\": \"a fork or a base copy duplicates every byte instead of sharing it\", \"fix\": \"put the root on ReFS (a Dev Drive), APFS, btrfs or xfs\"}], \"error\": null}}}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": 100, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"mode\\\": \\\"pair\\\",\\n  \\\"roles\\\": {\\n    \\\"owner\\\": \\\"authoritative order\\\",\\n    \\\"replica\\\": \\\"mapped onto the owner clock\\\"\\n  },\\n  \\\"calibration\\\": {\\n    \\\"ok\\\": false,\\n    \\\"markers\\\": 1,\\n    \\\"offset_ns\\\": 0,\\n    \\\"drift\\\": 1.0,\\n    \\\"drift_estimated\\\": true,\\n    \\\"uncertainty_ns\\\": 20000000,\\n    \\\"spread_ns\\\": 0,\\n    \\\"units\\\": \\\"ns (monotonic clock of each side)\\\",\\n    \\\"reason\\\": \\\"need 3 shared markers, have 1\\\"\\n  },\\n  \\\"usable\\\": false,\\n  \\\"objects\\\": {},\\n  \\\"note\\\": \\\"the clocks could not be calibrated (need 3 shared markers, have 1): nothing is compared, every answer is unknown\\\",\\n  \\\"owner\\\": {\\n    \\\"session\\\": \\\"pairo\\\",\\n    \\\"revision\\\": 5\\n  },\\n  \\\"replica\\\": {\\n    \\\"session\\\": \\\"pairr\\\",\\n    \\\"revision\\\": 5\\n  },\\n  \\\"coverage\\\": {\\n    \\\"revision\\\": null,\\n    \\\"gaps\\\": [],\\n    \\\"reported\\\": false,\\n    \\\"note\\\": \\\"the engine reported no coverage for this answer; absence of events is not evidence of absence\\\"\\n  },\\n  \\\"citations\\\": [],\\n  \\\"revision\\\": null,\\n  \\\"bounds\\\": {\\n    \\\"limit\\\": 25,\\n    \\\"max_reply_bytes\\\": 49152,\\n    \\\"truncated\\\": {},\\n    \\\"complete\\\": true\\n  }\\n}\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": 101, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"offline\\\": true,\\n  \\\"op\\\": \\\"import\\\",\\n  \\\"imported\\\": 0,\\n  \\\"outcome\\\": \\\"corrupt\\\",\\n  \\\"lines\\\": 2,\\n  \\\"damage\\\": {\\n    \\\"kind\\\": \\\"corrupt\\\",\\n    \\\"line\\\": 1,\\n    \\\"reason\\\": \\\"not JSON: Expecting value: line 1 column 2 (char 1)\\\"\\n  },\\n  \\\"lost_producers\\\": 0\\n}\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": 102, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"imported\\\": 0,\\n  \\\"session\\\": \\\"i1\\\",\\n  \\\"outcome\\\": \\\"missing\\\",\\n  \\\"reason\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\gone.jsonl does not exist\\\",\\n  \\\"coverage\\\": {\\n    \\\"revision\\\": null,\\n    \\\"gaps\\\": [],\\n    \\\"reported\\\": false,\\n    \\\"note\\\": \\\"the engine reported no coverage for this answer; absence of events is not evidence of absence\\\"\\n  },\\n  \\\"revision\\\": null,\\n  \\\"bounds\\\": {\\n    \\\"limit\\\": 25,\\n    \\\"max_reply_bytes\\\": 49152,\\n    \\\"truncated\\\": {},\\n    \\\"complete\\\": true\\n  }\\n}\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": 103, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"imported\\\": 0,\\n  \\\"session\\\": \\\"i3\\\",\\n  \\\"outcome\\\": \\\"missing\\\",\\n  \\\"reason\\\": \\\". does not exist\\\",\\n  \\\"coverage\\\": {\\n    \\\"revision\\\": null,\\n    \\\"gaps\\\": [],\\n    \\\"reported\\\": false,\\n    \\\"note\\\": \\\"the engine reported no coverage for this answer; absence of events is not evidence of absence\\\"\\n  },\\n  \\\"revision\\\": null,\\n  \\\"bounds\\\": {\\n    \\\"limit\\\": 25,\\n    \\\"max_reply_bytes\\\": 49152,\\n    \\\"truncated\\\": {},\\n    \\\"complete\\\": true\\n  }\\n}\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": 104, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"imported\\\": 0,\\n  \\\"session\\\": \\\"i4\\\",\\n  \\\"outcome\\\": \\\"empty\\\",\\n  \\\"lines\\\": 0,\\n  \\\"coverage\\\": {\\n    \\\"revision\\\": null,\\n    \\\"gaps\\\": [],\\n    \\\"reported\\\": false,\\n    \\\"note\\\": \\\"the engine reported no coverage for this answer; absence of events is not evidence of absence\\\"\\n  },\\n  \\\"revision\\\": null,\\n  \\\"bounds\\\": {\\n    \\\"limit\\\": 25,\\n    \\\"max_reply_bytes\\\": 49152,\\n    \\\"truncated\\\": {},\\n    \\\"complete\\\": true\\n  }\\n}\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": 105, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"imported\\\": 0,\\n  \\\"session\\\": null,\\n  \\\"outcome\\\": \\\"missing\\\",\\n  \\\"reason\\\": \\\"<<FOLDER|json2>>\\\\\\\\w does not exist\\\",\\n  \\\"coverage\\\": {\\n    \\\"revision\\\": null,\\n    \\\"gaps\\\": [],\\n    \\\"reported\\\": false,\\n    \\\"note\\\": \\\"the engine reported no coverage for this answer; absence of events is not evidence of absence\\\"\\n  },\\n  \\\"revision\\\": null,\\n  \\\"bounds\\\": {\\n    \\\"limit\\\": 25,\\n    \\\"max_reply_bytes\\\": 49152,\\n    \\\"truncated\\\": {},\\n    \\\"complete\\\": true\\n  }\\n}\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": 106, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"imported\\\": 0,\\n  \\\"session\\\": \\\"i2\\\",\\n  \\\"outcome\\\": \\\"corrupt\\\",\\n  \\\"lines\\\": 2,\\n  \\\"damage\\\": {\\n    \\\"kind\\\": \\\"corrupt\\\",\\n    \\\"line\\\": 1,\\n    \\\"reason\\\": \\\"not JSON: Expecting value: line 1 column 2 (char 1)\\\"\\n  },\\n  \\\"lost_producers\\\": 0,\\n  \\\"coverage\\\": {\\n    \\\"revision\\\": null,\\n    \\\"gaps\\\": [],\\n    \\\"reported\\\": false,\\n    \\\"note\\\": \\\"the engine reported no coverage for this answer; absence of events is not evidence of absence\\\"\\n  },\\n  \\\"revision\\\": null,\\n  \\\"bounds\\\": {\\n    \\\"limit\\\": 25,\\n    \\\"max_reply_bytes\\\": 49152,\\n    \\\"truncated\\\": {},\\n    \\\"complete\\\": true\\n  }\\n}\"}], \"isError\": false}}\n"
+     }
+    ],
+    [
+     {
+      "command": "trace_query",
+      "fields": {
+       "kinds": [
+        "app.sync",
+        3,
+        "app.create"
+       ],
+       "limit": 1000,
+       "session": "pairo"
+      }
+     },
+     {
+      "command": "trace_query",
+      "fields": {
+       "kinds": [
+        "app.sync_recv",
+        "app.mirror",
+        "app.extrapolated"
+       ],
+       "limit": 1000,
+       "session": "pairr"
+      }
+     },
+     {
+      "command": "trace_info",
+      "fields": {
+       "session": "pairo"
+      }
+     },
+     {
+      "command": "trace_info",
+      "fields": {
+       "session": "pairr"
+      }
+     }
+    ]
+   ]
+  }
+ }
+}

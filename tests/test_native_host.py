@@ -33,6 +33,7 @@ from hydralysis import _mode, api, durable, hydra, lineage, overlayjobs, views, 
 from hydralysis.backends import read_json, write_json
 from test_commit import A, B
 from test_mcp_differential import children_of
+from recordings import Recording
 from test_mcp_native import BINARY, Host as NativeHost, needs_binary
 from test_userscripts import IsolatingEngine
 
@@ -255,7 +256,17 @@ class RunWorld(test_userscripts.ModesCase):
 class GhidraRunDifferential(RunWorld):
     """Every reply of the host, and what it asked the engine, against the Python server on the same world."""
 
+    def recording(self) -> Recording:
+        return Recording(self, relocate={"ROOT": self.root})
+
+    def python_side(self, arguments: dict) -> tuple:
+        """Python's reply (taken as `normal` takes it) and what it asked the engine: recorded under the label (`recordings`)."""
+        before = len(self.daemon.calls)
+        python_error, python_text = self.python(arguments)
+        return python_error, normal(python_text, self.root), asked(self.calls()[before:])
+
     def compare(self, calls):
+        recording = self.recording()
         with self.host() as host:
             self.native(host, {"script": "Names", "view": "alice"})   # the view's one save is its own test
             for label, arguments in calls:
@@ -264,10 +275,9 @@ class GhidraRunDifferential(RunWorld):
                     native_error, native_text = self.native(host, arguments)
                     native_calls = self.calls()[before:]
                     self.assertEqual([], children_of(host.process.pid), "a native ghidra_run started a worker")
-                    before = len(self.daemon.calls)
-                    python_error, python_text = self.python(arguments)
+                    python_error, python_text, python_calls = recording.reference(label, lambda: self.python_side(arguments))
                     self.assertEqual((python_error, normal(python_text, self.root)), (native_error, normal(native_text, self.root)))
-                    self.assertEqual(asked(self.calls()[before:]), asked(native_calls))
+                    self.assertEqual(python_calls, asked(native_calls))
 
     def test_a_worker_saves_the_unsaved_view_first_on_both(self):
         arguments = {"script": "Names", "view": "alice"}
@@ -279,10 +289,10 @@ class GhidraRunDifferential(RunWorld):
         self.assertIn("save", native_calls)
         self.edit(name="Again")
         self.daemon.calls.clear()
-        error, python = self.python(arguments)
+        error, python, python_calls = self.recording().reference("the saving run", lambda: self.python_side(arguments))
         self.assertFalse(error, python)
         self.assertEqual(normal(python, self.root).replace("Again", "Edited"), normal(native, self.root))
-        self.assertEqual(asked(self.calls()), asked(native_calls))
+        self.assertEqual(python_calls, asked(native_calls))
 
     def test_every_reply_and_refusal_matches_the_python_server(self):
         self.compare(CALLS)
@@ -299,16 +309,20 @@ class GhidraRunDifferential(RunWorld):
             for arguments in calls:
                 self.native(host, arguments)
         native = self.records()
-        for path in (Path(self.settings["root"]) / "jobs").glob("job-*.json"):
-            path.unlink()
-        for arguments in calls:
-            self.python(arguments)
-        python = self.records()
         moving = {"job_id", "started_at", "created_at", "finished_at", "duration_s", "program", "view_saves", "based_on"}
+
+        def python_side():
+            for path in (Path(self.settings["root"]) / "jobs").glob("job-*.json"):
+                path.unlink()
+            for arguments in calls:
+                self.python(arguments)
+            # what is compared of each record: its keys, and every value but the moving ones (recorded, `recordings`)
+            return [{key: (normal(json.dumps(row[key], sort_keys=True), self.root) if key not in moving else None) for key in row} for row in self.records()]
+        python = self.recording().reference("records", python_side)
         for mine, theirs in zip(native, python, strict=True):
             self.assertEqual(sorted(theirs), sorted(mine))
             for key in set(theirs) - moving:
-                self.assertEqual(normal(json.dumps(theirs[key], sort_keys=True), self.root), normal(json.dumps(mine[key], sort_keys=True), self.root), key)
+                self.assertEqual(theirs[key], normal(json.dumps(mine[key], sort_keys=True), self.root), key)
 
 
 @needs_binary

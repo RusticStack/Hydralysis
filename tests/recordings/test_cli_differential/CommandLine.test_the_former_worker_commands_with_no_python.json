@@ -1,0 +1,438 @@
+{
+ "format": 1,
+ "module": "test_cli_differential",
+ "case": "CommandLine.test_the_former_worker_commands_with_no_python",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "replies": [
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "# exe plain.exe size 4096 tds 0x5f5e1000 sha256 b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43 version 1.2.3.4\r\n# bits 64 image_base 0x140000000 entry_rva 0x1000\r\n(no exports match (?P<a>x))\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "# exe plain.exe size 4096 tds 0x5f5e1000 sha256 b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43 version 1.2.3.4\r\n# bits 64 image_base 0x140000000 entry_rva 0x1000\r\n(no imports match (a)\\1)\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: rva 0x3e8 is not in a section of plain.exe\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  \"root\": \"<<FOLDER|json1>>\\\\w\\\\data\",\r\n  \"ready\": false,\r\n  \"engine\": null,\r\n  \"client\": null,\r\n  \"jdk\": {\r\n    \"path\": \"<<JAVA_HOME|json1>>\",\r\n    \"version\": \"25.0.5\",\r\n    \"major\": 25\r\n  },\r\n  \"checks\": [\r\n    {\r\n      \"component\": \"client\",\r\n      \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\",\r\n      \"ready\": false,\r\n      \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"\r\n    }\r\n  ],\r\n  \"ignored\": [\r\n    {\r\n      \"setting\": \"GHIDRA_INSTALL_DIR\",\r\n      \"source\": \"environment\",\r\n      \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"\r\n    }\r\n  ],\r\n  \"pinned_release\": \"12.3-hydra.6\",\r\n  \"protocol\": 3,\r\n  \"portable_install_supported\": true,\r\n  \"catalog\": {\r\n    \"epoch\": 7,\r\n    \"hash\": \"1ee1d414b2fadb52413c04e03b8ef3d4ce26dda4de788769e321560f23493957\"\r\n  }\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  \"root\": \"<<FOLDER|json1>>\\\\w\\\\data\",\r\n  \"ready\": false,\r\n  \"engine\": null,\r\n  \"client\": null,\r\n  \"jdk\": {\r\n    \"path\": \"<<JAVA_HOME|json1>>\",\r\n    \"version\": \"25.0.5\",\r\n    \"major\": 25\r\n  },\r\n  \"checks\": [\r\n    {\r\n      \"component\": \"client\",\r\n      \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\",\r\n      \"ready\": false,\r\n      \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"\r\n    }\r\n  ],\r\n  \"ignored\": [\r\n    {\r\n      \"setting\": \"GHIDRA_INSTALL_DIR\",\r\n      \"source\": \"environment\",\r\n      \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"\r\n    }\r\n  ],\r\n  \"pinned_release\": \"12.3-hydra.6\",\r\n  \"protocol\": 3,\r\n  \"portable_install_supported\": true,\r\n  \"catalog\": {\r\n    \"epoch\": 7,\r\n    \"hash\": \"1ee1d414b2fadb52413c04e03b8ef3d4ce26dda4de788769e321560f23493957\"\r\n  }\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  \"daemon\": \"not_running\",\r\n  \"reason\": \"analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\\\"root\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\", \\\"ready\\\": false, \\\"engine\\\": null, \\\"client\\\": null, \\\"jdk\\\": {\\\"path\\\": \\\"<<JAVA_HOME|json2>>\\\", \\\"version\\\": \\\"25.0.5\\\", \\\"major\\\": 25}, \\\"checks\\\": [{\\\"component\\\": \\\"client\\\", \\\"path\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\backends\\\\\\\\hydra-client-12.3-hydra.6\\\\\\\\ghidra_session.py\\\", \\\"ready\\\": false, \\\"reason\\\": \\\"Hydra client missing: <<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\backends\\\\\\\\hydra-client-12.3-hydra.6\\\\\\\\ghidra_session.py; run backend install\\\"}], \\\"ignored\\\": [{\\\"setting\\\": \\\"GHIDRA_INSTALL_DIR\\\", \\\"source\\\": \\\"environment\\\", \\\"notice\\\": \\\"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\\\"}], \\\"pinned_release\\\": \\\"12.3-hydra.6\\\", \\\"protocol\\\": 3, \\\"portable_install_supported\\\": true}\",\r\n  \"started\": false,\r\n  \"catalog\": {\r\n    \"epoch\": 7,\r\n    \"hash\": \"1ee1d414b2fadb52413c04e03b8ef3d4ce26dda4de788769e321560f23493957\"\r\n  },\r\n  \"environment\": {\r\n    \"version\": \"0.8.0\",\r\n    \"root\": \"<<FOLDER|json1>>\\\\w\\\\data\",\r\n    \"root_source\": \"env\",\r\n    \"config\": \"<<FOLDER|json1>>\\\\w\\\\home\\\\hydralysis.local.json\",\r\n    \"config_source\": \"env\",\r\n    \"engine_release\": null,\r\n    \"engine_dir\": null,\r\n    \"filesystem\": {\r\n      \"fs\": \"NTFS\",\r\n      \"cow\": false,\r\n      \"drive\": \"C:\"\r\n    },\r\n    \"warnings\": [\r\n      {\r\n        \"id\": \"root_on_system_drive\",\r\n        \"level\": \"warn\",\r\n        \"what\": \"the data root <<FOLDER|json1>>\\\\w\\\\data is on the system drive C:\",\r\n        \"why\": \"projects, forks and logs grow without bound and compete with Windows for space\",\r\n        \"fix\": \"set HYDRALYSIS_ROOT or `root` in the configuration to another drive\"\r\n      },\r\n      {\r\n        \"id\": \"root_not_cow\",\r\n        \"level\": \"warn\",\r\n        \"what\": \"the data root is on NTFS, which cannot clone blocks\",\r\n        \"why\": \"a fork or a base copy duplicates every byte instead of sharing it\",\r\n        \"fix\": \"put the root on ReFS (a Dev Drive), APFS, btrfs or xfs\"\r\n      },\r\n      {\r\n        \"id\": \"engine_not_configured\",\r\n        \"level\": \"warn\",\r\n        \"what\": \"no Hydra engine is configured or installed\",\r\n        \"why\": \"analysis and every engine tool will fail until one is found\",\r\n        \"fix\": \"run `backend action=install`, or set `hydra_dir`\"\r\n      }\r\n    ],\r\n    \"error\": null\r\n  }\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  \"kind\": \"prepare_plan\",\r\n  \"state\": \"planned\",\r\n  \"target\": \"t\",\r\n  \"exe\": \"<<FOLDER|json1>>\\\\w\\\\plain.exe\",\r\n  \"sha256\": \"b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\",\r\n  \"size\": 4096,\r\n  \"timeout_s\": 3600,\r\n  \"preflight\": {\r\n    \"format\": \"PE\",\r\n    \"bits\": 64,\r\n    \"packing_status\": \"no obvious indicators; not proof of unpacked code\",\r\n    \"warnings\": [],\r\n    \"wrapper_sections\": []\r\n  },\r\n  \"backend_ready\": false,\r\n  \"backend\": {\r\n    \"root\": \"<<FOLDER|json1>>\\\\w\\\\data\",\r\n    \"ready\": false,\r\n    \"engine\": null,\r\n    \"client\": null,\r\n    \"jdk\": {\r\n      \"path\": \"<<JAVA_HOME|json1>>\",\r\n      \"version\": \"25.0.5\",\r\n      \"major\": 25\r\n    },\r\n    \"checks\": [\r\n      {\r\n        \"component\": \"client\",\r\n        \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\",\r\n        \"ready\": false,\r\n        \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"\r\n      }\r\n    ],\r\n    \"ignored\": [\r\n      {\r\n        \"setting\": \"GHIDRA_INSTALL_DIR\",\r\n        \"source\": \"environment\",\r\n        \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"\r\n      }\r\n    ],\r\n    \"pinned_release\": \"12.3-hydra.6\",\r\n    \"protocol\": 3,\r\n    \"portable_install_supported\": true\r\n  },\r\n  \"matching_target\": null,\r\n  \"configured_target\": false,\r\n  \"would_import\": true,\r\n  \"would_install\": false,\r\n  \"started\": false,\r\n  \"reason\": \"if this build is already analysed in a Ghidra project, adopt it (prepare action=adopt path=<.gpr or folder> exe=...) instead of importing again; otherwise an explicit prepare starts the analysis\"\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  \"kind\": \"prepare_plan\",\r\n  \"state\": \"planned\",\r\n  \"target\": \"plain-b4143f4c39e1\",\r\n  \"exe\": \"<<FOLDER|json1>>\\\\w\\\\plain.exe\",\r\n  \"sha256\": \"b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\",\r\n  \"size\": 4096,\r\n  \"timeout_s\": 3600,\r\n  \"preflight\": {\r\n    \"format\": \"PE\",\r\n    \"bits\": 64,\r\n    \"packing_status\": \"no obvious indicators; not proof of unpacked code\",\r\n    \"warnings\": [],\r\n    \"wrapper_sections\": []\r\n  },\r\n  \"backend_ready\": false,\r\n  \"backend\": {\r\n    \"root\": \"<<FOLDER|json1>>\\\\w\\\\data\",\r\n    \"ready\": false,\r\n    \"engine\": null,\r\n    \"client\": null,\r\n    \"jdk\": {\r\n      \"path\": \"<<JAVA_HOME|json1>>\",\r\n      \"version\": \"25.0.5\",\r\n      \"major\": 25\r\n    },\r\n    \"checks\": [\r\n      {\r\n        \"component\": \"client\",\r\n        \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\",\r\n        \"ready\": false,\r\n        \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"\r\n      }\r\n    ],\r\n    \"ignored\": [\r\n      {\r\n        \"setting\": \"GHIDRA_INSTALL_DIR\",\r\n        \"source\": \"environment\",\r\n        \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"\r\n      }\r\n    ],\r\n    \"pinned_release\": \"12.3-hydra.6\",\r\n    \"protocol\": 3,\r\n    \"portable_install_supported\": true\r\n  },\r\n  \"matching_target\": null,\r\n  \"configured_target\": false,\r\n  \"would_import\": true,\r\n  \"would_install\": true,\r\n  \"started\": false,\r\n  \"reason\": \"if this build is already analysed in a Ghidra project, adopt it (prepare action=adopt path=<.gpr or folder> exe=...) instead of importing again; otherwise an explicit prepare starts the analysis\"\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  \"jobs\": [\r\n    {\r\n      \"id\": \"job-0123456789ab\",\r\n      \"state\": \"done\"\r\n    }\r\n  ],\r\n  \"detail\": \"Pass an id to job status for bounded logs and full metadata.\"\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  \"jobs\": [\r\n    {\r\n      \"id\": \"job-0123456789ab\",\r\n      \"state\": \"done\"\r\n    }\r\n  ],\r\n  \"detail\": \"Pass an id to job status for bounded logs and full metadata.\"\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: no preparation job prepare-0123456789ab\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: invalid preparation job id\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  \"jobs\": [\r\n    {\r\n      \"id\": \"job-0123456789ab\",\r\n      \"state\": \"done\"\r\n    }\r\n  ],\r\n  \"detail\": \"Pass an id to job status for bounded logs and full metadata.\"\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: no analysis target 't'; known: (none). Register one with prepare action=adopt (an analysed project) or prepare action=start (a fresh executable)\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: no analysis target 't'; known: (none). Register one with prepare action=adopt (an analysed project) or prepare action=start (a fresh executable)\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: max_characters is given twice with different values\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "FileNotFoundError: [WinError 2] O sistema não conseguiu localizar o ficheiro especificado: 'nope.json'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": "{\"ok\": false, \"error\": \"ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\\\"root\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\", \\\"ready\\\": false, \\\"engine\\\": null, \\\"client\\\": null, \\\"jdk\\\": {\\\"path\\\": \\\"<<JAVA_HOME|json2>>\\\", \\\"version\\\": \\\"25.0.5\\\", \\\"major\\\": 25}, \\\"checks\\\": [{\\\"component\\\": \\\"client\\\", \\\"path\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\backends\\\\\\\\hydra-client-12.3-hydra.6\\\\\\\\ghidra_session.py\\\", \\\"ready\\\": false, \\\"reason\\\": \\\"Hydra client missing: <<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\backends\\\\\\\\hydra-client-12.3-hydra.6\\\\\\\\ghidra_session.py; run backend install\\\"}], \\\"ignored\\\": [{\\\"setting\\\": \\\"GHIDRA_INSTALL_DIR\\\", \\\"source\\\": \\\"environment\\\", \\\"notice\\\": \\\"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\\\"}], \\\"pinned_release\\\": \\\"12.3-hydra.6\\\", \\\"protocol\\\": 3, \\\"portable_install_supported\\\": true}\"}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\"ok\": true, \"result\": {\"kind\": \"prepare_plan\", \"state\": \"planned\", \"target\": \"plain-b4143f4c39e1\", \"exe\": \"<<FOLDER|json1>>\\\\w\\\\plain.exe\", \"sha256\": \"b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\", \"size\": 4096, \"timeout_s\": 3600, \"preflight\": {\"format\": \"PE\", \"bits\": 64, \"packing_status\": \"no obvious indicators; not proof of unpacked code\", \"warnings\": [], \"wrapper_sections\": []}, \"backend_ready\": false, \"backend\": {\"root\": \"<<FOLDER|json1>>\\\\w\\\\data\", \"ready\": false, \"engine\": null, \"client\": null, \"jdk\": {\"path\": \"<<JAVA_HOME|json1>>\", \"version\": \"25.0.5\", \"major\": 25}, \"checks\": [{\"component\": \"client\", \"path\": \"<<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py\", \"ready\": false, \"reason\": \"Hydra client missing: <<FOLDER|json1>>\\\\w\\\\data\\\\backends\\\\hydra-client-12.3-hydra.6\\\\ghidra_session.py; run backend install\"}], \"ignored\": [{\"setting\": \"GHIDRA_INSTALL_DIR\", \"source\": \"environment\", \"notice\": \"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\"}], \"pinned_release\": \"12.3-hydra.6\", \"protocol\": 3, \"portable_install_supported\": true}, \"matching_target\": null, \"configured_target\": false, \"would_import\": true, \"would_install\": false, \"started\": false, \"reason\": \"if this build is already analysed in a Ghidra project, adopt it (prepare action=adopt path=<.gpr or folder> exe=...) instead of importing again; otherwise an explicit prepare starts the analysis\"}}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\"ok\": true, \"result\": {\"jobs\": [{\"id\": \"job-0123456789ab\", \"state\": \"done\"}], \"detail\": \"Pass an id to job status for bounded logs and full metadata.\"}}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": "{\"ok\": false, \"error\": \"ValueError: analysis engine unavailable (engine, client missing); run backend inspect, then backend install. Queries never install or import implicitly. Details: {\\\"root\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\", \\\"ready\\\": false, \\\"engine\\\": null, \\\"client\\\": null, \\\"jdk\\\": {\\\"path\\\": \\\"<<JAVA_HOME|json2>>\\\", \\\"version\\\": \\\"25.0.5\\\", \\\"major\\\": 25}, \\\"checks\\\": [{\\\"component\\\": \\\"client\\\", \\\"path\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\backends\\\\\\\\hydra-client-12.3-hydra.6\\\\\\\\ghidra_session.py\\\", \\\"ready\\\": false, \\\"reason\\\": \\\"Hydra client missing: <<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\backends\\\\\\\\hydra-client-12.3-hydra.6\\\\\\\\ghidra_session.py; run backend install\\\"}], \\\"ignored\\\": [{\\\"setting\\\": \\\"GHIDRA_INSTALL_DIR\\\", \\\"source\\\": \\\"environment\\\", \\\"notice\\\": \\\"GHIDRA_INSTALL_DIR (environment) is ignored: Hydralysis runs Hydra Engine only and never uses a stock Ghidra; use hydra_dir or HYDRALYSIS_HYDRA_DIR to point at an engine\\\"}], \\\"pinned_release\\\": \\\"12.3-hydra.6\\\", \\\"protocol\\\": 3, \\\"portable_install_supported\\\": true}\"}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: session must be the runtime session id returned by spawn/attach\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: limit must be 1..200\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": "{\"ok\": false, \"error\": \"ValueError: session must be the runtime session id returned by spawn/attach\"}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -6,6 +6,7 @@ HYDRALYSIS_REQUIRE_BINARIES is set: the test matrix sets it, so that these tests
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
@@ -17,20 +18,25 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from recordings import Recording, needs_python, replaying
 from support import WorkDir
 
-from hydralysis import api, mcp, mcp_launch
+if replaying():
+    api = mcp = mcp_launch = None      # Python's answers come from tests/recordings
+else:
+    from hydralysis import api, mcp, mcp_launch
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 SOURCE = REPOSITORY / "src"
+BINARY_NAME = "hydralysis-mcp.exe"
 
 
 def binary() -> str | None:
     explicit = os.environ.get("HYDRALYSIS_MCP_BIN")
     if explicit:
         return explicit if Path(explicit).is_file() else None
-    for candidate in (REPOSITORY / "target" / "release" / mcp_launch.BINARY,
-                      SOURCE / "hydralysis" / "bin" / mcp_launch.BINARY):
+    for candidate in (REPOSITORY / "target" / "release" / BINARY_NAME,
+                      SOURCE / "hydralysis" / "bin" / BINARY_NAME):
         if candidate.is_file():
             return str(candidate)
     return None
@@ -141,6 +147,11 @@ def reference(tool: str, arguments: dict) -> str:
         return api.refusal_text(tool, arguments, exc)
 
 
+def recorded(recording: Recording, tool: str, arguments: dict) -> str:
+    """`reference`, recorded under the call itself (`recordings`)."""
+    return recording.reference("%s %s" % (tool, json.dumps(arguments, sort_keys=True)), lambda: reference(tool, arguments))
+
+
 class Host:
     """The native host on pipes; replies are read by a thread so a test can wait with a timeout."""
 
@@ -203,6 +214,7 @@ def python_line(message: dict) -> bytes:
 
 
 class CatalogFile(unittest.TestCase):
+    @needs_python("the catalog is rendered from the Python tool table")
     def test_checked_in_catalog_matches_api_and_mcp(self):
         sys.path.insert(0, str(REPOSITORY / "tools"))
         try:
@@ -214,11 +226,12 @@ class CatalogFile(unittest.TestCase):
 
     def test_catalog_epoch_and_budget_are_unchanged(self):
         data = json.loads((REPOSITORY / "native" / "hydralysis-mcp" / "catalog.json").read_text(encoding="utf-8"))
-        self.assertEqual(data["epoch"], api.CATALOG_EPOCH)
-        self.assertEqual(data["hash"], api.catalog_hash())
+        python = Recording(self).reference("epoch and hash", lambda: (api.CATALOG_EPOCH, api.catalog_hash()))
+        self.assertEqual((data["epoch"], data["hash"]), python)
         self.assertLess(len(json.dumps(data["tools"]).encode("utf-8")), 13312)
 
 
+@needs_python("the Python launcher is what is tested")
 class Launcher(unittest.TestCase):
     def test_mode_and_binary_lookup(self):
         self.assertEqual(mcp_launch.mode({}), "auto")
@@ -246,6 +259,7 @@ class Launcher(unittest.TestCase):
 @needs_binary
 class Wire(unittest.TestCase):
     def test_control_messages_are_byte_identical_to_the_python_server(self):
+        recording = Recording(self)
         with Host() as host:
             for method, params in (("ping", None), ("tools/list", None), ("resources/list", None),
                                    ("resources/templates/list", None), ("prompts/list", None),
@@ -257,7 +271,7 @@ class Wire(unittest.TestCase):
                     if params is not None:
                         message["params"] = params
                     host.send(message)
-                    self.assertEqual(host.line(), python_line(message))
+                    self.assertEqual(host.line(), recording.reference(json.dumps(message), lambda: python_line(message)))
 
     def test_notifications_and_requests_without_a_reply_stay_silent(self):
         with Host() as host:
@@ -268,16 +282,18 @@ class Wire(unittest.TestCase):
             self.assertEqual(json.loads(host.request("ping"))["id"], 1)   # the first line out is the ping's
 
     def test_ids_of_every_json_type_are_echoed_like_python(self):
+        recording = Recording(self)
         with Host() as host:
             for ident in ("a", 7, None, 1.5, "ü"):
                 message = {"jsonrpc": "2.0", "id": ident, "method": "ping"}
                 host.send(message)
-                self.assertEqual(host.line(), python_line(message))
+                self.assertEqual(host.line(), recording.reference(json.dumps(message), lambda: python_line(message)))
 
     def test_tools_list_is_the_python_table_with_the_python_separators(self):
         with Host() as host:
             line = host.request("tools/list")
-        expected = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"tools": api.tool_table()}}, ensure_ascii=False)
+        table = Recording(self).reference("tool table", lambda: api.tool_table())
+        expected = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"tools": table}}, ensure_ascii=False)
         self.assertEqual(line.decode("utf-8"), expected + "\n")
 
     def test_malformed_input_gets_the_json_rpc_errors_of_the_python_server(self):
@@ -292,8 +308,8 @@ class Wire(unittest.TestCase):
             self.assertEqual(host.line(), b'{"jsonrpc": "2.0", "id": 5, "error": {"code": -32602, "message": "params must be an object"}}\n')
             host.send(b'{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nope"}}\n')
             reply = json.loads(host.line())["result"]
-            self.assertEqual((reply["isError"], reply["content"][0]["text"]),
-                             (True, api.refusal_text("nope", {}, ValueError("unknown tool nope"))))
+            refusal = Recording(self).reference("unknown tool", lambda: api.refusal_text("nope", {}, ValueError("unknown tool nope")))
+            self.assertEqual((reply["isError"], reply["content"][0]["text"]), (True, refusal))
             # The session survives all of it.
             self.assertEqual(json.loads(host.request("ping"))["result"], {})
 
@@ -355,12 +371,16 @@ class NativeTools(unittest.TestCase):
             ("xrefs", {"exe": e, "address": "rva:0x2000", "cursor": 1}),
         ]
 
+    def recording(self) -> Recording:
+        return Recording(self, relocate={"WORK": self.work.name})
+
     def test_ported_tools_equal_the_python_replies(self):
+        recording = self.recording()
         with Host({"HYDRALYSIS_PYTHON": str(REPOSITORY / "no-such-python.exe")}) as host:
             for exe in (self.plain, self.versioned):
                 for tool, arguments in self.cases(exe):
                     with self.subTest(tool=tool, arguments=arguments):
-                        expected = reference(tool, arguments)
+                        expected = recorded(recording, tool, arguments)
                         reply = host.call(tool, arguments)
                         # No Python was available: an equal reply is a native one.
                         self.assertFalse(reply["isError"], reply["content"][0]["text"][:200])
@@ -378,10 +398,20 @@ class NativeTools(unittest.TestCase):
                  if (root / name).is_file()]
         if not names:
             self.skipTest("no system images")
+        recording = self.recording()
+        # a recording on a system image holds for its bytes only: one a Windows update changed is left out, by name
+        digests = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
+        recorded_digests = recording.reference("system images", lambda: digests)
+        changed = sorted(name for name in names if recorded_digests.get(name) != digests[name])
+        if changed:
+            print("\n%s: changed system images %s are not compared" % (self.id(), changed), file=sys.stderr)
+        names = [name for name in names if name not in changed]
+        if not names:
+            self.skipTest("every system image changed since the recording")
         with Host() as host:
             for name in names:
                 exe = str(root / name)
-                header = reference("fingerprint", {"exe": exe})
+                header = recorded(recording, "fingerprint", {"exe": exe})
                 entry = header.split("entry_rva ")[1].split()[0]
                 for tool, arguments in (("fingerprint", {"exe": exe}), ("imports", {"exe": exe, "limit": 200}),
                                         ("function", {"exe": exe, "address": "rva:" + entry}),
@@ -394,7 +424,7 @@ class NativeTools(unittest.TestCase):
                                         ("callers", {"exe": exe, "address": "rva:" + entry, "limit": 5}),
                                         ("xrefs", {"exe": exe, "address": "rva:" + entry, "limit": 5})):
                     with self.subTest(image=name, tool=tool):
-                        self.assertEqual(host.call(tool, arguments)["content"][0]["text"], reference(tool, arguments))
+                        self.assertEqual(host.call(tool, arguments)["content"][0]["text"], recorded(recording, tool, arguments))
 
 
 @needs_binary
@@ -423,13 +453,15 @@ class ErrorPaths(unittest.TestCase):
                  ("strings", {"exe": e, "pattern": "(?i)hello"}), ("strings", {"exe": e, "pattern": "("}),
                  ("sigscan", {"exe": e, "pattern": "zz"}),
                  ("evidence_list", {"db": str(Path(self.work.name) / "evidence.db")})]
+        recording = Recording(self, relocate={"WORK": self.work.name})
         with Host({"HYDRALYSIS_PYTHON": str(REPOSITORY / "no-such-python.exe")}) as host:
             for tool, arguments in calls:
                 with self.subTest(tool=tool, arguments=arguments):
                     reply = host.call(tool, arguments)
-                    expected = reference(tool, arguments)
+                    expected, succeeds = recording.reference("%s %s" % (tool, json.dumps(arguments, sort_keys=True)),
+                                                             lambda: (reference(tool, arguments), self._succeeds(tool, arguments)))
                     self.assertEqual(reply["content"][0]["text"], expected)
-                    self.assertEqual(reply["isError"], not self._succeeds(tool, arguments))
+                    self.assertEqual(reply["isError"], not succeeds)
 
     @staticmethod
     def _succeeds(tool, arguments):
@@ -545,8 +577,9 @@ class Lanes(unittest.TestCase):
     def test_a_full_lane_answers_server_busy_with_the_retry_hint(self):
         holder = self.held()
         try:
+            limits = Recording(self).reference("lane limits", lambda: (mcp.LANES["fast"].outstanding, mcp.RETRY_AFTER_MS))
             with Host(self.env, self.fake) as host:
-                held = mcp.LANES["fast"].outstanding
+                held = limits[0]
                 for number in range(held):
                     host.send(self.claim(100 + number))
                 host.send(self.claim(200))
@@ -554,8 +587,8 @@ class Lanes(unittest.TestCase):
                 self.assertEqual(reply["id"], 200)
                 self.assertTrue(reply["result"]["isError"])
                 self.assertEqual(reply["result"]["structuredContent"],
-                                 {"error": "busy", "lane": "fast", "outstanding": held, "retryAfterMs": mcp.RETRY_AFTER_MS})
-                self.assertIn("retryAfterMs=%d" % mcp.RETRY_AFTER_MS, reply["result"]["content"][0]["text"])
+                                 {"error": "busy", "lane": "fast", "outstanding": held, "retryAfterMs": limits[1]})
+                self.assertIn("retryAfterMs=%d" % limits[1], reply["result"]["content"][0]["text"])
                 # The engine lane is separate: an engine tool is still answered.
                 self.assertIn("content", host.call("job", {}))
                 holder.execute("COMMIT")

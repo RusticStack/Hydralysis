@@ -1,0 +1,475 @@
+{
+ "format": 1,
+ "module": "test_runtime_native",
+ "case": "RuntimeDifferential.test_memory_writes",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "AGENT_SHA256",
+  "FIXTURE_SHA256",
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PLAIN_FIXTURE_SHA256",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "rows": [
+   {
+    "$tuple": [
+     "spawn for writes",
+     false,
+     {
+      "session": "<MASKED>",
+      "owner": "<MASKED>",
+      "pid": "<MASKED>",
+      "arch": "x64",
+      "pointer_size": 8,
+      "state": "spawn_paused",
+      "exe": "<ROOT>\\fixture.exe",
+      "sha256": "<<FIXTURE_SHA256>>",
+      "cwd": null,
+      "env_keys": [],
+      "worker": "<MASKED>",
+      "log": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "resume",
+     false,
+     {
+      "state": "running",
+      "pid": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "read the cell",
+     false,
+     {
+      "module": {
+       "name": "fixture.exe",
+       "path": "<ROOT>\\fixture.exe",
+       "base": "<MASKED>",
+       "size": 245760,
+       "file_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "rva": "0x38010",
+      "address": "<MASKED>",
+      "range": {
+       "base": "<MASKED>",
+       "size": 4096,
+       "protection": "rw-"
+      },
+      "target": {
+       "pid": "<MASKED>",
+       "created_ms": "<MASKED>",
+       "exe": "<ROOT>\\fixture.exe",
+       "exe_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "bytes": "11 11 00 00 00 00 00 00"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "write not listed",
+     true,
+     "PermissionError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"[not_authorized] write is fixture-only by default: the target's SHA-256 must be listed in the setting runtime_fixture_sha256 (verification fixtures) or authorized by the owner in runtime_authorized_targets (this build is not in runtime_authorized_targets); neither applies. Fallback for an unverified build: static `writes` plus a live store probe\", \"error_type\": \"PermissionError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "watch not listed",
+     true,
+     "PermissionError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"[not_authorized] watch is fixture-only by default: the target's SHA-256 must be listed in the setting runtime_fixture_sha256 (verification fixtures) or authorized by the owner in runtime_authorized_targets (this build is not in runtime_authorized_targets); neither applies. Fallback for an unverified build: static `writes` plus a live store probe\", \"error_type\": \"PermissionError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write bad op",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"write op is write, undo or log\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write no reason",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"write requires options.reason: 8..300 characters saying why this memory is changed\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write short reason",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"write requires options.reason: 8..300 characters saying why this memory is changed\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write bad hex",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"bytes must be 1..64 hex bytes such as '02 00 00 00'\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write too long",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"bytes must be 1..64 hex bytes such as '02 00 00 00'\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write lengths differ",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"expect and bytes must have the same length\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write both",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"give address or module+rva, not both\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write bad address",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"invalid literal for int() with base 0: 'zz'\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write unmapped",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"range --- is not writable; write refused\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write over the top",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"address overflows the target pointer width\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write mismatch",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"CAS MISMATCH; nothing written: expected 99 99 99 99 99 99 99 99, found 11 11 00 00 00 00 00 00\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write in code",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"EXECUTABLE RANGE (r-x); write refused: this tool changes data on fixtures, not code\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write",
+     false,
+     {
+      "written": true,
+      "entry": {
+       "id": "<MASKED>",
+       "address": "<MASKED>",
+       "size": 8,
+       "before": "11 11 00 00 00 00 00 00",
+       "after": "11 22 33 44 55 66 77 88",
+       "reason": "a test changes this cell",
+       "at_ms": "<MASKED>",
+       "status": "applied",
+       "module": "fixture.exe",
+       "mode": "fixture"
+      },
+      "atomicity": "compare and write in one agent call; the target's own threads are not stopped, so a racing writer can still win after the write"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "the write is there",
+     false,
+     {
+      "module": {
+       "name": "fixture.exe",
+       "path": "<ROOT>\\fixture.exe",
+       "base": "<MASKED>",
+       "size": 245760,
+       "file_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "rva": "0x38010",
+      "address": "<MASKED>",
+      "range": {
+       "base": "<MASKED>",
+       "size": 4096,
+       "protection": "rw-"
+      },
+      "target": {
+       "pid": "<MASKED>",
+       "created_ms": "<MASKED>",
+       "exe": "<ROOT>\\fixture.exe",
+       "exe_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "bytes": "11 22 33 44 55 66 77 88"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "write log",
+     false,
+     {
+      "writes": [
+       {
+        "id": "<MASKED>",
+        "address": "<MASKED>",
+        "size": 8,
+        "before": "11 11 00 00 00 00 00 00",
+        "after": "11 22 33 44 55 66 77 88",
+        "reason": "a test changes this cell",
+        "at_ms": "<MASKED>",
+        "status": "applied",
+        "module": "fixture.exe",
+        "mode": "fixture"
+       }
+      ],
+      "count": 1
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "status counts writes",
+     false,
+     {
+      "session": "<MASKED>",
+      "state": "running",
+      "pid": "<MASKED>",
+      "target_created_ms": "<MASKED>",
+      "spawn_paused": false,
+      "detached": false,
+      "scripts": "<MASKED>",
+      "paused_hooks": "<MASKED>",
+      "last_sequence": "<MASKED>",
+      "dropped_events": 0,
+      "log": "<MASKED>",
+      "messages_seen": "<MASKED>",
+      "writes": 1,
+      "worker_alive": true,
+      "events": "<MASKED>",
+      "truncated": "<MASKED>",
+      "next_after": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "undo unknown",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"no applied write to undo with id x\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "undo",
+     false,
+     {
+      "undone": true,
+      "status": "UNDONE",
+      "entry": {
+       "id": "<MASKED>",
+       "address": "<MASKED>",
+       "size": 8,
+       "before": "11 11 00 00 00 00 00 00",
+       "after": "11 22 33 44 55 66 77 88",
+       "reason": "a test changes this cell",
+       "at_ms": "<MASKED>",
+       "status": "undone",
+       "module": "fixture.exe",
+       "mode": "fixture"
+      }
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "the undo is there",
+     false,
+     {
+      "module": {
+       "name": "fixture.exe",
+       "path": "<ROOT>\\fixture.exe",
+       "base": "<MASKED>",
+       "size": 245760,
+       "file_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "rva": "0x38010",
+      "address": "<MASKED>",
+      "range": {
+       "base": "<MASKED>",
+       "size": 4096,
+       "protection": "rw-"
+      },
+      "target": {
+       "pid": "<MASKED>",
+       "created_ms": "<MASKED>",
+       "exe": "<ROOT>\\fixture.exe",
+       "exe_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "bytes": "11 11 00 00 00 00 00 00"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "undo twice",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"no applied write to undo with id <SHORT-ID>\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "write again",
+     false,
+     {
+      "written": true,
+      "entry": {
+       "id": "<MASKED>",
+       "address": "<MASKED>",
+       "size": 8,
+       "before": "11 11 00 00 00 00 00 00",
+       "after": "11 22 33 44 55 66 77 88",
+       "reason": "a test changes this cell",
+       "at_ms": "<MASKED>",
+       "status": "applied",
+       "module": "fixture.exe",
+       "mode": "fixture"
+      },
+      "atomicity": "compare and write in one agent call; the target's own threads are not stopped, so a racing writer can still win after the write"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "change behind it",
+     false,
+     {
+      "written": true,
+      "entry": {
+       "id": "<MASKED>",
+       "address": "<MASKED>",
+       "size": 8,
+       "before": "11 22 33 44 55 66 77 88",
+       "after": "01 01 01 01 01 01 01 01",
+       "reason": "a test changes this cell",
+       "at_ms": "<MASKED>",
+       "status": "applied",
+       "module": "fixture.exe",
+       "mode": "fixture"
+      },
+      "atomicity": "compare and write in one agent call; the target's own threads are not stopped, so a racing writer can still win after the write"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "undo the middle one",
+     false,
+     {
+      "undone": false,
+      "status": "DIVERGED",
+      "entry": {
+       "id": "<MASKED>",
+       "address": "<MASKED>",
+       "size": 8,
+       "before": "11 11 00 00 00 00 00 00",
+       "after": "11 22 33 44 55 66 77 88",
+       "reason": "a test changes this cell",
+       "at_ms": "<MASKED>",
+       "status": "diverged",
+       "module": "fixture.exe",
+       "mode": "fixture",
+       "found": "01 01 01 01 01 01 01 01"
+      },
+      "expected": "11 22 33 44 55 66 77 88",
+      "found": "01 01 01 01 01 01 01 01",
+      "note": "the memory changed since this write; nothing was written"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "write log after",
+     false,
+     {
+      "writes": [
+       {
+        "id": "<MASKED>",
+        "address": "<MASKED>",
+        "size": 8,
+        "before": "11 11 00 00 00 00 00 00",
+        "after": "11 22 33 44 55 66 77 88",
+        "reason": "a test changes this cell",
+        "at_ms": "<MASKED>",
+        "status": "undone",
+        "module": "fixture.exe",
+        "mode": "fixture"
+       },
+       {
+        "id": "<MASKED>",
+        "address": "<MASKED>",
+        "size": 8,
+        "before": "11 11 00 00 00 00 00 00",
+        "after": "11 22 33 44 55 66 77 88",
+        "reason": "a test changes this cell",
+        "at_ms": "<MASKED>",
+        "status": "diverged",
+        "module": "fixture.exe",
+        "mode": "fixture",
+        "found": "01 01 01 01 01 01 01 01"
+       },
+       {
+        "id": "<MASKED>",
+        "address": "<MASKED>",
+        "size": 8,
+        "before": "11 22 33 44 55 66 77 88",
+        "after": "01 01 01 01 01 01 01 01",
+        "reason": "a test changes this cell",
+        "at_ms": "<MASKED>",
+        "status": "applied",
+        "module": "fixture.exe",
+        "mode": "fixture"
+       }
+      ],
+      "count": 3
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "detach writes",
+     false,
+     {
+      "state": "detached",
+      "target_state": "unknown",
+      "pid": "<MASKED>",
+      "spawn_resumed": true,
+      "scripts_released": true
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,23 @@
+{
+ "format": 1,
+ "module": "test_mcp_native",
+ "case": "CatalogFile.test_catalog_epoch_and_budget_are_unchanged",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "epoch and hash": {
+   "$tuple": [
+    7,
+    "1ee1d414b2fadb52413c04e03b8ef3d4ce26dda4de788769e321560f23493957"
+   ]
+  }
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "format": 1,
+ "module": "test_mcp_differential_orch",
+ "case": "OrchDifferential.test_adopt_of_another_build_matches_nothing",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none: the test's fake daemon, with the client library C:/dev-overflow/hydra-engines/v12.3-hydra.6-published/client/hydra-client-12.3-hydra.6/ghidra_session.py",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "replies": {
+   "$tuple": [
+    [
+     "adopt {'sha256': '1111111111111111111111111111111111111111111111111111111111111111'}"
+    ],
+    [
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"kind\\\": \\\"adopt\\\",\\n  \\\"state\\\": \\\"no_match\\\",\\n  \\\"registered\\\": false,\\n  \\\"project\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\saved\\\\\\\\analysis.gpr\\\",\\n  \\\"sha256\\\": \\\"1111111111111111111111111111111111111111111111111111111111111111\\\",\\n  \\\"candidates\\\": [],\\n  \\\"reason\\\": \\\"no program with this SHA-256 in the project\\\"\\n}\"}], \"isError\": false}}\n"
+     }
+    ]
+   ]
+  }
+ }
+}

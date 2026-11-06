@@ -1,0 +1,192 @@
+{
+ "format": 1,
+ "module": "test_runtime_native",
+ "case": "RuntimeDifferential.test_authorized_targets",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "AGENT_SHA256",
+  "FIXTURE_SHA256",
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PLAIN_FIXTURE_SHA256",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "rows": [
+   {
+    "$tuple": [
+     "spawn unmarked",
+     false,
+     {
+      "session": "<MASKED>",
+      "owner": "<MASKED>",
+      "pid": "<MASKED>",
+      "arch": "x64",
+      "pointer_size": 8,
+      "state": "spawn_paused",
+      "exe": "<ROOT>\\plainfix.exe",
+      "sha256": "<<PLAIN_FIXTURE_SHA256>>",
+      "cwd": null,
+      "env_keys": [],
+      "worker": "<MASKED>",
+      "log": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "resume",
+     false,
+     {
+      "state": "running",
+      "pid": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "read the cell",
+     false,
+     {
+      "module": {
+       "name": "plainfix.exe",
+       "path": "<ROOT>\\plainfix.exe",
+       "base": "<MASKED>",
+       "size": 245760,
+       "file_sha256": "<<PLAIN_FIXTURE_SHA256>>"
+      },
+      "rva": "0x38010",
+      "address": "<MASKED>",
+      "range": {
+       "base": "<MASKED>",
+       "size": 4096,
+       "protection": "rw-"
+      },
+      "target": {
+       "pid": "<MASKED>",
+       "created_ms": "<MASKED>",
+       "exe": "<ROOT>\\plainfix.exe",
+       "exe_sha256": "<<PLAIN_FIXTURE_SHA256>>"
+      },
+      "bytes": "11 11 00 00 00 00 00 00"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "listed but not marked",
+     true,
+     "PermissionError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"[fixture_marker_missing] write is fixture-only: the target file does not carry the fixture marker; refused\", \"error_type\": \"PermissionError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "watch listed but not marked",
+     true,
+     "PermissionError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"[fixture_marker_missing] watch is fixture-only: the target file does not carry the fixture marker; refused\", \"error_type\": \"PermissionError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "another build is authorized",
+     true,
+     "PermissionError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"[not_authorized] write is fixture-only by default: the target's SHA-256 must be listed in the setting runtime_fixture_sha256 (verification fixtures) or authorized by the owner in runtime_authorized_targets (this build's SHA-256 is not in runtime_authorized_targets); neither applies. Fallback for an unverified build: static `writes` plus a live store probe\", \"error_type\": \"PermissionError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "a broken authorization",
+     true,
+     "PermissionError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"[not_authorized] write is fixture-only by default: the target's SHA-256 must be listed in the setting runtime_fixture_sha256 (verification fixtures) or authorized by the owner in runtime_authorized_targets (the entry for this build is invalid: actions must be a non-empty list of write and/or watch); neither applies. Fallback for an unverified build: static `writes` plus a live store probe\", \"error_type\": \"PermissionError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "authorized write",
+     false,
+     {
+      "written": true,
+      "entry": {
+       "id": "<MASKED>",
+       "address": "<MASKED>",
+       "size": 8,
+       "before": "11 11 00 00 00 00 00 00",
+       "after": "11 11 00 00 00 00 00 00",
+       "reason": "a test changes this cell",
+       "at_ms": "<MASKED>",
+       "status": "applied",
+       "module": "plainfix.exe",
+       "mode": "authorized"
+      },
+      "atomicity": "compare and write in one agent call; the target's own threads are not stopped, so a racing writer can still win after the write"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "authorized log",
+     false,
+     {
+      "writes": [
+       {
+        "id": "<MASKED>",
+        "address": "<MASKED>",
+        "size": 8,
+        "before": "11 11 00 00 00 00 00 00",
+        "after": "11 11 00 00 00 00 00 00",
+        "reason": "a test changes this cell",
+        "at_ms": "<MASKED>",
+        "status": "applied",
+        "module": "plainfix.exe",
+        "mode": "authorized"
+       }
+      ],
+      "count": 1
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "outside the range",
+     true,
+     "PermissionError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"[outside_authorized_range] span <ADDRESS>+8 is not inside any declared range of this build\", \"error_type\": \"PermissionError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "watch without a stamp",
+     true,
+     "PermissionError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"[conformance_stamp_missing] watch needs a passing per-build conformance stamp for this exact build (x64, frida 17.24.3): run tools/watch_conformance.py --bind-build <exe>; none matches\", \"error_type\": \"PermissionError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "authorized watch list",
+     false,
+     {
+      "watches": [],
+      "tainted": null
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "detach authorized",
+     false,
+     {
+      "state": "detached",
+      "target_state": "unknown",
+      "pid": "<MASKED>",
+      "spawn_resumed": true,
+      "scripts_released": true
+     }
+    ]
+   }
+  ]
+ }
+}

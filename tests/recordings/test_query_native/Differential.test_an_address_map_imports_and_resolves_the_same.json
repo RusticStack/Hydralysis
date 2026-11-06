@@ -1,0 +1,50 @@
+{
+ "format": 1,
+ "module": "test_query_native",
+ "case": "Differential.test_an_address_map_imports_and_resolves_the_same",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO",
+  "ROOT"
+ ],
+ "entries": {
+  "import": {
+   "$tuple": [
+    false,
+    "{\n \"entries\": 1,\n \"map_sha256\": \"<hex><hex>\",\n \"path\": \"<root>\\\\data\\\\address-maps\\\\<hex><hex>\\\\<hex><hex>.json\",\n \"sha256\": \"<hex><hex>\"\n}",
+    []
+   ]
+  },
+  "import again": {
+   "$tuple": [
+    false,
+    "{\n \"entries\": 1,\n \"map_sha256\": \"<hex><hex>\",\n \"path\": \"<root>\\\\data\\\\address-maps\\\\<hex><hex>\\\\<hex><hex>.json\",\n \"sha256\": \"<hex><hex>\"\n}",
+    []
+   ]
+  },
+  "by name": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"address_resolution\": {\n  \"evidence\": [\n   {\n    \"map_file\": \"<root>\\\\map.json\",\n    \"map_sha256\": \"<hex><hex>\",\n    \"rva\": \"0x1000\",\n    \"source\": \"the cited source\"\n   }\n  ],\n  \"rva\": \"0x1000\",\n  \"selector\": \"name:entry_dispatch\",\n  \"sha256\": \"<hex><hex>\"\n },\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"c\": \"void FUN_rva:0x1000(void) {}\\n\",\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"function\": {\n  \"address\": \"rva:0x1000\",\n  \"name\": \"FUN_rva:0x1000\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "by hash": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"address_resolution\": {\n  \"evidence\": [\n   {\n    \"map_file\": \"<root>\\\\map.json\",\n    \"map_sha256\": \"<hex><hex>\",\n    \"rva\": \"0x1000\",\n    \"source\": \"the cited source\"\n   }\n  ],\n  \"rva\": \"0x1000\",\n  \"selector\": \"hash:0xab\",\n  \"sha256\": \"<hex><hex>\"\n },\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"c\": \"void FUN_rva:0x1000(void) {}\\n\",\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"function\": {\n  \"address\": \"rva:0x1000\",\n  \"name\": \"FUN_rva:0x1000\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  }
+ }
+}

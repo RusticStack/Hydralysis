@@ -1,0 +1,322 @@
+{
+ "format": 1,
+ "module": "test_runtime_native",
+ "case": "RuntimeDifferential.test_refusals_with_no_session",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "AGENT_SHA256",
+  "FIXTURE_SHA256",
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PLAIN_FIXTURE_SHA256",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "rows": [
+   {
+    "$tuple": [
+     "no arguments",
+     true,
+     "ValueError: runtime action must be one of: setup, processes, spawn, attach, status, modules, threads, read, patches, observe, break, continue, unload, resume, detach, writers, capture, snapshot, compare, write, watch, trace_start, trace_stop, trace_status\nnext: options per action: backend action=help component=runtime"
+    ]
+   },
+   {
+    "$tuple": [
+     "empty arguments",
+     true,
+     "ValueError: runtime action must be one of: setup, processes, spawn, attach, status, modules, threads, read, patches, observe, break, continue, unload, resume, detach, writers, capture, snapshot, compare, write, watch, trace_start, trace_stop, trace_status\nnext: options per action: backend action=help component=runtime"
+    ]
+   },
+   {
+    "$tuple": [
+     "no action",
+     true,
+     "ValueError: runtime action must be one of: setup, processes, spawn, attach, status, modules, threads, read, patches, observe, break, continue, unload, resume, detach, writers, capture, snapshot, compare, write, watch, trace_start, trace_stop, trace_status\nnext: options per action: backend action=help component=runtime"
+    ]
+   },
+   {
+    "$tuple": [
+     "action null",
+     true,
+     "ValueError: runtime action must be one of: setup, processes, spawn, attach, status, modules, threads, read, patches, observe, break, continue, unload, resume, detach, writers, capture, snapshot, compare, write, watch, trace_start, trace_stop, trace_status\nnext: options per action: backend action=help component=runtime"
+    ]
+   },
+   {
+    "$tuple": [
+     "action a list",
+     true,
+     "ValueError: runtime action must be one of: setup, processes, spawn, attach, status, modules, threads, read, patches, observe, break, continue, unload, resume, detach, writers, capture, snapshot, compare, write, watch, trace_start, trace_stop, trace_status\nnext: options per action: backend action=help component=runtime"
+    ]
+   },
+   {
+    "$tuple": [
+     "action not text, options not an object",
+     true,
+     "ValueError: runtime options must be an object"
+    ]
+   },
+   {
+    "$tuple": [
+     "action not text",
+     true,
+     "ValueError: runtime action must be one of: setup, processes, spawn, attach, status, modules, threads, read, patches, observe, break, continue, unload, resume, detach, writers, capture, snapshot, compare, write, watch, trace_start, trace_stop, trace_status\nnext: options per action: backend action=help component=runtime"
+    ]
+   },
+   {
+    "$tuple": [
+     "unknown action",
+     true,
+     "ValueError: runtime action must be one of: setup, processes, spawn, attach, status, modules, threads, read, patches, observe, break, continue, unload, resume, detach, writers, capture, snapshot, compare, write, watch, trace_start, trace_stop, trace_status\nnext: options per action: backend action=help component=runtime"
+    ]
+   },
+   {
+    "$tuple": [
+     "options not an object",
+     true,
+     "ValueError: runtime options must be an object"
+    ]
+   },
+   {
+    "$tuple": [
+     "options text",
+     true,
+     "ValueError: runtime options must be an object"
+    ]
+   },
+   {
+    "$tuple": [
+     "options false",
+     true,
+     "ValueError: session must be the runtime session id returned by spawn/attach\nnext: start one: runtime action=spawn options={\"exe\":\"<path>\",\"sha256\":\"<from fingerprint>\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "options null",
+     true,
+     "ValueError: session must be the runtime session id returned by spawn/attach\nnext: start one: runtime action=spawn options={\"exe\":\"<path>\",\"sha256\":\"<from fingerprint>\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "status needs a session",
+     true,
+     "ValueError: session must be the runtime session id returned by spawn/attach\nnext: start one: runtime action=spawn options={\"exe\":\"<path>\",\"sha256\":\"<from fingerprint>\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "status bad session",
+     true,
+     "ValueError: session must be the runtime session id returned by spawn/attach\nnext: start one: runtime action=spawn options={\"exe\":\"<path>\",\"sha256\":\"<from fingerprint>\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "status of a session nobody knows",
+     false,
+     {
+      "session": "<MASKED>",
+      "worker_alive": false,
+      "state": {},
+      "log": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "detach of a session nobody knows",
+     true,
+     "RuntimeError: runtime worker is no longer alive; target state is unknown; log=<ROOT>\\data\\runtime-sessions\\<ID>\\worker.log"
+    ]
+   },
+   {
+    "$tuple": [
+     "modules of a session nobody knows",
+     true,
+     "RuntimeError: runtime worker is no longer alive; target state is unknown; log=<ROOT>\\data\\runtime-sessions\\<ID>\\worker.log"
+    ]
+   },
+   {
+    "$tuple": [
+     "compare in a session nobody knows",
+     true,
+     "ValueError: a snapshot is named by its id, snap_ and 64 hex digits"
+    ]
+   },
+   {
+    "$tuple": [
+     "compare bad other session",
+     true,
+     "ValueError: other_session must be a runtime session id"
+    ]
+   },
+   {
+    "$tuple": [
+     "compare snapshot not there",
+     true,
+     "ValueError: no snapshot <SNAP> in that session"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot list of nothing",
+     false,
+     {
+      "snapshots": []
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "capture list of nothing",
+     false,
+     {
+      "captures": []
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "capture read of nothing",
+     true,
+     "ValueError: this session has no capture"
+    ]
+   },
+   {
+    "$tuple": [
+     "capture verify of nothing",
+     false,
+     {
+      "ok": true,
+      "records": "<MASKED>",
+      "head": "<MASKED>",
+      "last_sequence": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "processes limit 0",
+     true,
+     "ValueError: limit must be 1..200\nnext: use limit=200 at most and continue with cursor=<next_cursor> from the reply"
+    ]
+   },
+   {
+    "$tuple": [
+     "processes limit text",
+     true,
+     "ValueError: invalid literal for int() with base 10: 'x'"
+    ]
+   },
+   {
+    "$tuple": [
+     "processes one",
+     false,
+     {
+      "ok": true,
+      "processes": "<MASKED>",
+      "total": "<MASKED>",
+      "truncated": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "spawn unknown option",
+     true,
+     "ValueError: unknown spawn options: bad; accepted: argv, cwd, env, exe, sha256"
+    ]
+   },
+   {
+    "$tuple": [
+     "attach unknown option",
+     true,
+     "ValueError: unknown attach options: argv; accepted: exe, pid, sha256"
+    ]
+   },
+   {
+    "$tuple": [
+     "spawn no exe",
+     true,
+     "ValueError: spawn requires options.exe: the exact executable path"
+    ]
+   },
+   {
+    "$tuple": [
+     "spawn no such exe",
+     true,
+     "ValueError: spawn requires options.exe: the exact executable path"
+    ]
+   },
+   {
+    "$tuple": [
+     "spawn no hash",
+     true,
+     "ValueError: spawn requires options.sha256: the full SHA-256 of options.exe, so that a mistyped path cannot select another program\nnext: fingerprint exe=<the exe> prints the full hash"
+    ]
+   },
+   {
+    "$tuple": [
+     "spawn short hash",
+     true,
+     "ValueError: spawn requires options.sha256: the full SHA-256 of options.exe, so that a mistyped path cannot select another program\nnext: fingerprint exe=<the exe> prints the full hash"
+    ]
+   },
+   {
+    "$tuple": [
+     "spawn wrong hash",
+     true,
+     "ValueError: options.sha256 does not match <ROOT>\\fixture.exe (its SHA-256 is <<FIXTURE_SHA256>>)"
+    ]
+   },
+   {
+    "$tuple": [
+     "spawn bad argv",
+     true,
+     "ValueError: argv must be a list of at most 100 strings"
+    ]
+   },
+   {
+    "$tuple": [
+     "spawn bad cwd",
+     true,
+     "ValueError: options.cwd must be an absolute, existing directory"
+    ]
+   },
+   {
+    "$tuple": [
+     "spawn bad env",
+     true,
+     "ValueError: options.env must map at most 64 variable names to string values"
+    ]
+   },
+   {
+    "$tuple": [
+     "attach no pid",
+     true,
+     "ValueError: attach requires options.pid: a positive process id"
+    ]
+   },
+   {
+    "$tuple": [
+     "attach bool pid",
+     true,
+     "ValueError: attach requires options.pid: a positive process id"
+    ]
+   },
+   {
+    "$tuple": [
+     "attach of another program",
+     true,
+     "RuntimeError: runtime startup failed: selected PID executable path differs from exe; attach refused; log=<ROOT>\\data\\runtime-sessions\\<ID>\\worker.log"
+    ]
+   }
+  ]
+ }
+}

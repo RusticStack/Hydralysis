@@ -1,0 +1,447 @@
+{
+ "format": 1,
+ "module": "test_query_native",
+ "case": "Differential.test_every_refusal_matches_the_python_server",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO",
+  "ROOT"
+ ],
+ "entries": {
+  "no target": {
+   "$tuple": [
+    true,
+    "ValueError: no analysis target ''; known: owned. Register one with prepare action=adopt (an analysed project) or prepare action=start (a fresh executable)",
+    []
+   ]
+  },
+  "unknown target": {
+   "$tuple": [
+    true,
+    "ValueError: no analysis target 'nope'; known: owned. Register one with prepare action=adopt (an analysed project) or prepare action=start (a fresh executable)",
+    []
+   ]
+  },
+  "unknown action": {
+   "$tuple": [
+    true,
+    "ValueError: unknown saved-analysis query action; use backend help\nnext: the actions are in the tool schema; options of one: backend action=help options={\"topic\":\"actions\"}",
+    []
+   ]
+  },
+  "limit under": {
+   "$tuple": [
+    true,
+    "ValueError: limit must be 1..200\nnext: use limit=200 at most and continue with cursor=<next_cursor> from the reply",
+    []
+   ]
+  },
+  "limit over": {
+   "$tuple": [
+    true,
+    "ValueError: limit must be 1..200\nnext: use limit=200 at most and continue with cursor=<next_cursor> from the reply",
+    []
+   ]
+  },
+  "limit not a number": {
+   "$tuple": [
+    true,
+    "ValueError: invalid literal for int() with base 10: 'x'",
+    []
+   ]
+  },
+  "timeout over": {
+   "$tuple": [
+    true,
+    "ValueError: limit must be 1..200; timeout_s must be 1..300\nnext: use limit=200 at most and continue with cursor=<next_cursor> from the reply",
+    []
+   ]
+  },
+  "no address": {
+   "$tuple": [
+    true,
+    "ValueError: address is required (a VA such as 0x140001000, or rva:0x1000)\nnext: address=rva:0x1000 or va:0x140001000; strings, imports, sigscan and fingerprint detail=functions print RVAs",
+    []
+   ]
+  },
+  "a symbol": {
+   "$tuple": [
+    true,
+    "ValueError: use a numeric VA or an rva:/va: prefix, not a symbol name\nnext: name:<function name> resolves analysed names: ghidra_query target=owned address=name:main; or search: ghidra_query target=owned action=functions contains=main",
+    []
+   ]
+  },
+  "a bad cursor": {
+   "$tuple": [
+    true,
+    "ValueError: use a numeric VA or hexadecimal row cursor, not a symbol name\nnext: name:<function name> resolves analysed names: ghidra_query target=owned address=name:<address>; or search: ghidra_query target=owned action=functions contains=<address>",
+    []
+   ]
+  },
+  "no such name": {
+   "$tuple": [
+    true,
+    "ValueError: no address map entry for name:entry_dispatch in build c9dbd68fbff10aebc1949e2a639036cc0f2286a75cbba356b6c442e4704ab451\nnext: list names: fingerprint exe=<exe> detail=exports, or ghidra_query target=owned action=functions contains=<text>; import cited names: ghidra_query target=owned action=address_map options={\"path\":\"<map.json>\"}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "a bad hash": {
+   "$tuple": [
+    true,
+    "ValueError: address hash must be hexadecimal",
+    []
+   ]
+  },
+  "type with nothing": {
+   "$tuple": [
+    true,
+    "ValueError: type requires options.path or a typed-data address\nnext: list the paths: ghidra_query target=owned action=types contains=<text>",
+    []
+   ]
+  },
+  "status show unknown": {
+   "$tuple": [
+    true,
+    "ValueError: status show must be changes",
+    []
+   ]
+  },
+  "status options unknown": {
+   "$tuple": [
+    true,
+    "ValueError: unknown status options: bogus",
+    []
+   ]
+  },
+  "options not an object": {
+   "$tuple": [
+    true,
+    "ValueError: options must be an object",
+    []
+   ]
+  },
+  "limit twice": {
+   "$tuple": [
+    true,
+    "ValueError: max_result_mb is given twice with different values",
+    []
+   ]
+  },
+  "address map path": {
+   "$tuple": [
+    true,
+    "ValueError: address_map requires options.path to a cited JSON map",
+    []
+   ]
+  },
+  "address map missing": {
+   "$tuple": [
+    true,
+    "ValueError: address_map requires options.path to a cited JSON map",
+    []
+   ]
+  },
+  "address map relative": {
+   "$tuple": [
+    true,
+    "ValueError: address map path must be absolute",
+    []
+   ]
+  },
+  "scan without a filter": {
+   "$tuple": [
+    true,
+    "ValueError: unknown scan options: bogus",
+    []
+   ]
+  },
+  "a regular expression that does not compile": {
+   "$tuple": [
+    true,
+    "ValueError: scan regex does not compile: missing ), unterminated subpattern at position 0",
+    []
+   ]
+  },
+  "vcalls without an offset": {
+   "$tuple": [
+    true,
+    "ValueError: offset is required\nnext: ghidra_query target=owned action=vcalls options={\"offset\":\"0x10\"} (a field or slot byte offset)",
+    []
+   ]
+  },
+  "writes without an offset": {
+   "$tuple": [
+    true,
+    "ValueError: offset is required\nnext: ghidra_query target=owned action=writes options={\"offset\":\"0x10\"} (a field or slot byte offset)",
+    []
+   ]
+  },
+  "a reserved view": {
+   "$tuple": [
+    true,
+    "ValueError: view 'master' is reserved: it labels reads of the sealed master",
+    []
+   ]
+  },
+  "an unsafe view": {
+   "$tuple": [
+    true,
+    "ValueError: view must be a name of 1..64 letters, digits, dots, dashes or underscores",
+    []
+   ]
+  },
+  "a view that is not text": {
+   "$tuple": [
+    true,
+    "ValueError: view must be a name of 1..64 letters, digits, dots, dashes or underscores",
+    []
+   ]
+  },
+  "edit of the master": {
+   "$tuple": [
+    true,
+    "ValueError: options.scope 'master' reads the sealed master; an edit always goes to a view",
+    []
+   ]
+  },
+  "edit with no kind": {
+   "$tuple": [
+    true,
+    "ValueError: unknown type_edit kind\nnext: options.kind is required: backend action=help options={\"topic\":\"type_edit\"}",
+    []
+   ]
+  },
+  "edit with no revision": {
+   "$tuple": [
+    true,
+    "RuntimeError: {\"error\": \"expect_revision_required\", \"view\": \"cli.at.<agent>\", \"current_revision\": 0, \"view_revision\": 0, \"message\": \"type_edit requires expect_revision on every view, including the shared one\", \"suggest\": \"retry with expect_revision=0 (the view's current revision), or read it with ghidra_query status\"}",
+    []
+   ]
+  },
+  "edit with an old revision": {
+   "$tuple": [
+    true,
+    "RuntimeError: {\"conflict\": \"overlay revision changed\", \"reason\": \"expect_revision is not a revision of this view's store\", \"expected_revision\": 999, \"current_revision\": 0, \"view_revision\": 0, \"latest_editor\": null, \"last_edit_by\": null, \"subjects_changed_since\": [], \"history_complete\": false, \"edit_subjects\": [\"address:0x140001000\"], \"overlapping\": [], \"suggest\": \"re-read the affected subjects (ghidra_query status shows the revision), then edit again with expect_revision=0\"}",
+    []
+   ]
+  },
+  "revert of nothing": {
+   "$tuple": [
+    true,
+    "ValueError: revert ids must be 1..4096 overlay or batch ids",
+    []
+   ]
+  },
+  "a regular expression too large": {
+   "$tuple": [
+    true,
+    "OverflowError: the repetition number is too large",
+    []
+   ]
+  },
+  "a regular expression re refuses": {
+   "$tuple": [
+    true,
+    "ValueError: scan regex does not compile: multiple repeat at position 2",
+    []
+   ]
+  },
+  "diff with nothing to compare": {
+   "$tuple": [
+    true,
+    "ValueError: against is required\nnext: ghidra_query target=owned action=diff options={\"against\":\"<target of the other build>\"}",
+    []
+   ]
+  },
+  "diff against an unknown target": {
+   "$tuple": [
+    true,
+    "ValueError: no analysis target 'nope'; known: owned. Register one with prepare action=adopt (an analysed project) or prepare action=start (a fresh executable)",
+    []
+   ]
+  },
+  "diff against a bad view": {
+   "$tuple": [
+    true,
+    "ValueError: view must be a name of 1..64 letters, digits, dots, dashes or underscores",
+    []
+   ]
+  },
+  "diff with relative checks": {
+   "$tuple": [
+    true,
+    "ValueError: checks must be an absolute path to the source build's prologue table",
+    []
+   ]
+  },
+  "an unhashable kind": {
+   "$tuple": [
+    true,
+    "TypeError: cannot use 'list' as a set element (unhashable type: 'list')",
+    []
+   ]
+  },
+  "a relative corpus": {
+   "$tuple": [
+    true,
+    "ValueError: corpus must be an absolute path to a JSONL type corpus",
+    []
+   ]
+  },
+  "a corpus with a bad category": {
+   "$tuple": [
+    true,
+    "ValueError: category must be an absolute data type category such as /reflection",
+    []
+   ]
+  },
+  "an archive that is not a gdt": {
+   "$tuple": [
+    true,
+    "ValueError: archive must be an absolute path to a .gdt file",
+    []
+   ]
+  },
+  "a batch with a relative file": {
+   "$tuple": [
+    true,
+    "FileNotFoundError: [Errno 2] No such file or directory: '<<REPO|json1>>\\\\edits.json'",
+    []
+   ]
+  },
+  "an annotations export bundle": {
+   "$tuple": [
+    true,
+    "ValueError: unknown type_edit kind\nnext: options.kind is required: backend action=help options={\"topic\":\"type_edit\"}",
+    []
+   ]
+  },
+  "an annotations import bundle": {
+   "$tuple": [
+    true,
+    "ValueError: unknown type_edit kind\nnext: options.kind is required: backend action=help options={\"topic\":\"type_edit\"}",
+    []
+   ]
+  },
+  "export options not an object": {
+   "$tuple": [
+    true,
+    "ValueError: export options must be an object",
+    []
+   ]
+  },
+  "export unknown options": {
+   "$tuple": [
+    true,
+    "ValueError: unknown export options: alpha, bogus",
+    []
+   ]
+  },
+  "export mode": {
+   "$tuple": [
+    true,
+    "ValueError: export mode must be decompile, functions or types",
+    []
+   ]
+  },
+  "export limit": {
+   "$tuple": [
+    true,
+    "ValueError: export limit must be an integer in 1..100000",
+    []
+   ]
+  },
+  "export timeout a boolean": {
+   "$tuple": [
+    true,
+    "ValueError: export timeout_s must be an integer in 1..300",
+    []
+   ]
+  },
+  "export contains not text": {
+   "$tuple": [
+    true,
+    "ValueError: export contains must be text of at most 256 characters",
+    []
+   ]
+  },
+  "export view": {
+   "$tuple": [
+    true,
+    "ValueError: view must be a name of 1..64 letters, digits, dots, dashes or underscores",
+    []
+   ]
+  },
+  "export start a name": {
+   "$tuple": [
+    true,
+    "ValueError: export start must be a numeric VA such as 0x140001000",
+    []
+   ]
+  },
+  "export types by range": {
+   "$tuple": [
+    true,
+    "ValueError: export start/end select functions; types are filtered by contains/regex",
+    []
+   ]
+  },
+  "export end before start": {
+   "$tuple": [
+    true,
+    "ValueError: export end precedes start",
+    []
+   ]
+  },
+  "export regex": {
+   "$tuple": [
+    true,
+    "ValueError: export regex does not compile: missing ), unterminated subpattern at position 0",
+    []
+   ]
+  },
+  "export regex too large": {
+   "$tuple": [
+    true,
+    "OverflowError: the repetition number is too large",
+    []
+   ]
+  },
+  "export out relative": {
+   "$tuple": [
+    true,
+    "ValueError: export out must be an absolute path ending in .jsonl",
+    []
+   ]
+  },
+  "export resume a bad id": {
+   "$tuple": [
+    true,
+    "ValueError: invalid export job id",
+    []
+   ]
+  },
+  "export resume no job": {
+   "$tuple": [
+    true,
+    "ValueError: no export job export-000000000000",
+    []
+   ]
+  },
+  "export of an unknown target": {
+   "$tuple": [
+    true,
+    "ValueError: no analysis target 'nope'; known: owned. Register one with prepare action=adopt (an analysed project) or prepare action=start (a fresh executable)",
+    []
+   ]
+  }
+ }
+}
