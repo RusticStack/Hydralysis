@@ -136,8 +136,15 @@ pub enum Source {
 
 /// `(record, source)`; `default` is returned (source `Missing`) when neither file exists, else `NotFound`.
 pub fn read_sealed_info(path: &Path, options: &ReadOptions, default: Option<Value>) -> Result<(Value, Source)> {
+    let mark = recent::mark(path);
+    if let Some(value) = mark.and_then(|mark| recent::get(path, options, mark)) {
+        return Ok((value, Source::File));
+    }
     let (kind, value, reason) = inspect_file(path, options.max_bytes, options.require_seal)?;
     if let Some(value) = value {
+        if let Some(mark) = mark {
+            recent::keep(path, options, mark, &value);
+        }
         return Ok((value, Source::File));
     }
     let backup = backup_path(path);
@@ -240,4 +247,87 @@ pub fn update_sealed(path: &Path, update: impl FnOnce(&mut Value) -> Option<Valu
 pub fn path_key(path: &Path) -> String {
     let text = abspath(path).to_string_lossy().into_owned();
     if cfg!(windows) { text.replace('/', "\\").to_lowercase() } else { text }
+}
+
+/// Records read whole and valid, kept while their file looks the same.
+///
+/// The settings and registries are read on every request, and reading one is an open, a read, a close, a parse and a
+/// seal check. A record that was read from its file (not its `.bak`) is kept with the file's size and write time from
+/// before the read, and given again while one `stat` shows both unchanged; any other outcome reads the files as before.
+/// A file written within [`crate::stat::RACY_NS`] of the `stat` is not kept: a later write in the same instant could leave the size
+/// and time as they were (racy git). Only absolute paths and records of at most [`MAX_KEPT_BYTES`] are kept, at most
+/// [`MAX_KEPT`] of them.
+mod recent {
+    use super::ReadOptions;
+    use serde_json::Value;
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, OnceLock, PoisonError};
+
+    /// The largest file kept.
+    const MAX_KEPT_BYTES: u64 = 1 << 20;
+    /// How many records are kept.
+    const MAX_KEPT: usize = 64;
+
+    /// A file's size and write time (ns).
+    pub(super) type Mark = (u64, i128);
+    type Key = (PathBuf, Option<u64>, bool);
+
+    fn kept() -> std::sync::MutexGuard<'static, HashMap<Key, (Mark, Value)>> {
+        static KEPT: OnceLock<Mutex<HashMap<Key, (Mark, Value)>>> = OnceLock::new();
+        KEPT.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn key(path: &Path, options: &ReadOptions) -> Key {
+        (path.to_path_buf(), options.max_bytes, options.require_seal)
+    }
+
+    /// The mark of a file that may be kept.
+    pub(super) fn mark(path: &Path) -> Option<Mark> {
+        crate::stat::settled_mark(path, MAX_KEPT_BYTES)
+    }
+
+    pub(super) fn get(path: &Path, options: &ReadOptions, mark: Mark) -> Option<Value> {
+        kept().get(&key(path, options)).filter(|(was, _)| *was == mark).map(|(_, value)| value.clone())
+    }
+
+    pub(super) fn keep(path: &Path, options: &ReadOptions, mark: Mark, value: &Value) {
+        let mut kept = kept();
+        if kept.len() >= MAX_KEPT {
+            kept.clear();
+        }
+        kept.insert(key(path, options), (mark, value.clone()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    fn aged(path: &Path, seconds: u64) {
+        let file = std::fs::File::options().write(true).open(path).expect("the file");
+        file.set_modified(SystemTime::now() - Duration::from_secs(seconds)).expect("a time");
+    }
+
+    #[test]
+    fn a_kept_record_is_read_again_once_its_file_changes() {
+        let folder = std::env::temp_dir().join(format!("hy-core-sealed-recent-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let path = folder.join("r.json");
+        write_sealed_default(&path, &serde_json::json!({"n": 1})).expect("a record");
+        aged(&path, 3600);
+        let options = ReadOptions::default();
+        assert_eq!(read_sealed_info(&path, &options, None).expect("a read").0, serde_json::json!({"n": 1}));
+        assert_eq!(recent::get(&path, &options, recent::mark(&path).expect("a mark")), Some(serde_json::json!({"n": 1})));
+        write_sealed_default(&path, &serde_json::json!({"n": 22})).expect("a record");
+        // Just written: read from the file, and not kept.
+        assert_eq!(read_sealed_info(&path, &options, None).expect("a read").0, serde_json::json!({"n": 22}));
+        assert!(recent::mark(&path).is_none());
+        aged(&path, 1800);
+        assert_eq!(read_sealed_info(&path, &options, None).expect("a read").0, serde_json::json!({"n": 22}));
+        std::fs::remove_file(&path).expect("removed");
+        assert_eq!(read_sealed_info(&path, &options, None).expect("a read").0, serde_json::json!({"n": 1}), "the .bak");
+        std::fs::remove_dir_all(&folder).expect("cleaned");
+    }
 }

@@ -40,6 +40,27 @@ impl From<&std::fs::Metadata> for Stat {
     }
 }
 
+/// Now in nanoseconds since the Unix epoch, on the clock of [`Stat::mtime_ns`].
+#[must_use]
+pub fn now_ns() -> i128 {
+    Stat { len: 0, modified: SystemTime::now(), is_dir: false }.mtime_ns()
+}
+
+/// How close to [`now_ns`] a write time must be for a file's mark not to be trusted: a later write in the same instant
+/// could leave both its size and its write time as they were (the racy-git rule).
+pub const RACY_NS: i128 = 2_000_000_000;
+
+/// The size and write time (ns) of a file whose contents may be kept while both stay the same: an absolute path to a
+/// file of at most `max_len` bytes, written more than [`RACY_NS`] ago. `None` for anything else.
+#[must_use]
+pub fn settled_mark(path: &Path, max_len: u64) -> Option<(u64, i128)> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let found = stat(path).ok().filter(Stat::is_file)?;
+    (found.len <= max_len && found.mtime_ns() < now_ns() - RACY_NS).then(|| (found.len, found.mtime_ns()))
+}
+
 /// The [`Stat`] of PATH, following links.
 ///
 /// # Errors
