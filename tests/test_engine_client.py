@@ -3,6 +3,11 @@
 The daemon is a loopback socket that speaks the session protocol's JSON lines. Where the engine's own Python library
 (`ghidra_session.py`, 1.1.0) is reachable (HYDRALYSIS_INTEGRATION_CLIENT) the same script is also run through it and
 the two must agree: this is the "identical behaviour" claim, on the replies, the errors and the deadline.
+
+Once Python is gone the `Session` and `Parity` classes are carried by `cargo test -p hydra-client --test engine_client_session
+--test python_parity_engine_client` (a Rust twin of `Daemon`; Python's json.dumps lines and ghidra_session.py's answers frozen
+in rust/tests-data/python-parity/engine_client.json by tools/python_parity/engine_client.py). `Daemon` and `HELLO` stay here
+for the other modules that import them.
 """
 
 from __future__ import annotations

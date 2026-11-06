@@ -18,6 +18,11 @@ path = "src/lib.rs"
 serde = "1"
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 
+# The tests read the parity fixtures and check key order: the workspace's serde_json (preserve_order, float_roundtrip),
+# which is what every Hydralysis build of this crate gets through feature unification.
+[dev-dependencies]
+serde_json = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time"] }
 
