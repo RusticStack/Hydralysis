@@ -8,12 +8,12 @@ use hy_engine::hydra as pure;
 use hy_query::session::{Engine as EngineClient, EngineError};
 use hydra_client::Session;
 use hydra_client::error::{Error as ClientError, SessionError, code};
-use hydra_client::launcher::{Daemon, DaemonOptions, ENDPOINT_WAIT_S, Force, Start};
+use hydra_client::launcher::{Daemon, DaemonOptions, Dict, ENDPOINT_WAIT_S, FileLock, Force, Start};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// `hydra.RELEASE`.
 pub const RELEASE: &str = "12.3-hydra.6";
@@ -211,11 +211,27 @@ impl Engine {
         let state = self.state();
         let gate = self.start.then(|| starting(&state));
         let _gate = gate.as_ref().map(|gate| lock(gate));
-        let start = if self.start { Start::IfAbsent } else { Start::Never };
-        let joined = self
-            .daemon()
-            .and_then(|daemon| daemon.connect(&identity.client, &identity.harness, start, ENDPOINT_WAIT_S))
-            .map_err(|error| self.connect_failure(&error))?;
+        // A background job that outlived a stop joins a running daemon only (see `hy_engine::stops`).
+        let refused = self.start.then(|| hy_engine::stops::refused_start(&state_dir(&self.root), INSTANCE)).flatten();
+        let start = if self.start && refused.is_none() { Start::IfAbsent } else { Start::Never };
+        let daemon = self.daemon().map_err(|error| self.connect_failure(&error))?;
+        let joined = match daemon.connect(&identity.client, &identity.harness, start, ENDPOINT_WAIT_S) {
+            Ok(joined) => joined,
+            Err(error) => {
+                return Err(match refused {
+                    Some(why) => ConnectError::Runtime(why),
+                    None => self.connect_failure(&error),
+                });
+            }
+        };
+        // The stop may have been recorded between the check above and the start: the daemon this worker just started goes again.
+        if joined.started
+            && let Some(why) = hy_engine::stops::refused_start(&state_dir(&self.root), INSTANCE)
+        {
+            joined.close();
+            let _ = daemon.stop(Force::No, 30.0);
+            return Err(ConnectError::Runtime(why));
+        }
         let hello = joined.session.hello();
         let version = hello.get("hydraVersion");
         if version.and_then(Value::as_str) != Some(RELEASE) && !self.allow_unpinned {
@@ -316,9 +332,28 @@ impl Engine {
     ///
     /// # Errors
     /// The launcher's.
+    ///
+    /// Three things beyond the launcher's `stop`, so that "stopped" means no daemon is left: the start lock is held for the
+    /// whole stop, so no launcher is half-way through a start the stop cannot see; the stop is recorded first, so a background
+    /// job that loses its connection to it does not start the daemon again (`hy_engine::stops`); and the JVM's process is
+    /// waited for, not only its instance lock, which goes with the first handles the OS closes.
     pub fn stop(&self, force: bool) -> Result<Value, ClientError> {
+        const STOP_S: f64 = 30.0;
         self.reset();
-        let stopped = self.daemon()?.stop(if force { Force::Yes } else { Force::No }, 30.0)?;
+        let daemon = self.daemon()?;
+        let state = state_dir(&self.root);
+        std::fs::create_dir_all(&state)?;
+        let mut start_lock = FileLock::open(&state.join(format!("{INSTANCE}.start.lock")))?;
+        // A start that holds it longer than this is wedged: the stop goes ahead without it rather than hang.
+        let _acquired = start_lock.acquire(STOP_S);
+        hy_engine::stops::record(&state, INSTANCE)?;
+        let jvm = daemon.read_endpoint().and_then(|endpoint| jvm_of(&endpoint));
+        let end = Instant::now() + Duration::from_secs_f64(STOP_S);
+        let stopped = daemon.stop(if force { Force::Yes } else { Force::No }, STOP_S)?;
+        if stopped && let Some(pid) = jvm {
+            wait_exit(pid, end.saturating_duration_since(Instant::now()).max(Duration::from_secs(1)));
+        }
+        start_lock.release();
         Ok(json!({ "stopped": stopped }))
     }
 
@@ -408,6 +443,33 @@ impl Engine {
         }
         Ok(session.call_raw(command, request, deadline)?.value)
     }
+}
+
+/// The JVM's pid from its endpoint record, when the record proves the process is that JVM: the engine writes `started`
+/// (Unix ms) once it runs, so a process created after that moment holds a reused pid. A record without `started` (an engine
+/// stand-in) names no process to wait for.
+fn jvm_of(endpoint: &Dict) -> Option<u32> {
+    let pid = endpoint.get("pid")?.py_int().ok().and_then(|pid| u32::try_from(pid).ok()).filter(|pid| *pid != 0)?;
+    let started = endpoint.get("started")?.py_int().ok()?;
+    let created = crate::preparation::process_start_ms(pid);
+    (created > 0 && created <= started).then_some(pid)
+}
+
+/// Wait up to TIMEOUT for process PID to end; true once it has (or it cannot be opened, which is gone or not ours).
+fn wait_exit(pid: u32, timeout: Duration) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+    // SAFETY: plain integers; the handle is checked before use and closed below.
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    if handle.is_null() {
+        return true;
+    }
+    let millis = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: a live handle, waited on synchronously.
+    let ended = unsafe { WaitForSingleObject(handle, millis) } == WAIT_OBJECT_0;
+    // SAFETY: opened above, closed once.
+    unsafe { CloseHandle(handle) };
+    ended
 }
 
 /// The labels of a request.

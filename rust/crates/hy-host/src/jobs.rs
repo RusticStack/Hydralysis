@@ -445,6 +445,7 @@ fn spawn_decompile(path: &Path, log_path: &Path) -> std::io::Result<()> {
 
 /// The decompile job worker's entry point (`decompile_job.run`).
 pub fn decompile_main(path: &Path) -> i32 {
+    hy_engine::stops::mark_background();
     let tick = Duration::from_secs_f64(hy_query::decompile_job::TICK_S);
     let settings = read_json(path).ok().and_then(|record| record.get("settings").and_then(Value::as_object).cloned()).unwrap_or_default();
     let query = |call: &Value| -> std::result::Result<String, String> {
@@ -603,6 +604,7 @@ pub fn run_overlay(path: &Path) -> Result<()> {
 
 /// The overlay job worker's entry point.
 pub fn overlay_main(path: &Path) -> i32 {
+    hy_engine::stops::mark_background();
     match run_overlay(path) {
         Ok(()) => 0,
         Err(error) => {
@@ -621,6 +623,7 @@ pub fn overlay_main(path: &Path) -> i32 {
 
 /// `views.main`: whatever happens before or around the worker's own handling goes into the record too.
 pub fn publish_main(path: &Path) -> i32 {
+    hy_engine::stops::mark_background();
     if hy_core::iotrace::active() {
         let started = process_start_ms(std::process::id());
         let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);

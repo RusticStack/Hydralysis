@@ -50,6 +50,12 @@ The wire is `tests/fakewire.py`: `fakehydra` behind the socket `hydra-client` sp
   where Python's `write_json` forces both. A power cut can then show an older state of a job, whose worker it has ended anyway.
 - **A cold daemon is the Rust launcher's** (`hydra_client::launcher`, in-process): `link::launch`, whose failures keep `engine_client`'s words
   (`Hydra engine did not start: ...; log ...`, `Hydra engine refused: ...`). `start_daemon` is the same for a client that holds its own connection.
+- **A job worker does not start the daemon again after a stop** (`hy_engine::stops`). `publish-job`, `overlay-job` and `decompile-job`
+  mark themselves background workers; when such a worker finds no daemon and a `backend action=stop` was recorded at or after it began,
+  `link::launch`/`start_daemon`/`Link::connect` answer `_not_connected` with the stop's words instead of starting one, and a daemon it
+  started in the instant the stop was recorded is stopped again. Python's workers start a new, detached daemon that outlives the stop
+  for `hydra_idle_s`: a publish worker still settling its changeset (`settle_own`, `retire_copies` on a fresh writer link) after the
+  agent saw the outcome is the leading explanation of the surviving daemons (from code reading; not yet shown by a trace). Interactive processes are unchanged.
 - **Cancellation goes through the engine's `cancel`**, on the worker's own connection; `ghidra_run` watches the host's call state.
 - **The stamp check of `hydra.load_client` is not repeated at attach.** A worker joins a daemon that the host already checked; the pin
   check on `hello` is kept (`hydra_allow_unpinned` included).
