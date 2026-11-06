@@ -28,7 +28,7 @@ else:
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 SOURCE = REPOSITORY / "src"
-BINARY_NAME = "hydralysis-mcp.exe"
+BINARY_NAME = "hydralysis.exe"
 
 
 def binary() -> str | None:

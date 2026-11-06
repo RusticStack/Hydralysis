@@ -35,7 +35,7 @@ fn a_stop_is_not_refused_for_the_hosts_own_connections() {
     }
     let config_path = work.join("config.json");
     std::fs::write(&config_path, config.to_string()).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_hydralysis-mcp"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hydralysis"));
     for (key, _) in std::env::vars_os() {
         let key = key.to_string_lossy();
         if key.starts_with("HYDRALYSIS_") || key.starts_with("RUSTICRE_") {

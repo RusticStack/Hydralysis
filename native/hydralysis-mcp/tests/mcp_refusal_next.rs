@@ -20,7 +20,7 @@ fn isolated(name: &str) -> (Command, PathBuf) {
     std::fs::create_dir_all(work.join("root")).unwrap();
     let config = work.join("config.json");
     std::fs::write(&config, "{}").unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_hydralysis-mcp"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hydralysis"));
     for (key, _) in std::env::vars_os() {
         let key = key.to_string_lossy();
         if key.starts_with("HYDRALYSIS_") || key.starts_with("RUSTICRE_") {
