@@ -321,10 +321,6 @@ pub(crate) fn mtime_ns(metadata: &fs::Metadata) -> i128 {
         .map_or(0, |since| i128::try_from(since.as_nanos()).unwrap_or(i128::MAX))
 }
 
-fn stat_of(path: &Path) -> Stat {
-    hy_core::stat::stat(path).ok().map(|found| (found.mtime_ns(), found.len))
-}
-
 /// `backends._STAMPED`: what a candidate is judged by.
 fn stamped_parts() -> Vec<PathBuf> {
     vec![
@@ -375,7 +371,29 @@ fn stamp(settings: &Value, report: Option<&Value>) -> Res<Option<Stamp>> {
         .iter()
         .map(|name| std::env::var(name).ok())
         .collect();
-    Ok(Some(Stamp { stats: paths.iter().map(|path| stat_of(path)).collect(), environment }))
+    Ok(Some(Stamp { stats: stats_of(&paths), environment }))
+}
+
+/// The write time and size of every path (`None` when it cannot be read), in order. A path under one already found missing (not found), or found to be a file, is missing
+/// without asking the file system: nothing can be found below either (a candidate client is a file, a failed candidate
+/// is often absent, and each comes with six paths below it).
+fn stats_of(paths: &[PathBuf]) -> Vec<Stat> {
+    let mut leaves: Vec<&Path> = Vec::new();
+    paths
+        .iter()
+        .map(|path| {
+            if leaves.iter().any(|leaf| path != leaf && path.starts_with(leaf)) {
+                return None;
+            }
+            let found = hy_core::stat::stat(path);
+            match &found {
+                Ok(found) if found.is_file() => leaves.push(path),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => leaves.push(path),
+                _ => {}
+            }
+            found.ok().map(|found| (found.mtime_ns(), found.len))
+        })
+        .collect()
 }
 
 fn resolved_answer(settings: &Value, report: &Value) -> Map<String, Value> {
@@ -740,4 +758,34 @@ fn now_ns() -> i128 {
 #[must_use]
 pub fn absolute(path: &Path) -> PathBuf {
     resolve_path(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stats_below_a_file_or_a_missing_path_equal_asking_each() {
+        let folder = std::env::temp_dir().join(format!("hy-orch-stats-of-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("dir")).expect("a folder");
+        std::fs::write(folder.join("file.py"), "x").expect("a file");
+        std::fs::write(folder.join("dir").join("inner.txt"), "yy").expect("a file");
+        let paths: Vec<PathBuf> = [
+            "file.py",
+            "file.py/Ghidra/application.properties",
+            "missing",
+            "missing/bin/java.exe",
+            "dir",
+            "dir/inner.txt",
+            "dir/absent/release",
+            "file.py",
+        ]
+        .iter()
+        .map(|part| folder.join(part))
+        .collect();
+        let each: Vec<Stat> = paths.iter().map(|path| hy_core::stat::stat(path).ok().map(|found| (found.mtime_ns(), found.len))).collect();
+        assert_eq!(stats_of(&paths), each);
+        assert!(each[0].is_some() && each[1].is_none() && each[5].is_some());
+        std::fs::remove_dir_all(&folder).expect("cleaned");
+    }
 }
