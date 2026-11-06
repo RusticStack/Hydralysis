@@ -13,18 +13,24 @@ use std::path::{Path, PathBuf};
 pub const LOCK_TIMEOUT_S: f64 = 30.0;
 
 pub fn sha256_hex(data: &[u8]) -> String {
-    let digest = Sha256::digest(data);
-    let mut out = String::with_capacity(64);
+    hex(&Sha256::digest(data))
+}
+
+fn hex(digest: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(digest.len() * 2);
     for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
+        out.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        out.push(char::from(DIGITS[usize::from(byte & 0xf)]));
     }
     out
 }
 
+/// The seal of BODY: SHA-256 of its canonical bytes, hashed as they are written (a large record is not held twice).
 pub fn seal_of(body: &Value) -> Value {
     let mut map = Map::new();
     map.insert("algo".into(), Value::String("sha256".into()));
-    map.insert("value".into(), Value::String(sha256_hex(&json::canonical(body))));
+    map.insert("value".into(), Value::String(hex(&json::canonical_sha256(body))));
     Value::Object(map)
 }
 
