@@ -51,9 +51,9 @@ native worker, and `the_runner_drives_a_python_worker_session` has `Runner` driv
 
 ## Deliberate differences
 
-- **Handed to Python.** `Runner` answers `RunnerError` kind `NotNative`, and the host delegates, for: `setup` (it installs the Python
-  binding), `writers`, a `read` naming a `type` and a snapshot region naming a `type`. The last three read the target's saved analysis
-  through `QueryRunner`, which is not a dependency of this crate. A `read` with a `layout` given by the caller is native.
+- **Handed to Python.** `Runner` answers `RunnerError` kind `NotNative`, and the host delegates, for `setup` (it installs the Python
+  binding) and for a runner with no `Analysis` asked for `writers`, a `read` naming a `type` or a snapshot region naming a `type`. The host gives its runner one
+  (`SavedAnalysis`, on `hy_host::query`), so through the host those three are native; `src/writers.rs` is `runtime.writers`, `runtime._layout` and their helpers.
 - **`script_sha256`** of a probe is the SHA-256 of its canonical parameters, since no JavaScript source exists here. It is as stable
   and as specific; it does not equal Python's value on the Frida device, nor is it comparable with one.
 - **Non-finite floats in a snapshot** are their `repr` strings, and a negative `compare` limit is clamped: JSON has no such numbers, and

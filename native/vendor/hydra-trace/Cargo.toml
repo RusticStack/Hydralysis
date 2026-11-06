@@ -1,0 +1,49 @@
+# Vendored from the Hydra Engine (Ghidra/Framework/HydraNative/crates/hydra-trace) at tag v12.3-hydra.6, engine commit
+# 5a1d8db393, Apache-2.0. The local changes are listed in PROVENANCE.md; the trace store format is the release's.
+[package]
+name = "hydra-trace"
+description = "Hydra semantic trace: raw segments, ingest, store, query, diff, explain and checks (TRACE-1)"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "hydra_trace"
+
+# The release's command line; its own tests (`tests/import_cli.rs`, `tests/crash.rs`, `tests/privacy.rs`) drive it.
+[[bin]]
+name = "hydra-trace"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# The engine built this without `preserve_order`. This workspace unifies it on, so every place where map order reaches
+# bytes sorts explicitly (`src/ordered.rs`, PROVENANCE.md).
+serde_json.workspace = true
+sha2.workspace = true
+hmac = "0.12"
+crc32fast.workspace = true
+# The engine pinned 0.32 (`bundled`, `hooks`); one SQLite links per binary, so this follows the workspace's 0.37.
+rusqlite = { workspace = true, features = ["hooks"] }
+memmap2.workspace = true
+memchr = "2"
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+workspace = true
+features = [
+	"Win32_Foundation",
+	"Win32_Security_Cryptography",
+	"Win32_Storage_FileSystem",
+	"Win32_System_IO",
+	"Win32_System_ProcessStatus",
+	"Win32_System_Threading",
+]
+
+# The engine's lints, not the workspace's: vendored source is not reworked for this workspace's clippy set.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"

@@ -199,8 +199,6 @@ def native_engine(settings: dict):
     install = (settings or {}).get("hydra_dir")
     if not install or not os.path.isfile(os.path.join(str(install), "Ghidra", "Features", "HeadlessSession", "lib", "HeadlessSession.jar")):
         return None
-    # The daemon's launcher belongs to the engine release and is Python: a native call that has to start a daemon runs it here.
-    os.environ.setdefault("HYDRALYSIS_LAUNCH_PYTHON", sys.executable)
     return native
 
 

@@ -1,0 +1,28 @@
+[package]
+name = "hy-orch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hydralysis orchestration in Rust: the engine connection, backends, targets, preparation, exports and the query runner"
+
+[dependencies]
+hy-core = { path = "../hy-core" }
+hy-engine = { path = "../hy-engine" }
+hy-pe = { path = "../hy-pe" }
+hy-query = { path = "../hy-query" }
+hy-static = { path = "../hy-static" }
+hy-store = { path = "../hy-store" }
+hy-views = { path = "../hy-views" }
+hydra-client = { path = "../../../native/vendor/hydra-client" }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Networking_WinHttp", "Win32_System_SystemInformation"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

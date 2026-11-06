@@ -71,6 +71,33 @@ class Routed(Wired):
 class Processes(Wired, test_views.Processes):
     """The storm, the leader kills and each exit point. A killed worker is the process itself: the host has no launcher."""
 
+    def test_a_publish_forces_what_recovery_relies_on_in_order_and_no_more(self):
+        """What a power cut could cost cannot be shown by killing a process, so this reads the order of the flushes themselves. Each generation
+        file is on the disk before the `CURRENT.log` line, the line before any result; a job record takes one flush, a label and a `.bak` none."""
+        self.edit("Mine", A, view="one")
+        sealed = self.seal("one")
+        folder = self.root / "iotrace"
+        folder.mkdir()
+        code, out, err = self.finish(self.spawn(sealed, "one", extra_env={"HYDRALYSIS_TEST_MODE": "1", "HYDRALYSIS_IO_TRACE": str(folder)}))
+        self.assertEqual(code, 0, (out, err[-1500:]))
+        rows = trace_rows(folder)
+
+        def at(kind, tail):
+            found = [index for index, (seen, name) in enumerate(rows) if seen == kind and name.endswith(tail)]
+            self.assertTrue(found, (kind, tail, rows))
+            return found[0]
+
+        line = at("flush-log", "/CURRENT.log")
+        self.assertLess(at("rename", "/MANIFEST.json"), line)
+        self.assertLess(at("flush-name", "/MANIFEST.json"), line)
+        self.assertLess(at("flush-name", "/SEALED.json"), line)
+        self.assertLess(line, at("rename", "%s.json" % sealed["csid"]), "a result before the commit point")
+        flushes = [(kind, name.rsplit("/", 1)[-1]) for kind, name in rows if kind.startswith("flush")]
+        self.assertEqual([item for item in flushes if ".bak" in item[1] or "leader" in item[1] or "settings.json" in item[1]], [])
+        self.assertEqual([item for item in flushes if item[0] == "flush-name" and item[1] == "job.json"], [])
+        self.assertEqual([item for item in flushes if item[0] == "flush-name" and item[1] == sealed["csid"] + ".json"], [])
+        self.assertLessEqual(len(flushes), 27, flushes)
+
     def setUp(self):
         super().setUp()
         self.workers: dict[str, subprocess.Popen] = {}
@@ -86,7 +113,6 @@ class Processes(Wired, test_views.Processes):
         env = dict(os.environ)
         for name in test_views.ENV_FAULT:
             env.pop(name, None)
-        env.pop("HYDRALYSIS_LAUNCH_PYTHON", None)
         if fault:
             env.update(HYDRALYSIS_TEST_MODE="1", HYDRALYSIS_TEST_FAULT=fault)
         env.update(extra_env or {})
@@ -192,7 +218,7 @@ class RunWorld(test_userscripts.ModesCase):
             self.skipTest("the native route needs Rust mode")
         super().setUp()
         self.install = fakewire.fake_install(self.root / "install")
-        self.settings["hydra_dir"] = str(self.install)
+        self.settings.update(hydra_dir=str(self.install), **fakewire.fake_runtime(self.root / "runtime"))
         self.daemon.hello_extra = {"protocol": 3, "capabilities": dict(self.CAPS)}
         self.wire = fakewire.WireDaemon(Path(self.settings["root"]), self.install, engine=IsolatingEngine)
         self.addCleanup(self.wire.close)
@@ -300,15 +326,16 @@ class GhidraRunStartsNoPython(RunWorld):
             self.assertIn("script", {command for _, command in self.wire.commands})
             self.assertEqual({"rusticre:%d" % host.process.pid}, {client for client, _ in self.wire.commands})
 
-    def test_with_no_daemon_the_worker_answers(self):
-        """Starting a daemon takes the engine's Python launcher: this is the one path of ghidra_run with Python in it."""
+    def test_with_no_daemon_the_launcher_answers_and_no_worker_starts(self):
+        """Starting a daemon is the Rust launcher's. On an install it cannot start, its refusal is the reply, with no worker."""
         self.wire.close()
         with self.host() as host:
             reply = host.call("ghidra_run", {"target": "owned", "options": {"isolation": "global"}})
             self.assertIn("options.isolation", reply["content"][0]["text"])
             self.assertEqual([], children_of(host.process.pid), "a refusal of the arguments needs no daemon")
-            host.call("ghidra_run", {"target": "owned", "script": "Names"})
-            self.assertEqual(1, len(children_of(host.process.pid)))
+            reply = host.call("ghidra_run", {"target": "owned", "script": "Names"})
+            self.assertTrue(reply.get("isError"), reply)
+            self.assertEqual([], children_of(host.process.pid), "no daemon is the launcher's, not a worker's")
 
 
 def _routed(module, name):
@@ -344,7 +371,7 @@ class FaultMatrixNative(Routed, test_commit.FaultMatrix):
         write_json(path, {"id": job, "kind": "commit", "target": "owned", "view": view, "address": "", "options": body, "state": "queued",
                           "created_at": time.time()})
         write_json(path.parent / "settings.json", self.settings)
-        env = {key: value for key, value in os.environ.items() if key != "HYDRALYSIS_LAUNCH_PYTHON"}
+        env = dict(os.environ)
         done = subprocess.run([str(BINARY), "overlay-job", str(path)], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
         record = read_json(path)
         if record.get("state") == "done":
@@ -498,7 +525,7 @@ class Jobs:
         write_json(path, {"id": job, "kind": kind, "target": "owned", "view": view, "address": "", "options": options, "state": "queued",
                           "created_at": time.time()})
         write_json(path.parent / "settings.json", self.settings)
-        env = {key: value for key, value in os.environ.items() if key != "HYDRALYSIS_LAUNCH_PYTHON"}
+        env = dict(os.environ)
         self.gate = path.parent / "gate"
         self.gate.mkdir()
         if point:
@@ -915,21 +942,131 @@ class ReferenceSnapshotNative(Tampered, test_commit.ReferenceSnapshot):
         self.assertEqual(self.name_of(A), "Alpha")
 
 
+def trace_rows(folder: Path) -> list[tuple[str, str]]:
+    """(kind, file name) of a process's IO trace, in the order the events ended (`hy_core::iotrace`)."""
+    rows = []
+    for path in folder.glob("*.tsv"):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            ended_kind_name = line.split("\t")
+            rows.append((int(ended_kind_name[0]) + int(ended_kind_name[1]), ended_kind_name[2], ended_kind_name[3].replace("\\", "/")))
+    return [(kind, name) for _, kind, name in sorted(rows)]
+
+
 class PublishRecoveryNative(Routed, test_views.PublishRecovery):
     def test_start_job_does_not_hold_the_registry_lock_across_dispatch(self):
+        """Stronger than the Python twin: a publish job takes `.start.lock` at no point. Another client holding it past the bound of
+        any wait costs a publisher nothing: this used to be `busy` after 5 s with the changeset already sealed."""
         from hydralysis import locks
-        seen = {}
-
-        def worker(settings, path, env, command, stdout=None):
-            seen["locked"] = locks.held(str(workcopy.root_path(self.settings) / "overlay-jobs" / ".start.lock"))
-            return True
-        with patch.object(views, "_native_worker", worker):
+        started = time.monotonic()
+        with locks.locked(workcopy.root_path(self.settings) / "overlay-jobs" / ".start.lock", what="the test"):
             job = views.start_job(self.settings, "owned", {"csid": "c-0123456789abcdef", "lineage": "L-01234567"}, view="one")
-        self.assertEqual((seen.get("locked"), job["kind"], job["state"]), (False, "publish", "queued"))
+        self.assertLess(time.monotonic() - started, 4, "a publish job waited for `.start.lock`")
+        self.assertEqual((job["kind"], job["view"]), ("publish", "one"))
+        self.assertIn(job["state"], ("queued", "running", "failed"))
+        self.assertTrue(job["owner_token"])
+
+    def test_a_power_cut_that_loses_the_result_and_the_job_state_loses_nothing(self):
+        """`done/` and a job record take one flush, so a power cut can lose their latest version. The `CURRENT.log` line is forced: the next
+        leader rebuilds the result from the manifest, one generation stays one, and the job's record only said how far it had come."""
+        self.edit("Mine", A, view="one")
+        sealed = self.seal("one")
+        job = views.start_job(self.settings, "owned", {"csid": sealed["csid"], "lineage": sealed["lineage"]}, view="one")
+        path = overlayjobs.job_path(self.settings, job["id"])
+        first = path.read_bytes()
+        deadline = time.monotonic() + 60
+        while read_json(path).get("state") not in ("done", "failed") and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(read_json(path)["state"], "done", read_json(path))
+        decided = self.done(sealed["csid"])
+        result = views.done_path(self.settings, self.lineage_id(), sealed["csid"])
+        result.unlink()
+        durable.backup_path(result).unlink(missing_ok=True)
+        path.write_bytes(first)
+        durable.backup_path(path).unlink(missing_ok=True)
+        self.assertEqual(views.outstanding(self.settings, self.lineage_id()), [sealed["csid"]])
+        led = views.drain(self.settings, self.lineage_id(), self.engine())
+        self.assertEqual(led["built"], [], "the changeset was built a second time")
+        again = self.done(sealed["csid"])
+        self.assertEqual((again["generation"], again["outcome"], again["resolved_from"]), (decided["generation"], decided["outcome"], "manifest"))
+        self.assertEqual(views.outstanding(self.settings, self.lineage_id()), [])
+        self.assertEqual(self.head()["gen"], decided["generation"])
+
+    def test_a_native_job_is_the_record_the_python_start_makes(self):
+        """The same fields and settings as `views.start_job` writes, and the process that started the job can cancel it."""
+        from hydralysis import jobowner
+        options = {"csid": "c-0123456789abcdef", "lineage": "L-01234567"}
+        native = views.start_job(self.settings, "owned", options, view="shared")
+        with patch.object(views, "_start_job_native", lambda *_: None), patch.object(views, "_native_worker", lambda *_a, **_k: True):
+            python = views.start_job(self.settings, "owned", options, view="shared")
+        native_path = overlayjobs.job_path(self.settings, native["id"])
+        python_path = overlayjobs.job_path(self.settings, python["id"])
+        written = {name: read_json(name) for name in (native_path, python_path)}
+        volatile = {"id", "created_at", "updated_at", "state", "worker_pid", "worker_started_ms", "started_at", "finished_at", "error", "publish_pending", "result", "error_payload"}
+        kept = [{key: value for key, value in written[name].items() if key not in volatile} for name in (native_path, python_path)]
+        for row in kept:
+            row["owner"] = {**row["owner"], "token_sha256": "<hash>"}
+        self.assertEqual(kept[0], kept[1])
+        self.assertEqual(read_json(native_path.parent / "settings.json"), read_json(python_path.parent / "settings.json"))
+        self.assertEqual(jobowner._TOKENS[native["id"]], native["owner_token"])
+        jobowner.check(written[native_path])
+
+    def test_publishers_on_a_slow_disk_start_their_jobs_without_a_busy(self):
+        """The cause itself, on any disk: each flush takes 0.6 s (the worst seen on E: with eight writers was 0.3 s). Eight publishers
+        hold nothing shared, so none waits for another's flushes: the slowest is near what one takes alone."""
+        with patch.dict(os.environ, HYDRALYSIS_TEST_MODE="1", HYDRALYSIS_TEST_FLUSH_MS="600"):
+            alone = time.monotonic()
+            views.start_job(self.settings, "owned", {"csid": "c-0000000000000000", "lineage": "L-01234567"}, view="alone")
+            alone = time.monotonic() - alone
+            rows = {}
+
+            def publisher(index):
+                started = time.monotonic()
+                try:
+                    rows[index] = (views.start_job(self.settings, "owned", {"csid": "c-%016x" % (index + 1), "lineage": "L-01234567"}, view="v%d" % index)["kind"], time.monotonic() - started)
+                except Exception as error:  # noqa: BLE001
+                    rows[index] = (repr(error), time.monotonic() - started)
+            threads = [threading.Thread(target=publisher, args=(index,)) for index in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(120)
+        self.assertEqual({row[0] for row in rows.values()}, {"publish"}, rows)
+        self.assertLess(max(row[1] for row in rows.values()), alone * 2 + 1, (alone, rows))
 
 
 @needs_binary
 class StormNative(Jobs, Routed, test_views.Storm):
+    def test_24_publishers_on_a_slow_disk_never_get_a_busy(self):
+        """Through the path an agent's publish takes (seal, start the worker), every flush 150 ms slower. Twice what `.start.lock` allowed
+        before: 24 starts at two flushes each would have queued 7 s behind the 5 s bound. Each job ends done with its changeset decided."""
+        plan = [("s%02d" % index, test_views.address(index), "Slow%02d" % index) for index in range(self.PUBLISHERS)]
+        for view, where, name in plan:
+            self.edit(name, where, view=view)
+        del self.settings["publish_batch_max"]
+        rows, errors = {}, []
+
+        def publisher(view):
+            try:
+                sealed = self.seal(view)
+                rows[view] = (sealed["csid"], views.start_job(self.settings, "owned", {"csid": sealed["csid"], "lineage": sealed["lineage"]}, view=view))
+            except BaseException as error:  # noqa: BLE001
+                errors.append((view, repr(error)))
+        with patch.dict(os.environ, HYDRALYSIS_TEST_MODE="1", HYDRALYSIS_TEST_FLUSH_MS="150"):
+            threads = [threading.Thread(target=publisher, args=(view,)) for view, _, _ in plan]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(300)
+            self.assertEqual(errors, [])
+            deadline = time.monotonic() + 300
+            paths = {view: overlayjobs.job_path(self.settings, job["id"]) for view, (_, job) in rows.items()}
+            while time.monotonic() < deadline and any(read_json(path).get("state") not in ("done", "failed") for path in paths.values()):
+                time.sleep(0.1)
+        self.assertEqual({read_json(path).get("state") for path in paths.values()}, {"done"}, {view: read_json(path).get("error") for view, path in paths.items()})
+        self.assertEqual(views.outstanding(self.settings, self.lineage_id()), [])
+        order = [item["csid"] for row in lineage.history(self.settings, self.lineage_id()) for item in row.get("changesets") or []]
+        self.assertEqual(sorted(order), sorted(csid for csid, _ in rows.values()), "each changeset is in exactly one generation")
+
     def test_a_reader_and_an_unrelated_view_never_wait_for_the_leader(self):
         """K13: the leader is a process stopped inside its build."""
         self.edit("Publish", A, view="writer")

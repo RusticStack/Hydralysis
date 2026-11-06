@@ -643,7 +643,7 @@ pub fn fields(pairs: impl IntoIterator<Item = (&'static str, Value)>) -> Map<Str
         .collect()
 }
 
-fn answer_error(response: &Value) -> Error {
+pub(crate) fn answer_error(response: &Value) -> Error {
     let error = response.get("error").cloned().unwrap_or(Value::Null);
     Error::Session(SessionError::from_error_object(&error))
 }

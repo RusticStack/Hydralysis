@@ -488,14 +488,38 @@ dependencies = [
  "hex",
  "hy-core",
  "hy-engine",
+ "hy-pe",
  "hy-query",
+ "hy-static",
  "hy-store",
  "hy-views",
  "hydra-client",
+ "indexmap",
  "serde_json",
  "sha2",
  "tempfile",
  "windows-sys",
+]
+
+[[package]]
+name = "hy-orch"
+version = "0.1.0"
+dependencies = [
+ "hy-core",
+ "hy-engine",
+ "hy-pe",
+ "hy-query",
+ "hy-static",
+ "hy-store",
+ "hy-views",
+ "hydra-client",
+ "regex",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "uuid",
+ "windows-sys",
+ "zip",
 ]
 
 [[package]]
@@ -521,8 +545,11 @@ dependencies = [
 name = "hy-query"
 version = "0.1.0"
 dependencies = [
+ "fancy-regex",
+ "hy-core",
  "hy-disasm",
  "hy-pe",
+ "hy-store",
  "indexmap",
  "memchr",
  "memmap2",
@@ -546,6 +573,7 @@ dependencies = [
  "hy-runtime",
  "hy-store",
  "hy-trace",
+ "regex",
  "serde_json",
  "sha2",
  "uuid",
@@ -609,6 +637,7 @@ dependencies = [
  "hy-core",
  "hy-pe",
  "hy-query",
+ "hydra-trace",
  "itoa",
  "memchr",
  "serde_json",
@@ -637,7 +666,24 @@ dependencies = [
 name = "hydra-client"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
+ "windows-sys",
+]
+
+[[package]]
+name = "hydra-trace"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "hmac",
+ "memchr",
+ "memmap2",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "windows-sys",
 ]
 
 [[package]]
@@ -647,6 +693,7 @@ dependencies = [
  "hy-core",
  "hy-engine",
  "hy-host",
+ "hy-orch",
  "hy-pe",
  "hy-query",
  "hy-recorder",
@@ -1029,6 +1076,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]

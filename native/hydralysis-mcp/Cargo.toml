@@ -25,6 +25,7 @@ hydra-client = { path = "../vendor/hydra-client" }
 
 [target.'cfg(windows)'.dependencies]
 hy-recorder = { path = "../../rust/crates/hy-recorder" }
+hy-orch = { path = "../../rust/crates/hy-orch" }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -21,7 +21,7 @@ fn core<T>(result: hy_core::Result<T>) -> Result<T> {
 }
 
 /// `targets.registry` overridden by explicit configuration.
-fn configured(settings: &Settings) -> Result<Map<String, Value>> {
+pub fn configured(settings: &Settings) -> Result<Map<String, Value>> {
     let record = core(read_json(&root_path(settings).join("targets.json")))?;
     let mut found = record.get("targets").and_then(Value::as_object).cloned().unwrap_or_default();
     let explicit = settings.get("targets").filter(|t| hy_views::records::truthy(t)).or_else(|| settings.get("projects"));

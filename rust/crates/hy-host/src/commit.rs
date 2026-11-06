@@ -104,6 +104,19 @@ fn head_for(settings: &Settings, selected: &Target) -> Result<(Option<String>, M
     Ok((Some(id.to_string()), top))
 }
 
+/// What `query._commit` refuses before a worker is started: `commits._preconditions`.
+pub(crate) fn check_preconditions(settings: &Settings, selected: &Target, options: &Map<String, Value>) -> Result<()> {
+    preconditions(settings, selected, options).map(|_| ())
+}
+
+/// `commits._plan_confirmation(options, None)`: with no engine asked the format is unknown, and unknown needs the confirmation.
+pub(crate) fn require_confirmation(options: &Map<String, Value>) -> Result<()> {
+    if flag(options, "confirm_one_way_upgrade") {
+        return Ok(());
+    }
+    Err(CommitError::new("confirmation_required", CONFIRMATION).with("confirm", json!("confirm_one_way_upgrade")).into())
+}
+
 fn preconditions(settings: &Settings, selected: &Target, options: &Map<String, Value>) -> Result<Facts> {
     let store = load_store(settings, selected)?;
     let (lineage_id, top) = head_for(settings, selected)?;

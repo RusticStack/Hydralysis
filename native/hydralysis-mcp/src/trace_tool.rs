@@ -1,22 +1,22 @@
 //! The `trace` tool in the host: `hy_trace::action` over a native engine connection and the native recorder.
 //!
-//! A trace session of an x64 or a 32-bit target runs with no Python. What still goes to the worker, always for the whole call: a damaged
-//! import file, `options.report`, `mode=pair`, an engine connection this host cannot make plainly (no daemon: the worker's
-//! `Engine` starts it, then the host joins it).
+//! A trace session of an x64 or a 32-bit target runs with no Python: with no daemon the Rust launcher starts it, and this host joins it.
+//! Nothing goes to a Python worker: an input `hy_trace` or the recorder does not model is refused as `NotImplementedError`
+//! (`tools::unmodelled`), saying what, and changes nothing.
 
 use crate::catalog::Catalog;
 use crate::recorder::{self, Runner};
 use crate::tools::{self, Outcome};
-use crate::worker::{CallState, Worker};
 use hy_engine::hydra::{engine_error_text, idempotent_command, ErrorParts};
 use hy_engine::pytext::{dumps, dumps_with, Dumps, Layout};
+use hy_recorder::error::RunnerError;
+use hy_recorder::writers::Analysis;
 use hy_store::config;
 use hy_trace::action::{self, Engine, EngineFailure, Runtime, State, Stop, Tool};
 use hydra_client::error::{code, Error as ClientError};
 use hydra_client::{ConnectOptions, Endpoint, Session};
 use serde_json::{json, Map, Value};
-use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,12 +28,10 @@ const ATTRIBUTION: &str = "rusticre";
 const STALE: Duration = Duration::from_secs(30);
 /// How long a `hello` may take (`engine_client.HELLO_DEADLINE_S`).
 const HELLO_DEADLINE_S: f64 = 5.0;
-/// The marker of the test suite's Frida stand-in (`runtime_device`): a test root that has one asked for the Python runtime and its
-/// fake backend, so the whole `runtime` tool stays there.
+/// The marker of the test suite's Frida stand-in (`runtime_device`): a test root that has one asks for the Python runtime and its
+/// fake backend, which this host does not have.
 const STAND_IN_MARKER: &str = "HYDRALYSIS_STAND_IN = True";
 const STAND_IN_PATH: &str = "runtime-backend/frida-17.24.3/frida/__init__.py";
-/// What a later `stop` of a Python-recorded session needs from its `start` reply.
-const REMEMBERED_FOR_STOP: [&str; 5] = ["cap", "owner", "runtime_session", "segment", "segment_id"];
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
@@ -50,12 +48,6 @@ struct Link {
 pub struct TraceHost {
     state: State,
     link: Mutex<Option<Link>>,
-    /// Runtime sessions a Python client started (a 32-bit target): only it holds their owner token.
-    python_runtime: Mutex<HashSet<String>>,
-    /// Trace sessions a Python runtime records (a 32-bit target), with what their `stop` needs: the worker that started one may
-    /// have closed since, and took its memory with it.
-    python_sessions: Mutex<HashMap<String, Map<String, Value>>>,
-    worker: Arc<Worker>,
     release: String,
     protocol: (i64, i64),
 }
@@ -71,43 +63,6 @@ fn python_path() -> PathBuf {
         .map_or_else(|| PathBuf::from("python"), PathBuf::from)
 }
 
-/// The engine folder when the install is plainly usable (what `backends.resolved` would accept: an engine, its client and a
-/// JDK), else `None`. Python answers before the tool runs when it is not, so the worker words that, before any argument check
-/// of the tool's own. The candidates it finds by scanning `<root>/backends` go to the worker too.
-fn plain_install(settings: &Value) -> Option<PathBuf> {
-    let named = |key: &str, env: &[&str]| -> Option<PathBuf> {
-        let from_settings = settings
-            .get(key)
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-            .map(PathBuf::from);
-        from_settings.or_else(|| {
-            env.iter().find_map(|name| {
-                std::env::var_os(name)
-                    .filter(|text| !text.is_empty())
-                    .map(PathBuf::from)
-            })
-        })
-    };
-    let engine = named("hydra_dir", &["HYDRALYSIS_HYDRA_DIR", "RUSTICRE_HYDRA_DIR"])?;
-    let installed = [
-        "Ghidra/application.properties",
-        "Ghidra/Framework/Utility/lib/Utility.jar",
-        "Ghidra/Features/HeadlessSession/lib/HeadlessSession.jar",
-    ];
-    if !installed
-        .iter()
-        .all(|relative| engine.join(relative).is_file())
-    {
-        return None;
-    }
-    let client = named("hydra_client", &[]).unwrap_or_else(|| {
-        engine.join("Ghidra/Features/HeadlessSession/support/ghidra_session.py")
-    });
-    let jdk = named("java_home", &["JAVA_HOME"])?;
-    (client.is_file() && jdk.join("bin/java.exe").is_file()).then_some(engine)
-}
-
 /// `str(Path(p).resolve())` compared the Windows way: the checks of `_install_ok` that pass silently.
 fn same_path(first: &Path, second: &Path) -> bool {
     let shown = |path: &Path| {
@@ -120,33 +75,42 @@ fn same_path(first: &Path, second: &Path) -> bool {
 }
 
 /// The agent library this package's recorder uses, when the recorder can serve: not with no library, an unreadable configuration
-/// or the test suite's Frida stand-in, which the worker's device is for.
+/// or the test suite's Frida stand-in.
 pub fn native_recorder() -> Option<std::path::PathBuf> {
-    let library = recorder::agent_dll().ok()?;
-    let settings = config::load().ok()?;
+    recorder_library().ok()
+}
+
+/// [`native_recorder`], or the refusal (`Type: message`) that says why the recorder cannot serve.
+fn recorder_library() -> Result<PathBuf, String> {
+    let library = recorder::agent_dll().map_err(|failure| {
+        format!("RuntimeError: this package has no runtime agent library: {failure}")
+    })?;
+    let settings = config::load().map_err(|failure| format!("RuntimeError: {failure}"))?;
     let stand_in = config::root_path(&settings).ok().is_some_and(|root| {
         std::fs::read_to_string(root.join(STAND_IN_PATH))
             .is_ok_and(|text| text.contains(STAND_IN_MARKER))
     });
-    (!stand_in).then_some(library)
+    if stand_in {
+        return Err(tools::unmodelled(
+            "a root with the test suite's Frida stand-in",
+        ));
+    }
+    Ok(library)
 }
 
 impl TraceHost {
-    pub fn new(worker: Arc<Worker>, catalog: &Catalog) -> TraceHost {
+    pub fn new(catalog: &Catalog) -> TraceHost {
         TraceHost {
             state: State::default(),
             link: Mutex::new(None),
-            python_runtime: Mutex::new(HashSet::new()),
-            python_sessions: Mutex::new(HashMap::new()),
-            worker,
             release: catalog.hydra_release.clone(),
             protocol: (catalog.hydra_protocol_min, catalog.hydra_protocol),
         }
     }
 
-    /// Join the running daemon with no library, or `None` when anything is not plain: the worker then decides and says why.
+    /// Join the running daemon with no library, or `None` when anything is not plain: the launcher then decides and says why.
     fn join(&self, settings: &Value, harness: &str) -> Option<Arc<Session>> {
-        let engine_dir = plain_install(settings)?;
+        let engine_dir = PathBuf::from(settings.get("hydra_dir")?.as_str()?);
         let root = config::root_path(settings).ok()?;
         let endpoint = Endpoint::from_state(&root.join("hydra").join("state"), INSTANCE).ok()?;
         if let Some(their) = endpoint
@@ -180,35 +144,30 @@ impl TraceHost {
         Some(Arc::new(session))
     }
 
-    fn connection(
-        &self,
-        settings: &Value,
-        harness: &str,
-        may_start: Option<&CallState>,
-    ) -> Option<Arc<Session>> {
+    /// The connection, joined or started. `Err` is the launcher's refusal as `Type: message`.
+    fn connection(&self, settings: &Value, harness: &str) -> Result<Arc<Session>, String> {
         {
             let guard = lock(&self.link);
             if let Some(link) = guard.as_ref().filter(|link| !link.session.is_closed()) {
-                return Some(Arc::clone(&link.session));
+                return Ok(Arc::clone(&link.session));
             }
         }
         let mut session = self.join(settings, harness);
         if session.is_none() {
-            if let Some(state) = may_start {
-                // Nothing to join: the worker's Engine starts the daemon (the launcher is Python until the engine ships its Rust
-                // one), and this host joins what it started.
-                let start = json!({"name": "trace", "arguments": {"action": "status"}});
-                if self.worker.call(&start, state).is_ok() {
-                    session = self.join(settings, harness);
-                }
-            }
+            let map = settings.as_object().cloned().unwrap_or_default();
+            hy_host::link::start_daemon(&map, "hello").map_err(|failure| {
+                let error = hy_host::copies::engine_err(failure);
+                format!("{}: {error}", hy_host::jobs::python_type(&error))
+            })?;
+            session = self.join(settings, harness);
         }
-        let session = session?;
+        let session = session
+            .ok_or_else(|| "RuntimeError: the engine connection could not be made".to_string())?;
         *lock(&self.link) = Some(Link {
             session: Arc::clone(&session),
             used: Instant::now(),
         });
-        Some(session)
+        Ok(session)
     }
 
     fn reset(&self) {
@@ -225,43 +184,32 @@ impl TraceHost {
             .as_object()
             .ok_or(Stop::Delegate("settings that are not an object"))?;
         Runner::new(settings, exe)
-            .map(|runner| runner.with_harness(harness))
+            .map(|runner| {
+                runner
+                    .with_harness(harness)
+                    .with_analysis(Arc::new(SavedAnalysis {
+                        settings: settings.clone(),
+                    }))
+            })
             .map_err(|failure| Stop::Raise {
                 kind: failure.kind,
                 message: failure.message,
             })
     }
 
-    /// The `trace` tool. `Outcome::Delegate` goes to the worker with [`TraceHost::delegated_params`].
-    pub fn call(
-        &self,
-        arguments: Option<&Value>,
-        harness: Option<&str>,
-        state: &CallState,
-    ) -> Outcome {
+    /// The `trace` tool.
+    pub fn call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
         let refused =
             |detail: String| Outcome::Refused(tools::refusal_text("trace", &detail, arguments));
         if let Some(early) = tools::argument_check("trace", arguments) {
             return early;
         }
-        let Ok(mut settings) = config::load() else {
-            return Outcome::Delegate;
-        };
         // `api._settings` raises before the tool's own checks; what it answers carries the resolved folders.
-        let (Some(engine_dir), Ok(root)) = (plain_install(&settings), config::root_path(&settings))
-        else {
-            return Outcome::Delegate;
+        let settings = match tools::engine_settings() {
+            Ok(settings) => Value::Object(settings),
+            Err(tools::Stop::Refused(detail)) => return refused(detail),
+            Err(tools::Stop::Delegate) => return refused(tools::unmodelled("this trace call")),
         };
-        if let Some(map) = settings.as_object_mut() {
-            map.insert(
-                "root".into(),
-                Value::String(root.to_string_lossy().into_owned()),
-            );
-            map.insert(
-                "hydra_dir".into(),
-                Value::String(engine_dir.to_string_lossy().into_owned()),
-            );
-        }
         let bare = arguments.unwrap_or(&Value::Null);
         let empty = Map::new();
         let args = bare.as_object().unwrap_or(&empty);
@@ -282,18 +230,6 @@ impl TraceHost {
         let session = args
             .get("session")
             .filter(|value| !matches!(value, Value::Null) && value.as_str() != Some(""));
-        if let Some(name) = session.and_then(Value::as_str) {
-            if let Some(known) = lock(&self.python_sessions).get(name) {
-                if action == "stop" {
-                    return Outcome::Delegate;
-                }
-                for (key, value) in known {
-                    if key == "cap" {
-                        options.entry(key.clone()).or_insert_with(|| value.clone());
-                    }
-                }
-            }
-        }
         let engine = NativeEngine {
             host: self,
             settings: &settings,
@@ -301,8 +237,7 @@ impl TraceHost {
                 || std::env::var("HYDRALYSIS_HARNESS").unwrap_or_else(|_| "cli".to_string()),
                 str::to_string,
             ),
-            state,
-            failed: Cell::new(false),
+            failed: RefCell::new(None),
         };
         let runtime = NativeRuntime {
             harness,
@@ -318,106 +253,18 @@ impl TraceHost {
             python: &python,
         };
         let answered = tool.handle(action, session, options);
-        if engine.failed.get() {
-            return Outcome::Delegate;
+        if let Some(detail) = engine.failed.borrow_mut().take() {
+            return refused(detail);
         }
         match answered {
             Ok(reply) | Err(Stop::Answer(reply)) => Outcome::Reply(pretty(&reply)),
             Err(Stop::Raise { kind, message }) => refused(format!("{kind}: {message}")),
-            Err(Stop::Delegate(_)) => Outcome::Delegate,
+            Err(Stop::Delegate(why)) => refused(tools::unmodelled(why)),
         }
     }
 
-    /// The params a delegated call goes to the worker with: a `stop` of a Python-recorded session carries what its `start` said.
-    pub fn delegated_params(&self, params: &Map<String, Value>) -> Value {
-        let arguments = params.get("arguments").and_then(Value::as_object);
-        let is_stop = arguments
-            .and_then(|args| args.get("action"))
-            .and_then(Value::as_str)
-            == Some("stop");
-        let name = arguments
-            .and_then(|args| args.get("session"))
-            .and_then(Value::as_str);
-        let known = name
-            .filter(|_| is_stop)
-            .and_then(|name| lock(&self.python_sessions).get(name).cloned());
-        let Some(known) = known else {
-            return Value::Object(params.clone());
-        };
-        let mut arguments = arguments.cloned().unwrap_or_default();
-        let mut options = arguments
-            .get("options")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        for (key, value) in known {
-            options.entry(key).or_insert(value);
-        }
-        arguments.insert("options".into(), Value::Object(options));
-        let mut out = params.clone();
-        out.insert("arguments".into(), Value::Object(arguments));
-        Value::Object(out)
-    }
-
-    /// After a delegated `trace` call: remember a session the Python runtime records; forget one that stopped.
-    pub fn note_delegated(&self, params: &Map<String, Value>, result: &Value) {
-        let Some(arguments) = params.get("arguments").and_then(Value::as_object) else {
-            return;
-        };
-        let action = arguments.get("action").and_then(Value::as_str);
-        if action == Some("stop") {
-            if let Some(name) = arguments.get("session").and_then(Value::as_str) {
-                lock(&self.python_sessions).remove(name);
-            }
-            return;
-        }
-        if action != Some("start") {
-            return;
-        }
-        let text = result
-            .pointer("/content/0/text")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let Ok(reply) = serde_json::from_str::<Value>(text) else {
-            return;
-        };
-        let (Some(name), Some(runtime)) = (
-            reply.get("session").and_then(Value::as_str),
-            reply.get("runtime"),
-        ) else {
-            return;
-        };
-        if let Some(session) = runtime.get("session").and_then(Value::as_str) {
-            lock(&self.python_runtime).insert(session.to_string());
-        }
-        let capture = runtime.get("capture");
-        let pick = [
-            ("cap", reply.get("cap")),
-            ("owner", runtime.get("owner")),
-            ("runtime_session", runtime.get("session")),
-            ("segment", capture.and_then(|found| found.get("segment"))),
-            (
-                "segment_id",
-                capture.and_then(|found| found.get("segment_id")),
-            ),
-        ];
-        debug_assert!(pick
-            .iter()
-            .all(|(key, _)| REMEMBERED_FOR_STOP.contains(key)));
-        let known: Map<String, Value> = pick
-            .into_iter()
-            .filter_map(|(key, value)| {
-                value
-                    .filter(|found| !found.is_null())
-                    .map(|found| (key.to_string(), found.clone()))
-            })
-            .collect();
-        lock(&self.python_sessions).insert(name.to_string(), known);
-    }
-
-    /// The `runtime` tool. A session of an x64 or a 32-bit target runs here with no Python. What goes to the worker, always for the whole
-    /// call: `setup` (the optional backend's installer), `writers` and a read or snapshot region that names a type (the saved
-    /// analysis), a session a Python client started, and a root with no agent library or with the test suite's Frida stand-in.
+    /// The `runtime` tool. A session of an x64 or a 32-bit target runs here with no Python. Refused: a root with no agent library
+    /// or with the test suite's Frida stand-in, and what the recorder does not model.
     pub fn runtime_call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
         if let Some(early) = tools::argument_check("runtime", arguments) {
             return early;
@@ -430,11 +277,13 @@ impl TraceHost {
             .and_then(Value::as_object)
             .unwrap_or(&no_arguments);
         let action = args.get("action").and_then(Value::as_str).unwrap_or("");
-        let Some(library) = native_recorder() else {
-            return Outcome::Delegate;
+        let library = match recorder_library() {
+            Ok(library) => library,
+            Err(detail) => return refused(detail),
         };
-        let Ok(settings) = config::load() else {
-            return Outcome::Delegate;
+        let settings = match config::load() {
+            Ok(settings) => settings,
+            Err(failure) => return refused(format!("RuntimeError: {failure}")),
         };
         if action == "setup" {
             // The recorder is the package's agent library: nothing to fetch. (The Python installed a pinned Frida with pip.)
@@ -455,19 +304,17 @@ impl TraceHost {
             }
             _ => &empty,
         };
-        let python_session = options
-            .get("session")
-            .and_then(Value::as_str)
-            .is_some_and(|session| lock(&self.python_runtime).contains(session));
-        if python_session {
-            return Outcome::Delegate;
-        }
-        let Ok(runner) = self.runner(&settings, harness) else {
-            return Outcome::Delegate;
+        let runner = match self.runner(&settings, harness) {
+            Ok(runner) => runner,
+            Err(Stop::Raise { kind, message }) => return refused(format!("{kind}: {message}")),
+            Err(Stop::Delegate(why)) => return refused(tools::unmodelled(why)),
+            Err(Stop::Answer(reply)) => return Outcome::Reply(dumps(&reply, Dumps::Spaced)),
         };
         match runner.call(action, options) {
             Ok(reply) => Outcome::Reply(dumps(&reply, Dumps::Spaced)),
-            Err(failure) if failure.kind == "NotNative" => Outcome::Delegate,
+            Err(failure) if failure.kind == "NotNative" => {
+                refused(tools::unmodelled(&failure.message))
+            }
             Err(failure) => refused(format!("{}: {}", failure.kind, failure.message)),
         }
     }
@@ -475,63 +322,116 @@ impl TraceHost {
     /// `prologue`, whose runtime session's live bytes this host's recorder answers.
     pub fn prologue_call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
         tools::prologue_call(arguments, &|options: &Map<String, Value>| {
-            if native_recorder().is_none() {
-                return Err(None);
-            }
-            let settings = config::load().map_err(|_| None)?;
-            let session = options.get("session").and_then(Value::as_str);
-            if session.is_some_and(|session| lock(&self.python_runtime).contains(session)) {
-                return Err(None);
-            }
-            let runner = self.runner(&settings, harness).map_err(|_| None)?;
+            recorder_library().map_err(Some)?;
+            let settings =
+                config::load().map_err(|failure| Some(format!("RuntimeError: {failure}")))?;
+            let runner = self.runner(&settings, harness).map_err(|stop| {
+                Some(match stop {
+                    Stop::Raise { kind, message } => format!("{kind}: {message}"),
+                    Stop::Delegate(why) => tools::unmodelled(why),
+                    Stop::Answer(reply) => format!("RuntimeError: {reply}"),
+                })
+            })?;
             match runner.call("patches", options) {
                 Ok(reply) => Ok(reply),
-                Err(failure) if failure.kind == "NotNative" => Err(None),
+                Err(failure) if failure.kind == "NotNative" => {
+                    Err(Some(tools::unmodelled(&failure.message)))
+                }
                 Err(failure) => Err(Some(format!("{}: {}", failure.kind, failure.message))),
             }
         })
     }
+}
 
-    /// The params a delegated `runtime` call goes to the worker with: a session this host started has its token here, not there.
-    pub fn runtime_delegated_params(&self, params: &Map<String, Value>) -> Value {
-        let mut out = params.clone();
-        let token = params
-            .get("arguments")
-            .and_then(|arguments| arguments.get("options"))
-            .filter(|options| options.get("owner").is_none())
-            .and_then(|options| options.get("session"))
-            .and_then(Value::as_str)
-            .and_then(recorder::token);
-        if let Some(token) = token {
-            let options = out
-                .get_mut("arguments")
-                .and_then(|arguments| arguments.get_mut("options"))
-                .and_then(Value::as_object_mut);
-            if let Some(options) = options {
-                options.insert("owner".into(), Value::String(token));
-            }
-        }
-        Value::Object(out)
+/// The target's saved analysis for a typed read or `writers`: `hy_host::query` on `backends.resolved`.
+struct SavedAnalysis {
+    settings: Map<String, Value>,
+}
+
+impl SavedAnalysis {
+    fn resolved(&self) -> Result<Map<String, Value>, RunnerError> {
+        let resolved = hy_orch::backends::resolved(&Value::Object(self.settings.clone())).map_err(
+            |failure| match failure {
+                hy_orch::fail::Fail::Raise { class, message } => RunnerError::new(&class, message),
+                hy_orch::fail::Fail::Delegate(why) => RunnerError::new("NotNative", why),
+            },
+        )?;
+        resolved
+            .as_object()
+            .cloned()
+            .ok_or_else(|| RunnerError::new("NotNative", "settings that are not an object"))
+    }
+}
+
+impl Analysis for SavedAnalysis {
+    fn query(
+        &self,
+        target: &str,
+        action: &str,
+        address: &str,
+        limit: i64,
+        options: &Map<String, Value>,
+    ) -> Result<Value, RunnerError> {
+        let call = hy_host::query::Call {
+            target: target.to_string(),
+            action: action.to_string(),
+            address: address.to_string(),
+            limit,
+            cursor: String::new(),
+            contains: String::new(),
+            timeout_s: 30,
+            options: (!options.is_empty()).then(|| Value::Object(options.clone())),
+        };
+        let settings = self.resolved()?;
+        let text = hy_host::query::Runner::new(&settings)
+            .query(&call)
+            .map_err(|stop| match stop {
+                hy_host::query::Stop::Error(error) => {
+                    RunnerError::new(hy_host::jobs::python_type(&error), error.to_string())
+                }
+                hy_host::query::Stop::Refused(detail) => match detail.split_once(": ") {
+                    Some((kind, message)) => RunnerError::new(kind, message),
+                    None => RunnerError::runtime(detail),
+                },
+                other => RunnerError::new("NotNative", format!("{other:?}")),
+            })?;
+        serde_json::from_str(&text).map_err(|error| RunnerError::value(error.to_string()))
     }
 
-    /// After a delegated `runtime` call: a session the worker's client started stays with it.
-    pub fn note_runtime_delegated(&self, params: &Map<String, Value>, result: &Value) {
-        let action = params
-            .get("arguments")
-            .and_then(|arguments| arguments.get("action"))
-            .and_then(Value::as_str);
-        if !matches!(action, Some("spawn" | "attach")) {
-            return;
-        }
-        let text = result
-            .pointer("/content/0/text")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if let Ok(reply) = serde_json::from_str::<Value>(text) {
-            if let Some(session) = reply.get("session").and_then(Value::as_str) {
-                lock(&self.python_runtime).insert(session.to_string());
+    fn layout_source(&self, target: &str, view: &str) -> Value {
+        let mut source = Map::new();
+        source.insert("target".into(), json!(target));
+        source.insert(
+            "view".into(),
+            json!(if view.is_empty() { "shared" } else { view }),
+        );
+        match self
+            .resolved()
+            .map_err(|error| ("RuntimeError".to_string(), error.message))
+            .and_then(|settings| {
+                hy_host::query::view_revision(&settings, target, view).map_err(|error| {
+                    (
+                        hy_host::jobs::python_type(&error).to_string(),
+                        error.to_string(),
+                    )
+                })
+            }) {
+            Ok((selected, revision)) => {
+                source.insert("view".into(), json!(selected));
+                source.insert("revision".into(), revision);
+            }
+            Err((kind, message)) => {
+                source.insert("revision".into(), Value::Null);
+                source.insert(
+                    "revision_error".into(),
+                    json!(format!(
+                        "{kind}: {}",
+                        message.chars().take(160).collect::<String>()
+                    )),
+                );
             }
         }
+        Value::Object(source)
     }
 }
 
@@ -565,9 +465,8 @@ struct NativeEngine<'a> {
     host: &'a TraceHost,
     settings: &'a Value,
     harness: String,
-    state: &'a CallState,
-    /// The connection could not be made: the worker answers this whole call.
-    failed: Cell<bool>,
+    /// The launcher's refusal: the reply of this whole call.
+    failed: RefCell<Option<String>>,
 }
 
 fn refusal(error: &Value, command: &str, ambiguous: bool) -> EngineFailure {
@@ -614,13 +513,13 @@ fn refusal(error: &Value, command: &str, ambiguous: bool) -> EngineFailure {
 
 impl NativeEngine<'_> {
     fn session(&self) -> Option<Arc<Session>> {
-        let found = self
-            .host
-            .connection(self.settings, &self.harness, Some(self.state));
-        if found.is_none() {
-            self.failed.set(true);
+        match self.host.connection(self.settings, &self.harness) {
+            Ok(found) => Some(found),
+            Err(detail) => {
+                *self.failed.borrow_mut() = Some(detail);
+                None
+            }
         }
-        found
     }
 
     fn labels(&self, mut fields: Map<String, Value>) -> Map<String, Value> {

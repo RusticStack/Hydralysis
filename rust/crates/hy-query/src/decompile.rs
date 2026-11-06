@@ -29,11 +29,15 @@ pub fn py_int0(text: &str) -> Option<i128> {
     } else {
         (10, lower.as_str())
     };
+    // base-prefixed literals may carry one underscore right after the prefix: "0x_ff"
+    let digits = match digits.strip_prefix('_') {
+        Some(after) if radix != 10 => after,
+        _ => digits,
+    };
     // from_str_radix would take a second sign
     if digits.is_empty() || digits.starts_with(['+', '-']) || digits.starts_with('_') || digits.ends_with('_') || digits.contains("__") {
         return None;
     }
-    // base-prefixed literals may carry one underscore right after the prefix: "0x_ff"
     let clean: String = digits.chars().filter(|c| *c != '_').collect();
     if radix == 10 && clean.len() > 1 && clean.starts_with('0') && clean.chars().any(|c| c != '0') {
         return None;

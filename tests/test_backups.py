@@ -881,7 +881,9 @@ class RealEngineBackups(Hydra4Only, unittest.TestCase):
         cls.work = workdir("y4d-real")
         cls.root = Path(cls.work.name)
         cls.settings = {"root": str(cls.root / "data"), "hydra_dir": integration.ENGINE, "hydra_client": integration.CLIENT,
-                        "hydra_idle_s": 600, "hydra_allow_unpinned": True, "backup_roots": [{"path": str(cls.root / "backups")}]}
+                        "hydra_idle_s": 600, "backup_roots": [{"path": str(cls.root / "backups")}]}
+        if not integration._env("INTEGRATION_PINNED"):
+            cls.settings["hydra_allow_unpinned"] = True
         if integration._env("INTEGRATION_JAVA"):
             cls.settings["java_home"] = integration._env("INTEGRATION_JAVA")
         cls.env = patch.dict(os.environ, {"HYDRALYSIS_ROOT": cls.settings["root"]})

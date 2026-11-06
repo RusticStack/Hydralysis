@@ -1009,7 +1009,9 @@ class RealEngine(unittest.TestCase):
         shutil.copy2(REAL_BINARY, binary)
         cls.sha256 = hashlib.sha256(binary.read_bytes()).hexdigest()
         cls.base = {"root": str(cls.root), "hydra_dir": REAL_ENGINE, "hydra_client": REAL_CLIENT,
-                    "hydra_allow_unpinned": True, "hydra_supervisor": False, "hydra_idle_s": 600}
+                    "hydra_supervisor": False, "hydra_idle_s": 600}
+        if not _env("INTEGRATION_PINNED"):
+            cls.base["hydra_allow_unpinned"] = True
         if _env("INTEGRATION_JAVA"):
             cls.base["java_home"] = _env("INTEGRATION_JAVA")
         cls.settings = dict(cls.base, hydra_client=cls.client())

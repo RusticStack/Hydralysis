@@ -3,7 +3,6 @@
 //! The report (`environment.describe()`: configuration, data root, engine release, file system) is computed here, once,
 //! when the host starts. Only a configuration that cannot be read goes to the Python worker, which words that error.
 
-use crate::worker::Worker;
 use serde_json::{json, Value};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -54,7 +53,7 @@ fn unavailable(version: &str, why: &str) -> Value {
 }
 
 /// Resolve the report in the background; the banner goes to stderr as soon as it is known.
-pub fn resolve(slot: Arc<EnvSlot>, worker: Arc<Worker>, version: String) {
+pub fn resolve(slot: Arc<EnvSlot>, version: String) {
     let _ = std::thread::Builder::new()
         .name("environment".into())
         .spawn(move || {
@@ -64,15 +63,9 @@ pub fn resolve(slot: Arc<EnvSlot>, worker: Arc<Worker>, version: String) {
                 slot.set(report);
                 return;
             }
-            match worker.environment() {
-                Ok((report, banner)) => {
-                    eprint!("{banner}");
-                    slot.set(report);
-                }
-                Err(why) => {
-                    eprintln!("hydralysis: the environment report is unavailable: {why}");
-                    slot.set(unavailable(&version, &why));
-                }
-            }
+            // There is no Python worker to describe what the native report does not.
+            let why = "the native environment report does not describe this configuration";
+            eprintln!("hydralysis: the environment report is unavailable: {why}");
+            slot.set(unavailable(&version, why));
         });
 }

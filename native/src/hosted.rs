@@ -29,6 +29,32 @@ fn dispatch(host: &NativeHost, name: &str, args: &[Value]) -> Result<Value, Erro
         let done = hy_views::publish::drain(host, &settings, lineage, stop, timeout, None)?;
         return Ok(json!({"led": done.led, "built": done.built, "failure": done.failure}));
     }
+    if name == "views_start_job" {
+        let text = |at: usize| args.get(at).and_then(Value::as_str).unwrap_or_default();
+        let who = args.get(6);
+        let who_field = |key: &str| {
+            who.and_then(|w| w.get(key))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        let worker = hy_host::jobs::WorkerLaunch {
+            program: text(4).into(),
+            env: object(args.get(5))?,
+            who: hy_views::jobowner::Identity {
+                client: who_field("client"),
+                harness: who_field("harness"),
+            },
+        };
+        let job = hy_host::jobs::start_publish(
+            &settings,
+            text(1),
+            &object(args.get(2))?,
+            text(3),
+            &worker,
+        )?;
+        return Ok(Value::Object(job));
+    }
     let target = object(args.get(1))?;
     let number = |at: usize| args.get(at).and_then(Value::as_i64);
     let null = Value::Null;

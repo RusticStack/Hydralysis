@@ -596,7 +596,7 @@ pub fn drain(
         &lineage_dir(settings, lineage_id)?.join("publish.leader.json"),
         py_dumps(&json!({"pid": std::process::id(), "at": now_iso()})).as_bytes(),
         "leader",
-        true,
+        false,
     )?;
     point("after_lock")?;
     // Every acquisition repairs a torn CURRENT.log tail before any append (4.1), then settles what a dead leader left.

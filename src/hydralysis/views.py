@@ -2094,7 +2094,6 @@ def _native_worker(settings: dict, path: Path, env: dict, command: str, stdout=N
     binary = mcp_launch.find_binary()
     if binary is None:
         return None
-    env = dict(env, HYDRALYSIS_LAUNCH_PYTHON=sys.executable)
     target = subprocess.DEVNULL if stdout is None else stdout
     child = proc.popen([binary, command, str(path)], env=env, stdin=subprocess.DEVNULL, stdout=target, stderr=target,
                        **({} if os.name == "nt" else {"start_new_session": True}))
@@ -2106,6 +2105,25 @@ def _native_worker(settings: dict, path: Path, env: dict, command: str, stdout=N
     return child
 
 
+def _start_job_native(settings: dict, target: str, options: dict, view: str) -> dict | None:
+    """`hy_host::jobs::start_publish`, or None when this process cannot start a native worker (see `_native_worker`)."""
+    import sys
+    from hydralysis import jobowner, mcp_launch, viewnative
+    native = viewnative.native_engine(settings)
+    binary = mcp_launch.find_binary() if native is not None else None
+    if binary is None:
+        return None
+    who = hydra.identity()
+    env = {"PYTHONPATH": str(Path(__file__).resolve().parent.parent), "HYDRALYSIS_HARNESS": who["harness"], "HYDRALYSIS_LAUNCH_PYTHON": sys.executable}
+    values = [settings, target, options, view, binary, env, who]
+    reply = json.loads(native.hosted_call_rs("views_start_job", json.dumps(values, default=str), viewnative.EngineHost(settings)))
+    if "err" in reply:
+        viewnative._raise(reply["err"], ViewError)
+    job = reply["ok"]
+    jobowner._TOKENS[job["id"]] = job["owner_token"]
+    return job
+
+
 def start_job(settings: dict, target: str, options: dict, view: str = "") -> dict:
     """Start the worker of a publish job for the sealed changeset in OPTIONS ({csid, lineage}). Returns the job as
     `overlayjobs.status` shows it, plus `owner_token`."""
@@ -2114,6 +2132,9 @@ def start_job(settings: dict, target: str, options: dict, view: str = "") -> dic
     from hydralysis.backends import read_json, write_json
     from hydralysis.locks import locked
     from hydralysis.paths import root_path
+    started = _start_job_native(settings, target, options, view)
+    if started is not None:
+        return started
     root = root_path(settings)
     view = "" if view == "shared" else view
     with locked(root / "overlay-jobs" / ".start.lock", what="overlay jobs"):

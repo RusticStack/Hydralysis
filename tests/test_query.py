@@ -783,9 +783,13 @@ class ViewsThroughQuery(unittest.TestCase):
             with self.assertRaises(RuntimeError) as raised:
                 self.ask("type_edit", kind="publish", confirm_one_way_upgrade=True, expect_revision=revision, view="one")
         body = json.loads(str(raised.exception))
-        self.assertEqual((body["error"], body["sealed"]), ("busy", True))
+        self.assertEqual((body["error"], body["sealed"], body["safe"]), ("busy", True, True))
         self.assertTrue(body["csid"].startswith("c-"))
         self.assertEqual(body["next"]["options"]["kind"], "publish")
+        # The reply is true about what happened: the changeset exists, so "nothing was changed" would be a lie.
+        self.assertNotIn("nothing was changed", body["suggest"])
+        self.assertIn("sealed and safe", body["suggest"])
+        self.assertEqual(body["follow"]["options"], {"show": "queue", "csid": body["csid"]})
         queue = self.ask("status", show="queue", csid=body["csid"])
         self.assertEqual((queue["changeset"]["state"], queue["changeset"]["position"]), ("publish_pending", 1))
 

@@ -29,7 +29,7 @@ pub fn lock(path: &Path, timeout_s: f64, what: &str) -> Result<LockGuard> {
     let deadline = started + Duration::from_secs_f64(timeout_s.max(0.0));
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        match imp::acquire(path, remaining) {
+        match crate::iotrace::timed_path("lock", path, || imp::acquire(path, remaining)) {
             Ok(Some(inner)) => return Ok(LockGuard { _inner: inner }),
             Ok(None) => return Err(Error::lock_busy(what, path, started.elapsed().as_secs_f64())),
             Err(error) => {

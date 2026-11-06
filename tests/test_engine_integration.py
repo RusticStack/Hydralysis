@@ -41,7 +41,7 @@ def _prepare(cls, source, label, target):
     shutil.copy2(source, binary)
     cls.settings = {"root": str(cls.root / "data"), "hydra_dir": ENGINE, "hydra_client": CLIENT,
                     "hydra_idle_s": 600}
-    if _env("INTEGRATION_UNPINNED"):
+    if _env("INTEGRATION_UNPINNED") and not _env("INTEGRATION_PINNED"):
         # An engine that is not the release this Hydralysis pins (for instance the published hydra.3 before Y4a bumps the pin).
         cls.settings["hydra_allow_unpinned"] = True
     if _env("INTEGRATION_JAVA"):

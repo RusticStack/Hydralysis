@@ -1,8 +1,8 @@
 //! One engine connection: `hydra.Engine` over the vendored `hydra-client`.
 //!
 //! One connection per process, root, role and lane, shared by every handle of that key; `reset` closes it for all of them, as
-//! the Python class does. Joining a running daemon needs no Python: its endpoint file, its lock, the native hello. Starting one
-//! is still the engine's launcher (`ghidra_session.py ensure`), which only the engine release ships: see [`launch`].
+//! the Python class does. Joining a running daemon is its endpoint file, its lock and the native hello; anything else (no daemon,
+//! a stale endpoint, another install, a wedged daemon) goes to the Rust launcher of `hydra-client`, in this process.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -25,6 +25,8 @@ const STALE_S: f64 = 30.0;
 const HELLO_DEADLINE_S: f64 = 5.0;
 /// A code of this crate only: the connection could not be made, which Python raises as `RuntimeError`, not `EngineError`.
 pub const NOT_CONNECTED: &str = "_not_connected";
+/// As [`NOT_CONNECTED`], where Python raises `OSError`: the words are the file system's.
+pub const NOT_CONNECTED_OS: &str = "_not_connected_os";
 
 static RUSTIC_QUERY: &[u8] = include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticQuery.java");
 static RUSTIC_SETUP: &[u8] = include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticSetup.java");
@@ -165,29 +167,93 @@ pub fn attach(settings: &Settings) -> Option<Session> {
     Session::connect(endpoint, &options).ok()
 }
 
-/// Start the daemon with the engine's own launcher. The launcher is Python and belongs to the engine release; the interpreter
-/// is the one the caller named (`HYDRALYSIS_LAUNCH_PYTHON`, set by whoever started this job). Without one this process cannot
-/// start a daemon and says so.
-fn launch(settings: &Settings) -> Result<(), String> {
-    let python =
-        std::env::var("HYDRALYSIS_LAUNCH_PYTHON").map_err(|_| "no daemon is running, and this process has no launcher".to_string())?;
-    let library = settings.get("hydra_client").and_then(Value::as_str).ok_or("hydra_client is not set")?;
-    let ghidra = settings.get("hydra_dir").and_then(Value::as_str).ok_or("hydra_dir is not set")?;
-    let status = std::process::Command::new(python)
-        .arg(library)
-        .arg("--ghidra")
-        .arg(ghidra)
-        .arg("--state")
-        .arg(state_dir(settings))
-        .arg("--instance")
-        .arg(INSTANCE)
-        .arg("ensure")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|e| e.to_string())?;
-    if status.success() { Ok(()) } else { Err(format!("the engine's launcher ended with {status}")) }
+/// `Engine._connect`'s failures: `RuntimeError` for a refusal and a launch that failed, `OSError` for the rest.
+#[cfg(windows)]
+fn launcher_failure(settings: &Settings, command: &str, error: &ClientError) -> EngineError {
+    use hydra_client::error::code;
+    match error {
+        ClientError::Session(found) if found.code == code::INCOMPATIBLE => not_connected(
+            command,
+            format!("Hydra engine refused: {error}. Stop the old daemon (backend action=stop) or install the pinned release {RELEASE}"),
+        ),
+        ClientError::Launch(_) => not_connected(
+            command,
+            format!("Hydra engine did not start: {error}; log {}", state_dir(settings).join(format!("{INSTANCE}.log")).display()),
+        ),
+        _ => EngineError {
+            code: NOT_CONNECTED_OS.into(),
+            message: error.to_string(),
+            details: Map::new(),
+            command: command.into(),
+            text: error.to_string(),
+        },
+    }
+}
+
+/// `Engine._starting`: one start of a state folder's daemon at a time in this process.
+#[cfg(windows)]
+fn starting() -> &'static Mutex<()> {
+    static STARTING: Mutex<()> = Mutex::new(());
+    &STARTING
+}
+
+/// Everything [`attach`] would not do: the launcher decides, says why, and starts the daemon when it is not running.
+#[cfg(windows)]
+fn launch(settings: &Settings, command: &str) -> Result<Session, EngineError> {
+    use hydra_client::launcher::{Daemon, DaemonOptions, ENDPOINT_WAIT_S, Force, Start};
+    let (client, harness) = identity();
+    let ghidra = settings.get("hydra_dir").and_then(Value::as_str).map(str::to_string);
+    let state_path = state_dir(settings);
+    refuse_after_stop(settings, command)?;
+    let state = Some(state_path.to_string_lossy().into_owned());
+    let _turn = guard(starting());
+    let daemon = Daemon::new(DaemonOptions { ghidra, state, instance: INSTANCE.to_string(), ..DaemonOptions::default() })
+        .map_err(|error| launcher_failure(settings, command, &ClientError::from(error)))?;
+    let joined =
+        daemon.connect(&client, &harness, Start::IfAbsent, ENDPOINT_WAIT_S).map_err(|error| launcher_failure(settings, command, &error))?;
+    if joined.started {
+        hy_core::iotrace::mark("daemon", &format!("started the daemon: {command}"));
+    }
+    // The stop may have been recorded between the check above and the start: the daemon this worker just started goes again.
+    if joined.started
+        && let Some(why) = hy_engine::stops::refused_start(&state_path, INSTANCE)
+    {
+        joined.close();
+        let _ = daemon.stop(Force::No, 30.0);
+        return Err(not_connected(command, why));
+    }
+    Ok(joined.session)
+}
+
+/// The launcher is Windows only.
+#[cfg(not(windows))]
+fn launch(_settings: &Settings, command: &str) -> Result<Session, EngineError> {
+    Err(not_connected(command, "no daemon is running, and this process has no launcher".to_string()))
+}
+
+/// Make sure this root's daemon runs: its configuration and scripts written, the launcher asked. A client that holds its own connection
+/// then joins what runs (the `trace` tool does).
+///
+/// # Errors
+/// The launcher's refusal, in `launcher_failure`'s words.
+pub fn start_daemon(settings: &Settings, command: &str) -> Result<(), EngineError> {
+    refuse_after_stop(settings, command)?;
+    write_daemon_config(settings).map_err(|e| not_connected(command, e))?;
+    sync_scripts(settings).map_err(|e| not_connected(command, e.to_string()))?;
+    launch(settings, command)?.close_ref();
+    Ok(())
+}
+
+/// A background job that outlived a stop does not bring the daemon back (see `hy_engine::stops`): it fails as a connection
+/// that could not be made, before anything is written.
+fn refuse_after_stop(settings: &Settings, command: &str) -> Result<(), EngineError> {
+    match hy_engine::stops::refused_start(&state_dir(settings), INSTANCE) {
+        Some(why) => {
+            hy_core::iotrace::mark("daemon", &format!("start refused after a stop: {command}"));
+            Err(not_connected(command, why))
+        }
+        None => Ok(()),
+    }
 }
 
 fn not_connected(command: &str, message: String) -> EngineError {
@@ -241,12 +307,10 @@ impl Link {
                 if !self.start {
                     return Err(not_connected(command, format!("no running daemon to join; log {}", log.display())));
                 }
+                refuse_after_stop(&self.settings, command)?;
                 write_daemon_config(&self.settings).map_err(|e| not_connected(command, e))?;
                 sync_scripts(&self.settings).map_err(|e| not_connected(command, e.to_string()))?;
-                launch(&self.settings)
-                    .map_err(|e| not_connected(command, format!("Hydra engine did not start: {e}; log {}", log.display())))?;
-                attach(&self.settings)
-                    .ok_or_else(|| not_connected(command, format!("Hydra engine did not start: no answer; log {}", log.display())))?
+                launch(&self.settings, command)?
             }
         };
         sync_scripts(&self.settings).map_err(|e| not_connected(command, e.to_string()))?;
@@ -258,6 +322,14 @@ impl Link {
             return Err(not_connected(
                 command,
                 format!("the running Hydralysis daemon is Hydra {shown}, not the pinned {RELEASE}; stop it (backend action=stop)"),
+            ));
+        }
+        if let Some(found) = hello.get("protocol").and_then(Value::as_i64)
+            && !(PROTOCOL_MIN..=PROTOCOL).contains(&found)
+        {
+            return Err(not_connected(
+                command,
+                format!("the running Hydralysis daemon speaks protocol {found}; this Hydralysis speaks {PROTOCOL_MIN} to {PROTOCOL}"),
             ));
         }
         Ok(Arc::new(session))
@@ -364,9 +436,15 @@ impl Link {
     }
 
     /// The request, under this handle's cancel flag when it has one.
-    fn request(&self, session: &Arc<Session>, command: &str, fields: Map<String, Value>) -> Result<Value, ClientError> {
+    fn request(
+        &self,
+        session: &Arc<Session>,
+        command: &str,
+        fields: Map<String, Value>,
+        deadline: Option<f64>,
+    ) -> Result<Value, ClientError> {
         let Some(flag) = self.cancel.as_ref().filter(|_| command != "cancel") else {
-            return session.call(command, fields, None);
+            return session.call(command, fields, deadline);
         };
         let labels: Map<String, Value> = fields
             .iter()
@@ -377,7 +455,7 @@ impl Link {
         let (sent, arrived) = std::sync::mpsc::channel();
         let waiter = Arc::clone(session);
         std::thread::spawn(move || {
-            let _ = sent.send(waiter.wait(rid, None));
+            let _ = sent.send(waiter.wait(rid, deadline));
         });
         let mut told = false;
         loop {
@@ -452,11 +530,13 @@ impl Engine for Link {
             }
             let mut request = labels.clone();
             for (key, value) in fields {
-                if !(key == "deadline" && value.is_null()) {
+                // the client's own wait, never on the wire
+                if key != "deadline" {
                     request.insert(key.clone(), value.clone());
                 }
             }
-            match self.request(&session, command, request) {
+            let deadline = fields.get("deadline").and_then(Value::as_f64);
+            match hy_core::iotrace::timed("engine", command, || self.request(&session, command, request, deadline)) {
                 Ok(value) => return Ok(value),
                 Err(ClientError::Io(error)) => {
                     self.reset();

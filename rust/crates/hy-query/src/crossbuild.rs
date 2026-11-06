@@ -77,7 +77,8 @@ fn similar(a: &Row, b: &Row, ratio: f64) -> bool {
 }
 
 pub type Rows = IndexMap<String, Row>;
-type Pairs = IndexMap<String, (String, &'static str)>;
+/// source RVA -> (destination RVA, method), in insertion order.
+pub type Pairs = IndexMap<String, (String, &'static str)>;
 
 /// `_unique`: key -> rva, None for the keys that occur more than once among the rows not excluded.
 fn unique<'r>(rows: &'r Rows, key: &dyn Fn(&Row) -> Option<String>, excluded: &dyn Fn(&str) -> bool) -> IndexMap<String, Option<&'r str>> {

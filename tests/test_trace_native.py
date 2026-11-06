@@ -57,6 +57,12 @@ def write_store(folder: Path) -> None:
     (folder / "other.txt").write_bytes(b"not a segment")
 
 
+# The offline verbs the native host runs in-process (the vendored hydra-trace library) where Python, with no
+# hydra-trace.exe in the install, answers tool_missing.
+IN_PROCESS = frozenset({"offline export no tool", "offline rebuild no tool", "offline import no tool", "offline import stream no tool",
+                        "offline import dump no tool"})
+
+
 def cases(root: Path) -> list:
     profile = root / "bad.toml"
     segment = root / "agent.seg"
@@ -234,12 +240,26 @@ REPORTS = [
     ("pair refused", {"action": "diff", "session": "denied", "options": {"against": "pairr", "mode": "pair"}}),
 ]
 
-DELEGATED = [
+# What a Python worker used to answer. The host has none: each is native in the same bytes, or refused on purpose (`REFUSED_HERE`).
+CORNERS = [
     ("pair kinds refused", {"action": "diff", "session": "pairo", "options": {"against": "pairr", "mode": "pair", "pair": {"truth": 3}}}),
     ("offline import damaged", {"action": "import", "session": "o1", "options": {"offline": True, "input": "{root}/bad.toml"}}),
     ("import no file", {"action": "import", "session": "i1", "options": {"input": "{root}/gone.jsonl"}}),
+    ("import no input", {"action": "import", "session": "i3", "options": {}}),
+    ("import empty", {"action": "import", "session": "i4", "options": {"input": "{root}/blank.jsonl"}}),
+    ("import a folder", {"action": "import", "options": {"file": "{root}"}}),
     ("import damaged", {"action": "import", "session": "i2", "options": {"input": "{root}/bad.toml"}}),
 ]
+
+
+# Corners the host refuses where Python answers: label -> the start of the refusal (native/hydralysis-mcp/PORTING.md).
+REFUSED_HERE: dict[str, str] = {
+    # a kind that is not text in options.pair, passed on to the engine's query
+    "pair kinds refused": "NotImplementedError: the native host has no exact answer for a report input",
+    # `damage` needs `json`'s and the schema validator's words; the offline one is lane r/h8-tracelib's
+    "offline import damaged": "NotImplementedError: the native host has no exact answer for an import file that is not clean",
+    "import damaged": "NotImplementedError: the native host has no exact answer for an import file that is not clean",
+}
 
 
 def fill(value, root: Path):
@@ -308,8 +328,16 @@ class Differential(unittest.TestCase):
                 shutil.rmtree(self.root, ignore_errors=True)
         return replies, calls
 
-    def assert_same(self, labels: list, replies: list, calls: list) -> None:
-        mismatches = [(label, left, right) for label, left, right in zip(["initialize"] + labels, replies[0], replies[1], strict=True) if left != right]
+    def assert_same(self, labels: list, replies: list, calls: list, in_process: frozenset = frozenset()) -> None:
+        """Equal replies, but for IN_PROCESS labels: there Python needs hydra-trace.exe (tool_missing) and the native host runs
+        the verb in the vendored hydra-trace library (rust/crates/hy-trace/PORTING.md)."""
+        for label, left, right in zip(["initialize"] + labels, replies[0], replies[1], strict=True):
+            if label in in_process:
+                self.assertIn(b"tool_missing", left, label)
+                self.assertNotIn(b"tool_missing", right, label)
+                self.assertIn(b"exit_code", right, label)
+        mismatches = [(label, left, right) for label, left, right in zip(["initialize"] + labels, replies[0], replies[1], strict=True)
+                      if left != right and label not in in_process]
         report = "\n".join("%s\n  python: %r\n  native: %r" % (label, left[:1500], right[:1500]) for label, left, right in mismatches[:12])
         self.assertEqual([], [item[0] for item in mismatches], "%d of %d differ\n%s" % (len(mismatches), len(labels), report))
         self.assertEqual(strip_ids(calls[0]), strip_ids(calls[1]), "the engine must be asked the same")
@@ -317,7 +345,7 @@ class Differential(unittest.TestCase):
     def test_every_action_with_no_python(self):
         listed = cases(self.root)
         replies, calls = self.run_both(listed, str(self.root / "no-python.exe"))
-        self.assert_same([label for label, _ in listed], replies, calls)
+        self.assert_same([label for label, _ in listed], replies, calls, IN_PROCESS)
         self.assertGreater(len(calls[0]), 30, "the daemon was asked")
 
     def test_the_report_builders_and_the_paired_diff_with_no_python(self):
@@ -328,6 +356,10 @@ class Differential(unittest.TestCase):
     def test_an_engine_without_the_capability(self):
         listed = [("status", {"action": "status"}), ("query", {"action": "query", "session": "s1"}), ("bad action", {"action": "explode"})]
         replies, calls = self.run_both(listed, str(self.root / "no-python.exe"), capabilities={})
+        # The offline line names what runs the verbs: hydra-trace.exe for Python, the built-in library for the native host.
+        self.assertIn(b"hydra-trace.exe (not found)", replies[0][1])
+        self.assertIn(b"hydra-trace library of engine v12.3-hydra.6, in-process", replies[1][1])
+        replies = [[side[0], side[1].split(b"offline")[0]] + side[2:] for side in replies]
         self.assert_same([label for label, _ in listed], replies, calls)
         self.assertIn(b"not_available", replies[1][1])
 
@@ -359,9 +391,18 @@ class Differential(unittest.TestCase):
         self.assert_same([label for label, _ in listed], replies, [[], []])
         self.assertIn(b"accepted", replies[1][1])
 
-    def test_what_the_worker_still_answers(self):
-        replies, calls = self.run_both(DELEGATED, None)
-        self.assert_same([label for label, _ in DELEGATED], replies, calls)
+    def test_what_a_worker_used_to_answer_with_no_python(self):
+        replies, calls = self.run_both(CORNERS, str(self.root / "no-python.exe"))
+        labels = [label for label, _ in CORNERS]
+        for label, reply in zip(labels, replies[1][1:]):
+            if label in REFUSED_HERE:
+                with self.subTest(label=label):
+                    result = json.loads(reply)["result"]
+                    self.assertTrue(result["isError"], result)
+                    self.assertTrue(result["content"][0]["text"].startswith(REFUSED_HERE[label]), result["content"][0]["text"][:400])
+        kept = [0] + [index + 1 for index, label in enumerate(labels) if label not in REFUSED_HERE]
+        self.assert_same([labels[index - 1] for index in kept[1:]], [[side[index] for index in kept] for side in replies],
+                         calls if not REFUSED_HERE else [[], []])
 
 
 @needs_binary
@@ -387,23 +428,18 @@ class NoProcess(unittest.TestCase):
         finally:
             server.close()
 
-    def test_with_no_daemon_the_worker_starts_it_and_the_host_joins(self):
+    def test_with_no_daemon_the_launcher_answers_and_no_worker_starts(self):
+        """The fake install's java cannot run, so the reply is the launcher's; `test_cold_session_native` starts a real one."""
         rig = Rig(self.root, daemon=False)
-        env = rig.env()
-        env["HYDRALYSIS_WORKER_IDLE_S"] = "60"
-        server = native_host(env, self.root)
+        self.addCleanup(rig.close)
+        server = native_host(rig.env(), self.root)
         try:
             self.assertIn(b'"result"', server.ask(INITIALIZE))
             first = json.loads(server.ask(request_line(10, "trace", {"action": "start", "session": "s1"})))
-            answer = json.loads(first["result"]["content"][0]["text"])
-            self.assertEqual(answer["cap"], "cap_fixed", answer)
-            self.assertEqual(1, len(children_of(server.process.pid)), "the worker started the daemon")
-            calls = fake.read_calls(rig.state)
-            self.assertEqual([call["command"] for call in calls], ["trace_list", "trace_open"], "status through the worker, then the host's own start")
+            self.assertRegex(first["result"]["content"][0]["text"], r"^OSError: |^RuntimeError: Hydra engine did not start: ")
+            self.assertEqual([], children_of(server.process.pid))
         finally:
             server.close()
-            endpoint = json.loads((rig.state / "rusticre.json").read_text(encoding="utf-8"))
-            os.kill(endpoint["pid"], 9)
 
 
 if __name__ == "__main__":

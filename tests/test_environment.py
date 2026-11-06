@@ -332,7 +332,9 @@ class StatusSpawnsNothing(unittest.TestCase):
 def engine_settings(base: Path) -> dict:
     root = base / "data"
     root.mkdir(parents=True, exist_ok=True)
-    settings = {"root": str(root), "hydra_dir": ENGINE, "hydra_client": CLIENT, "hydra_allow_unpinned": True, "hydra_idle_s": 600}
+    settings = {"root": str(root), "hydra_dir": ENGINE, "hydra_client": CLIENT, "hydra_idle_s": 600}
+    if not os.environ.get("HYDRALYSIS_INTEGRATION_PINNED"):
+        settings["hydra_allow_unpinned"] = True
     if JAVA:
         settings["java_home"] = JAVA
     (root / "backend.json").write_text(json.dumps(settings), encoding="utf-8")

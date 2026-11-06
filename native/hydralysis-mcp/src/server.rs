@@ -1,19 +1,24 @@
 //! The MCP server: mcp.py's `Server.handle` and `Server.serve` (JSON-RPC over stdio, three lanes, cancellation, output
-//! cap), with the native tools answered here and the rest delegated to the Python worker, which starts on the first
-//! delegated call and not before.
+//! cap). Every tool is answered here: there is no Python worker to hand a call to.
 
 use crate::catalog::{granted_cpus, lane_sizes, Catalog, Lane, LaneSize};
 use crate::env::{self, EnvSlot};
 use crate::tools::{self, Outcome};
 use crate::trace_tool::TraceHost;
-use crate::worker::{CallState, Worker};
 use crate::{pyjson, wire};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
+
+/// What the server knows about one accepted tool call: whether the client cancelled it, and why.
+#[derive(Default)]
+pub struct CallState {
+    pub cancelled: AtomicBool,
+    pub reason: Mutex<String>,
+}
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Key {
@@ -34,7 +39,6 @@ pub struct Server {
     catalog: Catalog,
     sizes: [LaneSize; 3],
     out: Mutex<Box<dyn Write + Send>>,
-    worker: Arc<Worker>,
     inflight: Mutex<HashMap<Key, Arc<CallState>>>,
     admitted: [AtomicUsize; 3],
     running_fast: (Mutex<usize>, Condvar),
@@ -110,22 +114,17 @@ pub fn tool_result(
 }
 
 impl Server {
-    pub fn new(out: Box<dyn Write + Send>, worker: Arc<Worker>) -> Arc<Server> {
+    pub fn new(out: Box<dyn Write + Send>) -> Arc<Server> {
         let catalog = Catalog::load();
         let sizes = lane_sizes(&catalog, granted_cpus());
         let environment = EnvSlot::new();
-        env::resolve(
-            Arc::clone(&environment),
-            Arc::clone(&worker),
-            catalog.version.clone(),
-        );
-        let trace = TraceHost::new(Arc::clone(&worker), &catalog);
+        env::resolve(Arc::clone(&environment), catalog.version.clone());
+        let trace = TraceHost::new(&catalog);
         Arc::new(Server {
             catalog,
             trace,
             sizes,
             out: Mutex::new(out),
-            worker,
             inflight: Mutex::new(HashMap::new()),
             admitted: [
                 AtomicUsize::new(0),
@@ -187,7 +186,6 @@ impl Server {
                         .any(|key| std::env::var(key).is_ok_and(|value| !value.is_empty()));
                     if truthy && !preset {
                         *lock(&self.harness) = tools::harness_label(name);
-                        self.worker.set_harness(name.clone());
                     }
                 }
                 let environment = self
@@ -215,7 +213,7 @@ impl Server {
         }
     }
 
-    /// One `tools/call`: the native tool, or the worker's answer.
+    /// One `tools/call`: the native tool's reply or refusal.
     fn tool_call(&self, id: &Value, params: &Map<String, Value>, state: &Arc<CallState>) -> String {
         let name = match params.get("name") {
             Some(Value::String(name)) if self.catalog.tool_names.contains(name) => name,
@@ -236,15 +234,13 @@ impl Server {
             }
         };
         let harness = lock(&self.harness).clone();
-        // A panic in a native read is a bug in this host, not in the call: the worker answers it instead.
+        // A panic in a native read is a bug in this host, not in the call: it is refused, and says so.
         let watched = Arc::clone(state);
         let cancelled: hy_host::link::Cancel =
             Arc::new(move || watched.cancelled.load(Ordering::SeqCst));
         let attempt =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match name.as_str() {
-                "trace" => self
-                    .trace
-                    .call(params.get("arguments"), harness.as_deref(), state),
+                "trace" => self.trace.call(params.get("arguments"), harness.as_deref()),
                 "runtime" => self
                     .trace
                     .runtime_call(params.get("arguments"), harness.as_deref()),
@@ -259,37 +255,11 @@ impl Server {
                 ),
             }));
         match attempt {
-            Ok(Outcome::Reply(text)) => return ok(id, self.result_of(&text, false, None)),
-            Ok(Outcome::Refused(text)) => return ok(id, self.result_of(&text, true, None)),
-            Ok(Outcome::Delegate) | Err(_) => {}
-        }
-        let sent = match name.as_str() {
-            "trace" => self.trace.delegated_params(params),
-            "runtime" => self.trace.runtime_delegated_params(params),
-            _ => Value::Object(params.clone()),
-        };
-        match self.worker.call(&sent, state) {
-            Ok(reply) => {
-                if let Some(result) = reply.get("result") {
-                    if name == "trace" {
-                        self.trace.note_delegated(params, result);
-                    } else if name == "runtime" {
-                        self.trace.note_runtime_delegated(params, result);
-                    }
-                    ok(id, result.clone())
-                } else if let Some(failure) = reply.get("error") {
-                    error(
-                        id,
-                        failure["code"].as_i64().unwrap_or(-32603),
-                        failure["message"].as_str().unwrap_or("internal error"),
-                    )
-                } else {
-                    error(id, -32603, "internal error")
-                }
-            }
-            Err(why) => ok(
+            Ok(Outcome::Reply(text)) => ok(id, self.result_of(&text, false, None)),
+            Ok(Outcome::Refused(text)) => ok(id, self.result_of(&text, true, None)),
+            Err(panic) => ok(
                 id,
-                self.result_of(&format!("RuntimeError: {why}"), true, None),
+                self.result_of(&tools::panicked(name, panic.as_ref()), true, None),
             ),
         }
     }
@@ -369,7 +339,6 @@ impl Server {
                 .to_string();
             *lock(&state.reason) = reason;
             state.cancelled.store(true, Ordering::SeqCst);
-            self.worker.cancel(&state);
         }
     }
 
@@ -480,7 +449,6 @@ impl Server {
         // still prints it once, as the Python server does before it reads anything.
         self.environment
             .get(Duration::from_secs(60), &self.catalog.version);
-        self.worker.shutdown();
     }
 }
 

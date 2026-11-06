@@ -4,8 +4,9 @@ Both servers run the whole request list in order against the same paths, each fr
 early is listed the same way later. Only what differs per run is normalised (see NORMALISED): the process id and the time
 in a claim. Nothing else is touched: every other byte of every reply is compared.
 
-`NATIVE` is what the host answers with no Python at all: those requests run a second time against a host whose worker
-interpreter does not exist, and must still be equal. `DELEGATED` goes through the worker.
+Every request runs against a host whose `HYDRALYSIS_PYTHON` names no interpreter: the host has no Python worker, so an equal reply
+is a native one. `corner_cases` are the corners a Python worker used to answer; the few the host answers differently on purpose are
+`DIFFERS_HERE`, each with whether it is an error and the start of its text (native/hydralysis-mcp/PORTING.md, "Deliberate differences").
 """
 
 from __future__ import annotations
@@ -113,6 +114,7 @@ class Workspace:
         self.stop_workers()
         shutil.rmtree(self.root, ignore_errors=True)
         (self.root / "home").mkdir(parents=True)
+        (self.root / "home" / "hydralysis.local.json").write_text("{}", encoding="utf-8")
         (self.root / "data" / "jobs").mkdir(parents=True)
         pe = self.root / "plain.exe"
         build_pe(pe, version="1.2.3.4")
@@ -158,7 +160,7 @@ class Workspace:
             if name.upper().startswith(("HYDRALYSIS_", "RUSTICRE_")):
                 del env[name]
         home = str(self.root / "home")
-        env.update({"HYDRALYSIS_ROOT": str(self.root / "data"), "APPDATA": home, "LOCALAPPDATA": home, "USERPROFILE": home,
+        env.update({"HYDRALYSIS_ROOT": str(self.root / "data"), "HYDRALYSIS_CONFIG": str(self.root / "home" / "hydralysis.local.json"), "APPDATA": home, "LOCALAPPDATA": home, "USERPROFILE": home,
                     "HOME": home, "PYTHONPATH": str(SOURCE), "PYTHONUTF8": "1", "HYDRALYSIS_PYTHON": sys.executable})
         return env
 
@@ -389,6 +391,15 @@ def surface_cases(root: Path) -> list:
         for tool in ("strings", "imports"):
             cases.append(("%s pattern %r" % (tool, pattern), tool, {"exe": plain, "pattern": pattern}))
     cases.append(("strings bad pattern, exe first", "strings", {"exe": str(root / "gone.exe"), "pattern": "("}))
+    # What only Python's `re` read before `hy_query::pyre`: extensions, backreferences, lookaround, possessive and atomic repeats,
+    # literal braces, sets that the regex crate reads as classes or operators, and the refusals of each.
+    for pattern in ("(?i)hello", "a*+", "a?+*", "a{,2}x", "H(?=ello)", "(?<=H)ello", "(?<!x)ello", "(?!zzz)Hel", r"(l)\1", "(?P<l>l)(?P=l)",
+                    "(?>He|H)llo", r"(?a)\w+", r"\x48ello", r"\110ello", "[[:alpha:]]", "[a&&b]", "a{", "x{1,}?", "(?x) H e l", "(?#c)H",
+                    "(?s)H.", "(?i:WIDE)", "(l)?(?(1)l|x)", "[z-a]", r"[\d-a]", "(?Q)", "(?<n>x)", "a(?i)b", "(?L)a", "(?P=n)", r"\8",
+                    "(?P<1>a)", r"(a\1)", r"\x4", "a{2,1}", "a{99999999999}", "(?P<", "(?(0)a)"):
+        for tool in ("strings", "imports"):
+            cases.append(("%s re-only pattern %r" % (tool, pattern), tool, {"exe": plain, "pattern": pattern}))
+    cases.append(("fingerprint exports re-only pattern", "fingerprint", {"exe": plain, "detail": "exports", "pattern": "(?i)^(?!zzz)"}))
     system = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "kernel32.dll"
     if system.is_file():
         exe = str(system)
@@ -406,16 +417,9 @@ def surface_cases(root: Path) -> list:
     return cases
 
 
-def delegated_cases(root: Path) -> list:
+def corner_cases(root: Path) -> list:
     plain = str(root / "plain.exe")
     cases = [
-        ("strings exotic pattern", "strings", {"exe": plain, "pattern": "(?i)hello"}),
-        ("strings possessive", "strings", {"exe": plain, "pattern": "a*+"}),
-        ("strings possessive then a repeat", "strings", {"exe": plain, "pattern": "a?+*"}),
-        ("strings brace with no minimum", "strings", {"exe": plain, "pattern": "a{,2}x"}),
-        ("imports brace with no minimum", "imports", {"exe": plain, "pattern": "a{,2}x"}),
-        ("strings lookahead", "strings", {"exe": plain, "pattern": "H(?=ello)"}),
-        ("strings invalid range", "strings", {"exe": plain, "pattern": "[z-a]"}),
         ("help topic not text", "backend", {"action": "help", "options": {"topic": 3}}),
         ("disasm hash address", "disasm", {"exe": plain, "address": "hash:0x12"}),
         ("disasm name: alone", "disasm", {"exe": plain, "address": "name:"}),
@@ -423,6 +427,21 @@ def delegated_cases(root: Path) -> list:
         ("cursor past the arithmetic", "imports", {"exe": plain, "cursor": str(2 ** 80)}),
         ("disasm underscore address", "disasm", {"exe": plain, "address": "0x1_000"}),
         ("disasm quoted address", "disasm", {"exe": plain, "address": "rva:'"}),
+        ("disasm double-quoted address", "disasm", {"exe": plain, "address": 'va:"x\'\\'}),
+        ("disasm address with a tab", "disasm", {"exe": plain, "address": "rva:1\t2"}),
+        ("disasm underscore after the prefix", "disasm", {"exe": plain, "address": "rva:0x_1000", "count": 2}),
+        ("disasm bare underscore address", "disasm", {"exe": plain, "address": "4_096", "count": 2}),
+        ("disasm doubled underscore", "disasm", {"exe": plain, "address": "rva:0x1__000"}),
+        ("disasm trailing underscore", "disasm", {"exe": plain, "address": "rva:0x1000_"}),
+        ("disasm decimal underscore after zero", "disasm", {"exe": plain, "address": "rva:0_1"}),
+        ("prologue image_base underscore", "prologue", {"sha256": "0" * 64, "image_base": "0x1_4000_0000", "address": "rva:0x1000", "expect": "48"}),
+        ("prologue image_base quoted", "prologue", {"sha256": "0" * 64, "image_base": "0x'1", "address": "rva:0x1000", "expect": "48"}),
+        ("help topic null", "backend", {"action": "help", "options": {"topic": None}}),
+        ("help topic list", "backend", {"action": "help", "options": {"topic": ["a", 1, None, True]}}),
+        ("help topic object", "backend", {"action": "help", "options": {"topic": {"a": 1.5}}}),
+        ("help topic float", "backend", {"action": "help", "options": {"topic": 2.5}}),
+        ("help topic accented", "backend", {"action": "help", "component": "runtime", "options": {"topic": "café"}}),
+        ("evidence_list unopenable db", "evidence_list", {"db": str(root / "nowhere" / "deeper" / "e.db")}),
         ("evidence_add bad db", "evidence_add", {"db": str(root), "game": "g", "build": "b", "kind": "function", "name": "n", "note": "x", "source": "s"}),
         ("evidence_list bad db", "evidence_list", {"db": str(root)}),
         ("exe UNC", "fingerprint", {"exe": "\\\\nowhere\\share\\a.exe"}),
@@ -460,6 +479,15 @@ def delegated_cases(root: Path) -> list:
             ("disasm", {"exe": exe, "address": "rva:0x1000", "count": 3}), ("bytes", {"exe": exe, "address": "rva:0x2000"}))]
     return [case for case in cases if case[1] in ALL_TOOLS]
 
+
+# Corners the host answers differently on purpose: (label of `corner_cases`) -> (isError, the start of the host's text).
+# An image `hy-pe` calls `Unsure` (a layout pefile reads its own way) is answered from hy-pe's lenient reading, not pefile's.
+DIFFERS_HERE: dict[str, tuple[bool, str]] = {
+    "unsorted fingerprint": (False, "# exe unsorted.exe "),
+    "nullsection fingerprint": (False, "# exe nullsection.exe "),
+    "nullsection imports": (False, "# exe nullsection.exe "),
+    "nullsection disasm": (False, "# exe nullsection.exe "),
+}
 
 ALL_TOOLS: set = set(json.loads((REPOSITORY / "native" / "hydralysis-mcp" / "catalog.json").read_text(encoding="utf-8"))["tool_names"])
 
@@ -567,9 +595,9 @@ class Differential(unittest.TestCase):
         labels = ["initialize"] + [case[0] for case in cases]
         self.compare(labels, *self.both(requests, python_for_host=str(self.root / "no-python.exe")))
 
-    def test_address_maps_through_the_worker(self):
-        """`hash:` and mapped `name:` selectors with no engine installed: `_settings()` refuses before a map is read, so these are the
-        reference for `hy_engine::address_map::resolve` once the host has `backends.resolved` (lane r/h8-orch)."""
+    def test_address_maps_with_no_engine(self):
+        """`hash:` and mapped `name:` selectors with no engine installed: `_settings()` refuses before a map is read, on the host too and with
+        no Python. `test_mcp_differential_orch` compares the maps themselves, with an engine ready."""
         plain = self.root / "plain.exe"
         address = lambda selector, **others: {"exe": str(plain), "address": selector, **others}
         unmapped = [("hash, no map", address("hash:0x12")), ("name alone", address("name:")), ("hash alone", address("hash:")),
@@ -594,13 +622,24 @@ class Differential(unittest.TestCase):
         expected = run(python_server(with_maps(self.workspace.environment()), self.root), requests)
         self.workspace.rebuild()
         env = with_maps(self.workspace.environment())
+        env["HYDRALYSIS_PYTHON"] = str(self.root / "no-python.exe")
         self.compare(labels, expected, run(native_host(env, self.root), requests))
 
-    def test_delegated_tools_and_corners_through_the_worker(self):
-        cases = delegated_cases(self.root)
+    def test_the_former_worker_corners_with_no_python(self):
+        cases = corner_cases(self.root)
         requests = [INITIALIZE] + requests_of(cases, 100)
         labels = ["initialize"] + [case[0] for case in cases]
-        self.compare(labels, *self.both(requests))
+        expected, actual = self.both(requests, python_for_host=str(self.root / "no-python.exe"))
+        kept = [index for index, label in enumerate(labels) if label not in DIFFERS_HERE]
+        self.compare([labels[i] for i in kept], [expected[i] for i in kept], [actual[i] for i in kept])
+        for label, reply in zip(labels, actual):
+            if label in DIFFERS_HERE:
+                with self.subTest(label=label):
+                    result = json.loads(reply)["result"]
+                    error, start = DIFFERS_HERE[label]
+                    self.assertEqual(error, result["isError"], result)
+                    self.assertTrue(result["content"][0]["text"].startswith(start), result["content"][0]["text"][:400])
+        self.assertLessEqual(set(DIFFERS_HERE), set(labels), "a differing corner no longer in the list")
 
     def test_every_tool_refuses_arguments_that_are_not_an_object_and_bad_bounds(self):
         requests, labels = [INITIALIZE], ["initialize"]
@@ -662,23 +701,25 @@ def children_of(pid: int) -> list[str]:
 @needs_binary
 @unittest.skipUnless(sys.platform == "win32", "uses the Windows process snapshot")
 class NoPython(unittest.TestCase):
-    def test_a_session_of_native_tools_starts_no_process_and_the_first_delegated_call_starts_one(self):
+    def test_no_call_starts_a_process(self):
+        """Every native case and every corner a Python worker used to answer, with a real interpreter named: none starts a child."""
         with tempfile.TemporaryDirectory(prefix="hydralysis-mcp-nopy-") as temp:
             root = Path(temp) / "w"
             workspace = Workspace(root)
             env = workspace.environment()
-            env["HYDRALYSIS_WORKER_IDLE_S"] = "60"
+            env["HYDRALYSIS_PYTHON"] = sys.executable
             server = native_host(env, root)
             try:
                 self.assertIn(b'"result"', server.ask(INITIALIZE))
                 self.assertIn(b'"tools"', server.ask(b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'))
                 self.assertEqual([], children_of(server.process.pid))
-                for index, (_, tool, arguments) in enumerate(native_cases(root)[-120:]):
+                for index, (_, tool, arguments) in enumerate(native_cases(root)[-120:] + corner_cases(root)):
                     self.assertIsNotNone(server.ask(request_line(index + 10, tool, arguments, omit_arguments=arguments is None)))
                     self.assertEqual([], children_of(server.process.pid), tool)
-                delegated = server.ask(request_line(9000, "backend", {}))
-                self.assertIn(b'"result"', delegated)
-                self.assertEqual(1, len(children_of(server.process.pid)))
+                # A regular expression only Python's `re` read is native too (`hy_query::pyre`).
+                answered = server.ask(request_line(9000, "strings", {"exe": str(root / "plain.exe"), "pattern": "(?i)hello"}))
+                self.assertIn(b'"result"', answered)
+                self.assertEqual([], children_of(server.process.pid))
             finally:
                 server.close()
 

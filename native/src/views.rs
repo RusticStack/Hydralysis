@@ -468,7 +468,7 @@ fn validate_record(options: &Value) -> hy_views::Result<Value> {
         match validate_options("type_edit", object, true) {
             Ok(v) => return Ok(v),
             Err(Invalid::Value(message)) => return Err(Error::value(message)),
-            Err(Invalid::Fallback) => {}
+            Err(Invalid::Raise { .. }) => {}
         }
     }
     Python::attach(|py| -> PyResult<Value> {

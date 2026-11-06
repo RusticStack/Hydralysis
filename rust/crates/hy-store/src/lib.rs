@@ -9,4 +9,5 @@ pub mod events;
 pub mod evidence;
 pub mod lineage;
 pub mod paths;
+pub mod pyos;
 pub mod storelog;

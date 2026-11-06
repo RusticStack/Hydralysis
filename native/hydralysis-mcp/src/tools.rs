@@ -1,9 +1,8 @@
 //! The tool bodies the host answers itself, built on `hy-pe`, `hy-query`, `hy-store` and `hy-engine`.
 //!
-//! `native_call` follows `hydralysis.api.call`: a reply, a refusal worded as the Python server words the exception, or
-//! [`Outcome::Delegate`] for what only Python can answer. Delegation is never a guess at an error text: a tool whose body
-//! needs a part that is not in Rust yet, an image or argument the Rust readers do not model exactly, and an I/O or SQLite
-//! failure go to the worker, whose reply is the reference.
+//! `native_call` follows `hydralysis.api.call`: a reply, or a refusal worded as the Python server words the exception.
+//! There is no Python worker: an input the Rust readers do not model exactly is refused as `NotImplementedError`
+//! ([`unmodelled`]), saying what was not modelled, and changes nothing.
 
 use hy_engine::api;
 use hy_engine::failure::Failure;
@@ -16,19 +15,18 @@ use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::pyregex::{self, Reading};
+use hy_query::pyre::{self, PyRegex, ReError};
 
 /// What the host does with one call.
 pub enum Outcome {
     Reply(String),
     /// The exception's `Type: message`, as the tool result text.
     Refused(String),
-    Delegate,
 }
 
-/// The tools that never need the worker for an ordinary call.
+/// The tools `body` answers (`trace` and `runtime` are `TraceHost`'s).
 #[cfg(test)]
-const NATIVE_TOOLS: [&str; 14] = [
+const NATIVE_TOOLS: [&str; 20] = [
     "fingerprint",
     "imports",
     "disasm",
@@ -43,10 +41,16 @@ const NATIVE_TOOLS: [&str; 14] = [
     "prologue",
     "evidence_add",
     "evidence_list",
+    "prepare",
+    "job",
+    "backend",
+    "ghidra_run",
+    "ghidra_query",
+    "ghidra_jobs",
 ];
 
 /// Why a body stopped before its reply.
-enum Stop {
+pub(crate) enum Stop {
     Refused(String),
     Delegate,
 }
@@ -63,9 +67,33 @@ impl From<Failure> for Stop {
             Failure::Raise(raise) => {
                 Stop::Refused(format!("{}: {}", raise.kind.name(), raise.message))
             }
-            Failure::Fallback(_) => Stop::Delegate,
+            Failure::Fallback(why) => Stop::Refused(unmodelled(&why)),
         }
     }
+}
+
+#[cfg(windows)]
+impl From<hy_orch::fail::Fail> for Stop {
+    fn from(failure: hy_orch::fail::Fail) -> Stop {
+        match failure {
+            hy_orch::fail::Fail::Raise { class, message } => {
+                Stop::Refused(format!("{class}: {message}"))
+            }
+            hy_orch::fail::Fail::Delegate(why) => Stop::Refused(unmodelled(&why)),
+        }
+    }
+}
+
+/// The body in `hy-orch`, where it exists (the launcher is Windows only); anywhere else the worker answers.
+#[cfg(windows)]
+fn orchestrated(
+    harness: Option<&str>,
+    call: impl FnOnce(&hy_orch::preparation::SelfWorker) -> Result<String, hy_orch::fail::Fail>,
+) -> Step<String> {
+    if let Some(label) = harness {
+        hy_orch::connection::set_harness(label);
+    }
+    Ok(call(&hy_orch::preparation::SelfWorker)?)
 }
 
 impl From<PeError> for Stop {
@@ -73,7 +101,10 @@ impl From<PeError> for Stop {
         match failure {
             PeError::Value(message) => value_error(message),
             PeError::Overflow(message) => Stop::Refused(format!("OverflowError: {message}")),
-            PeError::Format(_) | PeError::Io(_) => Stop::Delegate,
+            PeError::Format(message) => {
+                Stop::Refused(unmodelled(&format!("this image: {message}")))
+            }
+            PeError::Io(failure) => Stop::Refused(hy_store::pyos::os_error(&failure)),
         }
     }
 }
@@ -85,15 +116,45 @@ impl From<EvidenceError> for Stop {
             EvidenceError::Integrity(error) => {
                 Stop::Refused(format!("EvidenceIntegrityError: {error}"))
             }
-            _ => Stop::Delegate,
+            EvidenceError::Sqlite(failure) => Stop::Refused(format!("OperationalError: {failure}")),
+            EvidenceError::Io(failure) => Stop::Refused(hy_store::pyos::os_error(&failure)),
+            EvidenceError::Core(failure) => Stop::from(failure),
+            EvidenceError::Bundle(failure) => {
+                Stop::Refused(unmodelled(&format!("this bundle: {failure}")))
+            }
         }
     }
 }
 
 impl From<hy_core::Error> for Stop {
-    fn from(_: hy_core::Error) -> Stop {
-        Stop::Delegate
+    fn from(failure: hy_core::Error) -> Stop {
+        use hy_core::Error as E;
+        match failure {
+            E::Value(message) => value_error(message),
+            E::Io(failure) => Stop::Refused(hy_store::pyos::os_error(&failure)),
+            E::StoreCorrupt { .. } => Stop::Refused(format!("StoreCorrupt: {failure}")),
+            E::LineageCorrupt { .. } => Stop::Refused(format!("LineageCorrupt: {failure}")),
+            E::LockBusy { .. } => Stop::Refused(format!("LockBusy: {failure}")),
+            E::Json(message) => Stop::Refused(format!("JSONDecodeError: {message}")),
+            other => Stop::Refused(format!("RuntimeError: {other}")),
+        }
     }
+}
+
+/// The refusal of a call whose native body panicked: a bug in this host, reported as one, with nothing handed on.
+pub(crate) fn panicked(tool: &str, panic: &(dyn std::any::Any + Send)) -> String {
+    let what = panic
+        .downcast_ref::<&str>()
+        .map(ToString::to_string)
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "no message".to_string());
+    format!("RuntimeError: the native {tool} body failed (a bug in the host): {what}")
+}
+
+/// The refusal of an input the host has no exact answer for. There is no Python worker to hand it to: the call changes
+/// nothing and says what was not modelled.
+pub(crate) fn unmodelled(why: &str) -> String {
+    format!("NotImplementedError: the native host has no exact answer for {why}")
 }
 
 /// The command line prints the exception alone: only an MCP refusal says what to call next (`docs/tool-mapping.md`).
@@ -167,16 +228,24 @@ fn image_of(args: &Map<String, Value>) -> Step<Image> {
     if exe.is_empty() {
         return Err(value_error("exe is required"));
     }
-    let shown = py_path_str(&exe).ok_or(Stop::Delegate)?;
+    // `str(Path(exe))`; a device path is shown as given.
+    let shown = py_path_str(&exe).unwrap_or_else(|| exe.clone());
     let path = Path::new(&shown);
     if !path.is_file() {
         return Err(value_error(format!("exe not found: {shown}")));
     }
-    Image::open_checked(path).map_err(|failure| match failure {
-        OpenError::Format(message) => value_error(format!("{shown} is not a PE file: {message}")),
-        OpenError::Value(message) => value_error(message),
-        OpenError::Unsure(_) | OpenError::Io(_) => Stop::Delegate,
-    })
+    match Image::open_checked(path) {
+        Ok(image) => Ok(image),
+        Err(OpenError::Format(message)) => {
+            Err(value_error(format!("{shown} is not a PE file: {message}")))
+        }
+        Err(OpenError::Value(message)) => Err(value_error(message)),
+        // pefile reads this image in its own way; the host answers from its own reading (PORTING.md).
+        Err(OpenError::Unsure(_)) => Ok(Image::open(path)?),
+        Err(OpenError::Io(failure)) => {
+            Err(Stop::Refused(hy_store::pyos::open_error(&failure, &shown)))
+        }
+    }
 }
 
 /// `api._cursor`: how many rows to skip. An integer past half of `i64` is Python's, the paging arithmetic must not wrap.
@@ -194,7 +263,8 @@ fn cursor_of(args: &Map<String, Value>) -> Step<i64> {
     }
     match shown.parse::<i64>() {
         Ok(value) if value <= i64::MAX / 2 => Ok(value),
-        _ => Err(Stop::Delegate),
+        // past every page: the same empty page an arbitrary Python integer gives
+        _ => Ok(i64::MAX / 2),
     }
 }
 
@@ -209,53 +279,79 @@ fn min_length_of(args: &Map<String, Value>) -> Step<i64> {
     }
 }
 
-/// Whether the store holds an address map for this build: `address_maps.resolve` would read it, and only Python checks its provenance.
-fn address_maps_exist(digest: &str) -> Step<bool> {
-    let directory = config::root_path(&settings()?)?
+/// `address_maps.resolve(_settings(), digest, text)`: the RVA and the evidence for the header. `_settings` comes first, so with no engine
+/// ready the map is not read and the refusal is about the engine. A map that cannot be read at all is the worker's: its words are the store's.
+#[cfg(windows)]
+fn mapped_address(digest: &str, text: &str) -> Step<(i64, String)> {
+    let resolved = hy_orch::backends::resolved(&settings()?)?;
+    let folder = config::root_path(&resolved)?
         .join("address-maps")
         .join(digest);
-    let entries = match std::fs::read_dir(directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(_) => return Err(Stop::Delegate),
-    };
-    for entry in entries {
-        let entry = entry.map_err(|_| Stop::Delegate)?;
-        let file = entry.file_name();
-        if file
-            .to_string_lossy()
-            .to_ascii_lowercase()
-            .ends_with(".json")
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let found = hy_engine::address_map::resolve(&folder, digest, text)?.ok_or(Stop::Delegate)?;
+    let rva = found["rva"].as_str().ok_or(Stop::Delegate)?;
+    let number = rva
+        .strip_prefix("0x")
+        .and_then(|digits| i64::from_str_radix(digits, 16).ok())
+        .ok_or(Stop::Delegate)?;
+    Ok((number, mapped_evidence(&found)))
 }
 
-/// `api._exported_name` for `name:<export>`, when no address map can answer first: the RVA and the evidence for the header.
-/// `resolve` raises for every build with no map (the engine state only changes the words), so a name the file exports has one
-/// answer; a `hash:`, a build with maps and a name it does not export are Python's.
-fn exported_address(image: &Image, text: &str) -> Step<(i64, String)> {
-    let name = text
-        .strip_prefix("name:")
-        .filter(|name| !name.is_empty())
-        .ok_or(Stop::Delegate)?;
-    let digest = &image.fingerprint().sha256;
-    if address_maps_exist(digest)? {
-        return Err(Stop::Delegate);
-    }
+#[cfg(not(windows))]
+fn mapped_address(_digest: &str, _text: &str) -> Step<(i64, String)> {
+    Err(Stop::Delegate)
+}
+
+/// `json.dumps` of what `address_maps.resolve` returns, its keys in their order whatever the build does with a `Map`.
+#[cfg(windows)]
+fn mapped_evidence(found: &Value) -> String {
+    let shown = |value: &Value, key: &str| pytext::dumps(&value[key], Dumps::Spaced);
+    let rows: Vec<String> = found["evidence"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice)
+        .iter()
+        .map(|row| {
+            format!(
+                "{{\"rva\": {}, \"source\": {}, \"map_sha256\": {}, \"map_file\": {}}}",
+                shown(row, "rva"),
+                shown(row, "source"),
+                shown(row, "map_sha256"),
+                shown(row, "map_file")
+            )
+        })
+        .collect();
+    format!(
+        "{{\"selector\": {}, \"sha256\": {}, \"rva\": {}, \"evidence\": [{}]}}",
+        shown(found, "selector"),
+        shown(found, "sha256"),
+        shown(found, "rva"),
+        rows.join(", ")
+    )
+}
+
+/// `api._exported_name` for `name:<export>`: the RVA and the evidence for the header, or `None` when the file does not export it.
+fn exported_name(image: &Image, text: &str) -> Option<(i64, String)> {
+    let name = text.strip_prefix("name:").filter(|name| !name.is_empty())?;
     let found = image
         .exports()
         .into_iter()
-        .find(|item| item.name.as_deref() == Some(name))
-        .ok_or(Stop::Delegate)?;
+        .find(|item| item.name.as_deref() == Some(name))?;
     let selector = pytext::dumps(&Value::String(text.to_string()), Dumps::Spaced);
+    let digest = &image.fingerprint().sha256;
     let rva = hy_query::tools::hex(i128::from(found.address));
     let evidence = format!(
         "{{\"selector\": {selector}, \"sha256\": \"{digest}\", \"rva\": \"{rva}\", \"evidence\": [{{\"source\": \"PE export table\"}}]}}"
     );
-    Ok((i64::from(found.address), evidence))
+    Some((i64::from(found.address), evidence))
+}
+
+/// `api._addr` for `name:` and `hash:`: the maps, then on a `ValueError` the file's export table, then that `ValueError`.
+fn exported_address(image: &Image, text: &str) -> Step<(i64, String)> {
+    match mapped_address(&image.fingerprint().sha256, text) {
+        Err(Stop::Refused(detail)) if detail.starts_with("ValueError: ") => {
+            exported_name(image, text).ok_or(Stop::Refused(detail))
+        }
+        answer => answer,
+    }
 }
 
 /// `api._addr`: the RVA and, for a resolved name, the evidence the reply's header cites.
@@ -294,15 +390,15 @@ fn address_of(image: &mut Image, address: Option<&Value>) -> Step<i64> {
     Ok(rva)
 }
 
-/// `api._regex`: the pattern, refused in `re`'s words. What only Python reads goes to the worker.
+/// `api._regex`: the pattern, refused in `re`'s words (`hy_query::pyre`).
 fn pattern_of(args: &Map<String, Value>) -> Step<String> {
     let pattern = text(args, "pattern");
-    match pyregex::read(&pattern) {
-        Reading::Same => Ok(pattern),
-        Reading::Refused(message) => Err(value_error(format!(
+    match PyRegex::compile(&pattern, pyre::Case::Sensitive) {
+        Ok(_) => Ok(pattern),
+        Err(ReError::Pattern(message)) => Err(value_error(format!(
             "pattern is not a valid regular expression: {message}"
         ))),
-        Reading::PythonOnly => Err(Stop::Delegate),
+        Err(ReError::Overflow(message)) => Err(Stop::Refused(format!("OverflowError: {message}"))),
     }
 }
 
@@ -394,7 +490,11 @@ pub fn prologue_call(arguments: Option<&Value>, live: LivePatches<'_>) -> Outcom
     match prologue_tool(args, Some(live)) {
         Ok(text) => Outcome::Reply(text),
         Err(Stop::Refused(text)) => Outcome::Refused(refusal_text("prologue", &text, arguments)),
-        Err(Stop::Delegate) => Outcome::Delegate,
+        Err(Stop::Delegate) => Outcome::Refused(refusal_text(
+            "prologue",
+            &unmodelled("this prologue call"),
+            arguments,
+        )),
     }
 }
 
@@ -552,13 +652,15 @@ fn backend_help(component: &str, options: &Map<String, Value>) -> Step<String> {
     let Some(topic) = options.get("topic") else {
         return shown(&help[component]);
     };
-    // the refusal quotes the topic with repr()
-    let name = topic
-        .as_str()
-        .filter(|name| name.is_ascii())
-        .ok_or(Stop::Delegate)?;
-    if let Some(reply) = help["topics"][component].get(name) {
-        return shown(reply);
+    // the refusal quotes the topic with repr(): exact for any JSON value but a string holding a non-ASCII character that is
+    // not plainly printable (Python escapes those by Unicode category)
+    if let Some(name) = topic.as_str() {
+        if !name.chars().all(|c| c.is_ascii() || c.is_alphanumeric()) {
+            return Err(Stop::Delegate);
+        }
+        if let Some(reply) = help["topics"][component].get(name) {
+            return shown(reply);
+        }
     }
     Err(value_error(format!(
         "no help topic {}; topics: {}",
@@ -567,7 +669,14 @@ fn backend_help(component: &str, options: &Map<String, Value>) -> Step<String> {
     )))
 }
 
-fn backend(args: &Map<String, Value>) -> Step<String> {
+fn backend(args: &Map<String, Value>, harness: Option<&str>) -> Step<String> {
+    #[cfg(windows)]
+    let answer = || orchestrated(harness, |worker| hy_orch::tools::backend(args, worker));
+    #[cfg(not(windows))]
+    let answer = || {
+        let _ = harness;
+        Err(Stop::Delegate)
+    };
     settings()?;
     let component = args
         .get("component")
@@ -579,7 +688,7 @@ fn backend(args: &Map<String, Value>) -> Step<String> {
     match action {
         Some("backups") => {
             api::backups_op(&options)?;
-            Err(Stop::Delegate)
+            answer()
         }
         Some("help") => backend_help(component, &options),
         Some("status" | "stop") if component != "analysis" => Err(value_error(
@@ -594,7 +703,7 @@ fn backend(args: &Map<String, Value>) -> Step<String> {
                 Dumps::Indent2,
             ))
         }
-        Some("doctor" | "install" | "status" | "stop" | "inspect") => Err(Stop::Delegate),
+        Some("doctor" | "install" | "status" | "stop" | "inspect") => answer(),
         _ => Err(value_error(
             "backend action must be inspect, install, status, stop, help, doctor or backups",
         )),
@@ -622,7 +731,7 @@ fn runtime_backend(action: &str, library: &Path) -> Value {
     report
 }
 
-fn prepare(args: &Map<String, Value>) -> Step<String> {
+fn prepare(args: &Map<String, Value>, harness: Option<&str>) -> Step<String> {
     settings()?;
     let action = match args.get("action").map_or(Some("start"), Value::as_str) {
         Some(action @ ("plan" | "start" | "adopt")) => action,
@@ -636,23 +745,33 @@ fn prepare(args: &Map<String, Value>) -> Step<String> {
             return Err(value_error("install must be a boolean"));
         }
     }
-    Err(Stop::Delegate)
+    #[cfg(windows)]
+    return orchestrated(harness, |worker| hy_orch::tools::prepare(args, worker));
+    #[cfg(not(windows))]
+    {
+        let _ = harness;
+        Err(Stop::Delegate)
+    }
 }
 
 fn job(args: &Map<String, Value>) -> Step<String> {
     let settings = settings()?;
+    #[cfg(windows)]
+    let answer = || orchestrated(None, |_| hy_orch::tools::job(args));
+    #[cfg(not(windows))]
+    let answer = || Err(Stop::Delegate);
     if !api::options_bag(args)?.is_empty() {
-        return Err(Stop::Delegate);
+        return answer();
     }
     let id = text(args, "id");
     match args.get("action").map_or(Some("status"), Value::as_str) {
         Some("cancel") if id.is_empty() => Err(value_error("job id is required for cancellation")),
-        Some("cancel") => Err(Stop::Delegate),
+        Some("cancel") => answer(),
         Some("status") if id.is_empty() => {
             if count(args, "limit", 20)? > 100 {
                 return Err(value_error("job limit must be 1..100"));
             }
-            Err(Stop::Delegate)
+            answer()
         }
         Some("status") if matches!(api::job_kind(&id), api::JobKind::Script) => {
             if !api::script_job_id_ok(&id) {
@@ -665,7 +784,7 @@ fn job(args: &Map<String, Value>) -> Step<String> {
             }
             Ok(pytext::dumps(&Value::Object(record), Dumps::Indent2))
         }
-        Some("status") => Err(Stop::Delegate),
+        Some("status") => answer(),
         _ => Err(value_error("job action must be status or cancel")),
     }
 }
@@ -774,16 +893,126 @@ fn body(
         "prologue" => prologue_tool(args, None),
         "evidence_add" => evidence_add(args, harness),
         "evidence_list" => evidence_list(args),
-        "backend" => backend(args),
-        "prepare" => prepare(args),
+        "backend" => backend(args, harness),
+        "prepare" => prepare(args, harness),
         "job" => job(args),
+        // A CLI name: `_workflow("job", {"limit": int(args.get("limit") or 20)})`.
+        "ghidra_jobs" => {
+            let limit = count(args, "limit", 20)?;
+            job(&Map::from_iter([("limit".to_string(), Value::from(limit))]))
+        }
         "ghidra_run" => ghidra_run(args, harness, cancelled),
+        "ghidra_query" => ghidra_query(args, harness, cancelled),
         _ => Err(Stop::Delegate),
     }
 }
 
-/// `api`'s `ghidra_run` branch: who the caller is, the script options, then `userscripts.run` (`hy_host::run`). With no daemon to
-/// join nothing has happened yet, and the worker answers the call: starting a daemon takes the engine's Python launcher.
+/// `api._settings`: `backends.resolved(load())`, whose refusal names what is missing. The launcher is Windows only, so anywhere
+/// else the worker answers.
+pub(crate) fn engine_settings() -> Step<Map<String, Value>> {
+    let loaded = settings()?;
+    #[cfg(windows)]
+    {
+        let resolved = hy_orch::backends::resolved(&loaded)?;
+        hy_orch::backends::require_native_client(&resolved)?;
+        resolved.as_object().cloned().ok_or(Stop::Delegate)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = loaded;
+        Err(Stop::Delegate)
+    }
+}
+
+impl From<hy_host::query::Stop> for Stop {
+    fn from(stop: hy_host::query::Stop) -> Stop {
+        use hy_host::query::Stop as Query;
+        match stop {
+            Query::Error(error) => {
+                Stop::Refused(format!("{}: {error}", hy_host::jobs::python_type(&error)))
+            }
+            Query::Refused(detail) => Stop::Refused(detail),
+            Query::Defer(reason) => Stop::Refused(format!("DeferDecompile: {reason}")),
+            Query::Capacity(capacity) => Stop::Refused(format!("Capacity: {capacity}")),
+            Query::NotNative(why) => Stop::Refused(unmodelled(why)),
+        }
+    }
+}
+
+/// `analysis.with_decompile_limits(options, max_result_mb=...)`.
+fn with_limit(args: &Map<String, Value>) -> Step<Option<Value>> {
+    let options = args.get("options").filter(|value| !value.is_null());
+    let Some(limit) = args.get("max_result_mb").filter(|value| !value.is_null()) else {
+        return Ok(options.cloned());
+    };
+    let mut merged = match options {
+        None => Map::new(),
+        Some(Value::Object(map)) => map.clone(),
+        Some(_) => return Err(value_error("options must be an object")),
+    };
+    if merged
+        .get("max_result_mb")
+        .is_some_and(|given| given != limit)
+    {
+        return Err(value_error(
+            "max_result_mb is given twice with different values",
+        ));
+    }
+    merged.insert("max_result_mb".into(), limit.clone());
+    Ok(Some(Value::Object(merged)))
+}
+
+/// `int(args.get(key, default))`.
+fn int_or(args: &Map<String, Value>, key: &str, default: i64) -> Step<i64> {
+    match args.get(key) {
+        Some(value) => Ok(pytext::py_int_value(value)?),
+        None => Ok(default),
+    }
+}
+
+/// `api`'s `ghidra_query` branch over `hy_host::query`, with no worker: `export`, `diff` and the options only Python's readers
+/// decide are the exceptions, and they are handed over before anything changes.
+fn ghidra_query(
+    args: &Map<String, Value>,
+    harness: Option<&str>,
+    cancelled: Option<hy_host::link::Cancel>,
+) -> Step<String> {
+    let settings = engine_settings()?;
+    if let Some(harness) = harness {
+        hy_views::records::set_harness(harness);
+    }
+    // `api.call`: an export reads its options as they are and answers the job record.
+    #[cfg(windows)]
+    if args.get("action").and_then(Value::as_str) == Some("export") {
+        let started = crate::export_job::start(&settings, &target_of(args), args.get("options"))
+            .map_err(|failure| match failure {
+                hy_orch::fail::Fail::Delegate(words) => Stop::Refused(format!("OSError: {words}")),
+                other => Stop::from(other),
+            })?;
+        return Ok(crate::export_job::reply_text(&started));
+    }
+    let call = hy_host::query::Call {
+        target: target_of(args),
+        action: if args.get("action").is_some_and(py_truthy) {
+            text(args, "action")
+        } else {
+            "decompile".to_string()
+        },
+        address: text(args, "address"),
+        limit: int_or(args, "limit", 40)?,
+        cursor: text(args, "cursor"),
+        contains: text(args, "contains"),
+        timeout_s: int_or(args, "timeout_s", 30)?,
+        options: match args.get("action").and_then(Value::as_str) {
+            // these two read `options` as they are
+            Some("export" | "address_map") => args.get("options").cloned(),
+            _ => with_limit(args)?,
+        },
+    };
+    Ok(hy_host::query::ghidra_query(&settings, &call, cancelled)?)
+}
+
+/// `api`'s `ghidra_run` branch: who the caller is, the script options, then `userscripts.run` (`hy_host::run`).
 fn ghidra_run(
     args: &Map<String, Value>,
     harness: Option<&str>,
@@ -810,16 +1039,11 @@ fn ghidra_run(
             return Err(value_error("ghidra_run options.readonly must be a boolean"));
         }
     }
-    let settings = settings()?;
-    let settings = settings.as_object().cloned().ok_or(Stop::Delegate)?;
-    // `backends.resolved` comes next in Python, and its refusal names what is missing: with no daemon to join the worker answers.
-    if !hy_host::run::daemon_up(&settings) {
-        return Err(Stop::Delegate);
-    }
     if let Some(harness) = harness {
         hy_views::records::set_harness(harness);
     }
     let who = hy_views::records::identify(&mut options).map_err(value_error)?;
+    let settings = engine_settings()?;
     let listed = match args.get("args") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::String(line)) => line.split_whitespace().map(str::to_string).collect(),
@@ -849,7 +1073,6 @@ fn ghidra_run(
     ) {
         hy_host::run::RunOutcome::Reply(text) => Ok(text),
         hy_host::run::RunOutcome::Refused(detail) => Err(Stop::Refused(detail)),
-        hy_host::run::RunOutcome::Cold => Err(Stop::Delegate),
     }
 }
 
@@ -863,7 +1086,11 @@ pub fn argument_check(name: &str, arguments: Option<&Value>) -> Option<Outcome> 
     .err()?;
     Some(match Stop::from(failure) {
         Stop::Refused(text) => Outcome::Refused(refusal_text(name, &text, arguments)),
-        Stop::Delegate => Outcome::Delegate,
+        Stop::Delegate => Outcome::Refused(refusal_text(
+            name,
+            &unmodelled(&format!("this {name} call")),
+            arguments,
+        )),
     })
 }
 
@@ -884,7 +1111,7 @@ pub fn native_call(
     match body(name, args, harness, cancelled) {
         Ok(text) => Outcome::Reply(text),
         Err(Stop::Refused(text)) => refused(text),
-        Err(Stop::Delegate) => Outcome::Delegate,
+        Err(Stop::Delegate) => refused(unmodelled(&format!("this {name} call"))),
     }
 }
 
@@ -897,7 +1124,6 @@ mod tests {
         match native_call(name, Some(&arguments), None, None) {
             Outcome::Refused(text) => text,
             Outcome::Reply(text) => panic!("{name} replied: {text}"),
-            Outcome::Delegate => panic!("{name} delegated"),
         }
     }
 
@@ -947,15 +1173,24 @@ mod tests {
         assert_eq!(harness_label(&json!("x".repeat(80))), Some("x".repeat(64)));
     }
 
+    /// `trace` and `runtime` are `trace_tool`'s. There is no worker: `native_call` refuses a tool it has no body for
+    /// instead of handing it on.
     #[test]
-    fn exactly_the_listed_tools_have_no_worker_only_body() {
-        assert_eq!(NATIVE_TOOLS.len(), 14);
-        for tool in ["ghidra_query", "trace", "runtime"] {
+    fn exactly_the_listed_tools_have_a_body_here_and_nothing_is_handed_on() {
+        assert_eq!(NATIVE_TOOLS.len(), 20);
+        for tool in ["trace", "runtime"] {
             assert!(!NATIVE_TOOLS.contains(&tool));
-            assert!(matches!(
-                native_call(tool, Some(&json!({})), None, None),
-                Outcome::Delegate
-            ));
+            let text = refused(tool, json!({}));
+            assert!(
+                text.starts_with(
+                    "NotImplementedError: the native host has no exact answer for this "
+                ),
+                "{text}"
+            );
         }
+        assert_eq!(
+            unmodelled("this image"),
+            "NotImplementedError: the native host has no exact answer for this image"
+        );
     }
 }

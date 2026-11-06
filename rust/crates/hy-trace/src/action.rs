@@ -522,13 +522,36 @@ impl Tool<'_> {
         }
     }
 
-    /// `_import` of a clean file. Anything else (missing, empty, damaged, over the bound) goes to Python, which words it.
+    /// `_import`: a missing, too large, empty or clean file. A damaged one (or one over the event bound) is not modelled: its
+    /// `damage` needs `json`'s and the schema validator's words.
     fn import(&self, session: Option<&str>, options: &Map<String, Value>) -> Step<Value> {
         const NOT_PLAIN: Stop = Stop::Delegate("an import file that is not clean");
-        let source = present(options, "input").or_else(|| present(options, "file")).and_then(Value::as_str).ok_or(NOT_PLAIN)?;
-        let data = std::fs::read(source).map_err(|_| NOT_PLAIN)?;
-        if data.len() > MAX_IMPORT_BYTES || data.iter().all(u8::is_ascii_whitespace) {
-            return Err(NOT_PLAIN);
+        let text = match present(options, "input").or_else(|| present(options, "file")) {
+            None => "",
+            Some(Value::String(text)) => text.as_str(),
+            Some(_) => return Err(Stop::Delegate("an import path that is not text")),
+        };
+        // `Path(str(...))`, as `read_jsonl` names it
+        let source: PathBuf = if text.is_empty() { PathBuf::from(".") } else { Path::new(text).components().collect() };
+        let early = |summary: Value| {
+            let mut reply = fields([("imported", json!(0)), ("session", session.map_or(Value::Null, |name| json!(name)))]);
+            reply.extend(summary.as_object().cloned().unwrap_or_default());
+            Ok(Value::Object(reply))
+        };
+        if !source.is_file() {
+            return early(json!({"outcome": "missing", "reason": format!("{} does not exist", source.to_string_lossy())}));
+        }
+        let size = std::fs::metadata(&source).map_err(|_| Stop::Delegate("an import file that cannot be read"))?.len();
+        if usize::try_from(size).map_or(true, |size| size > MAX_IMPORT_BYTES) {
+            return early(json!({
+                "outcome": "too_large",
+                "reason": format!("{size} bytes; an online import takes at most {MAX_IMPORT_BYTES} (use the offline importer)"),
+            }));
+        }
+        let data = std::fs::read(&source).map_err(|_| Stop::Delegate("an import file that cannot be read"))?;
+        // `bytes.strip()`
+        if data.iter().all(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)) {
+            return early(json!({"outcome": "empty", "lines": 0}));
         }
         let clean = read_clean(&data, MAX_IMPORT_EVENTS, event_schema()?).map_err(|_| NOT_PLAIN)?.ok_or(NOT_PLAIN)?;
         let lost = lost_producers(&clean.events).ok_or(NOT_PLAIN)?;
@@ -566,11 +589,11 @@ impl Tool<'_> {
     }
 
     fn not_available(&self) -> Value {
-        let tool = if find_tool(self.settings).is_some() { "hydra-trace.exe" } else { "hydra-trace.exe (not found)" };
+        let tool = find_tool().describe();
         json!({
             "not_available": CAPABILITY,
             "message": "this engine does not advertise the trace capability (it needs 12.3-hydra.6 or later). Offline: pass options.offline=true with options.op verify, import, rebuild or export.",
-            "offline": {"verify": "Python", "import": "Python (JSONL -> segment)", "rebuild/export": tool},
+            "offline": {"verify": "built in", "import": format!("built in (JSONL -> segment), then {tool}"), "rebuild/export": tool},
         })
     }
 
@@ -1087,18 +1110,38 @@ fn query_fields(options: &Map<String, Value>, limit: usize) -> Step<Map<String, 
     Ok(out)
 }
 
-/// `find_tool`: the engine install's `hydra-trace.exe`: `HYDRA_TRACE_EXE`, else beside the engine.
-#[must_use]
-pub fn find_tool(settings: &Value) -> Option<PathBuf> {
-    if let Some(explicit) = std::env::var_os("HYDRA_TRACE_EXE").filter(|text| !text.is_empty()) {
-        let path = PathBuf::from(explicit);
-        return path.is_file().then_some(path);
+/// What runs the offline verbs `import`, `rebuild`, `export` and `verify` (with `engine`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TraceTool {
+    /// The vendored `hydra-trace` library, in this process (the default).
+    Library,
+    /// A `hydra-trace.exe` named by `HYDRA_TRACE_EXE`, run as a child process.
+    Exe(PathBuf),
+}
+
+/// How the status reply names the built-in library.
+pub const TRACE_LIBRARY: &str = "hydra-trace library of engine v12.3-hydra.6, in-process";
+
+impl TraceTool {
+    /// The text the `not_available` reply shows for the tool.
+    #[must_use]
+    pub fn describe(&self) -> String {
+        match self {
+            TraceTool::Library => TRACE_LIBRARY.to_string(),
+            TraceTool::Exe(path) => format!("{} (HYDRA_TRACE_EXE)", path.display()),
+        }
     }
-    let base = settings.get("hydra_dir").and_then(Value::as_str).filter(|text| !text.is_empty())?;
-    ["hydra-trace.exe", "bin/hydra-trace.exe", "support/hydra-trace.exe", "lib/hydra-trace.exe"]
-        .iter()
-        .map(|relative| Path::new(base).join(relative))
-        .find(|path| path.is_file())
+}
+
+/// `find_tool`: `HYDRA_TRACE_EXE` when it names a file, else the built-in library. Nothing is looked up in the engine
+/// install: the released engine does not ship `hydra-trace.exe`.
+#[must_use]
+pub fn find_tool() -> TraceTool {
+    std::env::var_os("HYDRA_TRACE_EXE")
+        .filter(|text| !text.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_file())
+        .map_or(TraceTool::Library, TraceTool::Exe)
 }
 
 // ---- compact replies ------------------------------------------------------------------------------------------------

@@ -1,23 +1,102 @@
 //! Port of `hydralysis/analysis.py::validate_options` (the compact advanced-query options).
 //!
-//! Everything that is pure validation is native. The branches that touch the file system or Python's `re`
-//! (`diff`, batch `file`, `import_types`, `import_archive`, `scan regex`) return [`Invalid::Fallback`]; the Python
-//! caller then runs its own implementation, so behaviour is unchanged there.
+//! All of it, the branches that read the file system (`diff checks`, batch `file`, `import_types`, `import_archive`) and
+//! Python's `re` (`scan regex`, through [`crate::pyre`]) included: the exceptions are Python's, with its words.
 
+use std::path::{Path, PathBuf};
+
+use hy_store::pyos;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Invalid {
     /// The exact `ValueError` message.
     Value(String),
-    /// This input needs the Python implementation (file system, Python regex).
-    Fallback,
+    /// Another exception of the original: its class (`TypeError`, `OverflowError`, `FileNotFoundError`, `JSONDecodeError`, ...)
+    /// and `str()`.
+    Raise { class: &'static str, message: String },
+}
+
+impl std::fmt::Display for Invalid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Invalid::Value(message) => write!(f, "ValueError: {message}"),
+            Invalid::Raise { class, message } => write!(f, "{class}: {message}"),
+        }
+    }
 }
 
 type Res<T> = Result<T, Invalid>;
 
 fn bad<T>(msg: impl Into<String>) -> Res<T> {
     Err(Invalid::Value(msg.into()))
+}
+
+fn raise<T>(class: &'static str, message: impl Into<String>) -> Res<T> {
+    Err(Invalid::Raise { class, message: message.into() })
+}
+
+/// `OSError` text `pyos` words as `Class: message`, split back into the two.
+fn os_error<T>(worded: &str) -> Res<T> {
+    let (class, message) = worded.split_once(": ").unwrap_or(("OSError", worded));
+    let class = match class {
+        "FileNotFoundError" => "FileNotFoundError",
+        "PermissionError" => "PermissionError",
+        "FileExistsError" => "FileExistsError",
+        "NotADirectoryError" => "NotADirectoryError",
+        _ => "OSError",
+    };
+    raise(class, message)
+}
+
+/// `str(path)` as Python shows a path it was given.
+fn shown(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    hy_store::config::py_path_str(&text).unwrap_or_else(|| text.into_owned())
+}
+
+/// `str(Path(text).expanduser().resolve())`.
+fn resolved_text(path: &Path) -> String {
+    hy_store::config::resolved(path).to_string_lossy().into_owned()
+}
+
+/// `json.loads(data.decode("utf-8-sig"))`.
+fn json_of(data: &[u8]) -> Res<Value> {
+    let body = data.strip_prefix(b"\xef\xbb\xbf".as_slice()).unwrap_or(data);
+    let Ok(text) = std::str::from_utf8(body) else {
+        return raise("UnicodeDecodeError", hy_core::pyjson::utf8_error(body).unwrap_or_default());
+    };
+    serde_json::from_str(text).or_else(|error| {
+        let message = hy_core::pyjson::decode_error(text).unwrap_or_else(|| error.to_string());
+        raise("JSONDecodeError", message)
+    })
+}
+
+/// `workcopy.with_view({"key": ...}, view)`'s check of the name.
+fn view_name(view: &Value) -> Res<()> {
+    let ok = match view {
+        Value::String(name) => {
+            let bytes = name.as_bytes();
+            name.is_empty()
+                || (bytes.len() <= 64
+                    && bytes[0].is_ascii_alphanumeric()
+                    && bytes.iter().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-')))
+        }
+        _ => false,
+    };
+    if ok { Ok(()) } else { bad("view must be a name of 1..64 letters, digits, dots, dashes or underscores") }
+}
+
+/// `int(text, 16)` of an address the caller checked, as `hex()` writes it: arbitrary width, as Python's `int` is.
+fn hex_number(text: &str) -> String {
+    let digits = text.strip_prefix("0x").unwrap_or(text).trim_start_matches('0').to_ascii_lowercase();
+    if digits.is_empty() { "0".into() } else { digits }
+}
+
+/// Orders two [`hex_number`]s by value.
+fn hex_cmp(left: &str, right: &str) -> std::cmp::Ordering {
+    left.len().cmp(&right.len()).then_with(|| left.cmp(right))
 }
 
 const MAX_OVERLAYS: usize = 4096;
@@ -274,7 +353,11 @@ pub fn validate_options(action: &str, options: Option<&Map<String, Value>>, reco
             if out.contains_key("regex") {
                 let v = text(out.get("regex"), "scan regex", 256, true)?;
                 out.insert("regex".into(), json!(v));
-                return Err(Invalid::Fallback); // Python `re` decides whether it compiles (and words the error)
+                match crate::pyre::check(&v) {
+                    Ok(()) => {}
+                    Err(crate::pyre::ReError::Pattern(why)) => return bad(format!("scan regex does not compile: {why}")),
+                    Err(crate::pyre::ReError::Overflow(why)) => return raise("OverflowError", why),
+                }
             }
         }
         "orphans" => {
@@ -302,7 +385,21 @@ pub fn validate_options(action: &str, options: Option<&Map<String, Value>>, reco
                 out.insert("receiver_type".into(), json!(v));
             }
         }
-        "diff" => return Err(Invalid::Fallback),
+        "diff" => {
+            let against = text(Some(out.get("against").unwrap_or(&json!(""))), "against", 64, true)?;
+            out.insert("against".into(), json!(against));
+            if let Some(view) = out.get("against_view") {
+                view_name(view)?;
+            }
+            if out.contains_key("checks") {
+                let given = text(out.get("checks"), "checks", 32768, true)?;
+                let checks = pyos::expand_user(&given);
+                if !checks.is_absolute() || !checks.is_file() {
+                    return bad("checks must be an absolute path to the source build's prologue table");
+                }
+                out.insert("checks".into(), json!(resolved_text(&checks)));
+            }
+        }
         "type" => {
             if out.contains_key("path") {
                 let v = text(out.get("path"), "path", 512, true)?;
@@ -381,8 +478,13 @@ fn type_edit(mut out: Map<String, Value>, record: bool) -> Res<Value> {
         }
         return Ok(Value::Object(out));
     }
-    if matches!(kind, Some(Value::Array(_) | Value::Object(_))) {
-        return Err(Invalid::Fallback); // Python raises TypeError (unhashable) here; keep that behaviour
+    if let Some(unhashable) = kind.as_ref().and_then(|kind| match kind {
+        Value::Array(_) => Some("list"),
+        Value::Object(_) => Some("dict"),
+        _ => None,
+    }) {
+        // `kind not in _TYPE_KINDS` with a value a set cannot hold
+        return raise("TypeError", format!("cannot use '{unhashable}' as a set element (unhashable type: '{unhashable}')"));
     }
     let kind_s = match &kind {
         Some(Value::String(s)) if TYPE_KINDS.contains(&s.as_str()) || s == "import_archive" => s.clone(),
@@ -404,8 +506,11 @@ fn type_edit(mut out: Map<String, Value>, record: bool) -> Res<Value> {
             }
             b
         }
-        "import_types" | "import_archive" => return Err(Invalid::Fallback),
-        _ => unreachable!(),
+        "import_types" if record => vec!["corpus", "category", "corpus_sha256", "corpus_bytes", "corpus_input"],
+        "import_types" => vec!["corpus", "category"],
+        "import_archive" if record => vec!["archive", "paths", "archive_sha256", "archive_bytes"],
+        "import_archive" => vec!["archive", "paths"],
+        _ => unreachable!("kind_s is one of TYPE_KINDS"),
     };
     let mut allowed: Vec<&str> = vec!["kind", "source", "expect_revision"];
     allowed.extend(&kind_fields);
@@ -414,8 +519,11 @@ fn type_edit(mut out: Map<String, Value>, record: bool) -> Res<Value> {
     }
     let source = text(Some(out.get("source").unwrap_or(&json!(""))), "source", 4096, true)?;
     out.insert("source".into(), json!(source));
-    if kind_s == "batch" {
-        return batch(&out, record);
+    match kind_s.as_str() {
+        "batch" => return batch(&out, record),
+        "import_types" => return corpus(&out, record),
+        "import_archive" => return archive(&out, record),
+        _ => {}
     }
     let required: &[&str] = match kind_s.as_str() {
         "struct" => &["path"],
@@ -481,25 +589,27 @@ fn type_edit(mut out: Map<String, Value>, record: bool) -> Res<Value> {
                 _ => return bad("function ranges must contain 1..64 inclusive VA ranges"),
             };
             let mut clean = Vec::new();
-            let mut occupied: Vec<(u128, u128)> = Vec::new();
+            let mut occupied: Vec<(String, String)> = Vec::new();
             for item in &ranges {
                 let Some(o) = item.as_object().filter(|o| o.len() == 2 && o.contains_key("start") && o.contains_key("end")) else {
                     return bad("each function range requires start and end VAs");
                 };
-                let mut parsed = [0u128; 2];
+                let mut parsed = [String::new(), String::new()];
                 for (i, key) in ["start", "end"].iter().enumerate() {
                     let v = text(o.get(*key), &format!("range {key}"), 128, true)?;
                     if !is_addr(&v) {
                         return bad("range addresses must be numeric Ghidra VAs");
                     }
-                    parsed[i] = u128::from_str_radix(v.strip_prefix("0x").unwrap_or(&v), 16).map_err(|_| Invalid::Fallback)?;
+                    parsed[i] = hex_number(&v);
                 }
                 let [start, end] = parsed;
-                if end < start || occupied.iter().any(|&(ps, pe)| start <= pe && end >= ps) {
+                use std::cmp::Ordering::{Greater, Less};
+                let overlaps = occupied.iter().any(|(ps, pe)| hex_cmp(&start, pe) != Greater && hex_cmp(&end, ps) != Less);
+                if hex_cmp(&end, &start) == Less || overlaps {
                     return bad("function ranges must be ordered and non-overlapping");
                 }
+                clean.push(json!({"start": format!("0x{start}"), "end": format!("0x{end}")}));
                 occupied.push((start, end));
-                clean.push(json!({"start": format!("{start:#x}"), "end": format!("{end:#x}")}));
             }
             out.insert("ranges".into(), Value::Array(clean));
         }
@@ -511,15 +621,30 @@ fn batch(value: &Map<String, Value>, recorded: bool) -> Res<Value> {
     if value.contains_key("edits") == value.contains_key("file") {
         return bad("batch requires exactly one of edits or file");
     }
-    if value.contains_key("file") {
-        return Err(Invalid::Fallback); // reads the file
-    }
     let source = value["source"].clone();
     let mut result = Map::new();
     result.insert("kind".into(), json!("batch"));
     result.insert("source".into(), source.clone());
-    let edits = value["edits"].clone();
-    if !recorded {
+    let edits = if value.contains_key("file") {
+        if BATCH_PROVENANCE.iter().any(|key| value.contains_key(*key)) {
+            return bad("input file provenance is computed, not supplied");
+        }
+        let given = text(value.get("file"), "batch file", 32768, true)?;
+        let path = hy_store::config::resolved(&pyos::expand_user(&given));
+        let shown_path = path.to_string_lossy().into_owned();
+        let data = read_bounded(&path, MAX_BATCH_BYTES + 1).or_else(|failure| os_error(&pyos::open_error(&failure, &shown_path)))?;
+        if data.len() > MAX_BATCH_BYTES {
+            return bad("batch input exceeds 256 KiB");
+        }
+        let edits = json_of(&data)?;
+        result.insert("input_file".into(), json!(shown_path));
+        result.insert("input_file_sha256".into(), json!(hex_digest(&data)));
+        result.insert("input_file_bytes".into(), json!(data.len()));
+        edits
+    } else {
+        value["edits"].clone()
+    };
+    if !value.contains_key("file") && !recorded {
         let mut s = String::new();
         py_dumps(&edits, &mut s);
         if s.len() > MAX_BATCH_BYTES {
@@ -527,7 +652,7 @@ fn batch(value: &Map<String, Value>, recorded: bool) -> Res<Value> {
         }
     }
     let present: Vec<&str> = BATCH_PROVENANCE.iter().copied().filter(|k| value.contains_key(*k)).collect();
-    if !present.is_empty() {
+    if !value.contains_key("file") && !present.is_empty() {
         if !recorded || present.len() != BATCH_PROVENANCE.len() {
             return bad("batch provenance must be a complete normalized record");
         }
@@ -566,5 +691,104 @@ fn batch(value: &Map<String, Value>, recorded: bool) -> Res<Value> {
         clean.push(json!({"address": address, "options": child}));
     }
     result.insert("edits".into(), Value::Array(clean));
+    Ok(Value::Object(result))
+}
+
+/// The first LIMIT bytes of PATH (`open(path, "rb").read(limit)`).
+fn read_bounded(path: &Path, limit: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut data = Vec::new();
+    std::fs::File::open(path)?.take(limit as u64).read_to_end(&mut data)?;
+    Ok(data)
+}
+
+fn hex_digest(data: &[u8]) -> String {
+    Sha256::digest(data).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// `analysis.MAX_CORPUS_BYTES`.
+const MAX_CORPUS_BYTES: i128 = 1024 * 1024 * 1024;
+
+/// `Path(text).expanduser()` from the option NAME, and how Python shows it.
+fn given_path(value: &Map<String, Value>, name: &str) -> Res<PathBuf> {
+    let given = text(Some(value.get(name).unwrap_or(&json!(""))), name, 32768, true)?;
+    Ok(pyos::expand_user(&given))
+}
+
+/// `_corpus`: a type corpus is referenced by content hash; replay reads Hydralysis's own copy.
+fn corpus(value: &Map<String, Value>, recorded: bool) -> Res<Value> {
+    let mut result = Map::new();
+    result.insert("kind".into(), json!("import_types"));
+    result.insert("source".into(), value["source"].clone());
+    if value.contains_key("category") {
+        let category = text(value.get("category"), "category", 512, true)?;
+        if !category.starts_with('/') || category.ends_with('/') || category.chars().count() < 2 {
+            return bad("category must be an absolute data type category such as /reflection");
+        }
+        result.insert("category".into(), json!(category));
+    }
+    if recorded {
+        if value.contains_key("corpus") {
+            return bad("a recorded corpus import carries corpus_sha256, not a path");
+        }
+        result.insert("corpus_sha256".into(), json!(digest(Some(value.get("corpus_sha256").unwrap_or(&json!(""))))?));
+        result.insert("corpus_bytes".into(), json!(integer(value.get("corpus_bytes"), "corpus_bytes", 1, MAX_CORPUS_BYTES)?));
+        if value.contains_key("corpus_input") {
+            result.insert("corpus_input".into(), json!(text(value.get("corpus_input"), "corpus_input", 32768, false)?));
+        }
+        return Ok(Value::Object(result));
+    }
+    if ["corpus_sha256", "corpus_bytes", "corpus_input"].iter().any(|key| value.contains_key(*key)) {
+        return bad("corpus provenance is computed, not supplied");
+    }
+    let path = given_path(value, "corpus")?;
+    if !path.is_absolute() || !path.is_file() {
+        return bad("corpus must be an absolute path to a JSONL type corpus");
+    }
+    let size = std::fs::metadata(&path).or_else(|failure| os_error(&pyos::win_error(&failure, &shown(&path))))?.len();
+    if i128::from(size) > MAX_CORPUS_BYTES {
+        return bad("corpus exceeds 1 GiB");
+    }
+    result.insert("corpus".into(), json!(resolved_text(&path)));
+    Ok(Value::Object(result))
+}
+
+/// `_archive`: archives are snapshotted by content identity and never reread on replay.
+fn archive(value: &Map<String, Value>, recorded: bool) -> Res<Value> {
+    let mut result = Map::new();
+    result.insert("kind".into(), json!("import_archive"));
+    result.insert("source".into(), value["source"].clone());
+    if let Some(paths) = value.get("paths") {
+        let Some(paths) = paths.as_array().filter(|paths| (1..=200).contains(&paths.len())) else {
+            return bad("archive paths must be an array of 1..200 exact type paths");
+        };
+        let clean: Vec<String> = paths.iter().map(|path| text(Some(path), "archive type path", 512, true)).collect::<Res<_>>()?;
+        let unique: std::collections::HashSet<&String> = clean.iter().collect();
+        if clean.iter().any(|path| !path.starts_with('/') || path.ends_with('/')) || unique.len() != clean.len() {
+            return bad("archive paths must be unique absolute type paths");
+        }
+        result.insert("paths".into(), json!(clean));
+    }
+    if recorded {
+        if value.contains_key("archive") {
+            return bad("a recorded archive import carries archive_sha256, not a path");
+        }
+        result.insert("archive_sha256".into(), json!(digest(Some(value.get("archive_sha256").unwrap_or(&json!(""))))?));
+        result.insert("archive_bytes".into(), json!(integer(value.get("archive_bytes"), "archive_bytes", 1, MAX_CORPUS_BYTES)?));
+        return Ok(Value::Object(result));
+    }
+    if ["archive_sha256", "archive_bytes"].iter().any(|key| value.contains_key(*key)) {
+        return bad("archive provenance is computed, not supplied");
+    }
+    let path = given_path(value, "archive")?;
+    let gdt = path.extension().is_some_and(|extension| extension.to_string_lossy().to_lowercase() == "gdt");
+    if !path.is_absolute() || !gdt {
+        return bad("archive must be an absolute path to a .gdt file");
+    }
+    let size = std::fs::metadata(&path).or_else(|failure| os_error(&pyos::win_error(&failure, &shown(&path))))?.len();
+    if !(1..=MAX_CORPUS_BYTES).contains(&i128::from(size)) || !path.is_file() {
+        return bad("archive must be a file containing 1 byte to 1 GiB");
+    }
+    result.insert("archive".into(), json!(resolved_text(&path)));
     Ok(Value::Object(result))
 }

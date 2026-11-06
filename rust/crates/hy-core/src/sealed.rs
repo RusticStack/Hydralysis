@@ -3,7 +3,7 @@
 
 use crate::error::{Error, Result};
 use crate::fault::fault;
-use crate::fsio::{abspath, atomic_write_point, read_optional, with_suffix};
+use crate::fsio::{Durability, abspath, atomic_write_as, atomic_write_point, read_optional, with_suffix};
 use crate::json::{self, Layout, Options};
 use crate::lock;
 use serde_json::{Map, Value};
@@ -193,6 +193,19 @@ pub fn write_sealed(
     max_bytes: Option<usize>,
     too_large: Option<&str>,
 ) -> Result<Vec<u8>> {
+    write_sealed_as(path, value, indent, max_bytes, too_large, Durability::Acknowledged)
+}
+
+/// [`write_sealed`] at a stated [`Durability`]. The `.bak` is unforced at every level (H16): the file it copies stays on the disk until a
+/// new version takes its place.
+pub fn write_sealed_as(
+    path: &Path,
+    value: &Value,
+    indent: Option<usize>,
+    max_bytes: Option<usize>,
+    too_large: Option<&str>,
+    durability: Durability,
+) -> Result<Vec<u8>> {
     let payload = dumps_sealed(value, indent)?;
     if let Some(limit) = max_bytes
         && payload.len() > limit
@@ -203,7 +216,7 @@ pub fn write_sealed(
     }
     crate::fsio::create_parent(path)?;
     keep_previous(path)?;
-    crate::fsio::atomic_write(path, &payload)?;
+    atomic_write_as(path, &payload, "atomic", durability)?;
     Ok(payload)
 }
 

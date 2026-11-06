@@ -19,6 +19,8 @@ fancy-regex = "0.20.0"
 hy-core = { path = "../hy-core" }
 hy-pe = { path = "../hy-pe" }
 hy-query = { path = "../hy-query" }
+# The offline verbs (import, rebuild, export, verify): the release's trace store code, vendored (native/vendor/hydra-trace).
+hydra-trace = { path = "../../../native/vendor/hydra-trace" }
 toml = { version = "1", features = ["preserve_order"] }
 
 [target.'cfg(windows)'.dependencies]

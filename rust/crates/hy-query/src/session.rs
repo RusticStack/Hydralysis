@@ -26,6 +26,25 @@ pub const FALLBACK_TIMEOUT_S: i64 = 3600;
 /// `hydra.PATIENCE_S` in milliseconds.
 pub const PATIENCE_MS: i64 = 25_000;
 /// (RusticQuery option name, engine field name).
+/// `query.PURE_ACTIONS`.
+pub const PURE_ACTIONS: [&str; 16] = [
+    "decompile",
+    "function",
+    "functions",
+    "xrefs",
+    "types",
+    "type",
+    "data",
+    "scan",
+    "variables",
+    "dossier",
+    "blocks",
+    "pcode",
+    "vcalls",
+    "vtables",
+    "writes",
+    "orphans",
+];
 pub const ENGINE_FIELDS: [(&str, &str); 3] = [("max_result_mb", "maxResultMb"), ("max_result_kb", "maxResultKb"), ("offset", "offset")];
 const GONE: [&str; 4] = ["no_program", "no_project", "not_found", "closed"];
 
@@ -244,6 +263,16 @@ impl Registry {
     /// Cached rows of one connection, oldest first (a test and diagnostics view of `_keys`).
     pub fn rows(&self, engine_key: &str) -> Vec<Row> {
         lock(&self.state).keys.iter().filter(|(k, _)| k.0 == engine_key).map(|(_, v)| v.clone()).collect()
+    }
+
+    /// The rows of one connection with what they were opened as: (lowercased gpr path, program, writable, row), oldest first.
+    pub fn entries(&self, engine_key: &str) -> Vec<(String, String, bool, Row)> {
+        lock(&self.state).keys.iter().filter(|(k, _)| k.0 == engine_key).map(|(k, v)| (k.1.clone(), k.2.clone(), k.3, v.clone())).collect()
+    }
+
+    /// The projects any connection of this process reads (`key[1] for key in _keys if not key[3]`).
+    pub fn read_only_projects(&self) -> Vec<String> {
+        lock(&self.state).keys.keys().filter(|k| !k.3).map(|k| k.1.clone()).collect()
     }
 
     /// `_in_use` as (connection key, program key, count), sorted.
@@ -664,6 +693,11 @@ pub fn run_script(
     if engine.supports("laneHint") {
         fields.insert("lane".into(), json!("quick"));
     }
+    if path.is_none() && request.get("action").and_then(Value::as_str).is_some_and(|action| PURE_ACTIONS.contains(&action)) {
+        // the output is a function of the script, the request and the program's state: the engine may answer a repeat on an
+        // unchanged program from the output of an earlier run
+        fields.insert("pure".into(), json!(true));
+    }
     if let Some(d) = deadline_s {
         fields.insert("deadline".into(), json!(d));
     }
@@ -729,7 +763,7 @@ pub enum DecompileError {
     /// Python `ValueError` (an `int()` of a malformed string).
     #[error("{0}")]
     Value(String),
-    /// A shape this port does not model (a non-ASCII digit string, an integer past 64 bits): the caller runs the original.
+    /// A number past 64 bits, which Python would pass on to the engine: the caller refuses it.
     #[error("unsupported: {0}")]
     Unsupported(String),
 }
@@ -771,10 +805,9 @@ pub fn py_int(v: &Value) -> Result<i64, DecompileError> {
                 let clean: String = t.chars().filter(|c| *c != '_').collect();
                 return clean.parse::<i64>().map_err(|_| unsupported("integer past 64 bits"));
             }
-            if text.is_ascii() && !text.contains(['\'', '\\']) && !text.chars().any(char::is_control) {
-                return Err(DecompileError::Value(format!("invalid literal for int() with base 10: '{text}'")));
-            }
-            Err(unsupported("malformed number text"))
+            // Python also reads digits of other scripts here; this port refuses them as it refuses any other text.
+            let shown = hy_store::config::py_repr(&Value::String(text.clone()));
+            Err(DecompileError::Value(format!("invalid literal for int() with base 10: {shown}")))
         }
         other => {
             let kind = match other {

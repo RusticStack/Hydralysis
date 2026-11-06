@@ -398,8 +398,8 @@ class NativeTools(unittest.TestCase):
 
 
 @needs_binary
-class Delegation(unittest.TestCase):
-    """What the native code does not answer goes to the real Python worker, byte for byte."""
+class ErrorPaths(unittest.TestCase):
+    """The error paths and corners a Python worker used to answer, native and byte for byte, with no interpreter to start."""
 
     @classmethod
     def setUpClass(cls):
@@ -423,7 +423,7 @@ class Delegation(unittest.TestCase):
                  ("strings", {"exe": e, "pattern": "(?i)hello"}), ("strings", {"exe": e, "pattern": "("}),
                  ("sigscan", {"exe": e, "pattern": "zz"}),
                  ("evidence_list", {"db": str(Path(self.work.name) / "evidence.db")})]
-        with Host() as host:
+        with Host({"HYDRALYSIS_PYTHON": str(REPOSITORY / "no-such-python.exe")}) as host:
             for tool, arguments in calls:
                 with self.subTest(tool=tool, arguments=arguments):
                     reply = host.call(tool, arguments)
@@ -466,18 +466,22 @@ log.write("exit\\n")
 
 
 @needs_binary
-class WorkerLifecycle(unittest.TestCase):
-    """Spawn on demand, idle exit, cancellation and lane limits, against a stand-in worker that logs what it is told."""
+class Lanes(unittest.TestCase):
+    """No call starts Python, cancellation and lane limits. A call is held by an evidence ledger another connection holds
+    exclusively: `evidence_add` waits for it (`BUSY_TIMEOUT_MS`) on the fast lane."""
 
     def setUp(self):
-        self.work = WorkDir("worker")
+        self.work = WorkDir("lanes")
         package = Path(self.work.name) / "fake" / "hydralysis"
         package.mkdir(parents=True)
         (package / "__init__.py").write_text("", encoding="utf-8")
         (package / "worker.py").write_text(FAKE_WORKER, encoding="utf-8")
         self.log = Path(self.work.name) / "worker.log"
-        self.env = {"FAKE_WORKER_LOG": str(self.log), "HYDRALYSIS_WORKER_IDLE_S": "1"}
         self.fake = str(Path(self.work.name) / "fake")
+        self.env = {"FAKE_WORKER_LOG": str(self.log), "HYDRALYSIS_ROOT": str(Path(self.work.name) / "data"),
+                    "HYDRALYSIS_CONFIG": str(Path(self.work.name) / "config.json")}
+        (Path(self.work.name) / "config.json").write_text("{}", encoding="utf-8")
+        self.db = str(Path(self.work.name) / "ledger.db")
 
     def tearDown(self):
         self.work.cleanup()
@@ -494,49 +498,71 @@ class WorkerLifecycle(unittest.TestCase):
             time.sleep(0.1)
         return False
 
-    def test_native_calls_never_start_a_worker_and_a_delegated_call_starts_one_that_idles_out(self):
-        with Host(self.env, self.fake) as host:
-            # Nothing starts Python before a delegated call: not initialize, not the launch report.
-            starts = 0
-            self.assertIn("hydralysis/environment", json.loads(host.request("initialize"))["result"]["_meta"])
-            for _ in range(3):
-                self.assertEqual(json.loads(host.request("ping"))["result"], {})
-            self.assertEqual(len([item for item in self.entries() if item.startswith("start")]), starts)
-            reply = host.call("job", {"action": "status"})
-            self.assertEqual(reply["content"][0]["text"], "held job")
-            self.assertEqual(len([item for item in self.entries() if item.startswith("start")]), starts + 1)
-            self.assertTrue(self.wait_for(lambda: self.entries()[-1:] == ["exit"], 20.0), self.entries())
-            # And again on the next call: the worker is restarted, not reused after its exit.
-            self.assertEqual(host.call("backend", {})["content"][0]["text"], "held backend")
-            self.assertEqual(len([item for item in self.entries() if item.startswith("start")]), starts + 2)
+    def claim(self, ident: int) -> dict:
+        return {"jsonrpc": "2.0", "id": ident, "method": "tools/call",
+                "params": {"name": "evidence_add", "arguments": {"db": self.db, "game": "g", "build": "b", "kind": "function",
+                                                                 "name": "n%d" % ident, "note": "x", "source": "s"}}}
 
-    def test_cancelled_calls_are_forwarded_and_not_answered(self):
-        with Host({**self.env, "HYDRALYSIS_WORKER_IDLE_S": "30"}, self.fake) as host:
-            host.send({"jsonrpc": "2.0", "id": 41, "method": "tools/call",
-                       "params": {"name": "ghidra_query", "arguments": {"hold": 1.5}}})
-            self.assertTrue(self.wait_for(lambda: any(item.startswith("call") for item in self.entries())))
-            host.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 41, "reason": "test"}})
-            self.assertTrue(self.wait_for(lambda: any(item.startswith("cancel") for item in self.entries())))
-            self.assertEqual(json.loads(host.request("ping"))["id"], host.counter)   # the next line is the ping, not 41
-            import time
-            time.sleep(2.0)
-            self.assertTrue(host.lines.empty())
+    def held(self):
+        """The ledger, created and then held exclusively until the connection it returns commits."""
+        import sqlite3
+        with Host(self.env, self.fake) as host:
+            self.assertFalse(host.call("evidence_add", self.claim(1)["params"]["arguments"])["isError"])
+        holder = sqlite3.connect(self.db, isolation_level=None, check_same_thread=False)
+        holder.execute("BEGIN EXCLUSIVE")
+        return holder
+
+    def test_no_call_starts_the_worker_python_used_to_run(self):
+        """`python -m hydralysis.worker` resolves to a stand-in that logs its start: no call of any tool reaches it."""
+        e = str(build_pe(Path(self.work.name) / "plain.exe"))
+        calls = [("ghidra_run", {"target": "nope", "script": "S"}), ("ghidra_query", {"target": "nope", "action": "decompile", "address": "rva:0x1000"}),
+                 ("ghidra_query", {"target": "nope", "action": "export"}), ("runtime", {"action": "status"}), ("runtime", {}),
+                 ("trace", {"action": "status", "session": "nope"}), ("backend", {}), ("backend", {"action": "help", "options": {"topic": 3}}),
+                 ("job", {}), ("prepare", {"action": "plan", "exe": e}), ("disasm", {"exe": e, "address": "hash:0x12"}),
+                 ("imports", {"exe": e, "cursor": str(2 ** 80)}), ("prologue", {"exe": e, "address": "rva:0x1000", "expect": "48", "session": "nope"})]
+        with Host({**self.env, "HYDRALYSIS_PYTHON": sys.executable}, self.fake) as host:
+            self.assertIn("hydralysis/environment", json.loads(host.request("initialize"))["result"]["_meta"])
+            for tool, arguments in calls:
+                with self.subTest(tool=tool, arguments=arguments):
+                    self.assertIn("content", host.call(tool, arguments))
+            self.assertEqual([], [item for item in self.entries() if item.startswith("start")])
+
+    def test_cancelled_calls_are_not_answered(self):
+        holder = self.held()
+        try:
+            with Host(self.env, self.fake) as host:
+                host.send(self.claim(41))
+                import time
+                time.sleep(0.5)
+                host.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 41, "reason": "test"}})
+                self.assertEqual(json.loads(host.request("ping"))["id"], host.counter)   # the next line is the ping, not 41
+                holder.execute("COMMIT")
+                time.sleep(2.0)
+                self.assertTrue(host.lines.empty())
+        finally:
+            holder.close()
 
     def test_a_full_lane_answers_server_busy_with_the_retry_hint(self):
-        with Host({**self.env, "HYDRALYSIS_WORKER_IDLE_S": "30"}, self.fake) as host:
-            held = mcp.LONG_SLOTS
-            for number in range(held):
-                host.send({"jsonrpc": "2.0", "id": 100 + number, "method": "tools/call",
-                           "params": {"name": "prepare", "arguments": {"exe": "x.exe", "hold": 2.0}}})
-            host.send({"jsonrpc": "2.0", "id": 200, "method": "tools/call", "params": {"name": "prepare", "arguments": {"exe": "x.exe"}}})
-            reply = json.loads(host.line())
-            self.assertEqual(reply["id"], 200)
-            self.assertTrue(reply["result"]["isError"])
-            self.assertEqual(reply["result"]["structuredContent"],
-                             {"error": "busy", "lane": "long", "outstanding": held, "retryAfterMs": mcp.RETRY_AFTER_MS})
-            self.assertIn("retryAfterMs=%d" % mcp.RETRY_AFTER_MS, reply["result"]["content"][0]["text"])
-            # The engine lane is separate: a short tool is still answered.
-            self.assertEqual(host.call("job", {"hold": 0})["content"][0]["text"], "held job")
+        holder = self.held()
+        try:
+            with Host(self.env, self.fake) as host:
+                held = mcp.LANES["fast"].outstanding
+                for number in range(held):
+                    host.send(self.claim(100 + number))
+                host.send(self.claim(200))
+                reply = json.loads(host.line())
+                self.assertEqual(reply["id"], 200)
+                self.assertTrue(reply["result"]["isError"])
+                self.assertEqual(reply["result"]["structuredContent"],
+                                 {"error": "busy", "lane": "fast", "outstanding": held, "retryAfterMs": mcp.RETRY_AFTER_MS})
+                self.assertIn("retryAfterMs=%d" % mcp.RETRY_AFTER_MS, reply["result"]["content"][0]["text"])
+                # The engine lane is separate: an engine tool is still answered.
+                self.assertIn("content", host.call("job", {}))
+                holder.execute("COMMIT")
+                answered = sorted(json.loads(host.line())["id"] for _ in range(held))
+                self.assertEqual(list(range(100, 100 + held)), answered)
+        finally:
+            holder.close()
 
 
 if __name__ == "__main__":

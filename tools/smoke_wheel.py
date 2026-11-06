@@ -66,6 +66,9 @@ def main(argv: list[str]) -> int:
         failures = []
         if mode["mode"] != "rust":
             failures.append("mode is %s: %s" % (mode["mode"], mode["reason"]))
+        # `hydralysis mode` is answered by the Rust CLI, which holds no extension: ask Python where it loads from.
+        mode["extension"] = subprocess.run([python, "-c", "import hydralysis._native as m; print(m.__file__)"], env=env, cwd=cwd,
+                                           capture_output=True, text=True, timeout=60).stdout.strip() or None
         for key in ("extension", "agent_dll", "mcp_host"):
             if not mode[key] or not Path(mode[key]).resolve().is_relative_to(package):
                 failures.append("%s is not in the package: %s" % (key, mode[key]))

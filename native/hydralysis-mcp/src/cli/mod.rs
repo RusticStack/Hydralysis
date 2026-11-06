@@ -1,7 +1,7 @@
 //! The `hydralysis` command line (cli.py, `_entry.py`): every subcommand, in this process, with the same output bytes as Python.
 //!
-//! A subcommand is one call of the dispatcher the MCP server uses. What that dispatcher still delegates goes to the Python worker
-//! through `Worker::api_call`, which calls `api.call` itself: a CLI reply has no `next:` line and no output cap, unlike an MCP one.
+//! A subcommand is one call of the dispatcher the MCP server uses, with no Python worker behind it: a CLI reply has no `next:`
+//! line and no output cap, unlike an MCP one.
 
 pub mod argparse;
 mod extra;
@@ -12,12 +12,10 @@ mod table;
 use crate::catalog::Catalog;
 use crate::tools::{self, Outcome};
 use crate::trace_tool::TraceHost;
-use crate::worker::{CallState, Worker};
 use argparse::{Exit, Namespace, Val};
 use hy_engine::pytext::{self, Dumps, Layout};
 use serde_json::{json, Map, Value};
 use std::io::Write;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const HELP_TEXTS: &str = include_str!("../../cli_help.json");
@@ -108,23 +106,20 @@ fn run_python(args: &[String]) -> i32 {
     }
 }
 
-/// One tool call: the native route, or the worker's `api.call`.
+/// One tool call, on the native route.
 struct Dispatcher {
-    worker: Arc<Worker>,
     trace: TraceHost,
 }
 
 impl Dispatcher {
     fn new(catalog: &Catalog) -> Dispatcher {
-        let worker = Worker::new();
-        let trace = TraceHost::new(Arc::clone(&worker), catalog);
-        Dispatcher { worker, trace }
+        let trace = TraceHost::new(catalog);
+        Dispatcher { trace }
     }
 
     fn call(&self, tool: &str, arguments: &Value) -> Result<String, String> {
-        let state = Arc::new(CallState::default());
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match tool {
-            "trace" => self.trace.call(Some(arguments), None, &state),
+            "trace" => self.trace.call(Some(arguments), None),
             "runtime" => self.trace.runtime_call(Some(arguments), None),
             "prologue" => self.trace.prologue_call(Some(arguments), None),
             _ => tools::native_call(tool, Some(arguments), None, None),
@@ -132,7 +127,7 @@ impl Dispatcher {
         match attempt {
             Ok(Outcome::Reply(text)) => Ok(text),
             Ok(Outcome::Refused(detail)) => Err(detail),
-            Ok(Outcome::Delegate) | Err(_) => self.worker.api_call(tool, arguments),
+            Err(panic) => Err(tools::panicked(tool, panic.as_ref())),
         }
     }
 }
@@ -345,7 +340,6 @@ pub fn main(args: &[String], serve: &dyn Fn() -> i32) -> i32 {
             }
         }
     };
-    dispatcher.worker.shutdown();
     code
 }
 
