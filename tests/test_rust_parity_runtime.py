@@ -11,6 +11,10 @@ Skipped when hydralysis._native.rt lacks the functions.
 
 from __future__ import annotations
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-runtime --test python_parity_runtime_decode", "cargo test -p hy-runtime --test python_parity_runtime_snapshot")
+
 import copy
 import json
 import random

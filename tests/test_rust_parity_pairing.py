@@ -7,6 +7,10 @@ raise `TraceFallback` (the Python then answers); it must never answer differentl
 Skipped when hydralysis._native lacks the function.
 """
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-trace --test python_parity_trace_pairing")
+
 import copy
 import json
 import os

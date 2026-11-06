@@ -6,6 +6,10 @@ kept. A shape the port does not model must raise `TraceFallback`; it must never 
 Python raises. Skipped when hydralysis._native lacks the function.
 """
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-trace --test python_parity_trace_bindings")
+
 import copy
 import json
 import os
