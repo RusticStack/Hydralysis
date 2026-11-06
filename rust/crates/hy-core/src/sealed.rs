@@ -3,7 +3,7 @@
 
 use crate::error::{Error, Result};
 use crate::fault::fault;
-use crate::fsio::{Durability, abspath, atomic_write_as, atomic_write_point, read_optional, with_suffix};
+use crate::fsio::{Durability, abspath, atomic_write_as, atomic_write_point, read_optional, read_optional_once, with_suffix};
 use crate::json::{self, Layout, Options};
 use crate::lock;
 use serde_json::{Map, Value};
@@ -108,7 +108,10 @@ pub fn backup_path(path: &Path) -> PathBuf {
 }
 
 pub fn inspect_file(path: &Path, max_bytes: Option<u64>, require_seal: bool) -> Result<(Kind, Option<Value>, String)> {
-    let raw = read_optional(path, max_bytes)?;
+    inspect(read_optional(path, max_bytes)?, require_seal)
+}
+
+fn inspect(raw: Option<Vec<u8>>, require_seal: bool) -> Result<(Kind, Option<Value>, String)> {
     let (kind, value, reason) = classify(raw.as_deref());
     if kind == Kind::Unsealed && require_seal {
         return Ok((Kind::Invalid, None, "no seal".into()));
@@ -125,6 +128,9 @@ pub fn exists(path: &Path) -> bool {
 pub struct ReadOptions {
     pub max_bytes: Option<u64>,
     pub require_seal: bool,
+    /// The record is created once by an atomic rename and never replaced (a sealed changeset, its result): a missing file is
+    /// missing at its first open ([`read_optional_once`]).
+    pub write_once: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,12 +142,16 @@ pub enum Source {
 
 /// `(record, source)`; `default` is returned (source `Missing`) when neither file exists, else `NotFound`.
 pub fn read_sealed_info(path: &Path, options: &ReadOptions, default: Option<Value>) -> Result<(Value, Source)> {
-    let (kind, value, reason) = inspect_file(path, options.max_bytes, options.require_seal)?;
+    let read = |path: &Path| -> Result<(Kind, Option<Value>, String)> {
+        let raw = if options.write_once { read_optional_once(path, options.max_bytes)? } else { read_optional(path, options.max_bytes)? };
+        inspect(raw, options.require_seal)
+    };
+    let (kind, value, reason) = read(path)?;
     if let Some(value) = value {
         return Ok((value, Source::File));
     }
     let backup = backup_path(path);
-    let (bkind, bvalue, breason) = inspect_file(&backup, options.max_bytes, options.require_seal)?;
+    let (bkind, bvalue, breason) = read(&backup)?;
     if let Some(value) = bvalue {
         return Ok((value, Source::Backup));
     }

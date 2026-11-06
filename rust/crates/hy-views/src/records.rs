@@ -149,7 +149,7 @@ fn record_lock(settings: &Settings, lineage_id: &str, name: &str) -> Result<hy_c
 /// The view record, or `None` when there is none or it cannot be read (a record is metadata: the store is the truth).
 pub fn read_record(settings: &Settings, lineage_id: &str, name: &str) -> Option<Map<String, Value>> {
     let path = record_path(settings, lineage_id, name).ok()?;
-    let options = ReadOptions { max_bytes: Some(RECORD_MAX_BYTES), require_seal: false };
+    let options = ReadOptions { max_bytes: Some(RECORD_MAX_BYTES), ..ReadOptions::default() };
     match sealed::read_sealed_info(&path, &options, Some(Value::Null)) {
         Ok((Value::Object(map), _)) => Some(map),
         _ => None,
