@@ -1,10 +1,14 @@
 """Bounded Windows native shared reads with native error preservation.
 
 The native reader requests ordinary read access and shares read/write/delete.
-It never retries a denied open or changes permissions. Native error codes and
-filenames remain attached to exceptions, including genuine access denials. The
-public reader closes its handle before returning bytes; it does not guarantee
-that a filesystem permits concurrent replacement while a handle remains open.
+It never changes permissions. Native error codes and filenames remain attached
+to exceptions, including genuine access denials. The public reader closes its
+handle before returning bytes; it does not guarantee that a filesystem permits
+concurrent replacement while a handle remains open.
+
+An open refused as missing or denied is retried only while a replace of the file
+is in progress (the replace window, see `_open_after`); the Rust twin is
+`hy_core::fsio::open_shared`.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
+import time
 from contextlib import contextmanager
 from functools import lru_cache
 
@@ -44,6 +49,97 @@ def _native_error(filename: str) -> OSError:
     return error
 
 
+# The replace window. On NTFS a replacing rename drops the old file's name when it starts and links the new one when it
+# completes; a rename that waits on the disk under load keeps that gap open for milliseconds (measured up to 17.5 ms), and
+# an open in it fails with ERROR_FILE_NOT_FOUND, or ERROR_ACCESS_DENIED for the delete-pending old file of a non-POSIX
+# replace. Such an open is retried only while a sibling `<name>.<32 hex>.tmp` of durable.atomic_write is being renamed,
+# for at most RETRY_TOTAL_S; with no rename in progress the error stands after one directory lookup.
+_ERROR_FILE_NOT_FOUND = 2
+_ERROR_ACCESS_DENIED = 5
+_ERROR_SHARING_VIOLATION = 32
+RETRY_TOTAL_S = 10.0
+_FIRST_PAUSE_S = 0.0002
+_MAX_PAUSE_S = 0.02
+_monotonic = time.monotonic
+_sleep = time.sleep
+
+
+@lru_cache(maxsize=1)
+def _finder():
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.FindFirstFileW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.WIN32_FIND_DATAW)]
+    kernel.FindFirstFileW.restype = wintypes.HANDLE
+    kernel.FindNextFileW.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.WIN32_FIND_DATAW)]
+    kernel.FindNextFileW.restype = wintypes.BOOL
+    kernel.FindClose.argtypes = [wintypes.HANDLE]
+    kernel.FindClose.restype = wintypes.BOOL
+    return kernel
+
+
+def _is_temporary_of(candidate: str, name: str) -> bool:
+    prefix = name + "."
+    if not (candidate.startswith(prefix) and candidate.endswith(".tmp")):
+        return False
+    identity = candidate[len(prefix):-len(".tmp")]
+    return len(identity) == 32 and all(c in "0123456789abcdefABCDEF" for c in identity)
+
+
+def _temporaries(filename: str) -> list[str]:
+    from ctypes import wintypes
+
+    directory, name = os.path.split(os.path.abspath(filename))
+    finder = _finder()
+    data = wintypes.WIN32_FIND_DATAW()
+    pattern = os.path.join(directory, name + ".*.tmp")
+    if len(pattern) >= 240 and not pattern.startswith("\\\\?\\"):
+        pattern = "\\\\?\\UNC\\" + pattern[2:] if pattern.startswith("\\\\") else "\\\\?\\" + pattern
+    find = finder.FindFirstFileW(pattern, ctypes.byref(data))
+    if find == ctypes.c_void_p(-1).value:
+        return []
+    found = []
+    try:
+        while True:
+            if _is_temporary_of(data.cFileName, name):
+                found.append(os.path.join(directory, data.cFileName))
+            if not finder.FindNextFileW(find, ctypes.byref(data)):
+                return found
+    finally:
+        finder.FindClose(find)
+
+
+def _rename_in_progress(kernel, filename: str) -> bool:
+    """A rename holds its source open with DELETE access, so an open that does not share delete is refused with a sharing
+    violation; a temporary that vanishes meanwhile has just been renamed. One left by a killed writer is not open."""
+    for temporary in _temporaries(filename):
+        # GENERIC_READ; FILE_SHARE_READ | FILE_SHARE_WRITE (not delete); OPEN_EXISTING.
+        handle = kernel.CreateFileW(temporary, 0x80000000, 3, None, 3, 0x80, None)
+        if handle == ctypes.c_void_p(-1).value:
+            if ctypes.get_last_error() in (_ERROR_SHARING_VIOLATION, _ERROR_FILE_NOT_FOUND):
+                return True
+        else:
+            kernel.CloseHandle(handle)
+    return False
+
+
+def _open_after(kernel, filename: str, code: int):
+    deadline = _monotonic() + RETRY_TOTAL_S
+    pause = 0.0
+    while _rename_in_progress(kernel, filename) and _monotonic() < deadline:
+        _sleep(pause)
+        pause = min(max(pause * 2, _FIRST_PAUSE_S), _MAX_PAUSE_S)
+        handle = kernel.CreateFileW(filename, 0x80000000, 7, None, 3, 0x80, None)
+        if handle != ctypes.c_void_p(-1).value:
+            return handle
+        code = ctypes.get_last_error()
+        if code not in (_ERROR_FILE_NOT_FOUND, _ERROR_ACCESS_DENIED):
+            break
+    error = ctypes.WinError(code)
+    error.filename = filename
+    raise error
+
+
 @contextmanager
 def _shared_handle(filename: str):
     kernel = _kernel()
@@ -51,7 +147,12 @@ def _shared_handle(filename: str):
     # OPEN_EXISTING; FILE_ATTRIBUTE_NORMAL. No access/security setting changes.
     handle = kernel.CreateFileW(filename, 0x80000000, 7, None, 3, 0x80, None)
     if handle == ctypes.c_void_p(-1).value:
-        raise _native_error(filename)
+        code = ctypes.get_last_error()
+        if code not in (_ERROR_FILE_NOT_FOUND, _ERROR_ACCESS_DENIED):
+            error = ctypes.WinError(code)
+            error.filename = filename
+            raise error
+        handle = _open_after(kernel, filename, code)
     try:
         yield kernel, handle
     finally:

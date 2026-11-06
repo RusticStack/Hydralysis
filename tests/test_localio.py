@@ -1,6 +1,8 @@
 import ctypes
 import json
 import os
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -79,6 +81,39 @@ class LocalMetadataReadTests(unittest.TestCase):
         self.assertEqual(caught.exception.filename, str(filename))
         kernel.CreateFileW.assert_called_once_with(str(filename), 0x80000000, 7, None, 3, 0x80, None)
         kernel.CloseHandle.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt", "the Windows replace window")
+    def test_a_missing_name_is_awaited_only_while_a_replace_is_in_progress(self):
+        filename = self.root / "COMPLETE.json"
+        temporary = self.root / ("COMPLETE.json." + "0123456789abcdef" * 2 + ".tmp")
+        temporary.write_bytes(b"new")
+        kernel = localio._kernel()
+        # DELETE access, sharing everything: what a rename holds on its source while it runs.
+        held = kernel.CreateFileW(str(temporary), 0x00010000, 7, None, 3, 0x80, None)
+        self.assertNotEqual(held, ctypes.c_void_p(-1).value)
+
+        def finish():
+            time.sleep(0.1)
+            filename.write_bytes(b"new")
+            kernel.CloseHandle(held)
+
+        writer = threading.Thread(target=finish)
+        started = time.monotonic()
+        writer.start()
+        try:
+            self.assertEqual(localio.read_bytes(filename), b"new")
+        finally:
+            writer.join()
+        self.assertGreaterEqual(time.monotonic() - started, 0.09)
+        # A temporary nobody holds (a killed writer's) and no temporary at all: the missing file answers at once.
+        filename.unlink()
+        for leftover in (True, False):
+            if not leftover:
+                temporary.unlink()
+            started = time.monotonic()
+            with self.assertRaises(FileNotFoundError):
+                localio.read_bytes(filename)
+            self.assertLess(time.monotonic() - started, 0.05)
 
     @unittest.skipUnless(os.name == "nt", "Windows native error preservation")
     def test_missing_native_code_is_preserved(self):

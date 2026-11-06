@@ -1,8 +1,9 @@
 //! Durable file IO (`durable.atomic_write` / `replace_file`, `localio.read_bytes`).
 //!
 //! Flushes are counted by level in [`Durability`]. `atomic_write` writes a sibling temporary file, fsyncs it and replaces the target (a POSIX-semantics rename on
-//! Windows, so readers holding the target open do not block it; rename plus a directory fsync elsewhere). A permission or sharing error (an antivirus scan or an
-//! indexer holding the target) is retried with backoff.
+//! Windows when readers hold the target open, so they do not block it; rename plus a directory fsync elsewhere). A permission or sharing error (an antivirus scan
+//! or an indexer holding the target) is retried with backoff. Readers open through [`open_shared`], which waits out the moment of a Windows replace in which
+//! the name answers neither version.
 
 use crate::error::{Error, Result};
 use crate::fault::{die, fault};
@@ -36,12 +37,13 @@ pub fn abspath(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Replace with POSIX semantics (`std::fs::rename`: FileRenameInfoEx with FILE_RENAME_FLAG_POSIX_SEMANTICS, which Rust's
-/// std falls back from on a file system or Windows build that lacks it). `MoveFileExW(MOVEFILE_REPLACE_EXISTING)` is refused
-/// with ERROR_ACCESS_DENIED for as long as any reader holds the destination open, even one that shares delete; with readers
-/// that always have it open (a slow disk, a scanner) a writer then fails after the whole retry budget. The POSIX rename
-/// unlinks the old file under its readers, who keep reading the version they opened. The bytes were fsynced before this
-/// call; the destination is flushed once more afterwards, as MOVEFILE_WRITE_THROUGH did, best effort.
+/// Replace through `std::fs::rename` (Rust 1.99): `MoveFileExW(MOVEFILE_REPLACE_EXISTING)` first, and when that is refused
+/// with ERROR_ACCESS_DENIED (any reader holds the destination open, even one that shares delete) `SetFileInformationByHandle`
+/// with FileRenameInfoEx and FILE_RENAME_FLAG_POSIX_SEMANTICS, which unlinks the old file under its readers, who keep reading
+/// the version they opened. Without that second step a writer facing readers that always have the file open (a slow disk,
+/// a scanner) fails after the whole retry budget. Neither rename swaps the name atomically for a reader that looks it up:
+/// [`open_shared`] rides out that window. The bytes were fsynced before this call; the destination is flushed once more
+/// afterwards, as MOVEFILE_WRITE_THROUGH did, best effort.
 #[cfg(windows)]
 fn replace_once(source: &Path, destination: &Path, durability: Durability) -> std::io::Result<()> {
     iotrace::timed_path("rename", destination, || fs::rename(source, destination))?;
@@ -178,12 +180,219 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
     atomic_write_point(path, data, "atomic", true)
 }
 
-/// `localio.read_bytes`: shared read (read/write/delete sharing is std's default on Windows) within a budget.
+/// Open a file for a shared read (read/write/delete sharing is std's default on Windows), riding out the replace window.
+///
+/// On NTFS a replacing rename is not atomic for a reader that looks the name up: the old file's name goes at the start
+/// of the rename and the new one's arrives when it completes, and a rename that waits on the disk under load holds
+/// that gap open for milliseconds (measured up to 17.5 ms; `ERROR_FILE_NOT_FOUND`, or `ERROR_ACCESS_DENIED` for the
+/// delete-pending old file of a non-POSIX replace). A reader that hits either error while a rename of a sibling
+/// [`atomic_write`] temporary is in progress opens again until the name answers, the rename is over, or
+/// `RETRY_TOTAL_S` has passed. Without such a rename the error is returned after one directory lookup, so a file that
+/// does not exist stays fast.
+///
+/// # Errors
+///
+/// What `File::open` returns once no replace is in progress.
+pub fn open_shared(path: &Path) -> std::io::Result<File> {
+    let first = iotrace::timed_path("open", path, || File::open(path));
+    match first {
+        Err(error) if replace_window::may_hide_the_name(&error) => replace_window::open_after(path, error),
+        other => other,
+    }
+}
+
+/// The replace window of a reader on Windows; elsewhere `rename(2)` swaps the name atomically and nothing waits.
+#[cfg(windows)]
+mod replace_window {
+    use super::{RETRY_TOTAL_S, abspath, iotrace, name_of};
+    use std::fs::{File, OpenOptions};
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_SHARE_READ, FILE_SHARE_WRITE, FindClose, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW, FindNextFileW,
+        WIN32_FIND_DATAW,
+    };
+
+    const ERROR_FILE_NOT_FOUND: i32 = 2;
+    const ERROR_ACCESS_DENIED: i32 = 5;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    /// The first pause between opens; it doubles to [`MAX_PAUSE`]. A rename that waits on the disk takes milliseconds.
+    const FIRST_PAUSE: Duration = Duration::from_micros(200);
+    const MAX_PAUSE: Duration = Duration::from_millis(20);
+
+    /// The errors a reader sees inside the window: the name is gone, or names a file being deleted.
+    pub(super) fn may_hide_the_name(error: &std::io::Error) -> bool {
+        matches!(error.raw_os_error(), Some(ERROR_FILE_NOT_FOUND | ERROR_ACCESS_DENIED))
+    }
+
+    pub(super) fn open_after(path: &Path, mut error: std::io::Error) -> std::io::Result<File> {
+        let deadline = Instant::now() + Duration::from_secs_f64(RETRY_TOTAL_S);
+        let mut pause = Duration::ZERO;
+        while rename_in_progress(path) && Instant::now() < deadline {
+            std::thread::sleep(pause);
+            pause = (pause * 2).clamp(FIRST_PAUSE, MAX_PAUSE);
+            match iotrace::timed_path("open-retry", path, || File::open(path)) {
+                Err(again) if may_hide_the_name(&again) => error = again,
+                other => return other,
+            }
+        }
+        Err(error)
+    }
+
+    /// True while a sibling `<name>.<32 hex>.tmp` (the temporary of `atomic_write`, Rust or Python) is being renamed: a
+    /// rename holds its source open with DELETE access, so an open that does not share delete is refused with a sharing
+    /// violation. A temporary that vanishes meanwhile has just been renamed, which also counts. One left behind by a
+    /// killed writer is not open and does not count, so it never delays a reader.
+    fn rename_in_progress(path: &Path) -> bool {
+        let Some(parent) = path.parent() else { return false };
+        let name = name_of(path);
+        temporaries(&abspath(parent), &name).iter().any(|temporary| {
+            match OpenOptions::new().read(true).share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE).open(temporary) {
+                // Closed at once: a writer about to rename this temporary sees a sharing violation and retries.
+                Ok(_) => false,
+                Err(error) => matches!(error.raw_os_error(), Some(ERROR_SHARING_VIOLATION | ERROR_FILE_NOT_FOUND)),
+            }
+        })
+    }
+
+    fn is_temporary_of(candidate: &str, name: &str) -> bool {
+        candidate
+            .strip_prefix(name)
+            .and_then(|rest| rest.strip_prefix('.'))
+            .and_then(|rest| rest.strip_suffix(".tmp"))
+            .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+    }
+
+    /// The temporaries of NAME in DIRECTORY, found by the file system with a `NAME.*.tmp` pattern.
+    fn temporaries(directory: &Path, name: &str) -> Vec<std::path::PathBuf> {
+        let pattern = extended(&directory.join(format!("{name}.*.tmp")));
+        let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
+        // SAFETY: pattern is NUL-terminated and outlives the call; data is a valid out-structure; no filter pointer.
+        let find = unsafe {
+            FindFirstFileExW(pattern.as_ptr(), FindExInfoBasic, (&raw mut data).cast(), FindExSearchNameMatch, std::ptr::null(), 0)
+        };
+        if find == INVALID_HANDLE_VALUE {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        loop {
+            let length = data.cFileName.iter().position(|&c| c == 0).unwrap_or(data.cFileName.len());
+            let candidate = String::from_utf16_lossy(&data.cFileName[..length]);
+            if is_temporary_of(&candidate, name) {
+                found.push(directory.join(candidate));
+            }
+            // SAFETY: find is a live search handle and data a valid out-structure.
+            if unsafe { FindNextFileW(find, &mut data) } == 0 {
+                break;
+            }
+        }
+        // SAFETY: find is a live search handle, closed once.
+        unsafe { FindClose(find) };
+        found
+    }
+
+    /// The pattern as a NUL-terminated wide string, with the `\\?\` prefix a long path needs (std adds it for opens).
+    fn extended(pattern: &Path) -> Vec<u16> {
+        let text = pattern.as_os_str();
+        let wide: Vec<u16> = text.encode_wide().collect();
+        let plain = !wide.starts_with(&[u16::from(b'\\'), u16::from(b'\\')]);
+        let mut out: Vec<u16> = Vec::with_capacity(wide.len() + 9);
+        if wide.len() >= 240 {
+            if plain {
+                out.extend(r"\\?\".encode_utf16());
+                out.extend(&wide);
+            } else if wide.starts_with(&[u16::from(b'\\'), u16::from(b'\\'), u16::from(b'?')]) {
+                out.extend(&wide);
+            } else {
+                out.extend(r"\\?\UNC\".encode_utf16());
+                out.extend(&wide[2..]);
+            }
+        } else {
+            out.extend(&wide);
+        }
+        out.push(0);
+        out
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::is_temporary_of;
+        use crate::fsio::read_bytes;
+        use std::fs::{self, OpenOptions};
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::time::{Duration, Instant};
+
+        #[test]
+        fn a_missing_name_is_awaited_only_while_a_replace_is_in_progress() {
+            let dir = std::env::temp_dir().join(format!("hy-window-{}", uuid::Uuid::new_v4().simple()));
+            fs::create_dir_all(&dir).expect("temp dir");
+            let target = dir.join("COMPLETE.json");
+            let temporary = dir.join(format!("COMPLETE.json.{}.tmp", uuid::Uuid::new_v4().simple()));
+            fs::write(&temporary, b"new").expect("temporary");
+            // DELETE access, sharing everything: what a rename holds on its source while it runs.
+            let held = OpenOptions::new()
+                .access_mode(windows_sys::Win32::Storage::FileSystem::DELETE)
+                .open(&temporary)
+                .expect("hold the temporary");
+            let started = Instant::now();
+            let writer = {
+                let target = target.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(100));
+                    fs::write(&target, b"new").expect("publish");
+                    drop(held);
+                })
+            };
+            assert_eq!(read_bytes(&target).expect("the new version"), b"new");
+            writer.join().expect("writer thread");
+            assert!(started.elapsed() >= Duration::from_millis(90), "{:?}", started.elapsed());
+            // A temporary nobody holds (a killed writer's) and no temporary at all: the missing file answers at once.
+            fs::remove_file(&target).expect("unpublish");
+            for leftover in [true, false] {
+                if !leftover {
+                    fs::remove_file(&temporary).expect("remove the temporary");
+                }
+                let started = Instant::now();
+                assert!(read_bytes(&target).expect_err("missing").is_not_found());
+                assert!(started.elapsed() < Duration::from_millis(50), "leftover {leftover}: {:?}", started.elapsed());
+            }
+            fs::remove_dir_all(&dir).expect("clean up");
+        }
+
+        #[test]
+        fn only_the_temporaries_of_atomic_write_count() {
+            let id = "0123456789abcdef0123456789ABCDEF";
+            assert!(is_temporary_of(&format!("COMPLETE.json.{id}.tmp"), "COMPLETE.json"));
+            assert!(!is_temporary_of(&format!("COMPLETE.json.bak.{id}.tmp"), "COMPLETE.json"));
+            assert!(!is_temporary_of("COMPLETE.json.1234.tmp", "COMPLETE.json"));
+            assert!(!is_temporary_of(&format!("OTHER.json.{id}.tmp"), "COMPLETE.json"));
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod replace_window {
+    use std::fs::File;
+    use std::path::Path;
+
+    pub(super) fn may_hide_the_name(_error: &std::io::Error) -> bool {
+        false
+    }
+
+    pub(super) fn open_after(_path: &Path, error: std::io::Error) -> std::io::Result<File> {
+        Err(error)
+    }
+}
+
+/// `localio.read_bytes`: a shared read within a budget, through [`open_shared`].
 pub fn read_bytes_max(path: &Path, max_bytes: u64) -> Result<Vec<u8>> {
     if max_bytes == 0 || max_bytes > DEFAULT_MAX_BYTES {
         return Err(Error::value(format!("metadata read budget must be 1..{DEFAULT_MAX_BYTES} bytes")));
     }
-    let mut handle = iotrace::timed_path("open", path, || File::open(path))?;
+    let mut handle = open_shared(path)?;
     let size = handle.metadata().map(|m| m.len()).unwrap_or(0);
     let over = || Error::value(format!("metadata exceeds {max_bytes}-byte read budget: {}", path.display()));
     if size > max_bytes {

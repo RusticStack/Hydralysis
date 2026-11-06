@@ -230,6 +230,29 @@ fn atomic_write_while_readers_hold_the_file_open() {
     assert!(tally.writes.load(Ordering::Relaxed) > 0);
 }
 
+/// The replace window: on NTFS a replacing rename drops the old name before the new one arrives, for milliseconds when
+/// the rename waits on the disk. Readers that only open and close the file sample the name about every 50 us, so they
+/// catch any such window; before `open_shared` rode it out, about one 3-second run in four on C: (NTFS, Defender on)
+/// saw the name missing. Every open must find the old version or the new one.
+#[test]
+fn readers_never_find_the_name_missing_during_a_replace() {
+    let tally = stress(
+        "replace-window",
+        number("HY_STRESS_NOISE", 0),
+        |path| atomic_write(path, &blob(0)).unwrap(),
+        |path, n| atomic_write(path, &blob(n)).unwrap(),
+        |path, tally| match hy_core::fsio::open_shared(path) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                tally.bad(format!("the name was missing during a replace: {error}"));
+            }
+            Err(error) => tally.bad(format!("an open during a replace failed: {error}")),
+        },
+    );
+    assert!(tally.bad.lock().unwrap().is_empty(), "{:?}", tally.bad.lock().unwrap());
+    assert!(tally.writes.load(Ordering::Relaxed) > 0 && tally.reads.load(Ordering::Relaxed) > 0);
+}
+
 #[test]
 fn atomic_write_is_never_seen_empty_or_torn() {
     atomic_case("atomic", number("HY_STRESS_NOISE", 0));
