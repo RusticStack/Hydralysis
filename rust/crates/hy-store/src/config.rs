@@ -426,14 +426,36 @@ pub fn ignored_cwd_config() -> Option<PathBuf> {
 }
 
 /// The configuration file as written (an empty object when there is none).
+///
+/// It is read on every request. What was read is kept with the file's size and write time from before the read
+/// ([`hy_core::stat::settled_mark`]) and given again while one `stat` shows both unchanged; anything else reads the file.
 pub fn read_settings() -> Result<Map<String, Value>> {
-    let Some(path) = config_path().filter(|p| p.is_file()) else { return Ok(Map::new()) };
+    let Some(path) = config_path() else { return Ok(Map::new()) };
+    let mark = hy_core::stat::settled_mark(&path, 1 << 20);
+    if let Some(mark) = mark {
+        let kept = READ_SETTINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, _, map)) = kept.as_ref().filter(|(was, at, _)| *was == path && *at == mark) {
+            return Ok(map.clone());
+        }
+    }
+    if !path.is_file() {
+        return Ok(Map::new());
+    }
     let text = std::fs::read_to_string(&path)?;
     match serde_json::from_str::<Value>(&text)? {
-        Value::Object(map) => Ok(map),
+        Value::Object(map) => {
+            if let Some(mark) = mark {
+                *READ_SETTINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((path, mark, map.clone()));
+            }
+            Ok(map)
+        }
         _ => Err(Error::value("Hydralysis config must be a JSON object")),
     }
 }
+
+/// The configuration file [`read_settings`] read last: its path, its size and write time then, and what it said.
+type KeptSettings = Option<(PathBuf, (u64, i128), Map<String, Value>)>;
+static READ_SETTINGS: Mutex<KeptSettings> = Mutex::new(None);
 
 /// `config.load()`.
 pub fn load() -> Result<Value> {
