@@ -3,6 +3,10 @@ built on them gives what the line-by-line `_parse` scan gave."""
 
 from __future__ import annotations
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-core --test python_parity_native_scan")
+
 import os
 import random
 import unittest

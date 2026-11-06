@@ -7,6 +7,10 @@ built; Python is the reference, so HYDRALYSIS_IMPL must not be `rust` for this f
 
 from __future__ import annotations
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-core --test python_parity_pyjson")
+
 import json
 import os
 import random

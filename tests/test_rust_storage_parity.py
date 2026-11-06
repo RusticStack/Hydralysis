@@ -4,6 +4,11 @@ extension is not built. The Python modules here are the reference, so HYDRALYSIS
 
 from __future__ import annotations
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-core --test python_parity_durable",
+            "cargo test -p hy-store --test python_parity_storelog")
+
 import json
 import os
 import random

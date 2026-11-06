@@ -1,0 +1,186 @@
+{
+ "fixture": "evidence_digest",
+ "reference": "the Python implementation (src/hydralysis), recorded by tools/record_python_parity.py",
+ "replaces": "tests/test_evidence_parity.py",
+ "value": {
+  "hard_values": [
+   {
+    "value": {
+     "model": "hydralysis.evidence/2",
+     "subject": null,
+     "game": "cp",
+     "build": "2.5",
+     "kind": "function",
+     "name": "ForceMoveTo",
+     "address": "rva:0x2e3270",
+     "prologue": "",
+     "subsystem": "vehicles",
+     "note": "moves the vehicle",
+     "source": "decompile line 12",
+     "parameters": {},
+     "confidence": "inferred",
+     "authority": "analyst-inference",
+     "coverage": {
+      "status": "unknown",
+      "reason": "coverage_not_reported"
+     },
+     "limitations": [
+      "coverage_unknown"
+     ],
+     "from_capture": null,
+     "evidence_links": []
+    },
+    "digest": "429247fbd78b7252e2ccd84c4e669781dbe9d812f958e3865d48b43f6ed467ed"
+   },
+   {
+    "value": {
+     "b": [
+      1,
+      "x \u0001😀",
+      null,
+      true,
+      false,
+      -7,
+      0
+     ],
+     "a": {
+      "￮": 1,
+      "𐀀": 2
+     }
+    },
+    "digest": "76b39d52eb58178405fb513b45d6fe2b02ec26fe7177b2bb0c1e1353524883a8"
+   },
+   {
+    "value": {
+     "": "",
+     "z": [],
+     "y": {},
+     "control": "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f\"\\/"
+    },
+    "digest": "48592792eccd2d4ab575595ca9f601ffaec310983d2a6f11424bc859dd3a7af1"
+   },
+   {
+    "value": {
+     "Z": 1,
+     "a": 2,
+     "_": 3,
+     "é": 4,
+     "e": 5,
+     "́": 6,
+     "10": 7,
+     "9": 8
+    },
+    "digest": "99987a25d7e1d62d38624071c8bb3cca3b7f8245d913e6139cd114fc42350c1b"
+   },
+   {
+    "value": [
+     [],
+     [
+      []
+     ],
+     {
+      "nested": {
+       "deeper": {
+        "deepest": [
+         1,
+         2,
+         {
+          "k": "v"
+         }
+        ]
+       }
+      }
+     }
+    ],
+    "digest": "c7b79f04db4d72479b637e4f90e8343edd7b37b37c397234e0a47cfaf84580d4"
+   },
+   {
+    "value": "plain string",
+    "digest": "100e95befce5c34a8927f2359d07d340222625dd67a32ea9c96031c7f9b5f74a"
+   },
+   {
+    "value": null,
+    "digest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+   },
+   {
+    "value": 12345678901234,
+    "digest": "c17c025fb9ed44eae8a9d5c9df0312af5c6161bd79bd669692364fc5ecaf108a"
+   },
+   {
+    "value": 0,
+    "digest": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+   }
+  ],
+  "pinned": {
+   "content": {
+    "model": "hydralysis.evidence/2",
+    "subject": null,
+    "game": "cp",
+    "build": "2.5",
+    "kind": "function",
+    "name": "ForceMoveTo",
+    "address": "rva:0x2e3270",
+    "prologue": "",
+    "subsystem": "vehicles",
+    "note": "moves the vehicle",
+    "source": "decompile line 12",
+    "parameters": {},
+    "confidence": "inferred",
+    "authority": "analyst-inference",
+    "coverage": {
+     "status": "unknown",
+     "reason": "coverage_not_reported"
+    },
+    "limitations": [
+     "coverage_unknown"
+    ],
+    "from_capture": null,
+    "evidence_links": []
+   },
+   "evidence_id": "ev_429247fbd78b7252e2ccd84c4e669781dbe9d812f958e3865d48b43f6ed467ed"
+  },
+  "claim": {
+   "content": {
+    "model": "hydralysis.evidence/2",
+    "subject": null,
+    "game": "g",
+    "build": "b",
+    "kind": "k",
+    "name": "n",
+    "address": "",
+    "prologue": "",
+    "subsystem": "",
+    "note": "a",
+    "source": "s",
+    "parameters": {},
+    "confidence": "inferred",
+    "authority": "analyst-inference",
+    "coverage": {
+     "status": "unknown",
+     "reason": "coverage_not_reported"
+    },
+    "limitations": [
+     "coverage_unknown"
+    ],
+    "from_capture": null,
+    "evidence_links": []
+   },
+   "evidence_id": "ev_9fd75f6e422d7856876cc5677dd3386b7597f805927d3257f10642885a102641",
+   "verify": {
+    "ok": null
+   },
+   "verify_flipped": {
+    "error": [
+     "EvidenceIntegrityError",
+     "evidence ev_9fd75f6e422d7856876cc5677dd3386b7597f805927d3257f10642885a102641 does not match its content (the content hashes to ev_6b4359c601735b64a2ee78c875d3252de213490383c8d3be895cafb68f0412eb)"
+    ]
+   },
+   "verify_malformed": {
+    "error": [
+     "EvidenceIntegrityError",
+     "'ev_nope' is not an evidence id"
+    ]
+   }
+  }
+ }
+}

@@ -8,6 +8,11 @@ HYDRALYSIS_REA_REFERENCE to another path.
 
 from __future__ import annotations
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-store --test python_parity_evidence",
+            "cargo test -p hy-store --test evidence_parity")
+
 import json
 import os
 import re

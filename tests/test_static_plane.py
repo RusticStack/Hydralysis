@@ -6,6 +6,13 @@ Java oracle's (`oracleprog-legacy-12.1.4-analysed.txt`)."""
 
 from __future__ import annotations
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-static --test python_parity_static_plane",
+            "cargo test -p hy-static --test oracle_diff",
+            "cargo test -p hy-static --test engine_truth",
+            "cargo test -p hy-static --test cache")
+
 import json
 import os
 import shutil
