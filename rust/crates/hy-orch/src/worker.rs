@@ -3,6 +3,7 @@
 //! The import runs inside the engine (one long request on this worker's own connection). Cancelling the job cancels that
 //! request; if this worker dies, the engine cancels it, and a cancelled import leaves no program in the project.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -263,6 +264,13 @@ pub fn run_with(path: &Path, fetch: &dyn Fetch) -> Res<()> {
         }
         Err(fail) => {
             let (class, message) = fail.parts();
+            // The log line goes out before the record says `failed`: a reader that sees the state finds the message in the log.
+            let repr = py_repr(&Value::String(message.to_owned()));
+            {
+                let mut out = std::io::stdout().lock();
+                let _ = write!(out, "Preparation failed: {class}({repr})\r\n");
+                let _ = out.flush();
+            }
             update_job(
                 path,
                 vec![
@@ -272,8 +280,6 @@ pub fn run_with(path: &Path, fetch: &dyn Fetch) -> Res<()> {
                     ("finished_at", json!(unix_now())),
                 ],
             )?;
-            let repr = py_repr(&Value::String(message.to_owned()));
-            print!("Preparation failed: {class}({repr})\r\n");
         }
     }
     Ok(())
