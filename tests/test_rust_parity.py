@@ -5,6 +5,10 @@ implementations on real system PEs (x64 and 32-bit) and on the synthetic image f
 exception type and message) must be identical.
 """
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-query --test python_parity_pe_tools")
+
 import json
 import os
 import struct

@@ -1,0 +1,338 @@
+{
+ "fixture": "system_leaves",
+ "reference": "the Python implementation (src/hydralysis), recorded by tools/record_python_parity.py",
+ "replaces": "tests/test_rust_parity_system.py",
+ "value": {
+  "os_name": "nt",
+  "properties": {
+   "tree": [
+    {
+     "path": "release",
+     "bytes": {
+      "$hex": "413d310a2320633d320a202023643d330a42203d202278207922200a6e6f65710a433d613d620d0a443d2271220d453d0b463d39e280a8473d310afffe483d7a0a"
+     }
+    }
+   ],
+   "file": "release",
+   "python": {
+    "A": "1",
+    "B": "x y",
+    "C": "a=b",
+    "D": "q",
+    "E": "",
+    "F": "9",
+    "G": "1",
+    "��H": "z"
+   },
+   "missing": "none",
+   "python_missing": {}
+  },
+  "children": {
+   "tree": [
+    {
+     "path": "Hydra-9",
+     "dir": true
+    },
+    {
+     "path": "JDK-25.0.1",
+     "dir": true
+    },
+    {
+     "path": "hydra-12",
+     "dir": true
+    },
+    {
+     "path": "hydra-x",
+     "dir": true
+    },
+    {
+     "path": "jdk-21",
+     "dir": true
+    },
+    {
+     "path": "jdk-25",
+     "dir": true
+    },
+    {
+     "path": "jdkfile",
+     "bytes": {
+      "$hex": "78"
+     }
+    },
+    {
+     "path": "other",
+     "dir": true
+    }
+   ],
+   "cases": [
+    {
+     "pattern": "jdk*",
+     "python": [
+      "jdkfile",
+      "JDK-25.0.1",
+      "jdk-25",
+      "jdk-21"
+     ]
+    },
+    {
+     "pattern": "hydra-[0-9]*",
+     "python": [
+      "Hydra-9",
+      "hydra-12"
+     ]
+    }
+   ],
+   "missing": "none",
+   "python_missing": []
+  },
+  "native_compatible": {
+   "tree": [
+    {
+     "path": "arm",
+     "bytes": {
+      "$hex": "4d5a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000400000005045000064aa00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+     }
+    },
+    {
+     "path": "elf",
+     "bytes": {
+      "$hex": "7f454c4602000000000000000000000000000000000000000000000000000000000000"
+     }
+    },
+    {
+     "path": "empty",
+     "bytes": {
+      "$hex": ""
+     }
+    },
+    {
+     "path": "far",
+     "bytes": {
+      "$hex": "4d5a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040420f00"
+     }
+    },
+    {
+     "path": "good",
+     "bytes": {
+      "$hex": "4d5a000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000050450000648600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+     }
+    },
+    {
+     "path": "macho",
+     "bytes": {
+      "$hex": "cffaedfe0000000000000000"
+     }
+    },
+    {
+     "path": "short",
+     "bytes": {
+      "$hex": "4d5a"
+     }
+    }
+   ],
+   "cases": [
+    {
+     "file": "good",
+     "python": true
+    },
+    {
+     "file": "arm",
+     "python": false
+    },
+    {
+     "file": "short",
+     "python": false
+    },
+    {
+     "file": "empty",
+     "python": false
+    },
+    {
+     "file": "elf",
+     "python": false
+    },
+    {
+     "file": "macho",
+     "python": false
+    },
+    {
+     "file": "far",
+     "python": false
+    }
+   ]
+  },
+  "read_json_and_instances": {
+   "tree": [
+    {
+     "path": "B.json",
+     "bytes": {
+      "$hex": "7b7d"
+     }
+    },
+    {
+     "path": "B.lock",
+     "bytes": {
+      "$hex": ""
+     }
+    },
+    {
+     "path": "a.launch.json",
+     "bytes": {
+      "$hex": "7b7d"
+     }
+    },
+    {
+     "path": "a.launch.lock",
+     "bytes": {
+      "$hex": ""
+     }
+    },
+    {
+     "path": "bad.json",
+     "bytes": {
+      "$hex": "7b"
+     }
+    },
+    {
+     "path": "bom.json",
+     "bytes": {
+      "$hex": "efbbbf7b2261223a317d"
+     }
+    },
+    {
+     "path": "list.json",
+     "bytes": {
+      "$hex": "7b7d"
+     }
+    },
+    {
+     "path": "list.lock",
+     "bytes": {
+      "$hex": ""
+     }
+    },
+    {
+     "path": "ok.json",
+     "bytes": {
+      "$hex": "7b7d"
+     }
+    },
+    {
+     "path": "ok.lock",
+     "bytes": {
+      "$hex": ""
+     }
+    },
+    {
+     "path": "supervisor.json",
+     "bytes": {
+      "$hex": "7b7d"
+     }
+    },
+    {
+     "path": "supervisor.lock",
+     "bytes": {
+      "$hex": ""
+     }
+    },
+    {
+     "path": "x.supervisor.json",
+     "bytes": {
+      "$hex": "7b7d"
+     }
+    },
+    {
+     "path": "x.supervisor.lock",
+     "bytes": {
+      "$hex": ""
+     }
+    },
+    {
+     "path": "z.y.json",
+     "bytes": {
+      "$hex": "7b7d"
+     }
+    },
+    {
+     "path": "z.y.lock",
+     "bytes": {
+      "$hex": ""
+     }
+    }
+   ],
+   "read_json": [
+    {
+     "file": "ok.json",
+     "python": {}
+    },
+    {
+     "file": "list.json",
+     "python": {}
+    },
+    {
+     "file": "bad.json",
+     "python": {}
+    },
+    {
+     "file": "bom.json",
+     "python": {}
+    },
+    {
+     "file": "missing.json",
+     "python": {}
+    },
+    {
+     "file": "B.json",
+     "python": {}
+    }
+   ],
+   "instances": [
+    "B",
+    "list",
+    "ok",
+    "z.y"
+   ],
+   "missing": "none",
+   "instances_missing": []
+  },
+  "dir_size_and_count_key": {
+   "tree": [
+    {
+     "path": "a",
+     "dir": true
+    },
+    {
+     "path": "a/b",
+     "dir": true
+    },
+    {
+     "path": "a/b/y",
+     "bytes": {
+      "$hex": "32323232323232"
+     }
+    },
+    {
+     "path": "a/x",
+     "bytes": {
+      "$hex": "31313131313131313131"
+     }
+    }
+   ],
+   "dir_size": 17,
+   "missing": "none",
+   "dir_size_missing": 0,
+   "count_key": [
+    {
+     "json": "{\"k\": 1, \"a\": [{\"k\": 0}, {\"k\": \"x\", \"n\": {\"k\": [1]}}, {\"k\": []}, {\"k\": null}], \"b\": {\"k\": true}}",
+     "key": "k",
+     "python": 4
+    },
+    {
+     "json": "5",
+     "key": "k",
+     "python": 0
+    }
+   ]
+  }
+ }
+}

@@ -1,5 +1,9 @@
 """Rust vs Python parity for the filesystem leaves of backends.py and doctor.py."""
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-query --test python_parity_system_leaves")
+
 import json
 import os
 import tempfile
