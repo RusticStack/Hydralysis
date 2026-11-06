@@ -39,15 +39,14 @@ fn walk(folder: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn hash_file(path: &Path) -> std::io::Result<(u64, String)> {
+fn hash_file(path: &Path, block: &mut [u8]) -> std::io::Result<(u64, String)> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha256::new();
     let mut size = 0u64;
-    let mut block = vec![0u8; 1 << 20];
     loop {
-        let n = file.read(&mut block)?;
+        let n = file.read(block)?;
         if n == 0 {
             break;
         }
@@ -58,7 +57,7 @@ fn hash_file(path: &Path) -> std::io::Result<(u64, String)> {
 }
 
 /// (size, sha256) of what the manifest records for `path`; a `.fork.json` sidecar is taken without its lifecycle `state`.
-fn file_hash(path: &Path) -> std::io::Result<(u64, String)> {
+fn file_hash(path: &Path, block: &mut [u8]) -> std::io::Result<(u64, String)> {
     if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".fork.json"))
         && let Ok(text) = std::fs::read_to_string(path)
         && let Ok(Value::Object(mut record)) = serde_json::from_str::<Value>(&text)
@@ -67,18 +66,62 @@ fn file_hash(path: &Path) -> std::io::Result<(u64, String)> {
         let body = canonical(&Value::Object(record));
         return Ok((body.len() as u64, sha256_hex(&body)));
     }
-    hash_file(path)
+    hash_file(path, block)
 }
 
-/// `[{path, size, sha256}]` for every content file under `folder`, sorted by path (forward slashes).
-pub fn tree_files(folder: &Path) -> Vec<Value> {
+/// (size, sha256) of one file, or `None` when it could not be read.
+type Hashed = Option<(u64, String)>;
+
+/// The content files under FOLDER (not the manifest, the seal marker or a lock).
+fn content_files(folder: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     walk(folder, &mut files);
+    files.retain(|p| !p.file_name().and_then(|n| n.to_str()).is_some_and(excluded));
+    files
+}
+
+/// [`file_hash`] of every path, on up to 8 threads (the hash is CPU bound and the files are independent); `None` for a file
+/// that could not be read. Same order as PATHS.
+fn hash_all(paths: &[&Path]) -> Vec<Hashed> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const BLOCK: usize = 1 << 20;
+    let workers = std::thread::available_parallelism().map_or(1, std::num::NonZero::get).min(8).min(paths.len());
+    if workers <= 1 {
+        let mut block = vec![0u8; BLOCK];
+        return paths.iter().map(|p| file_hash(p, &mut block).ok()).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let mut out: Vec<Hashed> = vec![None; paths.len()];
+    let done: Vec<Vec<(usize, Hashed)>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut block = vec![0u8; BLOCK];
+                    let mut mine = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(path) = paths.get(index) else { break };
+                        mine.push((index, file_hash(path, &mut block).ok()));
+                    }
+                    mine
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+    });
+    for (index, hashed) in done.into_iter().flatten() {
+        out[index] = hashed;
+    }
+    out
+}
+
+/// The manifest rows of FILES (content files under FOLDER) from their hashes, sorted by path (forward slashes).
+fn rows_of(folder: &Path, files: &[PathBuf], hashes: Vec<Hashed>) -> Vec<Value> {
     let mut rows: Vec<(String, Value)> = files
-        .into_iter()
-        .filter(|p| !p.file_name().and_then(|n| n.to_str()).is_some_and(excluded))
-        .filter_map(|p| {
-            let (size, digest) = file_hash(&p).ok()?;
+        .iter()
+        .zip(hashes)
+        .filter_map(|(p, hashed)| {
+            let (size, digest) = hashed?;
             let rel = p
                 .strip_prefix(folder)
                 .ok()?
@@ -91,6 +134,14 @@ pub fn tree_files(folder: &Path) -> Vec<Value> {
         .collect();
     rows.sort_by(|a, b| a.0.cmp(&b.0));
     rows.into_iter().map(|(_, v)| v).collect()
+}
+
+/// `[{path, size, sha256}]` for every content file under `folder`, sorted by path (forward slashes).
+pub fn tree_files(folder: &Path) -> Vec<Value> {
+    let files = content_files(folder);
+    let paths: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+    let hashes = hash_all(&paths);
+    rows_of(folder, &files, hashes)
 }
 
 /// `lineage.fileset_sha256`.
@@ -134,6 +185,11 @@ pub struct Verified {
 
 /// `lineage.verify_manifest`: re-hash every file against `MANIFEST.json`.
 pub fn verify_manifest(folder: &Path) -> Verified {
+    verify_against(folder, || tree_files(folder))
+}
+
+/// [`verify_manifest`] with the folder's `tree_files` rows from ACTUAL (asked for only when the manifest reads).
+fn verify_against(folder: &Path, actual: impl FnOnce() -> Vec<Value>) -> Verified {
     let Some(manifest) = read_manifest(folder) else {
         return Verified { ok: false, problems: vec!["no valid MANIFEST.json".into()], manifest: None };
     };
@@ -159,7 +215,7 @@ pub fn verify_manifest(folder: &Path) -> Verified {
             None => listed.push((path, row)),
         }
     }
-    let actual_rows = tree_files(folder);
+    let actual_rows = actual();
     let actual: std::collections::HashMap<&str, &Value> = actual_rows.iter().map(|r| (r["path"].as_str().unwrap_or_default(), r)).collect();
     for (path, row) in &listed {
         match actual.get(path.as_str()) {
@@ -215,9 +271,12 @@ pub fn next_generation(settings: &Settings, lineage_id: &str) -> Result<i64> {
 }
 
 /// `lineage.tampered`: published generations whose folder no longer matches its manifest.
+///
+/// Every file of every generation is hashed in one parallel pass ([`hash_all`]), then each generation is checked as
+/// [`verify_manifest`] checks it: the same answer, with the hashing spread over the cores instead of one file at a time.
 pub fn tampered(settings: &Settings, lineage_id: &str) -> Result<Vec<Value>> {
-    let mut found = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut generations: Vec<(i64, PathBuf, Vec<PathBuf>)> = Vec::new();
     for record in history(settings, lineage_id)? {
         let generation = record.get("gen").and_then(Value::as_i64).unwrap_or(0);
         let reason = record.get("reason").and_then(Value::as_str);
@@ -225,11 +284,19 @@ pub fn tampered(settings: &Settings, lineage_id: &str) -> Result<Vec<Value>> {
             seen.insert(generation);
             let folder = project_folder_of(record["gpr"].as_str().unwrap_or_default());
             if folder.is_dir() {
-                let check = verify_manifest(&folder);
-                if !check.ok {
-                    found.push(json!({"generation": generation, "problems": check.problems}));
-                }
+                let files = content_files(&folder);
+                generations.push((generation, folder, files));
             }
+        }
+    }
+    let paths: Vec<&Path> = generations.iter().flat_map(|(_, _, files)| files.iter().map(PathBuf::as_path)).collect();
+    let mut hashes = hash_all(&paths).into_iter();
+    let mut found = Vec::new();
+    for (generation, folder, files) in &generations {
+        let mine: Vec<Hashed> = hashes.by_ref().take(files.len()).collect();
+        let check = verify_against(folder, || rows_of(folder, files, mine));
+        if !check.ok {
+            found.push(json!({"generation": generation, "problems": check.problems}));
         }
     }
     Ok(found)
