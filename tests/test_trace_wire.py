@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-trace --test python_parity_trace_wire")
+
 import hashlib
 import json
 import hmac

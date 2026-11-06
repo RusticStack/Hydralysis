@@ -4,6 +4,10 @@ A target whose threads are all asleep has stacks that do not move, so the Python
 process must give the same threads with the same frames, key for key.
 """
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-trace --test python_parity_trace_watchdog")
+
 import contextlib
 import os
 import subprocess

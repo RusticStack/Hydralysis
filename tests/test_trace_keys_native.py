@@ -8,8 +8,15 @@ import os
 import random
 import unittest
 
-from hydralysis import _mode
-from hydralysis import trace_keys
+from python_parity import python_importable
+
+if not python_importable():   # Python's answers are frozen in rust/tests-data/python-parity/trace_keys.json; the Rust annotate
+    # lives only in the extension (native/src/trace/keys.rs) and no product path calls it, so no cargo test holds this yet
+    raise unittest.SkipTest("the native annotate and trace_keys go with the Python package; Python's answers are recorded in "
+                            "rust/tests-data/python-parity/trace_keys.json for a port")
+
+from hydralysis import _mode  # noqa: E402
+from hydralysis import trace_keys  # noqa: E402
 
 try:
     from hydralysis import _native as native  # type: ignore[import-not-found]

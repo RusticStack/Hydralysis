@@ -5,6 +5,10 @@ Generated and mutated events, JSONL files in every state `read_jsonl` tells apar
 implementations; the answers must be equal, down to dict key order (compared as JSON text without sorting).
 """
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-trace --test python_parity_trace_import")
+
 import contextlib
 import json
 import os

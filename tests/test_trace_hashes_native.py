@@ -5,6 +5,10 @@ from the same names (ASCII, accented, astral, repeated, colliding), digests and 
 scan over a synthetic image. Python is the specification; the Rust answers must equal it.
 """
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-trace --test python_parity_trace_hashes")
+
 import contextlib
 import hashlib
 import os

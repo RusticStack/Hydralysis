@@ -5,6 +5,10 @@ implementation and so give the Python answer) go through both implementations; t
 order (compared as JSON text without sorting).
 """
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-trace --test python_parity_trace_reports")
+
 import contextlib
 import json
 import os

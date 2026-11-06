@@ -1,0 +1,36 @@
+{
+ "fixture": "trace_watchdog",
+ "reference": "the Python implementation (src/hydralysis), recorded by tools/record_python_parity.py",
+ "replaces": "tests/test_trace_watchdog_native.py",
+ "value": {
+  "missing_pid": 2147483632,
+  "depth": 24,
+  "scan_bytes": 4096,
+  "refused": {
+   "state": "refused",
+   "reason": "OpenProcess failed (87)",
+   "threads": []
+  },
+  "note": "no write into the target; threads were suspended only while registers were read; frames by the unwind tables",
+  "keys": {
+   "captured": [
+    "state",
+    "pid",
+    "threads",
+    "modules",
+    "note"
+   ],
+   "thread": [
+    "tid",
+    "state",
+    "frames",
+    "suspended_before"
+   ],
+   "frame": [
+    "pc",
+    "at",
+    "how"
+   ]
+  }
+ }
+}
