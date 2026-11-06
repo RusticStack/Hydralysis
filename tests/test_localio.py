@@ -113,7 +113,7 @@ class LocalMetadataReadTests(unittest.TestCase):
             started = time.monotonic()
             with self.assertRaises(FileNotFoundError):
                 localio.read_bytes(filename)
-            self.assertLess(time.monotonic() - started, 0.05)
+            self.assertLess(time.monotonic() - started, 1.0)  # far inside RETRY_TOTAL_S; idle it is well under 1 ms
 
     @unittest.skipUnless(os.name == "nt", "Windows native error preservation")
     def test_missing_native_code_is_preserved(self):

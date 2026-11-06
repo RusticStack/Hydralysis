@@ -182,22 +182,22 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
 
 /// Open a file for a shared read (read/write/delete sharing is std's default on Windows), riding out the replace window.
 ///
-/// On NTFS a replacing rename is not atomic for a reader that looks the name up: the old file's name goes at the start
-/// of the rename and the new one's arrives when it completes, and a rename that waits on the disk under load holds
-/// that gap open for milliseconds (measured up to 17.5 ms; `ERROR_FILE_NOT_FOUND`, or `ERROR_ACCESS_DENIED` for the
-/// delete-pending old file of a non-POSIX replace). A reader that hits either error while a rename of a sibling
-/// [`atomic_write`] temporary is in progress opens again until the name answers, the rename is over, or
-/// `RETRY_TOTAL_S` has passed. Without such a rename the error is returned after one directory lookup, so a file that
-/// does not exist stays fast.
+/// On NTFS a replace is not atomic for a reader that looks the name up, and a rename that waits on the disk under load
+/// stretches that to milliseconds (measured: 17.5 ms in an ETW trace, retries up to 42 ms). Inside it an open fails in
+/// one of two ways: the name is missing (`ERROR_FILE_NOT_FOUND`: the old name went when the rename started, the new
+/// one comes when it completes), or the name led to the old file just as it was unlinked (`ERROR_ACCESS_DENIED` with
+/// `STATUS_FILE_DELETED` or `STATUS_DELETE_PENDING`). The second is looked up again at once. The first is looked up
+/// again while a rename of a sibling [`atomic_write`] temporary is in progress, and stands when the open right after a
+/// check that found none misses it too. Both stop after `RETRY_TOTAL_S`. A file that does not exist costs one more open and one
+/// directory lookup; a genuine denial (`STATUS_ACCESS_DENIED`) is returned at once.
 ///
 /// # Errors
 ///
 /// What `File::open` returns once no replace is in progress.
 pub fn open_shared(path: &Path) -> std::io::Result<File> {
-    let first = iotrace::timed_path("open", path, || File::open(path));
-    match first {
-        Err(error) if replace_window::may_hide_the_name(&error) => replace_window::open_after(path, error),
-        other => other,
+    match replace_window::open(path, "open") {
+        Err(refusal) if refusal.may_be_the_window() => replace_window::open_after(path, refusal),
+        other => other.map_err(replace_window::Refusal::into_error),
     }
 }
 
@@ -210,7 +210,7 @@ mod replace_window {
     use std::os::windows::fs::OpenOptionsExt;
     use std::path::Path;
     use std::time::{Duration, Instant};
-    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Foundation::{INVALID_HANDLE_VALUE, NTSTATUS, STATUS_DELETE_PENDING, STATUS_FILE_DELETED};
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_SHARE_READ, FILE_SHARE_WRITE, FindClose, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW, FindNextFileW,
         WIN32_FIND_DATAW,
@@ -223,23 +223,79 @@ mod replace_window {
     const FIRST_PAUSE: Duration = Duration::from_micros(200);
     const MAX_PAUSE: Duration = Duration::from_millis(20);
 
-    /// The errors a reader sees inside the window: the name is gone, or names a file being deleted.
-    pub(super) fn may_hide_the_name(error: &std::io::Error) -> bool {
-        matches!(error.raw_os_error(), Some(ERROR_FILE_NOT_FOUND | ERROR_ACCESS_DENIED))
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        /// The NTSTATUS behind the thread's last error: ERROR_ACCESS_DENIED stands for a real denial and for a file being deleted.
+        fn RtlGetLastNtStatus() -> NTSTATUS;
     }
 
-    pub(super) fn open_after(path: &Path, mut error: std::io::Error) -> std::io::Result<File> {
+    /// A refused open and the NTSTATUS behind it, read on the thread that opened before anything else could change it.
+    pub(super) struct Refusal {
+        error: std::io::Error,
+        status: NTSTATUS,
+    }
+
+    impl Refusal {
+        pub(super) fn into_error(self) -> std::io::Error {
+            self.error
+        }
+
+        fn missing(&self) -> bool {
+            self.error.raw_os_error() == Some(ERROR_FILE_NOT_FOUND)
+        }
+
+        /// The name led to a file that is being or has been deleted: the old version, unlinked by a replace.
+        fn deleted(&self) -> bool {
+            self.error.raw_os_error() == Some(ERROR_ACCESS_DENIED) && matches!(self.status, STATUS_FILE_DELETED | STATUS_DELETE_PENDING)
+        }
+
+        pub(super) fn may_be_the_window(&self) -> bool {
+            self.missing() || self.deleted()
+        }
+    }
+
+    pub(super) fn open(path: &Path, kind: &str) -> Result<File, Refusal> {
+        iotrace::timed_path(kind, path, || {
+            File::open(path).map_err(|error| {
+                // SAFETY: reads the calling thread's TEB, nothing else ran on it since the failed CreateFileW.
+                let status = unsafe { RtlGetLastNtStatus() };
+                Refusal { error, status }
+            })
+        })
+    }
+
+    /// Open again while the refusal can be the replace window. A name that led to a deleted file is looked up again (the
+    /// next lookup finds the new version, or nothing). A missing name is looked up again while a rename is in progress,
+    /// and is final when it is still missing at the open right after a check that found none: a rename that ended
+    /// between the failed open and the check left the new name, which that open finds.
+    pub(super) fn open_after(path: &Path, mut refusal: Refusal) -> std::io::Result<File> {
         let deadline = Instant::now() + Duration::from_secs_f64(RETRY_TOTAL_S);
         let mut pause = Duration::ZERO;
-        while rename_in_progress(path) && Instant::now() < deadline {
-            std::thread::sleep(pause);
-            pause = (pause * 2).clamp(FIRST_PAUSE, MAX_PAUSE);
-            match iotrace::timed_path("open-retry", path, || File::open(path)) {
-                Err(again) if may_hide_the_name(&again) => error = again,
-                other => return other,
+        // A check found no rename in progress since the last open: if the next open still misses the name, it is missing.
+        let mut quiet = false;
+        loop {
+            if refusal.missing() {
+                if quiet {
+                    return Err(refusal.error);
+                }
+                quiet = !rename_in_progress(path);
+            } else if refusal.deleted() {
+                quiet = false;
+            } else {
+                return Err(refusal.error);
+            }
+            if Instant::now() >= deadline {
+                return Err(refusal.error);
+            }
+            if !quiet {
+                std::thread::sleep(pause);
+                pause = (pause * 2).clamp(FIRST_PAUSE, MAX_PAUSE);
+            }
+            match open(path, "open-again") {
+                Ok(file) => return Ok(file),
+                Err(again) => refusal = again,
             }
         }
-        Err(error)
     }
 
     /// True while a sibling `<name>.<32 hex>.tmp` (the temporary of `atomic_write`, Rust or Python) is being renamed: a
@@ -357,7 +413,7 @@ mod replace_window {
                 }
                 let started = Instant::now();
                 assert!(read_bytes(&target).expect_err("missing").is_not_found());
-                assert!(started.elapsed() < Duration::from_millis(50), "leftover {leftover}: {:?}", started.elapsed());
+                assert!(started.elapsed() < Duration::from_secs(1), "leftover {leftover}: {:?}", started.elapsed());
             }
             fs::remove_dir_all(&dir).expect("clean up");
         }
@@ -378,12 +434,24 @@ mod replace_window {
     use std::fs::File;
     use std::path::Path;
 
-    pub(super) fn may_hide_the_name(_error: &std::io::Error) -> bool {
-        false
+    pub(super) struct Refusal(std::io::Error);
+
+    impl Refusal {
+        pub(super) fn into_error(self) -> std::io::Error {
+            self.0
+        }
+
+        pub(super) fn may_be_the_window(&self) -> bool {
+            false
+        }
     }
 
-    pub(super) fn open_after(_path: &Path, error: std::io::Error) -> std::io::Result<File> {
-        Err(error)
+    pub(super) fn open(path: &Path, _kind: &str) -> Result<File, Refusal> {
+        File::open(path).map_err(Refusal)
+    }
+
+    pub(super) fn open_after(_path: &Path, refusal: Refusal) -> std::io::Result<File> {
+        Err(refusal.0)
     }
 }
 

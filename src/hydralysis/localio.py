@@ -49,14 +49,19 @@ def _native_error(filename: str) -> OSError:
     return error
 
 
-# The replace window. On NTFS a replacing rename drops the old file's name when it starts and links the new one when it
-# completes; a rename that waits on the disk under load keeps that gap open for milliseconds (measured up to 17.5 ms), and
-# an open in it fails with ERROR_FILE_NOT_FOUND, or ERROR_ACCESS_DENIED for the delete-pending old file of a non-POSIX
-# replace. Such an open is retried only while a sibling `<name>.<32 hex>.tmp` of durable.atomic_write is being renamed,
-# for at most RETRY_TOTAL_S; with no rename in progress the error stands after one directory lookup.
+# The replace window. On NTFS a replace is not atomic for a reader that looks the name up, and a rename that waits on the
+# disk under load stretches that to milliseconds (measured: 17.5 ms in an ETW trace, retries up to 42 ms). Inside it an open
+# fails in one of two ways: the name is missing (ERROR_FILE_NOT_FOUND: the old name went when the rename started, the new one
+# comes when it completes), or the name led to the old file just as it was unlinked (ERROR_ACCESS_DENIED with
+# STATUS_FILE_DELETED or STATUS_DELETE_PENDING). The second is looked up again at once. The first is looked up again while a
+# sibling `<name>.<32 hex>.tmp` of durable.atomic_write is being renamed, and stands when the open right after a check
+# that found none misses it too. Both stop after RETRY_TOTAL_S; a genuine denial (STATUS_ACCESS_DENIED) is raised at once. The Rust twin
+# is hy_core::fsio::open_shared.
 _ERROR_FILE_NOT_FOUND = 2
 _ERROR_ACCESS_DENIED = 5
 _ERROR_SHARING_VIOLATION = 32
+_STATUS_DELETE_PENDING = 0xC0000056
+_STATUS_FILE_DELETED = 0xC0000123
 RETRY_TOTAL_S = 10.0
 _FIRST_PAUSE_S = 0.0002
 _MAX_PAUSE_S = 0.02
@@ -123,18 +128,50 @@ def _rename_in_progress(kernel, filename: str) -> bool:
     return False
 
 
-def _open_after(kernel, filename: str, code: int):
+@lru_cache(maxsize=1)
+def _ntdll():
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.RtlGetLastNtStatus.argtypes = []
+    ntdll.RtlGetLastNtStatus.restype = ctypes.c_ulong
+    return ntdll
+
+
+def _refusal() -> tuple[int, int]:
+    """The last error of a failed CreateFileW and the NTSTATUS behind it, read before anything else can change them."""
+    status = _ntdll().RtlGetLastNtStatus()
+    return ctypes.get_last_error(), status
+
+
+def _missing(code: int, status: int) -> bool:
+    return code == _ERROR_FILE_NOT_FOUND
+
+
+def _deleted(code: int, status: int) -> bool:
+    return code == _ERROR_ACCESS_DENIED and status in (_STATUS_FILE_DELETED, _STATUS_DELETE_PENDING)
+
+
+def _open_after(kernel, filename: str, code: int, status: int):
     deadline = _monotonic() + RETRY_TOTAL_S
     pause = 0.0
-    while _rename_in_progress(kernel, filename) and _monotonic() < deadline:
-        _sleep(pause)
-        pause = min(max(pause * 2, _FIRST_PAUSE_S), _MAX_PAUSE_S)
+    quiet = False  # a check found no rename in progress since the last open
+    while True:
+        if _missing(code, status):
+            if quiet:
+                break
+            quiet = not _rename_in_progress(kernel, filename)
+        elif _deleted(code, status):
+            quiet = False
+        else:
+            break
+        if _monotonic() >= deadline:
+            break
+        if not quiet:
+            _sleep(pause)
+            pause = min(max(pause * 2, _FIRST_PAUSE_S), _MAX_PAUSE_S)
         handle = kernel.CreateFileW(filename, 0x80000000, 7, None, 3, 0x80, None)
         if handle != ctypes.c_void_p(-1).value:
             return handle
-        code = ctypes.get_last_error()
-        if code not in (_ERROR_FILE_NOT_FOUND, _ERROR_ACCESS_DENIED):
-            break
+        code, status = _refusal()
     error = ctypes.WinError(code)
     error.filename = filename
     raise error
@@ -147,12 +184,12 @@ def _shared_handle(filename: str):
     # OPEN_EXISTING; FILE_ATTRIBUTE_NORMAL. No access/security setting changes.
     handle = kernel.CreateFileW(filename, 0x80000000, 7, None, 3, 0x80, None)
     if handle == ctypes.c_void_p(-1).value:
-        code = ctypes.get_last_error()
-        if code not in (_ERROR_FILE_NOT_FOUND, _ERROR_ACCESS_DENIED):
+        code, status = _refusal()
+        if not (_missing(code, status) or _deleted(code, status)):
             error = ctypes.WinError(code)
             error.filename = filename
             raise error
-        handle = _open_after(kernel, filename, code)
+        handle = _open_after(kernel, filename, code, status)
     try:
         yield kernel, handle
     finally:
