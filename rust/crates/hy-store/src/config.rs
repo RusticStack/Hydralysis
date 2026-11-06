@@ -269,7 +269,11 @@ pub fn resolved(path: &Path) -> PathBuf {
 
 /// `paths.validate_project_path`: Ghidra rejects dot-prefixed path components.
 pub fn validate_project_path(directory: &Path) -> Result<PathBuf> {
-    let path = resolved(directory);
+    refuse_dotted(resolved(directory))
+}
+
+/// The check of [`validate_project_path`] on a path that is already [`resolved`].
+fn refuse_dotted(path: PathBuf) -> Result<PathBuf> {
     if path.components().any(|c| matches!(c, std::path::Component::Normal(n) if n.to_string_lossy().starts_with('.'))) {
         return Err(Error::value(format!(
             "Ghidra project paths cannot contain dot-prefixed directories: {}; choose a dot-free data root/project directory",
@@ -355,7 +359,8 @@ fn checked_root(raw: &str, banned: &[String]) -> Result<PathBuf> {
             banned.join(",")
         )));
     }
-    validate_project_path(&root)
+    // `root` is resolved already: resolving it again (a second canonicalize, which asks the mount manager) gives the same path.
+    refuse_dotted(root)
 }
 
 /// `paths.root_path(settings)`.
