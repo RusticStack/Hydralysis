@@ -349,7 +349,7 @@ class Library(Base):
         shutil.copyfile(PACKAGED_DLL, package / "hy_agent_dll.dll")
 
         def make(env, cwd):
-            return Pipe([str(host)], env, cwd)
+            return Pipe([str(host), "mcp"], env, cwd)
 
         refused, value, processes = self.spawn(make)
         self.assertTrue(refused, value)
