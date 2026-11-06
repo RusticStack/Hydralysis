@@ -57,6 +57,7 @@ DURATION = re.compile(r"^\s*([0-9]+\.[0-9]+)s\s+\S+ \(([\w.]+)\)\s*$", re.M)
 HEADER = re.compile(r"^(?:FAIL|ERROR): \S+ \(([\w.]+)\)", re.M)
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.M)
 FAILED_LOADER = "unittest.loader._FailedTest."
+SKIPPED_MODULE = "unittest.loader.ModuleSkipped."   # a module that raised SkipTest at import (tests/python_parity.py): nothing to run
 
 
 def granted_cpus() -> int:
@@ -97,7 +98,10 @@ def list_tests(pattern: str = "") -> list[str]:
                 out.append(test_id(item.id()))
 
     walk(unittest.TestLoader().discover(str(TESTS), top_level_dir=str(TESTS)))
-    return [i for i in out if pattern in i]
+    skipped = [i[len(SKIPPED_MODULE):] for i in out if i.startswith(SKIPPED_MODULE)]
+    if skipped:
+        print("skipped at import (no test to run): %s" % ", ".join(skipped))
+    return [i for i in out if pattern in i and not i.startswith(SKIPPED_MODULE)]
 
 
 def plan(ids: list[str], timings: dict[str, float], whole_classes: bool = True) -> list[dict]:

@@ -1,2 +1,5 @@
 # Recorded reference answers (tests/recordings.py): written with LF, compared as bytes by a second record run.
 tests/recordings/** text eol=lf
+
+# Python parity fixtures (tools/record_python_parity.py): written with LF, compared as bytes by a second record run.
+rust/tests-data/** text eol=lf
