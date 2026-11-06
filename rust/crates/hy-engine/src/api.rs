@@ -200,15 +200,12 @@ pub fn prologue_image_base(value: &Value) -> Res<i128> {
         Value::Number(n) if n.is_i64() || n.is_u64() => n.to_string(),
         _ => return Err(Failure::fallback("image_base is not a string or integer")),
     };
-    if text.contains('_') || !text.is_ascii() {
-        return Err(Failure::fallback("underscore or non-ASCII digits in image_base"));
+    if !text.is_ascii() {
+        return Err(Failure::fallback("non-ASCII digits in image_base"));
     }
     match hy_query::decompile::py_int0(&text) {
         Some(parsed) => Ok(parsed),
-        None => match pytext::py_repr_simple(&text) {
-            Some(shown) => Err(Failure::value(format!("invalid literal for int() with base 0: {shown}"))),
-            None => Err(Failure::fallback("unusual image_base text")),
-        },
+        None => Err(Failure::value(format!("invalid literal for int() with base 0: {}", hy_store::evidence::py_repr_str(&text)))),
     }
 }
 
@@ -421,14 +418,13 @@ pub fn parse_address(text: &str, base: u64) -> Res<Address> {
     if text.starts_with("name:") || text.starts_with("hash:") {
         return Ok(Address::Mapped);
     }
-    // `int(text, 0)` also takes PEP 515 underscores after a prefix and any Unicode decimal digit; hy-query's reading of those
-    // differs, so the original decides
-    if text.contains('_') || !text.is_ascii() {
-        return Err(Failure::fallback("underscore or non-ASCII digits in an address"));
+    // `int(text, 0)` also takes any Unicode decimal digit, which `py_int0` does not read (PEP 515 underscores it does)
+    if !text.is_ascii() {
+        return Err(Failure::fallback("non-ASCII digits in an address"));
     }
-    // a repr with escapes in the refusal, or an integer past what the reader holds
-    if text.bytes().any(|b| matches!(b, b'\'' | b'"' | b'\\') || b < 0x20 || b == 0x7f) || text.len() > 30 {
-        return Err(Failure::fallback("an address whose refusal text is not modelled"));
+    // an integer past what the reader holds
+    if text.len() > 30 {
+        return Err(Failure::fallback("an address longer than 30 characters"));
     }
     let rva = hy_query::prologue::parse_rva(text, base).map_err(|e| match e {
         hy_query::PeError::Value(message) => Failure::value(message),

@@ -240,12 +240,26 @@ REPORTS = [
     ("pair refused", {"action": "diff", "session": "denied", "options": {"against": "pairr", "mode": "pair"}}),
 ]
 
-DELEGATED = [
+# What a Python worker used to answer. The host has none: each is native in the same bytes, or refused on purpose (`REFUSED_HERE`).
+CORNERS = [
     ("pair kinds refused", {"action": "diff", "session": "pairo", "options": {"against": "pairr", "mode": "pair", "pair": {"truth": 3}}}),
     ("offline import damaged", {"action": "import", "session": "o1", "options": {"offline": True, "input": "{root}/bad.toml"}}),
     ("import no file", {"action": "import", "session": "i1", "options": {"input": "{root}/gone.jsonl"}}),
+    ("import no input", {"action": "import", "session": "i3", "options": {}}),
+    ("import empty", {"action": "import", "session": "i4", "options": {"input": "{root}/blank.jsonl"}}),
+    ("import a folder", {"action": "import", "options": {"file": "{root}"}}),
     ("import damaged", {"action": "import", "session": "i2", "options": {"input": "{root}/bad.toml"}}),
 ]
+
+
+# Corners the host refuses where Python answers: label -> the start of the refusal (native/hydralysis-mcp/PORTING.md).
+REFUSED_HERE: dict[str, str] = {
+    # a kind that is not text in options.pair, passed on to the engine's query
+    "pair kinds refused": "NotImplementedError: the native host has no exact answer for a report input",
+    # `damage` needs `json`'s and the schema validator's words; the offline one is lane r/h8-tracelib's
+    "offline import damaged": "NotImplementedError: the native host has no exact answer for an import file that is not clean",
+    "import damaged": "NotImplementedError: the native host has no exact answer for an import file that is not clean",
+}
 
 
 def fill(value, root: Path):
@@ -377,9 +391,18 @@ class Differential(unittest.TestCase):
         self.assert_same([label for label, _ in listed], replies, [[], []])
         self.assertIn(b"accepted", replies[1][1])
 
-    def test_what_the_worker_still_answers(self):
-        replies, calls = self.run_both(DELEGATED, None)
-        self.assert_same([label for label, _ in DELEGATED], replies, calls)
+    def test_what_a_worker_used_to_answer_with_no_python(self):
+        replies, calls = self.run_both(CORNERS, str(self.root / "no-python.exe"))
+        labels = [label for label, _ in CORNERS]
+        for label, reply in zip(labels, replies[1][1:]):
+            if label in REFUSED_HERE:
+                with self.subTest(label=label):
+                    result = json.loads(reply)["result"]
+                    self.assertTrue(result["isError"], result)
+                    self.assertTrue(result["content"][0]["text"].startswith(REFUSED_HERE[label]), result["content"][0]["text"][:400])
+        kept = [0] + [index + 1 for index, label in enumerate(labels) if label not in REFUSED_HERE]
+        self.assert_same([labels[index - 1] for index in kept[1:]], [[side[index] for index in kept] for side in replies],
+                         calls if not REFUSED_HERE else [[], []])
 
 
 @needs_binary

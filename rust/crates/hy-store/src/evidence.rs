@@ -1045,13 +1045,28 @@ fn present_columns(db: &Connection) -> rusqlite::Result<BTreeSet<String>> {
     Ok(names)
 }
 
+/// An open failure in SQLite's own words, as `sqlite3.connect` raises it: rusqlite adds `: <path>` to the message.
+fn without_path(error: rusqlite::Error, path: &Path) -> rusqlite::Error {
+    match error {
+        rusqlite::Error::SqliteFailure(code, Some(message)) => {
+            let tail = format!(": {}", path.to_string_lossy());
+            let message = match message.strip_suffix(&tail) {
+                Some(head) => head.to_owned(),
+                None => message,
+            };
+            rusqlite::Error::SqliteFailure(code, Some(message))
+        }
+        other => other,
+    }
+}
+
 /// Open (creating and upgrading in place) the ledger at PATH: WAL mode, busy timeout, schema, v2 columns, indexes
 /// and the backfill of rows that have no evidence id.
 pub fn connect(path: &Path) -> Result<Connection> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
-    let db = Connection::open(path)?;
+    let db = Connection::open(path).map_err(|error| without_path(error, path))?;
     db.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
     enter_wal(&db)?;
     db.execute_batch(SCHEMA)?;

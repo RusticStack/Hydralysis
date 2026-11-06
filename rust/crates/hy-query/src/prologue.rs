@@ -257,9 +257,9 @@ pub fn parse_rva(text: &str, image_base: u64) -> Result<i64> {
         }
         None => ("", lower.as_str()),
     };
-    // int(text, 0): the message shows the text as it was split, spaces included
+    // int(text, 0): the message shows the repr of the text as it was split, spaces included
     let Some(value) = crate::decompile::py_int0(rest) else {
-        return err(format!("invalid literal for int() with base 0: '{rest}'"));
+        return err(format!("invalid literal for int() with base 0: {}", hy_store::evidence::py_repr_str(rest)));
     };
     if value < 0 {
         return err("address must be non-negative");
@@ -308,5 +308,18 @@ mod parse_rva_tests {
         assert_eq!(refused("-1"), "address must be non-negative");
         assert_eq!(refused("va:0x10"), "VA is below this image's base");
         assert_eq!(refused("x:1"), "address prefix must be rva: or va:");
+    }
+
+    #[test]
+    fn takes_pep_515_underscores_and_shows_the_repr() {
+        assert_eq!(parse_rva("rva:0x1_000", 0x1000).expect("underscore"), 0x1000);
+        assert_eq!(parse_rva("rva:0x_10", 0x1000).expect("after the prefix"), 0x10);
+        assert_eq!(parse_rva("rva:0_0", 0x1000).expect("zeros"), 0);
+        assert_eq!(refused("rva:1__0"), "invalid literal for int() with base 0: '1__0'");
+        assert_eq!(refused("rva:_10"), "invalid literal for int() with base 0: '_10'");
+        assert_eq!(refused("rva:0_1"), "invalid literal for int() with base 0: '0_1'");
+        assert_eq!(refused("rva:'"), "invalid literal for int() with base 0: \"'\"");
+        assert_eq!(refused("rva:\\"), "invalid literal for int() with base 0: '\\\\'");
+        assert_eq!(refused("rva:1\t2"), "invalid literal for int() with base 0: '1\\t2'");
     }
 }

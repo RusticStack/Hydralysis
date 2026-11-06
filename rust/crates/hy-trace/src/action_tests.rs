@@ -391,9 +391,17 @@ fn test_a_dead_runtime_session_is_part_of_the_status() {
 }
 
 #[test]
-fn a_damaged_import_goes_to_python_and_a_report_or_a_pairing_does_not() {
+fn a_missing_or_damaged_import_and_a_report_or_a_pairing_are_answered_here() {
     let rig = plain();
-    assert!(matches!(rig.run("import", Some("s1"), json!({"input": "Z:/no/such.jsonl"})), Err(Stop::Delegate(_))));
+    let Ok(missing) = rig.run("import", Some("s1"), json!({"input": "Z:/no/such.jsonl"})) else {
+        panic!("a missing file is native");
+    };
+    assert_eq!(missing["outcome"], json!("missing"));
+    let damaged = std::env::temp_dir().join(format!("hy-trace-damaged-{}.jsonl", std::process::id()));
+    std::fs::write(&damaged, b"{nope\n{}\n").expect("write the damaged file");
+    let refused = rig.run("import", Some("s1"), json!({"input": damaged.to_string_lossy()}));
+    let _ = std::fs::remove_file(&damaged);
+    assert!(matches!(refused, Err(Stop::Delegate(_))), "a damaged file's words are not modelled");
     assert!(!matches!(rig.run("query", Some("s1"), json!({"report": "survival"})), Err(Stop::Delegate(_))));
     assert!(!matches!(rig.run("diff", Some("s1"), json!({"against": "s2", "mode": "pair"})), Err(Stop::Delegate(_))));
 }

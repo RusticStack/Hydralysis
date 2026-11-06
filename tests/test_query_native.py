@@ -1,7 +1,7 @@
 """`ghidra_query` on the Rust host against the Python server, on one world: the reply, the refusal, and what the engine was asked.
 
 The world is `test_native_host.RunWorld`: the fake daemon behind a real socket. A call that starts a Python worker fails here; the
-calls that still have no native body (`export`, `diff`, bulk type imports, a batch from a file) have their own test, which says so.
+options of `diff`, bulk type imports and a batch from a file are checked natively too, before any job starts.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -76,6 +77,7 @@ ANSWERS = [
     ("data", {"action": "data", "address": ENTRY, "limit": 5}),
     ("scan", {"action": "scan", "address": ENTRY, "options": {"mnemonic": "cmp"}, "limit": 5}),
     ("scan by a regular expression", {"action": "scan", "address": ENTRY, "options": {"regex": "^mov"}, "limit": 5}),
+    ("scan by what only re reads", {"action": "scan", "address": ENTRY, "options": {"regex": "(?=mov)m(?!x)"}, "limit": 5}),
     ("vtables", {"action": "vtables", "address": ENTRY, "limit": 5}),
     ("vcalls", {"action": "vcalls", "address": ENTRY, "options": {"offset": "0xc0"}, "limit": 5}),
     ("writes", {"action": "writes", "address": ENTRY, "options": {"offset": "0x8"}, "limit": 5}),
@@ -119,6 +121,37 @@ REFUSALS = [
     ("edit with no revision", {"action": "type_edit", "address": ENTRY, "options": {"source": "cited", "kind": "rename", "name": "x"}}),
     ("edit with an old revision", {"action": "type_edit", "address": ENTRY, "options": {"source": "cited", "kind": "rename", "name": "x", "expect_revision": 999}}),
     ("revert of nothing", {"action": "type_edit", "options": {"kind": "revert", "ids": ["nope"], "expect_revision": 0}}),
+    ("a regular expression too large", {"action": "scan", "address": ENTRY, "options": {"regex": "a{99999999999}"}}),
+    ("a regular expression re refuses", {"action": "scan", "address": ENTRY, "options": {"regex": "a**"}}),
+    ("diff with nothing to compare", {"action": "diff"}),
+    ("diff against an unknown target", {"action": "diff", "options": {"against": "nope"}}),
+    ("diff against a bad view", {"action": "diff", "options": {"against": "owned", "against_view": "-x"}}),
+    ("diff with relative checks", {"action": "diff", "options": {"against": "owned", "checks": "checks.json"}}),
+    ("an unhashable kind", {"action": "type_edit", "address": ENTRY, "options": {"kind": ["x"]}}),
+    ("a relative corpus", {"action": "type_edit", "options": {"kind": "import_types", "source": "s", "corpus": "types.jsonl"}}),
+    ("a corpus with a bad category", {"action": "type_edit", "options": {"kind": "import_types", "source": "s", "corpus": "C:/types.jsonl", "category": "/"}}),
+    ("an archive that is not a gdt", {"action": "type_edit", "options": {"kind": "import_archive", "source": "s", "archive": "C:/types.jsonl"}}),
+    ("a batch with a relative file", {"action": "type_edit", "options": {"kind": "batch", "source": "s", "file": "edits.json"}}),
+    # The catalog names these two kinds; no route of either implementation dispatches them (docs/python-removal-inventory.md).
+    ("an annotations export bundle", {"action": "type_edit", "options": {"kind": "export_bundle", "source": "s", "expect_revision": 0}}),
+    ("an annotations import bundle", {"action": "type_edit", "options": {"kind": "import_bundle", "source": "s", "expect_revision": 0}}),
+    # `exporting.start` and `normalized`: nothing is asked of the engine before these
+    ("export options not an object", {"action": "export", "options": 3}),
+    ("export unknown options", {"action": "export", "options": {"bogus": 1, "alpha": 2}}),
+    ("export mode", {"action": "export", "options": {"mode": "c"}}),
+    ("export limit", {"action": "export", "options": {"limit": 0}}),
+    ("export timeout a boolean", {"action": "export", "options": {"timeout_s": True}}),
+    ("export contains not text", {"action": "export", "options": {"contains": 3}}),
+    ("export view", {"action": "export", "options": {"view": "../x"}}),
+    ("export start a name", {"action": "export", "options": {"start": "main"}}),
+    ("export types by range", {"action": "export", "options": {"mode": "types", "end": "0x1"}}),
+    ("export end before start", {"action": "export", "options": {"start": "0x2", "end": "0x1"}}),
+    ("export regex", {"action": "export", "options": {"regex": "("}}),
+    ("export regex too large", {"action": "export", "options": {"regex": "a{99999999999}"}}),
+    ("export out relative", {"action": "export", "options": {"out": "x.jsonl"}}),
+    ("export resume a bad id", {"action": "export", "options": {"resume": "nope"}}),
+    ("export resume no job", {"action": "export", "options": {"resume": "export-000000000000"}}),
+    ("export of an unknown target", {"action": "export", "target": "nope"}),
 ]
 
 
@@ -174,6 +207,31 @@ class Differential(RunWorld):
         self.assertFalse(error, python)
         self.assertEqual(same(python, self.root).replace("carol", "bob"), same(native, self.root))
 
+    def test_the_files_an_edit_or_diff_reads_are_checked_the_same(self):
+        """A batch file, a type corpus, a type archive and a checks table: each missing, unreadable or malformed."""
+        corpus, archive, checks = (self.root / name for name in ("types.jsonl", "types.gdt", "checks.json"))
+        corpus.write_text("{}\n", encoding="utf-8")
+        archive.write_bytes(b"")
+        checks.write_text("[]", encoding="utf-8")
+        missing = str(self.root / "none.json")
+
+        def edit(**options):
+            return {"action": "type_edit", "options": {"source": "s", **options}}
+
+        calls = [("a batch file that is missing", edit(kind="batch", file=missing))]
+        for label, body in (("not JSON", b"[1,"), ("not UTF-8", b"\xff"), ("too large", b" " * (256 * 1024 + 1)),
+                            ("not a list", b"{}"), ("an edit that is not an object", b"[1]")):
+            path = self.root / ("batch-%d.json" % len(calls))
+            path.write_bytes(body)
+            calls.append(("a batch file " + label, edit(kind="batch", file=str(path))))
+        calls += [
+            ("a corpus that is missing", edit(kind="import_types", corpus=missing)),
+            ("an archive that is missing", edit(kind="import_archive", archive=str(self.root / "none.gdt"))),
+            ("an archive that is empty", edit(kind="import_archive", archive=str(archive))),
+            ("checks that are missing", {"action": "diff", "options": {"against": "owned", "checks": missing}}),
+        ]
+        self.compare(calls)
+
     def test_an_address_map_imports_and_resolves_the_same(self):
         source = self.root / "map.json"
         source.write_text(json.dumps({"sha256": self.digest, "source": "the cited source",
@@ -182,6 +240,58 @@ class Differential(RunWorld):
                       ("import again", {"action": "address_map", "options": {"path": str(source)}}),
                       ("by name", {"address": "name:entry_dispatch"}),
                       ("by hash", {"address": "hash:0xab"})])
+
+
+@needs_binary
+@unittest.skipUnless(sys.platform == "win32", "uses the Windows process snapshot")
+class ExportJob(RunWorld):
+    """`ghidra_query action=export`: the worker is the host's own binary, and the Python reader accepts every file it writes."""
+
+    def start(self, host, options: dict) -> dict:
+        reply = host.call("ghidra_query", {"target": "owned", "action": "export", "options": options})
+        self.assertFalse(reply.get("isError"), reply)
+        self.assertFalse([name for name in children_of(host.process.pid) if "python" in name.lower()])
+        return json.loads(reply["content"][0]["text"])
+
+    def wait(self, host, job_id: str) -> dict:
+        deadline = time.monotonic() + 60
+        while True:
+            record = json.loads(host.call("job", {"action": "status", "id": job_id})["content"][0]["text"])
+            if record["state"] not in ("queued", "running", "cancelling") or time.monotonic() > deadline:
+                return record
+            time.sleep(0.2)
+
+    def test_an_export_runs_in_the_host_and_python_reads_its_files(self):
+        from hydralysis import export_worker
+        from hydralysis.backends import read_json
+        with self.host() as host:
+            for mode in ("functions", "decompile"):
+                with self.subTest(mode):
+                    started = self.start(host, {"mode": mode})
+                    self.assertTrue(started["owner_token"])
+                    self.assertEqual(("export-", "starting"), (started["id"][:7], started["stage"]))
+                    record = self.wait(host, started["id"])
+                    self.assertEqual(("done", True, True), (record["state"], record["complete"], record["parity"]["ok"]), record)
+                    path = Path(self.settings["root"]) / "exports" / started["id"] / "job.json"
+                    full = read_json(path)
+                    export_worker.validate_completed(path, full)
+                    rows = [json.loads(line) for line in Path(full["output_path"]).read_text(encoding="utf-8").splitlines()]
+                    self.assertEqual((record["completed"], record["parity"]["expected"]), (len(rows), len(rows)))
+                    self.assertTrue(rows and all(row["state"] == "done" and row["mode"] == mode for row in rows), rows)
+                    again = self.start(host, {"mode": mode})
+                    self.assertEqual((started["id"], True), (again["id"], again.get("reused")))
+                    resumed = self.start(host, {"resume": started["id"]})
+                    self.assertEqual((started["id"], True), (resumed["id"], resumed.get("reused")))
+
+    def test_a_resume_that_changes_the_recorded_limit_is_refused(self):
+        with self.host() as host:
+            # The world has one function an export selects (the other is internal): a limit of 1 reaches its end, so it is complete.
+            started = self.start(host, {"mode": "functions", "limit": 1})
+            record = self.wait(host, started["id"])
+            self.assertEqual(("done", 1, True, False), (record["state"], record["completed"], record["complete"], record["limited"]), record)
+            reply = host.call("ghidra_query", {"target": "owned", "action": "export", "options": {"resume": started["id"], "limit": 2}})
+            self.assertTrue(reply.get("isError"))
+            self.assertIn("resume cannot change the recorded export mode, filter, limit or timeout", reply["content"][0]["text"])
 
 
 @needs_binary

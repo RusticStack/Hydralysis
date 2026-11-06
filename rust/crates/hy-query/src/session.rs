@@ -763,7 +763,7 @@ pub enum DecompileError {
     /// Python `ValueError` (an `int()` of a malformed string).
     #[error("{0}")]
     Value(String),
-    /// A shape this port does not model (a non-ASCII digit string, an integer past 64 bits): the caller runs the original.
+    /// A number past 64 bits, which Python would pass on to the engine: the caller refuses it.
     #[error("unsupported: {0}")]
     Unsupported(String),
 }
@@ -805,10 +805,9 @@ pub fn py_int(v: &Value) -> Result<i64, DecompileError> {
                 let clean: String = t.chars().filter(|c| *c != '_').collect();
                 return clean.parse::<i64>().map_err(|_| unsupported("integer past 64 bits"));
             }
-            if text.is_ascii() && !text.contains(['\'', '\\']) && !text.chars().any(char::is_control) {
-                return Err(DecompileError::Value(format!("invalid literal for int() with base 10: '{text}'")));
-            }
-            Err(unsupported("malformed number text"))
+            // Python also reads digits of other scripts here; this port refuses them as it refuses any other text.
+            let shown = hy_store::config::py_repr(&Value::String(text.clone()));
+            Err(DecompileError::Value(format!("invalid literal for int() with base 10: {shown}")))
         }
         other => {
             let kind = match other {

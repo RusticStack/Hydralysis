@@ -1,23 +1,24 @@
 //! hydralysis-mcp: the native MCP host for Hydralysis.
 //!
 //! Speaks the same stdio MCP as `hydralysis mcp` (hydralysis/mcp.py) with a resident footprint of a few megabytes: the
-//! catalog, lanes, output cap and every tool with a Rust body are native; the other tool bodies run in a short-lived
-//! Python worker (`python -m hydralysis.worker`), started on the first delegated call and closed when idle.
+//! catalog, lanes, output cap and every tool are native. No call starts Python: an input the Rust readers do not model
+//! exactly is refused as `NotImplementedError` and changes nothing (`tools::unmodelled`).
 //!
-//! Environment: HYDRALYSIS_PYTHON (the interpreter of the worker, default `python`), HYDRALYSIS_WORKER_IDLE_S (default 30).
+//! Environment: HYDRALYSIS_PYTHON (the interpreter that runs a profile's own Python query module for `trace query`,
+//! default `python`; the only Python the host can start, and only when a profile names such a module).
 
 mod catalog;
 mod cli;
 mod env;
+#[cfg(windows)]
+mod export_job;
 mod pyerror;
 mod pyjson;
-mod pyregex;
 mod recorder;
 mod server;
 mod tools;
 mod trace_tool;
 mod wire;
-mod worker;
 
 use std::io::BufReader;
 
@@ -39,6 +40,13 @@ fn main() {
         Some("decompile-job") => {
             let path = std::env::args().nth(2).unwrap_or_default();
             std::process::exit(hy_host::jobs::decompile_main(std::path::Path::new(&path)));
+        }
+        // The worker of a `ghidra_query action=export` job (`export_worker.run`).
+        #[cfg(windows)]
+        Some("export-job") => {
+            let path = std::env::args().nth(2).unwrap_or_default();
+            let generation = std::env::args().nth(3).unwrap_or_default();
+            std::process::exit(export_job::main(std::path::Path::new(&path), &generation));
         }
         // The background worker of a `prepare` or `backend action=install` job, started by this host (hidden).
         #[cfg(windows)]
@@ -93,8 +101,7 @@ fn invoked_as() -> String {
 
 /// The stdio MCP server, to the end of its input.
 fn serve() {
-    let worker = worker::Worker::new();
-    let server = server::Server::new(Box::new(std::io::stdout()), worker);
+    let server = server::Server::new(Box::new(std::io::stdout()));
     let stdin = std::io::stdin();
     let mut input = BufReader::with_capacity(64 * 1024, stdin.lock());
     server.serve(&mut input);

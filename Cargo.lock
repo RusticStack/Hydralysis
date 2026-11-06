@@ -488,11 +488,13 @@ dependencies = [
  "hex",
  "hy-core",
  "hy-engine",
+ "hy-pe",
  "hy-query",
  "hy-static",
  "hy-store",
  "hy-views",
  "hydra-client",
+ "indexmap",
  "serde_json",
  "sha2",
  "tempfile",
@@ -543,8 +545,11 @@ dependencies = [
 name = "hy-query"
 version = "0.1.0"
 dependencies = [
+ "fancy-regex",
+ "hy-core",
  "hy-disasm",
  "hy-pe",
+ "hy-store",
  "indexmap",
  "memchr",
  "memmap2",

@@ -12,7 +12,10 @@ requests to the Python server and to the host and compares reply bytes.
 | the `json.loads` and UTF-8 error texts of a bad message | `pyerror.rs` |
 | `api._check_call` | `hy_engine::api::validate_call` |
 | `api._image`, `_addr`, `_exported_name` | `tools::image_of`, `resolve_address`, `exported_address` |
-| `api._cursor`, `_regex`, `refusal_text` | `tools::cursor_of`, `pyregex.rs`, `tools::refusal_text` |
+| `api._cursor`, `_regex`, `refusal_text` | `tools::cursor_of`, `hy_query::pyre`, `tools::refusal_text` |
+| Python's `re` (compile errors, `re.I`, `(?a)`, lookarounds, backreferences) | `hy_query::pyre`: a translation to `regex`, or to `fancy-regex` for what only a backtracker reads |
+| `crossbuild.run` (`ghidra_query action=diff`) | `hy_host::crossbuild`, run by the `overlay-job` worker as kind `diff` |
+| `exporting.start`, `export_worker.run` (`ghidra_query action=export`) | `export_job.rs`: `start` in the host, `hydralysis-mcp export-job <job.json> <generation>` as the worker |
 | `api.call` PE branches | `hy_query::tools`, `hy_query::prologue` through `tools::body` |
 | `api.call` evidence branches | `hy_store::evidence` through `tools::evidence_add`, `evidence_list` |
 | `api._workflow` checks, `backend action=help` | `tools::backend`, `prepare`, `job`, `help.json` |
@@ -20,9 +23,14 @@ requests to the Python server and to the host and compares reply bytes.
 | `environment.describe`, `banner`, `announce` | `hy_engine::environment`, `env.rs` |
 | `hydra.set_harness` | `tools::harness_label` |
 
-## Native and delegated
+## Native, with no Python worker
 
-Fully native for ordinary calls: `fingerprint`, `imports`, `disasm`, `inspect`, `xrefs`, `callers`, `callees`, `function`,
+There is no Python worker: `worker.rs` and `python -m hydralysis.worker` are no longer started by anything, and the host has no code that
+could start one. Every tool call and every command is answered by the host. An input the Rust readers do not model exactly is refused
+as `NotImplementedError: the native host has no exact answer for <what>` (`tools::unmodelled`) and changes nothing; a panic in a native
+body is refused as `RuntimeError: the native <tool> body failed (a bug in the host): <message>` (`tools::panicked`).
+
+Fully native: `fingerprint`, `imports`, `disasm`, `inspect`, `xrefs`, `callers`, `callees`, `function`,
 `bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`, `ghidra_run` (`hy_host::run`), `ghidra_query` (`hy_host::query`), on Windows `prepare`, `job`, `backend` (`hy_orch`), and the CLI names `sections`, `exports`, `ghidra_scripts`.
 
 No path of the host imports the engine's `ghidra_session.py`, and no Python worker does either in Rust mode: `engine_client.NativeClient` goes to the Rust
@@ -42,14 +50,24 @@ The host is also the publish and overlay worker: `hydralysis-mcp publish-job <jo
 
 Every tool's `_check_call` refusals are native.
 
-Delegated, with what is missing in Rust:
+`ghidra_query action=export` is `export_job.rs`: the option checks, provenance, reuse and resume of `exporting.start`, and the worker
+`export_worker.run` as `hydralysis-mcp export-job`. Python's `export_worker.validate_completed` and `exporting` read the files it writes
+(`tests/test_query_native.py`, `ExportJob`). A `decompile` job is `hy_host::jobs` (`decompile-job`), as before.
 
-| What | Missing |
+Refused instead of delegated, with what is missing in Rust:
+
+| What | Refusal |
 | --- | --- |
-| `ghidra_query`, only: `export`; `diff`; `type_edit` with `import_types`, `import_archive` or a batch `file`; a scan `regex` that `pyregex` calls `PythonOnly` | `exporting` and its export worker; the crossbuild worker; the type validator's fallback and the bulk jobs; `re` |
-| `ghidra_jobs` (a CLI name, not in the MCP catalog) | `job` listing, as below |
-| `runtime`, only: a session a Python worker started, an install with a Frida stand-in or no agent library | Frida |
-| `trace`, only: an import file that is not clean, a report input of a shape the builders do not model (a frame that is a float, a payload that is not an object, an `int()` of odd text), an install the host cannot read plainly | Damage wording |
+| `runtime` and `prologue session=` with the test suite's Frida stand-in | `NotImplementedError` (Frida) |
+| `runtime` on a package with no agent library | `RuntimeError: this package has no runtime agent library: ...` |
+| `trace import` of a damaged file (a line that is not JSON, not an object, not schema-valid or not canonical) or one over the event bound: its `damage` needs `json`'s and the schema validator's words. A missing, too large, empty or clean file is native | `NotImplementedError`, naming the input |
+| `trace`: a report input of a shape the builders do not model (a kind that is not text in `options.pair`, a frame that is a float), an install the host cannot read plainly | `NotImplementedError`, naming the input |
+| `backend` and the launch report on a configuration `describe` cannot word | `NotImplementedError`; the launch report says `unavailable` |
+| `prepare`, `job`, `backend`: a record a worker never writes (no `log_path`, a non-numeric `created_at`, `targets.json` holding a non-object) | `NotImplementedError` |
+| A PE that `hy-pe` cannot read at all where pefile can (`PeError::Format`) | `NotImplementedError` |
+
+`type_edit` kinds `export_bundle` and `import_bundle` are named by the catalog and dispatched by neither implementation: both answer
+`unknown type_edit kind` (`tests/test_query_native.py` compares them). Porting or dropping them is an owner decision.
 
 `writers`, a `read` naming a `type` and a snapshot region naming a `type` are `hy_recorder::writers` over `SavedAnalysis` (`src/trace_tool.rs`), which asks `hy_host::query`.
 `tests/test_runtime_analysis_native.py` compares them with the Python server. `job` with `options` is `hy_orch::jobs::filtered`.
@@ -57,12 +75,16 @@ Delegated, with what is missing in Rust:
 
 `prologue session=` asks this host's recorder (`patches`) for the live bytes (`TraceHost::prologue_call`), as `api._live` does.
 
-Corners of the native tools that also go to Python, so the reply stays the reference: a `hash:` address, a `name:` address on a
-build with an address map whose records cannot be read at all (their words are the store's) or one the file does not export with no address map to ask first,
-`prologue session=` of a session a Python worker started or with no agent library, a regex outside the common subset (`pyregex.rs`: extensions, possessive repeats,
-backreferences, exotic escapes, a bad range), a non-text help topic, a `cursor` past half of `i64`, an image `hy-pe` calls `Unsure`
-(pefile's quirks), a device path (`\\\\?\\`; UNC and drive-relative paths are native, `hy_store::config::py_path_str`), an address with `_` or non-ASCII digits or quotes,
-a configuration that cannot be read, and any I/O or SQLite failure (Python words those in the OS's text).
+Corners that used to go to Python and are native now, each in Python's words unless listed under "Deliberate differences": a `hash:`
+address, a `name:` address on a build with an address map, a help topic that is not text (`repr` of any JSON value), a `cursor` past
+half of `i64`, an image `hy-pe` calls `Unsure`, a device path, an address or `image_base` with PEP 515 underscores, quotes, backslashes or
+control characters (`int()`'s `repr` in the refusal), a configuration that cannot be read, and I/O and SQLite failures (an evidence
+ledger that cannot be opened is `OperationalError: unable to open database file`, with rusqlite's `: <path>` removed).
+`tests/test_mcp_differential.py` (`test_the_former_worker_corners_with_no_python`) sends them to both servers.
+
+Still refused (`NotImplementedError`), each on an input no caller has sent: an address or `image_base` holding a non-ASCII character
+(`int()` takes any Unicode decimal digit) or longer than 30 characters, and a help topic holding a non-ASCII character that is not
+alphanumeric (Python's `repr` escapes those by Unicode category).
 
 `cursor`, `truncated=true next_cursor=N`, `min_length`, `fingerprint limit/pattern/detail=functions`, `name:<export>`, every `next:`
 line of a refusal (`api.refusal_next` in `hy_engine`, from the catalog's table) and `options.topic` are native.
@@ -73,9 +95,8 @@ line of a refusal (`api.refusal_next` in `hy_engine`, from the catalog's table) 
 
 `runtime` is `hy_recorder::Runner` over the same worker, for every other action on an x64 target. `tests/test_runtime_native.py` compares
 each action's success, refusals and errors with the Python server on the same device, and proves the no-Python claim: with
-`HYDRALYSIS_PYTHON` naming nothing, all its scenarios still answer and no process under the host is Python. A session a Python worker
-started stays with it: the host notes it when it delegates a `spawn` or `attach`, and passes a session's token along when a call
-is handed over.
+`HYDRALYSIS_PYTHON` naming nothing, all its scenarios still answer and no process under the host is Python. There is no session a
+Python worker started: nothing starts one.
 
 ## The command line
 
@@ -92,8 +113,7 @@ as `cli.py`, with `DIFFERS` empty; a copy of the binary named `hydralysis.exe` b
 | `cli.main`'s commands, `_await_decompile_job` | `cli/mod.rs` |
 | `_entry.main`, `mcp_launch` for `hydralysis mcp` | `main.rs`, `cli::main` |
 
-A command runs on the tool the MCP host would answer with (`tools::body`), and what that delegates goes to the worker's op `api` (`Worker::api_call`) and starts Python. So a command is native
-exactly when its tool is. Without a host in the package `_entry.py` keeps the Python `cli.py`; `HYDRALYSIS_IMPL=python` asks for it and exits 2 when there is no Python to ask.
+A command runs on the tool the MCP host would answer with (`tools::body`), so every command is native and none starts Python. Without a host in the package `_entry.py` keeps the Python `cli.py`; `HYDRALYSIS_IMPL=python` asks for it and exits 2 when there is no Python to ask.
 
 Differences of the command line:
 
@@ -105,17 +125,7 @@ Differences of the command line:
 - `hydralysis mode` reports `extension: null` and this binary as `host`.
 - `int()` takes ASCII digits here, not any Unicode digit. `--options` refuses `NaN` and `Infinity`. `difflib`'s autojunk rule is not applied (it needs 200 characters).
 - `hydralysis-mcp --help` is now the command line's help (was one line), and `hydralysis-mcp` with no arguments still serves MCP. `hydralysis` with no arguments prints help.
-- A `RUSTICRE_` deprecation note can print twice on a command that delegates: once here, once in the worker.
 - An argument holding a lone surrogate is read lossily.
-Corners of `prepare`, `job` and `backend` that go to Python (`Fail::Delegate`), each because Python's words cannot be reproduced or the
-record is not one a worker writes:
-
-| What | Why |
-| --- | --- |
-| A device path, an image `hy-pe` calls `Unsure`, I/O failure reading the executable | as for the other native tools |
-| A record a worker never writes: no `log_path`, no numeric `created_at`, `targets.json` holding a non-object, a decompile status not an object | Python raises `KeyError` or `TypeError` on these |
-| `backend status` with a configuration `describe` cannot word | `hy_engine::environment::describe` answers `None` |
-
 ## Deliberate differences
 
 - `runtime action=setup` and `backend inspect|install component=runtime`, on a package with its agent library: the host answers `ready` and names the library, and starts no job.
@@ -135,6 +145,36 @@ record is not one a worker writes:
 - `trace` and cancellation: `notifications/cancelled` during a native `trace` call stops nothing in the engine. The Python sends the
   engine a `cancel`. Native `trace` calls are bounded by the engine's own patience, and long work comes back as a job.
 - A profile that is not valid TOML: `profile_unreadable` in both, with the Rust parser's words after `not valid TOML: `.
+- Regular expressions (`hy_query::pyre`, every tool and action that takes a pattern): a pattern `re` refuses is refused with `re`'s words and position;
+  `(?a)` makes only `\w`, `\d`, `\s` and `\b` ASCII. Differences from `re`, each on a pattern no caller has sent: `\N{name}` is refused; a repeated
+  lookaround (`(?=a)*`) is refused with `fancy-regex`'s words; a lookbehind of variable width (`(?<=a+)b`) is accepted where `re` refuses it; an error
+  only `fancy-regex` finds is worded as it words it; a match that reaches the backtracking limit (one million steps) counts as no match, where `re` would
+  keep going. `HY_PYRE_CASES` runs `pyre`'s ignored test against a table of `re`'s own answers (`differential::answers_as_python_re`).
+- `ghidra_query action=diff`: a checks file that is not JSON is `ValueError` with `json`'s words; Python raises `JSONDecodeError` with the same words.
+- `ghidra_query` options that read a file (`diff` checks, a batch `file`, a corpus, an archive): an operating system failure other than a missing file
+  or a denied one is worded `[WinError n]` with the system's text, as `os.stat` words it.
+- What a Python worker used to answer and the Rust readers do not model exactly is refused (`NotImplementedError`, table above) rather
+  than answered in Python's words. The corners `test_mcp_differential.REFUSED_HERE` lists are the ones a test sends.
+- A panic in a native body is a `RuntimeError` refusal naming the tool; it used to be handed to the worker.
+- An I/O failure of a native tool (reading an image, an evidence ledger) is worded `<class>: [WinError n] <system text>` (`hy_store::pyos::os_error`),
+  as Python's `OSError` words it; an SQLite failure is `OperationalError: <SQLite text>`.
+- An image `hy-pe` calls `Unsure` (a layout pefile reads its own way) is answered from `hy-pe`'s lenient reading, where Python
+  answers from pefile's. The export's `imports` row uses the same lenient reading.
+- A `cursor` past half of `i64` is clamped to `i64::MAX / 2`: the page is the same (empty) one Python gives.
+- `ghidra_query action=export`: `code_sha256` in the provenance is the SHA-256 of this executable, where Python hashes its own exporter
+  modules; a job either wrote is reused only by the same implementation. An `OSError` writing the job is `OSError: <words>`.
+  The worker's log (`log_tail` in the record) words a PE body hash it cannot compute with `hy-pe`'s error (`Format("...")`), where
+  Python prints `repr()` of pefile's exception.
+- `ghidra_query action=decompile`: an option number past 64 bits is `OverflowError`, and an `int()` of a non-ASCII digit string is
+  `ValueError: invalid literal for int() with base 10: '<text>'`, where Python's `int()` takes any Unicode digit.
+- The launch report (`hydralysis/environment` in `initialize`) on a configuration `environment.describe` does not model is
+  `unavailable`, naming why; Python described it.
+- `backend action=inspect component=runtime` keeps `expected_version` in its ready reply: Python's own ready reply in `runtime.inspect`
+  carries it too, so the golden reference without it is the Python server's other path, not a difference to remove.
+- The golden `gq-*` replies differ in `engine.mode` and `program` on purpose: the reference ran with `HYDRALYSIS_IMPL=python`, where
+  `ghidra_query` asks the engine; the Rust path answers static reads from the static plane (`hy_static`). The signature
+  `undefined entry()` against `undefined entry(void)` was a bug, now fixed: `hy_static::rows` prints `void` for an empty parameter list
+  only when the signature's source is not `DEFAULT`, as Ghidra's `FunctionDB.getPrototypeString` does.
 
 ## Preserved quirks
 
@@ -149,6 +189,20 @@ record is not one a worker writes:
 
 `python tools/run_tests.py -k test_mcp`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`.
 `NORMALISED` in the differential test lists what is normalised: the process id and the time in a claim.
+
+No call reaches a Python worker, checked three ways on the release build (`tools/build_native.py --fixtures --jobs 2`, both copies
+checked with `cmp`): `worker.rs` is gone and nothing in `native/hydralysis-mcp/src` spawns `hydralysis.worker`; with
+`python -m hydralysis.worker` resolving to a stand-in that logs its start, no call of any tool starts it
+(`test_mcp_native.Lanes.test_no_call_starts_the_worker_python_used_to_run`); and the former worker corners answer with
+`HYDRALYSIS_PYTHON` naming no interpreter (`test_mcp_differential`, `test_cli_differential`, `test_trace_native`), while
+`NoPython.test_no_call_starts_a_process` sees no child process under the host for any native case or corner.
+
+Results of the ports lane (Rust mode, `HYDRALYSIS_ROOT` and `HYDRALYSIS_CONFIG` in a work folder): `test_query_native`,
+`test_mcp_differential`, `test_mcp_native`, `test_cli_differential`, `test_rust_parity_logic`, `test_runtime_native`,
+`test_runtime_analysis_native`, `test_mcp_differential_orch` and `test_trace_native` in one process, 312 tests OK; `test_native_host`
+alone, 195 OK (1 skipped by design; run after the others in one process, its `Routed` classes skip on the mode). `cargo fmt --all --check`,
+`cargo clippy --workspace --all-targets --jobs 2 -- -D warnings`, and `cargo test` of `hydralysis-mcp`, `hy-query`, `hy-engine`,
+`hy-store`, `hy-trace`, `hy-static`, `hy-host` and `hy-orch` pass.
 
 ## Verification of prepare, job and backend
 
