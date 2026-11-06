@@ -138,7 +138,10 @@ def _move_file_ex(source, destination) -> None:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.MoveFileExW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD]
     kernel.MoveFileExW.restype = wintypes.BOOL
-    # MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH: returns only when the move is on disk.
+    # MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH: returns only when the move is on disk. Like the Rust replace
+    # (hy_core::fsio::replace_once), this rename does not swap the name atomically for a reader that looks it up: an open
+    # inside it can be refused as delete-pending (ERROR_ACCESS_DENIED), and the POSIX rename Rust's std falls back to can
+    # leave the name missing for milliseconds. Readers (localio.read_bytes, fsio::open_shared) ride out that window.
     if not kernel.MoveFileExW(_extended(source), _extended(destination), 0x1 | 0x8):
         raise ctypes.WinError(ctypes.get_last_error())
 

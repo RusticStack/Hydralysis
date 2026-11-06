@@ -159,7 +159,16 @@ class AnalysisDifferential(unittest.TestCase):
         def plain(rows):
             text = re.sub(r"[^ \"]*hy_agent_dll[.]dll", "<agent>", json.dumps(rows))
             text = re.sub(r"p[0-9]+:/fixture", "p:/fixture", text)
-            return json.loads(re.sub(r"query_s[^0-9]{1,8}[0-9.]+", "query_s", text))
+            rows = json.loads(re.sub(r"query_s[^0-9]{1,8}[0-9.]+", "query_s", text))
+            # A snapshot counts the fixture's threads at that moment, and Windows starts and ends loader and thread-pool
+            # workers on its own schedule (seen: 4 in one run, 5 in the other). Only that count is masked, and it must be one.
+            for row in rows:
+                threads = row[2].get("threads") if len(row) > 2 and isinstance(row[2], dict) else None
+                if isinstance(threads, dict) and "count" in threads:
+                    self.assertIsInstance(threads["count"], int, row[0])
+                    self.assertGreaterEqual(threads["count"], 1, row[0])
+                    threads["count"] = "<THREADS>"
+            return rows
         python, host = plain(python), plain(host)
         different = [(p[0], p[1:], h[1:]) for p, h in zip(python, host) if p != h]
         report = "\n".join("%s\n%s" % (label, "\n".join(paths_apart(left, right))) for label, left, right in different)
