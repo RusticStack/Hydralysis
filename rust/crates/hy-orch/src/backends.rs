@@ -701,8 +701,39 @@ pub fn require_native_client(settings: &Value) -> Res<()> {
     let Some(path) = settings.get("hydra_client").and_then(Value::as_str) else {
         return Err(Fail::delegate("no client library named"));
     };
-    check_client(Path::new(path), settings.get("hydra_allow_unpinned").is_some_and(py_truthy))?;
+    let allow = settings.get("hydra_allow_unpinned").is_some_and(py_truthy);
+    // The check reads and scans the whole library (about 150 KB) on every call; a file that passed and has not changed since
+    // (same size and write time) passes again. A failure is never kept: it is checked again, and words its own error.
+    let key = (path.to_owned(), allow);
+    let mark = fs::metadata(path).ok().filter(fs::Metadata::is_file).map(|found| (mtime_ns(&found), found.len()));
+    let passed = || clients_passed().lock().unwrap_or_else(PoisonError::into_inner);
+    if mark.is_some() && passed().get(&key) == mark.as_ref() {
+        return Ok(());
+    }
+    let started = now_ns();
+    check_client(Path::new(path), allow)?;
+    // A write in the same instant as the read may not show in the write time (racy git): such a pass is not kept.
+    if let Some(mark) = mark.filter(|(mtime, _)| *mtime < started - RACY_NS) {
+        passed().insert(key, mark);
+    }
     Ok(())
+}
+
+/// A client library's path and whether an unpinned one is allowed.
+type ClientKey = (String, bool);
+/// A file's write time (ns) and size.
+type FileMark = (i128, u64);
+
+/// Client libraries that passed [`require_native_client`], with the write time and size they had.
+fn clients_passed() -> &'static Mutex<HashMap<ClientKey, FileMark>> {
+    static PASSED: OnceLock<Mutex<HashMap<ClientKey, FileMark>>> = OnceLock::new();
+    PASSED.get_or_init(Mutex::default)
+}
+
+fn now_ns() -> i128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| i128::try_from(since.as_nanos()).unwrap_or(i128::MAX))
 }
 
 /// `Path(text).resolve()` for a job path given on a command line.
