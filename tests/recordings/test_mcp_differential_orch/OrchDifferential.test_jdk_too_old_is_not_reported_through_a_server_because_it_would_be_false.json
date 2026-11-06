@@ -21,7 +21,7 @@
     ],
     [
      {
-      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"findings\\\": [],\\n  \\\"summary\\\": {\\n    \\\"errors\\\": 0,\\n    \\\"warnings\\\": 0,\\n    \\\"info\\\": 0\\n  },\\n  \\\"sections\\\": {\\n    \\\"jdk\\\": {\\n      \\\"home\\\": \\\"<<JAVA_HOME|json2>>\\\",\\n      \\\"version\\\": \\\"25.0.5\\\",\\n      \\\"required\\\": 25\\n    }\\n  }\\n}\"}], \"isError\": false}}\n"
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"findings\\\": [],\\n  \\\"summary\\\": {\\n    \\\"errors\\\": 0,\\n    \\\"warnings\\\": 0,\\n    \\\"info\\\": 0\\n  },\\n  \\\"sections\\\": {\\n    \\\"jdk\\\": {\\n      \\\"home\\\": \\\"<<JAVA_HOME|json2>>\\\",\\n      \\\"version\\\": \\\"<<JDK_VERSION>>\\\",\\n      \\\"required\\\": 25\\n    }\\n  }\\n}\"}], \"isError\": false}}\n"
      }
     ]
    ]

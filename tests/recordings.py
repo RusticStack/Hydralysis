@@ -228,13 +228,28 @@ ENVIRONMENT = ("HYDRALYSIS_ROOT", "HYDRALYSIS_CONFIG", "HYDRALYSIS_TEST_ROOT", "
 
 def environment_values() -> dict[str, str]:
     """The folders of the run's environment a reply can name (a server inherits them): relocated, so a recording does not hold
-    this machine's layout. The JDK's version, when a reply names it, is not relocated: replay on the JDK the recording names."""
+    this machine's layout. The JDK's version (JAVA_VERSION in JAVA_HOME's `release` file) is relocated too, so a recording made
+    on one JDK replays on another: which JDK a run uses is the machine's, not the answer's."""
     out = {}
     for name in ENVIRONMENT:
         value = os.environ.get(name)
         if value and len(value) >= 4:
             out[name] = os.path.normpath(value)
+    version = _jdk_version(os.environ.get("JAVA_HOME"))
+    if version and len(version) >= 4:
+        out["JDK_VERSION"] = version
     return out
+
+
+def _jdk_version(home: str | None) -> str | None:
+    if not home:
+        return None
+    try:
+        text = (Path(home) / "release").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    found = re.search(r'^JAVA_VERSION="([^"]+)"', text, re.MULTILINE)
+    return found.group(1) if found else None
 
 
 def _walk(value, change):
