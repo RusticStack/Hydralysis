@@ -564,6 +564,15 @@ impl Engine for Link {
     }
 
     fn supports(&self, name: &str) -> bool {
-        self.capabilities().contains_key(name)
+        // What `capabilities().contains_key(name)` says, read in place: that copied the whole hello and every capability
+        // on each request.
+        let Ok(session) = self.session("hello") else {
+            return false;
+        };
+        let info = session.hello();
+        if info.get("protocol").and_then(Value::as_i64).is_some_and(|p| p < 3) {
+            return false;
+        }
+        info.get("capabilities").and_then(Value::as_object).and_then(|found| found.get(name)).is_some_and(|value| value.as_i64().is_some())
     }
 }
