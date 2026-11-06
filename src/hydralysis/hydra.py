@@ -23,7 +23,7 @@ import threading
 import time
 from pathlib import Path
 
-from hydralysis import _mode
+from hydralysis import _mode, _resources
 from hydralysis import cancel, compat, durable
 from hydralysis.paths import root_path
 
@@ -311,7 +311,7 @@ def sync_scripts(settings: dict) -> Path:
     target = script_dirs(settings)[0]
     target.mkdir(parents=True, exist_ok=True)
     script_dirs(settings)[1].mkdir(parents=True, exist_ok=True)
-    for source in Path(__file__).with_name("scripts").glob("*.java"):
+    for source in _resources.SCRIPTS.glob("*.java"):
         destination = target / source.name
         data = source.read_bytes()
         if not destination.is_file() or destination.read_bytes() != data:

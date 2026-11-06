@@ -35,7 +35,7 @@ NATIVE_PYD = SOURCE / "hydralysis" / "_native.pyd"
 MARKER = b"HYDRALYSIS_FIXTURE_ONLY"
 PYTHON_NAMES = {"python.exe", "pythonw.exe", "py.exe"}
 READY = sys.platform == "win32" and Path(BINARY).is_file() and HY_FIXTURE.is_file() and PACKAGED_DLL.is_file() and NATIVE_PYD.is_file()
-WHY = "needs target/release/hydralysis-mcp.exe and hy-fixture.exe and the packaged runtime: python tools/build_native.py --fixtures"
+WHY = "needs target/release/hydralysis.exe and hy-fixture.exe and the packaged runtime: python tools/build_native.py --fixtures"
 
 # A key whose value differs per run, or per process, whatever the implementation.
 MASKED = {"t_ms", "session", "owner", "pid", "target_created_ms", "created_ms", "started_ms", "ended_ms", "at_ms", "since", "log", "worker", "address",
@@ -884,7 +884,7 @@ class AgentLibrary(unittest.TestCase):
     def test_a_packaged_library_needs_its_record(self):
         package = self.root / "pkg"
         package.mkdir()
-        host = package / "hydralysis-mcp.exe"
+        host = package / "hydralysis.exe"
         shutil.copyfile(BINARY, host)
         shutil.copyfile(PACKAGED_DLL, package / "hy_agent_dll.dll")
 

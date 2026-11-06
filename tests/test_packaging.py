@@ -48,7 +48,8 @@ class ReleaseContents(unittest.TestCase):
         version = pyproject()["project"]["version"]
         crate = tomllib.loads((ROOT / "native" / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
         init = re.search(r'__version__ = "([^"]+)"', (ROOT / "src" / "hydralysis" / "__init__.py").read_text(encoding="utf-8")).group(1)
-        self.assertEqual({version, crate, init}, {version})
+        host = tomllib.loads((ROOT / "native" / "hydralysis-mcp" / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+        self.assertEqual({version, crate, init, host}, {version})
 
     def test_one_workspace_one_lockfile(self):
         manifest = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]
@@ -61,7 +62,7 @@ class ReleaseContents(unittest.TestCase):
     def test_the_forbidden_names(self):
         bad = ["rust/crates/hy-static/tests/fixtures/a.exe", "native/vendor/x/src/tests.rs", "hydralysis/test_x.py", "tests/a.py",
                "rust/crates/hy-views/TESTMAP.md", "x/testdata/a", "hydralysis/__pycache__/a.pyc", "benchmarks/a.py", "hydralysis/bin/hy-recorder-worker.exe"]
-        good = ["hydralysis/scripts/RusticQuery.java", "hydralysis/trace_schema/a.json", "hydralysis/bin/hy_agent_dll.dll",
+        good = ["hydralysis/resources/scripts/RusticQuery.java", "hydralysis/resources/trace_schema/a.json", "hydralysis/bin/hy_agent_dll.dll",
                 "rust/crates/hy-trace/src/latest.rs", "hydralysis/contest.py"]
         self.assertEqual(build_wheel.forbidden(bad + good), sorted(bad))
 

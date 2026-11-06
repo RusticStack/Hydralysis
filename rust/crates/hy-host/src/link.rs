@@ -26,8 +26,8 @@ const HELLO_DEADLINE_S: f64 = 5.0;
 /// A code of this crate only: the connection could not be made, which Python raises as `RuntimeError`, not `EngineError`.
 pub const NOT_CONNECTED: &str = "_not_connected";
 
-static RUSTIC_QUERY: &[u8] = include_bytes!("../../../../src/hydralysis/scripts/RusticQuery.java");
-static RUSTIC_SETUP: &[u8] = include_bytes!("../../../../src/hydralysis/scripts/RusticSetup.java");
+static RUSTIC_QUERY: &[u8] = include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticQuery.java");
+static RUSTIC_SETUP: &[u8] = include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticSetup.java");
 
 #[derive(Default)]
 struct Shared {

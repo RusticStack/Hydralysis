@@ -27,7 +27,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-from hydralysis import _mode
+from hydralysis import _mode, _resources
 from hydralysis import targets
 from hydralysis.pe import Image
 from hydralysis.prologue import format_bytes, matches, parse_expect
@@ -46,7 +46,7 @@ def fingerprint_complete(row: dict) -> bool:
 
 def fingerprint_code() -> str:
     """The fingerprint method's own source: other edits to the script keep the cache."""
-    text = Path(__file__).with_name("scripts").joinpath("RusticQuery.java").read_text(encoding="utf-8")
+    text = _resources.SCRIPTS.joinpath("RusticQuery.java").read_text(encoding="utf-8")
     start = text.index("// ---- per-function fingerprints")
     end = text.index("// ---- bulk types from a corpus", start)
     return hashlib.sha256(text[start:end].encode("utf-8")).hexdigest()[:16]

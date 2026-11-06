@@ -38,8 +38,8 @@ def binary() -> str | None:
 
 BINARY = binary()
 if not BINARY and os.environ.get("HYDRALYSIS_REQUIRE_BINARIES"):
-    raise RuntimeError("hydralysis-mcp is not built and HYDRALYSIS_REQUIRE_BINARIES is set (python tools/build_native.py)")
-needs_binary = unittest.skipUnless(BINARY, "hydralysis-mcp is not built (python tools/build_native.py)")
+    raise RuntimeError("the host is not built and HYDRALYSIS_REQUIRE_BINARIES is set (python tools/build_native.py)")
+needs_binary = unittest.skipUnless(BINARY, "the host is not built (python tools/build_native.py)")
 
 
 # ---- a small PE32+ with code, strings, pdata, imports and (optionally) a version resource -------------------------

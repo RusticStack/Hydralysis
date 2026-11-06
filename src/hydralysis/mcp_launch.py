@@ -1,4 +1,4 @@
-"""Start the native MCP host (`hydralysis-mcp`) when it is installed, else the Python server.
+"""Start the native MCP host (`hydralysis`, in the package's bin/) when it is installed, else the Python server.
 
 `hydralysis mcp` calls `run_native()` first. The native host answers the same stdio MCP with a few megabytes resident
 instead of a Python interpreter; the tools it does not answer itself run in a short-lived `python -m hydralysis.worker`
@@ -19,23 +19,28 @@ from pathlib import Path
 
 from . import _mode, proc
 
-BINARY = "hydralysis-mcp.exe" if os.name == "nt" else "hydralysis-mcp"
+BINARY = "hydralysis.exe" if os.name == "nt" else "hydralysis"
+# The host's name before it became one file. Looked for outside the package only under this name: a venv's Scripts folder and PATH hold
+# the console script `hydralysis.exe`, which is this launcher.
+OLD_NAME = "hydralysis-mcp"
 
 
 mode = _mode.mcp_mode
 
 
 def find_binary(environ=None) -> str | None:
-    """The native host: HYDRALYSIS_MCP_BIN, the package's bin/ folder, the interpreter's Scripts/bin folder, then PATH."""
+    """The native host: HYDRALYSIS_MCP_BIN, the package's bin/ folder, then a host under its old name in the interpreter's folder or on PATH."""
     environ = os.environ if environ is None else environ
     explicit = environ.get("HYDRALYSIS_MCP_BIN")
     if explicit:
         return explicit if Path(explicit).is_file() else None
-    for folder in (Path(__file__).resolve().parent / "bin", Path(sys.executable).resolve().parent):
-        candidate = folder / BINARY
-        if candidate.is_file():
-            return str(candidate)
-    return shutil.which("hydralysis-mcp")
+    candidate = Path(__file__).resolve().parent / "bin" / BINARY
+    if candidate.is_file():
+        return str(candidate)
+    candidate = Path(sys.executable).resolve().parent / (OLD_NAME + ".exe" if os.name == "nt" else OLD_NAME)
+    if candidate.is_file():
+        return str(candidate)
+    return shutil.which(OLD_NAME)
 
 
 def run_native(environ=None) -> int | None:
@@ -47,7 +52,7 @@ def run_native(environ=None) -> int | None:
     binary = find_binary(environ)
     if binary is None:
         if chosen == "native":
-            print("hydralysis: HYDRALYSIS_MCP=native but hydralysis-mcp was not found "
+            print("hydralysis: HYDRALYSIS_MCP=native but the host was not found "
                   "(build it with tools/build_native.py or set HYDRALYSIS_MCP_BIN)", file=sys.stderr)
             return 2
         return None

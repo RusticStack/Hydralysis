@@ -317,8 +317,10 @@ class NoPython(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
 
     def test_the_old_name_with_no_arguments_is_still_the_server(self):
+        renamed = self.folder / "hydralysis-mcp.exe"
+        shutil.copy2(BINARY, renamed)
         request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode() + b"\n"
-        done = subprocess.run([BINARY], input=request, capture_output=True, timeout=60, env=self.env())
+        done = subprocess.run([renamed], input=request, capture_output=True, timeout=60, env=self.env())
         self.assertIn(b'"result"', done.stdout)
 
     def test_hydralysis_mcp_serves_in_this_process_with_no_python(self):

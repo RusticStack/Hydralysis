@@ -5,13 +5,15 @@
 src/hydralysis/_native.pyd          the extension (crate native/)
 src/hydralysis/bin/hy_agent_dll.dll the injected agent (crate hy-agent-dll)
 src/hydralysis/bin/hy_agent_dll32.dll the same crate for 32-bit targets (i686-pc-windows-msvc)
-src/hydralysis/bin/hydralysis-mcp.exe the MCP host (crate hydralysis-mcp)
+src/hydralysis/bin/hydralysis.exe   the MCP host and command line (crate hydralysis-mcp)
+src/hydralysis/resources/           what the Python fallback reads: a copy of native/hydralysis-mcp/resources and skills, for a wheel
 
 --fixtures also builds the test targets that the live runtime tests look for in target/<profile> (hy-fixture.exe, hy-fixture32.exe).
 
 A process that has the extension loaded keeps the file locked. Windows refuses the copy then, and a stale extension gives hangs
 that look like anything else, so a failed or unequal copy is an error here and names the process's file. None of these files are
-committed; tools/build_wheel.py uses this script for the release build.
+committed; tools/build_wheel.py uses this script for the release build. The single executable, which embeds the agents, is `cargo run -p
+xtask -- dist`: no Python builds it.
 """
 
 from __future__ import annotations
@@ -58,6 +60,14 @@ def cargo_env(target_dir: str | None = None) -> dict[str, str]:
     return env
 
 
+def copy_resources() -> None:
+    """A wheel has no checkout beside it: the files the fallback reads travel inside the package. `hydralysis._resources` finds them."""
+    destination = PACKAGE / "resources"
+    shutil.rmtree(destination, ignore_errors=True)
+    shutil.copytree(ROOT / "native" / "hydralysis-mcp" / "resources", destination)
+    shutil.copytree(ROOT / "skills", destination / "skills")
+
+
 def record_hash(library: Path) -> None:
     """`<library>.sha256`: what the runtime checks before it injects this library into a target."""
     digest = hashlib.sha256(library.read_bytes()).hexdigest()
@@ -100,7 +110,8 @@ def build(profile: str = "release", *, fixtures: bool = False, target_dir: str |
     copy_exact(out_x86 / "hy_agent_dll.dll", out / "hy_agent_dll32.dll")
     if fixtures:
         copy_exact(out_x86 / "hy-fixture32.exe", out / "hy-fixture32.exe")
-    copy_exact(out / "hydralysis-mcp.exe", PACKAGE / "bin" / "hydralysis-mcp.exe")
+    copy_exact(out / "hydralysis.exe", PACKAGE / "bin" / "hydralysis.exe")
+    copy_resources()
 
 
 def main(argv: list[str]) -> int:

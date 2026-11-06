@@ -1,13 +1,13 @@
 [package]
 name = "hydralysis-mcp"
-version = "0.1.0"
+version = "0.8.0"
 edition = "2021"
 license = "MIT"
-description = "Native MCP host for Hydralysis: stdio transport, catalog, lanes and the tools with a Rust body; the rest is delegated to a short-lived Python worker"
+description = "The hydralysis executable: the command line, the stdio MCP server, the job workers and the embedded agents; what has no Rust body yet is delegated to a short-lived Python worker"
 publish = false
 
 [[bin]]
-name = "hydralysis-mcp"
+name = "hydralysis"
 path = "src/main.rs"
 
 [dependencies]

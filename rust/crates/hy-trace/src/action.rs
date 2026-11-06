@@ -59,7 +59,7 @@ const TRACE_CAPTURE_KEYS: [&str; 18] = [
 const FILTER_KEYS: [&str; 4] = ["resource_key", "state_key", "corr", "process_gen"];
 const MAX_IMPORT_EVENTS: usize = 100_000;
 const MAX_IMPORT_BYTES: usize = 64 * 1024 * 1024;
-const EVENT_SCHEMA: &str = include_str!("../../../../src/hydralysis/trace_schema/event.schema.json");
+const EVENT_SCHEMA: &str = include_str!("../../../../native/hydralysis-mcp/resources/trace_schema/event.schema.json");
 /// How long a contained profile query module may run (`profiles.run_module`'s default).
 const MODULE_TIMEOUT: Duration = Duration::from_secs(30);
 

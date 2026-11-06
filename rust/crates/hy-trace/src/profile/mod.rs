@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 const MAX_MANIFEST_BYTES: usize = 512 * 1024;
 
 /// `baseline_fixtures.toml`, the fixtures-only profile that ships with Hydralysis.
-const BASELINE: &[u8] = include_bytes!("../../../../../src/hydralysis/profiles/baseline_fixtures.toml");
+const BASELINE: &[u8] = include_bytes!("../../../../../native/hydralysis-mcp/resources/profiles/baseline_fixtures.toml");
 
 /// A profile that cannot be loaded; `errors` lists every reason.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
