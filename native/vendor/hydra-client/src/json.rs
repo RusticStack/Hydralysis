@@ -28,7 +28,7 @@ use serde_json::{Map, Value};
 
 /// `json.dumps(value, sort_keys=True)` with Python's default separators and `ensure_ascii`.
 ///
-/// Object keys come out sorted: `serde_json`'s default `Map` is a `BTreeMap`, whose byte order
+/// Object keys are sorted explicitly by byte order, which
 /// on UTF-8 is Python's code-point order. Floats use Python's `repr` form (`1.0`, `1e-05`,
 /// `1e+16`), so a digest is the same number the Python client would produce.
 #[must_use]
@@ -57,7 +57,11 @@ fn write_value(out: &mut String, value: &Value) {
         }
         Value::Object(map) => {
             out.push('{');
-            for (i, (key, item)) in map.iter().enumerate() {
+            // Sorted here, not by the map: the workspace unifies serde_json's `preserve_order`,
+            // which makes `Map` keep insertion order. `str` order is code-point order, as in Python.
+            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+            entries.sort_unstable_by(|a, b| a.0.cmp(b.0));
+            for (i, (key, item)) in entries.into_iter().enumerate() {
                 if i > 0 {
                     out.push_str(", ");
                 }
