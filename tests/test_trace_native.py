@@ -359,7 +359,9 @@ class Differential(unittest.TestCase):
         # The offline line names what runs the verbs: hydra-trace.exe for Python, the built-in library for the native host.
         self.assertIn(b"hydra-trace.exe (not found)", replies[0][1])
         self.assertIn(b"hydra-trace library of engine v12.3-hydra.6, in-process", replies[1][1])
-        replies = [[side[0], side[1].split(b"offline")[0]] + side[2:] for side in replies]
+        self.assertIn(b"hydra-trace.exe (not found)", replies[0][2])
+        self.assertIn(b"hydra-trace library of engine v12.3-hydra.6, in-process", replies[1][2])
+        replies = [[side[0]] + [reply.split(b"offline")[0] for reply in side[1:]] for side in replies]
         self.assert_same([label for label, _ in listed], replies, calls)
         self.assertIn(b"not_available", replies[1][1])
 
