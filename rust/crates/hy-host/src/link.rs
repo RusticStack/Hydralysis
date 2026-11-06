@@ -200,15 +200,28 @@ fn starting() -> &'static Mutex<()> {
 /// Everything [`attach`] would not do: the launcher decides, says why, and starts the daemon when it is not running.
 #[cfg(windows)]
 fn launch(settings: &Settings, command: &str) -> Result<Session, EngineError> {
-    use hydra_client::launcher::{Daemon, DaemonOptions, ENDPOINT_WAIT_S, Start};
+    use hydra_client::launcher::{Daemon, DaemonOptions, ENDPOINT_WAIT_S, Force, Start};
     let (client, harness) = identity();
     let ghidra = settings.get("hydra_dir").and_then(Value::as_str).map(str::to_string);
-    let state = Some(state_dir(settings).to_string_lossy().into_owned());
+    let state_path = state_dir(settings);
+    refuse_after_stop(settings, command)?;
+    let state = Some(state_path.to_string_lossy().into_owned());
     let _turn = guard(starting());
     let daemon = Daemon::new(DaemonOptions { ghidra, state, instance: INSTANCE.to_string(), ..DaemonOptions::default() })
         .map_err(|error| launcher_failure(settings, command, &ClientError::from(error)))?;
     let joined =
         daemon.connect(&client, &harness, Start::IfAbsent, ENDPOINT_WAIT_S).map_err(|error| launcher_failure(settings, command, &error))?;
+    if joined.started {
+        hy_core::iotrace::mark("daemon", &format!("started the daemon: {command}"));
+    }
+    // The stop may have been recorded between the check above and the start: the daemon this worker just started goes again.
+    if joined.started
+        && let Some(why) = hy_engine::stops::refused_start(&state_path, INSTANCE)
+    {
+        joined.close();
+        let _ = daemon.stop(Force::No, 30.0);
+        return Err(not_connected(command, why));
+    }
     Ok(joined.session)
 }
 
@@ -224,10 +237,23 @@ fn launch(_settings: &Settings, command: &str) -> Result<Session, EngineError> {
 /// # Errors
 /// The launcher's refusal, in `launcher_failure`'s words.
 pub fn start_daemon(settings: &Settings, command: &str) -> Result<(), EngineError> {
+    refuse_after_stop(settings, command)?;
     write_daemon_config(settings).map_err(|e| not_connected(command, e))?;
     sync_scripts(settings).map_err(|e| not_connected(command, e.to_string()))?;
     launch(settings, command)?.close_ref();
     Ok(())
+}
+
+/// A background job that outlived a stop does not bring the daemon back (see `hy_engine::stops`): it fails as a connection
+/// that could not be made, before anything is written.
+fn refuse_after_stop(settings: &Settings, command: &str) -> Result<(), EngineError> {
+    match hy_engine::stops::refused_start(&state_dir(settings), INSTANCE) {
+        Some(why) => {
+            hy_core::iotrace::mark("daemon", &format!("start refused after a stop: {command}"));
+            Err(not_connected(command, why))
+        }
+        None => Ok(()),
+    }
 }
 
 fn not_connected(command: &str, message: String) -> EngineError {
@@ -281,6 +307,7 @@ impl Link {
                 if !self.start {
                     return Err(not_connected(command, format!("no running daemon to join; log {}", log.display())));
                 }
+                refuse_after_stop(&self.settings, command)?;
                 write_daemon_config(&self.settings).map_err(|e| not_connected(command, e))?;
                 sync_scripts(&self.settings).map_err(|e| not_connected(command, e.to_string()))?;
                 launch(&self.settings, command)?

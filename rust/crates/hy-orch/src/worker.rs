@@ -284,5 +284,6 @@ pub fn run_with(path: &Path, fetch: &dyn Fetch) -> Res<()> {
 /// # Errors
 /// What [`run_with`] returns.
 pub fn run(path: &Path) -> Res<()> {
+    hy_engine::stops::mark_background();
     run_with(&backends::absolute(path), &WinHttp)
 }

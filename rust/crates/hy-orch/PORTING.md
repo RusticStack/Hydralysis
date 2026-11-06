@@ -53,6 +53,11 @@ a foreign unsealed record read and resealed, owner refusal of a cancel.
 - A client library file is read for its stamps and never imported: a file with the right stamps that Python could not import is not noticed
   here. Other stamps go to Python.
 - `job`, `backend status` and `doctor` keep no client pool: one connection per call that needs one.
+- `backend action=stop` (`Engine::stop`) does more than `hydra.Engine.stop`, so that no daemon survives it: it holds
+  `<state>/rusticre.start.lock` for the whole stop (no launcher is half-way through a start it cannot see), records the stop in
+  `<state>/rusticre.stopped` before the shutdown (`hy_engine::stops`), and waits for the JVM's process to end, not only for its
+  instance lock. The reply is unchanged (`{"stopped": ...}`). The preparation worker marks itself a background job: once a stop is
+  recorded after it began, it joins a running daemon only and never starts one (Python's worker would start a new, detached daemon).
 
 ## Preserved quirks
 

@@ -877,6 +877,8 @@ impl Copies {
         if gone.is_empty() {
             return Ok(json!({"closed": [], "projects": [], "failed": []}));
         }
+        // A test stops a settling publish worker here: the agent has its outcome, and the writer link below may find no daemon.
+        hy_core::fault::fault("publish.before_retire")?;
         let key = target.get("key").and_then(Value::as_str).unwrap_or_default();
         let writer = Link::writer(settings, key, true);
         let done = self.discard_forks(settings, target, &gone, Some(&writer));

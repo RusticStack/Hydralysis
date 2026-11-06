@@ -30,6 +30,7 @@ functions to it when `viewnative.native_engine(settings)` says the engine is the
 | `test_commit`: Preconditions, HappyPath, Subsets, ReferenceSnapshot, Revert, Archival, Stale, Busy, Abort, AfterPublish, LineageCreation, Sealing, Tamper, LineageLog | `test_native_host.<Name>Native` |
 | `test_commit.FaultMatrix` (every exit point, torn publish and intent lines) | `test_native_host.FaultMatrixNative`: the commit is `hydralysis-mcp overlay-job` in its own process, and an exit is a real one |
 | The tests that replace a Python function to reach a moment (`commits.Intent.write`, `_backup`, `_verify_candidate`, `_decompile`, `views._build_rebased_copy`) | The same-named test in `test_native_host`, the moment planted on the wire (`fakewire` `hooks`, `before`, `rewrites`) or in a job stopped at a fault point (`pause:<folder>`). `AfterPublishNative.test_a_finalize_that_fails...` is skipped: it is the path of `test_a_lock_failure_in_finalize...`. `test_the_reference_is_the_working_copy...` only checks the outcome, not the reference's contents |
+| (no Python test: a Rust-only behaviour) a job worker after `backend action=stop` | `tests/stop_is_final.rs` (no engine); the live reproduction is `E:\Projects\Hydra\_logs\h8\daemon\live_stop.py` |
 | `test_userscripts`, `api` `ghidra_run` | `test_native_host.GhidraRunDifferential` (each reply and refusal, what the engine was asked, the job record, against the Python server on the same world); `GhidraRunStartsNoPython` |
 
 The wire is `tests/fakewire.py`: `fakehydra` behind the socket `hydra-client` speaks, so what runs is what a real daemon gets.
@@ -50,6 +51,13 @@ The wire is `tests/fakewire.py`: `fakehydra` behind the socket `hydra-client` sp
   where Python's `write_json` forces both. A power cut can then show an older state of a job, whose worker it has ended anyway.
 - **A cold daemon is the Rust launcher's** (`hydra_client::launcher`, in-process): `link::launch`, whose failures keep `engine_client`'s words
   (`Hydra engine did not start: ...; log ...`, `Hydra engine refused: ...`). `start_daemon` is the same for a client that holds its own connection.
+- **A job worker does not start the daemon again after a stop** (`hy_engine::stops`). `publish-job`, `overlay-job` and `decompile-job`
+  mark themselves background workers; when such a worker finds no daemon and a `backend action=stop` was recorded at or after it began,
+  `link::launch`/`start_daemon`/`Link::connect` answer `_not_connected` with the stop's words instead of starting one, and a daemon it
+  started in the instant the stop was recorded is stopped again. Python's workers start a new, detached daemon that outlives the stop
+  for `hydra_idle_s`: a publish worker still settling its changeset (`settle_own`, `retire_copies` on a fresh writer link) after the
+  agent saw the outcome is the cause of the surviving daemons, shown live (`E:\Projects\Hydra\_archive\h8-evidence\daemon`: on the
+  pre-fix binary a `publish-job` worker spawned the surviving JVM after `backend stop`, at once or after `ENDPOINT_WAIT_S`; none with the fix). Interactive processes are unchanged.
 - **Cancellation goes through the engine's `cancel`**, on the worker's own connection; `ghidra_run` watches the host's call state.
 - **The stamp check of `hydra.load_client` is not repeated at attach.** A worker joins a daemon that the host already checked; the pin
   check on `hello` is kept (`hydra_allow_unpinned` included).
