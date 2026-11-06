@@ -14,14 +14,19 @@ on the same machine agree and a different server (a Rust host) can be diffed aga
     C:\\Python315\\python.exe tests\\tool_golden.py record --out Y.jsonl -- C:\\path\\hydralysis.exe mcp
     C:\\Python315\\python.exe tests\\tool_golden.py compare X.jsonl Y.jsonl
 
-A run needs an analysis engine (Hydra Engine 12.3-hydra.6, default C:/dev-overflow/hydra-engines/final2b/ghidra_12.3_DEV,
-or --engine). It writes its own config (hydra_dir, and hydra_allow_unpinned because the engine is not the pinned
-hydra.5) and its own root under --data (default D:/Projects/Hydra/_data/h7-toolgolden/runs/<run id>); the run is removed
-afterwards unless --keep. The engine is stopped at the end of the plan (backend stop, not recorded).
+A run needs an analysis engine (Hydra Engine 12.3-hydra.6, default the released install
+C:/dev-overflow/hydra-engines/v12.3-hydra.6-published/install/ghidra_12.3_DEV, or --engine / HYDRALYSIS_HYDRA_DIR). It writes
+its own config (hydra_dir; hydra_client when --client or HYDRALYSIS_GOLDEN_CLIENT names the release's ghidra_session.py; and
+hydra_allow_unpinned unless HYDRALYSIS_GOLDEN_PINNED=1 says the engine is the release this Hydralysis pins) and its own root
+under --data (default D:/Projects/Hydra/_data/h7-toolgolden/runs/<run id>; keep it on D: so the drive warnings match the
+baseline); the run is removed afterwards unless --keep. The engine is stopped at the end of the plan (backend stop, not recorded).
+Both sides of a comparison must be recorded with the same engine, client, PINNED value and data drive. The differences the
+Rust host keeps on purpose are listed in tests/data/tool_golden/DIFFERENCES.md.
 
 Masks (applied to every recorded reply; each one is a fixed token so a recording never holds a volatile value):
   path tokens   the run root <ROOT>, run folder <RUN>, work folder <WORK>, engine <ENGINE>, the corpus fixtures
-                <FIXTURES>, the repository <REPO>, the Windows folder <SYSROOT>, the config file <CONFIG>; matched
+                <FIXTURES>, the repository <REPO>, the Windows folder <SYSROOT>, the config file <CONFIG>, the --client
+                file <CLIENT>, the folder of a given server executable <SERVER>; matched
                 case-insensitively, with either slash direction.
   key masks     created_at, started_at, updated_at, finished_at, completed_at, ended_at, startedAt, elapsed_s,
                 elapsed_ms, duration_s, worker_pid, worker_started_ms, pid, ppid, owner_token, token_sha256, log_path,
@@ -32,14 +37,17 @@ Masks (applied to every recorded reply; each one is a fixed token so a recording
   id masks      (prepare|export|decompile|overlay|job)-<hex> -> <kind>-<id>; @<16 hex> (agent names) -> @<boot>;
                 rusticre:<pid> -> rusticre:<pid>; any 32-hex token -> <token>.
   time masks    an ISO-8601 stamp -> <time>.
-  jdk           the JDK folder (a path with a jdk-<version> name) -> <JDK>.
+  jdk           the JDK folder (a path with a jdk-<version> name) -> <JDK>; the version of a "jdk" object (backend inspect,
+                prepare plan) -> <JDK_VERSION>: it is the machine's JAVA_HOME, not the product. compare applies the same
+                mask to both files, so a recording made before this mask still compares.
   version       serverInfo.version, _meta environment version and the "Hydralysis x.y.z" of the instructions text ->
                 <version> (a Rust host reports its own version; nothing else about the version is masked).
 Tool replies whose text is JSON are recorded as the parsed value (key order and whitespace are not compared); other
 texts are recorded verbatim after the masks. tools/list is recorded verbatim with its catalog hash and byte size.
 
 Exit codes: 0 ok; 1 difference (compare) or a failed contract (record: catalog epoch != 7, or the tool table
-is not under the 13312-byte budget, or initialize and tools/list disagree); 2 usage or harness error.
+is not under the 13312-byte budget, or initialize and tools/list disagree, or the closing backend stop did not answer
+{"stopped": true}); 2 usage or harness error.
 """
 
 from __future__ import annotations
@@ -67,7 +75,7 @@ FORMAT = "hydralysis-tool-golden/1"
 PROTOCOL = "2025-11-25"
 CATALOG_EPOCH = 7
 CATALOG_BUDGET = 13312
-DEFAULT_ENGINE = "C:/dev-overflow/hydra-engines/final2b/ghidra_12.3_DEV"
+DEFAULT_ENGINE = "C:/dev-overflow/hydra-engines/v12.3-hydra.6-published/install/ghidra_12.3_DEV"
 DEFAULT_DATA = "D:/Projects/Hydra/_data/h7-toolgolden"
 JOB_PREFIXES = ("prepare-", "decompile-", "export-", "overlay-", "job-")
 ACTIVE_STATES = ("queued", "running", "cancelling", "starting")
@@ -88,7 +96,7 @@ STRING_MASKS = (
     (re.compile(r"@[0-9a-f]{16}\b"), "@<boot>"),
     (re.compile(r"\b[0-9a-f]{32}\b"), "<token>"),
     (re.compile(r"\brusticre:\d+\b"), "rusticre:<pid>"),
-    # the JDK the engine runs on (backend inspect: jdk.path); its version stays in the recording
+    # the JDK the engine runs on (backend inspect: jdk.path); its version is masked by `mask` (key jdk.version)
     (re.compile(r"[A-Za-z]:[\\/][^\"]*?jdk-[0-9][^\"\\/]*"), "<JDK>"),
     # timings inside an error text that carries a JSON object (a RuntimeError of the engine)
     (re.compile(r'"(script_s|query_s|engine_s|elapsed_run_s|seconds|import_seconds)": ?[0-9.eE+-]+'), r'"\1": <s>'),
@@ -130,9 +138,22 @@ def mask_string(text: str, paths: Paths) -> str:
     return text
 
 
+JDK_VERSION = "<JDK_VERSION>"
+
+
+def jdk_masked(value):
+    """VALUE with the version of every "jdk" object replaced by <JDK_VERSION> (the machine's JAVA_HOME, not the product)."""
+    if isinstance(value, dict):
+        return {key: ({**item, "version": JDK_VERSION} if key == "jdk" and isinstance(item, dict) and "version" in item
+                      else jdk_masked(item)) for key, item in value.items()}
+    if isinstance(value, list):
+        return [jdk_masked(item) for item in value]
+    return value
+
+
 def mask(value, paths: Paths):
     if isinstance(value, dict):
-        return {key: (MASK if key in MASK_KEYS else mask(item, paths)) for key, item in value.items()}
+        return {key: (MASK if key in MASK_KEYS else mask(item, paths)) for key, item in jdk_masked(value).items()}
     if isinstance(value, list):
         return [mask(item, paths) for item in value]
     if isinstance(value, str):
@@ -315,12 +336,26 @@ def path_tokens(run: Path, engine: str, sysroot: str) -> dict[str, str]:
             "<CONFIG>": str(run / "config.json")}
 
 
-def record(out: Path, data: Path, engine: str, keep: bool, server: list[str]) -> int:
+def pinned() -> bool:
+    """HYDRALYSIS_GOLDEN_PINNED=1: the engine is the release this Hydralysis pins, so the run does not allow an unpinned one."""
+    return os.environ.get("HYDRALYSIS_GOLDEN_PINNED", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def run_config(engine: str, client: str | None) -> dict:
+    config: dict = {"hydra_dir": engine}
+    if client:
+        config["hydra_client"] = client
+    if not pinned():
+        config["hydra_allow_unpinned"] = True
+    return config
+
+
+def record(out: Path, data: Path, engine: str, keep: bool, server: list[str], client: str | None = None) -> int:
     run = data / "runs" / uuid.uuid4().hex[:12]
     (run / "work").mkdir(parents=True)
     (run / "root").mkdir()
     config = run / "config.json"
-    config.write_text(json.dumps({"hydra_dir": engine, "hydra_allow_unpinned": True}, indent=2), encoding="utf-8")
+    config.write_text(json.dumps(run_config(engine, client), indent=2), encoding="utf-8")
     sysroot = os.environ.get("SystemRoot") or os.environ.get("WINDIR") or "C:/Windows"
     env = {key: value for key, value in os.environ.items()
            if not key.startswith(("RUSTICRE_", "HYDRALYSIS_")) and key != "GHIDRA_INSTALL_DIR"}
@@ -356,7 +391,10 @@ def record(out: Path, data: Path, engine: str, keep: bool, server: list[str]) ->
         catalog_meta = meta.get("hydralysis/catalog", {})
         environment = meta.get("hydralysis/environment", {})
         # The root the server reports is the one it was given; it is masked as <ROOT> like the run's own copy.
-        paths = Paths({**path_tokens(run, engine, sysroot), "<ROOT>": environment.get("root") or str(run / "root")})
+        paths = Paths({**path_tokens(run, engine, sysroot), "<ROOT>": environment.get("root") or str(run / "root"),
+                       # the release client a pinned run names, and the folder of a server executable (its agent DLLs)
+                       "<CLIENT>": client or "",
+                       "<SERVER>": str(Path(server[0]).resolve().parent) if server and server[0] != sys.executable else ""})
         if catalog_meta.get("epoch") != CATALOG_EPOCH:
             failures.append("catalog epoch %r, expected %d" % (catalog_meta.get("epoch"), CATALOG_EPOCH))
         wire.notify("notifications/initialized")
@@ -428,7 +466,13 @@ def record(out: Path, data: Path, engine: str, keep: bool, server: list[str]) ->
                 lines.append({"kind": "step", "id": sid, "request": declared, "reply": reply})
 
         # Teardown: stop the engine this run started (not recorded; backend stop is excluded from the plan).
-        wire.call(next_id(), "tools/call", {"name": "backend", "arguments": {"action": "stop"}}, timeout=120)
+        # A stop that leaves the JVM running is a leaked daemon: a contract failure, not a recorded reply.
+        stop = wire.call(next_id(), "tools/call", {"name": "backend", "arguments": {"action": "stop"}}, timeout=120)
+        stop_result = stop.get("result") or {}
+        stop_text = (stop_result.get("content") or [{}])[0].get("text", "")
+        stopped = parsed_json(stop_text)
+        if stop_result.get("isError") or not isinstance(stopped, dict) or stopped.get("stopped") is not True:
+            failures.append("backend stop did not stop the engine: %s" % (stop_text or json.dumps(stop.get("error")))[:500])
     finally:
         code = wire.close()
     if code not in (0, None):
@@ -448,8 +492,8 @@ def record(out: Path, data: Path, engine: str, keep: bool, server: list[str]) ->
 
 
 def compare(baseline: Path, candidate: Path) -> int:
-    left = [json.loads(line) for line in baseline.read_text(encoding="utf-8").splitlines() if line.strip()]
-    right = [json.loads(line) for line in candidate.read_text(encoding="utf-8").splitlines() if line.strip()]
+    left = [jdk_masked(json.loads(line)) for line in baseline.read_text(encoding="utf-8").splitlines() if line.strip()]
+    right = [jdk_masked(json.loads(line)) for line in candidate.read_text(encoding="utf-8").splitlines() if line.strip()]
     differences = 0
     if len(left) != len(right):
         print("line count differs: %s has %d, %s has %d" % (baseline, len(left), candidate, len(right)))
@@ -470,10 +514,10 @@ def compare(baseline: Path, candidate: Path) -> int:
     return 0
 
 
-def selfcheck(data: Path, engine: str) -> int:
+def selfcheck(data: Path, engine: str, client: str | None = None) -> int:
     scratch = data / "selfcheck"
     first, second = scratch / "first.jsonl", scratch / "second.jsonl"
-    if record(first, data, engine, False, []) != 0 or record(second, data, engine, False, []) != 0:
+    if record(first, data, engine, False, [], client) != 0 or record(second, data, engine, False, [], client) != 0:
         return 1
     return compare(first, second)
 
@@ -485,6 +529,8 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--out", type=Path, required=True)
     rec.add_argument("--data", type=Path, default=Path(os.environ.get("HYDRALYSIS_GOLDEN_DATA", DEFAULT_DATA)))
     rec.add_argument("--engine", default=os.environ.get("HYDRALYSIS_HYDRA_DIR", DEFAULT_ENGINE))
+    rec.add_argument("--client", default=os.environ.get("HYDRALYSIS_GOLDEN_CLIENT") or None,
+                     help="the engine release's ghidra_session.py (hydra_client); default HYDRALYSIS_GOLDEN_CLIENT")
     rec.add_argument("--keep", action="store_true", help="keep the run folder (root, work, server stderr log)")
     rec.add_argument("server", nargs="*", help="server command (default: this Python, -m hydralysis mcp)")
     cmp_ = commands.add_parser("compare", help="diff two recordings; exit 1 on a difference")
@@ -493,13 +539,14 @@ def main(argv: list[str] | None = None) -> int:
     check = commands.add_parser("selfcheck", help="record twice and compare (determinism)")
     check.add_argument("--data", type=Path, default=Path(os.environ.get("HYDRALYSIS_GOLDEN_DATA", DEFAULT_DATA)))
     check.add_argument("--engine", default=os.environ.get("HYDRALYSIS_HYDRA_DIR", DEFAULT_ENGINE))
+    check.add_argument("--client", default=os.environ.get("HYDRALYSIS_GOLDEN_CLIENT") or None)
     args = parser.parse_args(argv)
     try:
         if args.command == "record":
-            return record(args.out, args.data, args.engine, args.keep, list(args.server))
+            return record(args.out, args.data, args.engine, args.keep, list(args.server), args.client)
         if args.command == "compare":
             return compare(args.baseline, args.candidate)
-        return selfcheck(args.data, args.engine)
+        return selfcheck(args.data, args.engine, args.client)
     except HarnessError as exc:
         print("harness error: %s" % exc, file=sys.stderr)
         return 2
