@@ -256,7 +256,11 @@ pub fn main(args: &[String], serve: &dyn Fn() -> i32) -> i32 {
         return 2;
     };
     match command.as_str() {
-        "mcp" => return serve(),
+        // `hydralysis mcp` is the server, whose refusals end with `next:` like those of the bare host.
+        "mcp" => {
+            tools::hinted_refusals();
+            return serve();
+        }
         "tools" => {
             print_out(&format!("{}\n", table::tool_names().join("\n")));
             return 0;

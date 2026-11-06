@@ -584,7 +584,7 @@ def python_rust_mode(env: dict, cwd: Path) -> Pipe:
 
 
 def native(env: dict, cwd: Path) -> Pipe:
-    return Pipe([str(BINARY)], env, cwd)
+    return Pipe([str(BINARY), "mcp"], env, cwd)
 
 
 @unittest.skipUnless(READY, WHY)
