@@ -57,6 +57,12 @@ def write_store(folder: Path) -> None:
     (folder / "other.txt").write_bytes(b"not a segment")
 
 
+# The offline verbs the native host runs in-process (the vendored hydra-trace library) where Python, with no
+# hydra-trace.exe in the install, answers tool_missing.
+IN_PROCESS = frozenset({"offline export no tool", "offline rebuild no tool", "offline import no tool", "offline import stream no tool",
+                        "offline import dump no tool"})
+
+
 def cases(root: Path) -> list:
     profile = root / "bad.toml"
     segment = root / "agent.seg"
@@ -308,8 +314,16 @@ class Differential(unittest.TestCase):
                 shutil.rmtree(self.root, ignore_errors=True)
         return replies, calls
 
-    def assert_same(self, labels: list, replies: list, calls: list) -> None:
-        mismatches = [(label, left, right) for label, left, right in zip(["initialize"] + labels, replies[0], replies[1], strict=True) if left != right]
+    def assert_same(self, labels: list, replies: list, calls: list, in_process: frozenset = frozenset()) -> None:
+        """Equal replies, but for IN_PROCESS labels: there Python needs hydra-trace.exe (tool_missing) and the native host runs
+        the verb in the vendored hydra-trace library (rust/crates/hy-trace/PORTING.md)."""
+        for label, left, right in zip(["initialize"] + labels, replies[0], replies[1], strict=True):
+            if label in in_process:
+                self.assertIn(b"tool_missing", left, label)
+                self.assertNotIn(b"tool_missing", right, label)
+                self.assertIn(b"exit_code", right, label)
+        mismatches = [(label, left, right) for label, left, right in zip(["initialize"] + labels, replies[0], replies[1], strict=True)
+                      if left != right and label not in in_process]
         report = "\n".join("%s\n  python: %r\n  native: %r" % (label, left[:1500], right[:1500]) for label, left, right in mismatches[:12])
         self.assertEqual([], [item[0] for item in mismatches], "%d of %d differ\n%s" % (len(mismatches), len(labels), report))
         self.assertEqual(strip_ids(calls[0]), strip_ids(calls[1]), "the engine must be asked the same")
@@ -317,7 +331,7 @@ class Differential(unittest.TestCase):
     def test_every_action_with_no_python(self):
         listed = cases(self.root)
         replies, calls = self.run_both(listed, str(self.root / "no-python.exe"))
-        self.assert_same([label for label, _ in listed], replies, calls)
+        self.assert_same([label for label, _ in listed], replies, calls, IN_PROCESS)
         self.assertGreater(len(calls[0]), 30, "the daemon was asked")
 
     def test_the_report_builders_and_the_paired_diff_with_no_python(self):
@@ -328,6 +342,10 @@ class Differential(unittest.TestCase):
     def test_an_engine_without_the_capability(self):
         listed = [("status", {"action": "status"}), ("query", {"action": "query", "session": "s1"}), ("bad action", {"action": "explode"})]
         replies, calls = self.run_both(listed, str(self.root / "no-python.exe"), capabilities={})
+        # The offline line names what runs the verbs: hydra-trace.exe for Python, the built-in library for the native host.
+        self.assertIn(b"hydra-trace.exe (not found)", replies[0][1])
+        self.assertIn(b"hydra-trace library of engine v12.3-hydra.6, in-process", replies[1][1])
+        replies = [[side[0], side[1].split(b"offline")[0]] + side[2:] for side in replies]
         self.assert_same([label for label, _ in listed], replies, calls)
         self.assertIn(b"not_available", replies[1][1])
 

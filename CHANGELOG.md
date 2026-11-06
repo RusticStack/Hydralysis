@@ -13,6 +13,10 @@ Nothing here is a tag: a release is tagged by the owner.
   A top-level `limit` is now honoured; it was silently ignored. A bad `options.launch` or `options.capture_options` is refused before
   a session opens, so no failed start leaves an orphan writer lease. Catalog epoch 7: restart MCP clients once.
 - Removed `trace_corpus_diff` and `trace_dumps`: no tool or command reached them.
+- `trace` offline verbs (`import` of JSONL or a minidump, `rebuild`, `export`, `verify` with `engine`) run in-process on the engine
+  v12.3-hydra.6 trace library, vendored in `native/vendor/hydra-trace`. The released engine does not ship `hydra-trace.exe`, so
+  they used to answer `tool_missing`; in the native host they no longer do (`HYDRALYSIS_IMPL=python` still needs the executable). `HYDRA_TRACE_EXE` still overrides with an executable. A `timeout_s` now
+  stops an import or export between chunks instead of killing a process; a rebuild or verify runs to the end.
 
 - Catalog epoch 6, so restart the MCP harness once. No tool or field is renamed or removed. Every description now says when to use the tool, its cost, its limits and what comes next; the catalog grew from 9,049 to about 13 KB.
 - PE listings (`imports`, `strings`, `sigscan`, `xrefs`, `callers`, `callees`, exports, functions) take `cursor` and mark `truncated=true next_cursor=N` only when more exists; before, a page that fit exactly also said `[limit reached]`, and exports stopped at 200. `disasm` says where it stopped.

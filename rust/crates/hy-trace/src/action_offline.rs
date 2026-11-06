@@ -1,9 +1,11 @@
-//! `_offline`: the files of a trace store with no engine connection: `verify` here, the other verbs through `hydra-trace.exe`.
+//! `_offline`: the files of a trace store with no engine connection: `verify` here, the other verbs through the vendored
+//! `hydra-trace` library in this process (or a `hydra-trace.exe` that `HYDRA_TRACE_EXE` names).
 //!
 //! An import whose input is damaged goes to Python, which words the damage ([`Stop::Delegate`]); the rest answers here.
 
 use super::{
-    MAX_IMPORT_BYTES, MAX_IMPORT_EVENTS, Step, Stop, checked_session, event_schema, find_tool, lost_producers, present, strings, text_of,
+    MAX_IMPORT_BYTES, MAX_IMPORT_EVENTS, Step, Stop, TraceTool, checked_session, event_schema, find_tool, lost_producers, present, strings,
+    text_of,
 };
 use crate::canon::canonical_bytes;
 use crate::jsonl::read_clean;
@@ -14,6 +16,8 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const OFFLINE_VERBS: [&str; 4] = ["import", "rebuild", "export", "verify"];
@@ -93,15 +97,64 @@ fn drain(mut source: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<
     })
 }
 
+fn timed_out(verb: &str, timeout_s: i64) -> Stop {
+    Stop::Answer(json!({"error": "tool_timeout", "message": format!("hydra-trace {verb} ran over {timeout_s}s and was stopped")}))
+}
+
 /// `run_tool`: one verb of `hydra-trace`, stopped at TIMEOUT_S.
-fn run_tool(settings: &Value, verb: &str, arguments: &[String], timeout_s: i64) -> Step<Ran> {
-    let Some(tool) = find_tool(settings) else {
-        return Err(Stop::Answer(json!({
-            "error": "tool_missing",
-            "message": "hydra-trace.exe was not found in the engine install; set HYDRA_TRACE_EXE or install the engine that ships it",
-            "verb": verb,
-        })));
+fn run_tool(tool: &TraceTool, verb: &str, arguments: &[String], timeout_s: i64) -> Step<Ran> {
+    match tool {
+        TraceTool::Library => run_library(verb, arguments, timeout_s),
+        TraceTool::Exe(path) => run_exe(path, verb, arguments, timeout_s),
+    }
+}
+
+/// Removes this thread's cancel check when the call ends, however it ends.
+struct CancelGuard;
+
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        hydra_trace::cancel::set(None);
+    }
+}
+
+/// The verb through `hydra_trace::tool::run` on this thread: the same arguments, output and exit code as the executable.
+/// TIMEOUT_S is a cooperative deadline: `import` stops before its next chunk and `export` between its units of work, each
+/// leaving what a stopped run leaves; `rebuild` and `verify` have no cancel point and run to the end.
+fn run_library(verb: &str, arguments: &[String], timeout_s: i64) -> Step<Ran> {
+    let deadline = Instant::now() + Duration::from_secs(u64::try_from(timeout_s).unwrap_or(0));
+    let stopped = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stopped);
+    hydra_trace::cancel::set(Some(Box::new(move || {
+        let over = Instant::now() >= deadline;
+        if over {
+            flag.store(true, Ordering::Relaxed);
+        }
+        over
+    })));
+    let _guard = CancelGuard;
+    let mut args = Vec::with_capacity(arguments.len() + 1);
+    args.push(verb.to_string());
+    args.extend_from_slice(arguments);
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    // A panic in the library ends this verb, not the host: it answers as the executable's crash would, exit code 101.
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hydra_trace::tool::run(&args, &mut stdout, &mut stderr)));
+    let exit_code = match ran {
+        Ok(code) => i64::from(code),
+        Err(panic) => {
+            let what = panic.downcast_ref::<&str>().map(|text| (*text).to_string()).or_else(|| panic.downcast_ref::<String>().cloned());
+            stderr.extend(format!("hydra-trace panicked: {}\n", what.unwrap_or_default()).into_bytes());
+            101
+        }
     };
+    if exit_code != 0 && stopped.load(Ordering::Relaxed) {
+        return Err(timed_out(verb, timeout_s));
+    }
+    Ok(Ran { verb: verb.to_string(), exit_code, stdout: tail(&stdout, STDOUT_KEPT), stderr: tail(&stderr, STDERR_KEPT) })
+}
+
+/// The verb through the executable at TOOL, killed at TIMEOUT_S.
+fn run_exe(tool: &Path, verb: &str, arguments: &[String], timeout_s: i64) -> Step<Ran> {
     let mut command = Command::new(tool);
     command.arg(verb).args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
@@ -120,9 +173,7 @@ fn run_tool(settings: &Value, verb: &str, arguments: &[String], timeout_s: i64) 
                 // Stopping it is all that can be done; a failure means it has already gone.
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(Stop::Answer(
-                    json!({"error": "tool_timeout", "message": format!("hydra-trace {verb} ran over {timeout_s}s and was stopped")}),
-                ));
+                return Err(timed_out(verb, timeout_s));
             }
         }
     };
@@ -293,7 +344,7 @@ impl Drop for Scratch {
     }
 }
 
-fn import(options: &Map<String, Value>, settings: &Value, store: &Path, name: &str) -> Step<Value> {
+fn import(options: &Map<String, Value>, tool: &TraceTool, store: &Path, name: &str) -> Step<Value> {
     let store = shown(store);
     let text = match present(options, "input").or_else(|| present(options, "file")) {
         Some(value) => text_of(value)?,
@@ -302,22 +353,17 @@ fn import(options: &Map<String, Value>, settings: &Value, store: &Path, name: &s
     let source = py_path(&text);
     let tool_args = |path: &Path| vec![store.clone(), name.to_string(), shown(path)];
     if source.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("dmp")) {
-        let ran = run_tool(settings, "import", &tool_args(&source), DEFAULT_TIMEOUT_S)?;
+        let ran = run_tool(tool, "import", &tool_args(&source), DEFAULT_TIMEOUT_S)?;
         return Ok(with_head("import", ran.into_fields()));
     }
     let size = source.is_file().then(|| std::fs::metadata(&source).map_or(0, |found| found.len()));
     let too_large = size.is_some_and(|size| size > MAX_IMPORT_BYTES as u64);
     if options.get("stream").is_some_and(truthy) || too_large {
-        if find_tool(settings).is_none() {
-            return Err(Stop::Answer(
-                json!({"error": "tool_missing", "message": "a streamed import is done by hydra-trace.exe (HYDRA_TRACE_EXE)", "verb": "import"}),
-            ));
-        }
         let timeout_s = match options.get("timeout_s") {
             None => STREAM_TIMEOUT_S,
             Some(value) => value.as_i64().ok_or(Stop::Delegate("int() of a timeout_s that is not an integer"))?,
         };
-        let ran = run_tool(settings, "import", &tool_args(&source), timeout_s)?;
+        let ran = run_tool(tool, "import", &tool_args(&source), timeout_s)?;
         let report = ran.report();
         let found = |key: &str| report.get(key).cloned().unwrap_or(Value::Null);
         let outcome = report.get("outcome").cloned().unwrap_or_else(|| json!("failed"));
@@ -352,13 +398,6 @@ fn import(options: &Map<String, Value>, settings: &Value, store: &Path, name: &s
             as_map(json!({"imported": 0, "outcome": "clean", "lines": clean.lines, "damage": null, "lost_producers": lost})),
         ));
     }
-    if find_tool(settings).is_none() {
-        return Err(Stop::Answer(json!({
-            "error": "tool_missing",
-            "message": "an offline import is done by hydra-trace.exe (it keeps the batch manifest next to the segments); set HYDRA_TRACE_EXE or install the engine that ships it",
-            "verb": "import",
-        })));
-    }
     let scratch = Scratch::new()?;
     let file = scratch.0.join("events.jsonl");
     let mut body = Vec::with_capacity(data.len());
@@ -367,7 +406,7 @@ fn import(options: &Map<String, Value>, settings: &Value, store: &Path, name: &s
         body.push(b'\n');
     }
     std::fs::write(&file, body).map_err(|_| Stop::Delegate("a scratch file that cannot be written"))?;
-    let ran = run_tool(settings, "import", &tool_args(&file), DEFAULT_TIMEOUT_S)?;
+    let ran = run_tool(tool, "import", &tool_args(&file), DEFAULT_TIMEOUT_S)?;
     let imported = if ran.ok() { clean.events.len() } else { 0 };
     let report = ran.report();
     let mut out = as_map(
@@ -379,6 +418,11 @@ fn import(options: &Map<String, Value>, settings: &Value, store: &Path, name: &s
 
 /// `_offline`, with `options.session or session` in SESSION.
 pub(super) fn run(action: &str, session: Option<&Value>, options: &Map<String, Value>, settings: &Value) -> Step<Value> {
+    run_using(&find_tool(), action, session, options, settings)
+}
+
+/// [`run`] with the tool chosen by the caller.
+fn run_using(tool: &TraceTool, action: &str, session: Option<&Value>, options: &Map<String, Value>, settings: &Value) -> Step<Value> {
     let store = match present(options, "store") {
         Some(value) => py_path(&text_of(value)?),
         None => py_path(settings.get("root").and_then(Value::as_str).unwrap_or(".")).join("traces"),
@@ -399,8 +443,8 @@ pub(super) fn run(action: &str, session: Option<&Value>, options: &Map<String, V
     if verb == "verify" {
         let segments = strings(options.get("segments"), "options.segments")?;
         let mut reply = verify(&store.join(name).join("segments"), &segments)?;
-        if options.get("engine").is_some_and(truthy) && find_tool(settings).is_some() {
-            let ran = run_tool(settings, "verify", &[shown(&store), name.to_string()], DEFAULT_TIMEOUT_S)?;
+        if options.get("engine").is_some_and(truthy) {
+            let ran = run_tool(tool, "verify", &[shown(&store), name.to_string()], DEFAULT_TIMEOUT_S)?;
             let report = ran.report();
             let mut engine = ran.into_fields();
             engine.insert("report".into(), report);
@@ -409,7 +453,7 @@ pub(super) fn run(action: &str, session: Option<&Value>, options: &Map<String, V
         return Ok(with_head("verify", reply));
     }
     if verb == "import" {
-        return import(options, settings, &store, name);
+        return import(options, tool, &store, name);
     }
     let mut arguments = vec![shown(&store), name.to_string()];
     if verb == "export" {
@@ -421,13 +465,17 @@ pub(super) fn run(action: &str, session: Option<&Value>, options: &Map<String, V
             arguments.push("--overwrite".to_string());
         }
     }
-    let ran = run_tool(settings, &verb, &arguments, DEFAULT_TIMEOUT_S)?;
+    let ran = run_tool(tool, &verb, &arguments, DEFAULT_TIMEOUT_S)?;
     let report = ran.report();
     let mut out = Map::new();
     out.insert("report".into(), report);
     out.extend(ran.into_fields());
     Ok(with_head(&verb, out))
 }
+
+#[cfg(test)]
+#[path = "action_offline_tests.rs"]
+mod inprocess_tests;
 
 #[cfg(test)]
 mod tests {
@@ -495,7 +543,7 @@ mod tests {
         assert_eq!(reply["outcome"], json!("missing"));
     }
 
-    // test_trace.test_the_tool_verbs_need_the_engine_install is the differential case `offline export without the tool`.
+    // test_trace.test_the_tool_verbs_need_the_engine_install no longer applies: the verbs run in-process (PORTING.md).
     #[test]
     fn a_verb_that_is_not_one_is_refused() {
         let failed = run("status", Some(&json!("s1")), &Map::new(), &json!({})).unwrap_err();

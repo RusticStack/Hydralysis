@@ -20,7 +20,7 @@ always did. `HYDRALYSIS_NATIVE=0` turns the routing off again. Windows x64 only.
 | `trace_etw.EtwConsumer` | `etw.rs` | no binding yet |
 | `trace.read_jsonl` (clean files), `trace_schema.validate_event` (the yes answer), `trace_canon.canonical_bytes` (as `check`) | `jsonl.rs`, `schema.rs`, `canon.rs`; binding `native/src/trace/importer.rs` | yes |
 | `trace.shape` (with `_collect_ids`, `_size`) | `shape.rs` for the logic; the binding `native/src/trace/shape_py.rs` works over the Python objects | routed |
-| `trace.py` client layer, argument handling, actions, `offline_verify`, `run_tool` | not ported | Orchestration over the engine connection, files and subprocesses; no pure hot path. `trace_canon.scan` is already Rust for the pump (`native::scan_chain`). |
+| `trace.py` client layer, argument handling, actions, `offline_verify`, `run_tool` | `action.rs`, `action_offline.rs` (see "The tool itself" and "Offline verbs in-process") | through the MCP host (`native/hydralysis-mcp/src/trace_tool.rs`) |
 | `trace_pairing`, `trace_bindings` | not ported | Small per-session data, floating point least squares (exactness risk) or file and process plumbing; nothing for the Rust to win. |
 
 `trace_wire`, `trace_capture`, `trace_keys` and `trace_pump` were already Rust (`native/src/trace*.rs`) and are untouched. `runtime_*.py` is untouched.
@@ -261,3 +261,67 @@ Deliberate differences:
 - `scan` reads a segment line with `serde_json` and strict hex for the CRC. Python's `int(text, 16)` also takes `+1234567` and spaces,
   and `json.loads` takes `NaN` and integers past 64 bits. Those lines are `corrupt` or `torn_tail` here. The engine never writes them.
 - `run_tool` starts a tool that does not start (an empty file) through Python, which words the `OSError`.
+
+## Offline verbs in-process: the vendored `hydra-trace` library (h8, tracelib)
+
+The released engine v12.3-hydra.6 does not ship `hydra-trace.exe`, so `_offline`'s `run_tool` answered `tool_missing` in every
+user's install. The engine's `hydra-trace` crate at tag `v12.3-hydra.6` (commit 5a1d8db393) is now vendored in
+`native/vendor/hydra-trace` (what was changed and why: its `PROVENANCE.md`), and `run_tool` calls `hydra_trace::tool::run` on
+the calling thread with the same arguments the executable got. The reply fields are unchanged: `verb`, `exit_code`, `stdout`
+(last 8000 characters), `stderr` (last 2000), `ok`, and the `report` taken from the last JSON object line of `stdout`.
+
+| Python (`trace.py`) | Rust |
+|---|---|
+| `find_tool(settings)`: `HYDRA_TRACE_EXE`, else `hydra-trace.exe` beside the engine, else `None` | `action::find_tool() -> TraceTool`: `Exe(path)` when `HYDRA_TRACE_EXE` names a file, else `Library` |
+| `run_tool` (`proc.run`, timeout) | `action_offline::run_tool` over `run_library` (default) or `run_exe` (the override, the earlier code) |
+| `tool_missing` (`run_tool`, streamed import, offline import) | gone: the library is always there |
+| `tool_timeout` (`subprocess.TimeoutExpired`, the child killed) | the same error and text; in-process it is a cooperative deadline (below) |
+| `not_available` reply, `offline` status | `TraceTool::describe` |
+
+Verbs now in-process: `import` (a clean JSONL file, rewritten canonically as before; a streamed or oversized JSONL file; a `.dmp`
+minidump), `rebuild`, `export` (with `--overwrite`), and `verify` with `options.engine` (the session check against a rebuild; the
+segment scan stays this crate's own `verify`).
+
+Deliberate differences from the Python (and from this crate before):
+
+- **No `tool_missing`.** The three places that answered it (`run_tool`, a streamed import, an offline import of a clean file) run the
+  verb. `verify` with `engine: true` always adds the `engine` field (Python adds it only when it finds a tool).
+  `test_trace.test_the_tool_verbs_need_the_engine_install` and the `tool_missing` half of
+  `test_trace.test_import_hands_the_valid_prefix_to_the_tool_and_needs_it` stay Python-only, and the `... no tool` cases of
+  `tests/test_trace_native.py` (`offline export no tool`, `offline rebuild no tool`, `offline import no tool`,
+  `offline import stream no tool`, `offline import dump no tool`) and the `not_available` reply now differ between the Python
+  server and the native host by design.
+- **The `offline` line of the `not_available` reply** is `{"verify": "built in", "import": "built in (JSONL -> segment), then <tool>",
+  "rebuild/export": "<tool>"}` with `<tool>` = `hydra-trace library of engine v12.3-hydra.6, in-process`, or `<path> (HYDRA_TRACE_EXE)`
+  with the override. Python says `Python`, `Python (JSONL -> segment)` and `hydra-trace.exe` / `hydra-trace.exe (not found)`.
+- **`HYDRA_TRACE_EXE` stays, as an override only.** It is cheap (the spawn code was already here) and it is what the live tests and a
+  differential run against a release-built tool use. An empty value or one that names no file means the library (Python: `None`,
+  so `tool_missing`). Nothing is looked up beside the engine any more (`hydra_dir`): the pinned release has no such file, and the
+  library is the release's format.
+- **`tool_timeout` is cooperative.** The executable was killed at the deadline. In-process, a cancel check (`hydra_trace::cancel`)
+  is installed on the calling thread for the call: `import` stops before its next chunk (at most 10 000 events; a deadline of 0
+  stops before the first), `export` between its units of work (the bundle is staged and renamed, so nothing partial is left).
+  `rebuild` and `verify` have no cancel point in the library and run to the end however long they take. The reply is `tool_timeout`
+  with the same text only when the check fired and the verb failed; a verb that finished past the deadline answers its result.
+- **`peak_working_set`** in an import report is the host process's peak working set, not the tool's.
+- **A panic in the library** is caught at the call (`catch_unwind`): the reply is the verb with `exit_code` 101 and
+  `hydra-trace panicked: <message>` in `stderr`, as a crashed executable would give a non-zero exit, and the host keeps running.
+  The panic hook still prints the panic to the host's stderr.
+- **Output bytes.** `stdout` and `stderr` are what the release executable prints. That needs the library's JSON maps written with
+  sorted keys although this workspace unifies `serde_json`'s `preserve_order` on; the vendored crate sorts wherever map order
+  reaches bytes (its `PROVENANCE.md`, change 2), and the test below checks it against the release-built executable.
+
+Tests (`src/action_offline_tests.rs`, no executable and no engine involved, `TraceTool::Library` explicitly):
+`import_verify_rebuild_and_export_run_in_process`, `a_streamed_import_keeps_the_valid_prefix_and_names_the_damage`,
+`a_minidump_that_does_not_parse_is_the_tools_own_failure`, `a_rebuild_of_a_session_that_is_not_there_fails_as_the_tool_does`,
+`the_deadline_stops_an_import_and_answers_tool_timeout`, `with_no_override_the_library_runs_the_verbs`, and
+`the_library_writes_what_the_release_executable_writes`: with `HYDRA_TRACE_REFERENCE_EXE` naming a `hydra-trace.exe` built from
+5a1d8db393 with the engine's own lockfile, the same requests (import clean, streamed and minidump; verify of both sessions; rebuild of
+both; export twice) through the executable and the library give equal replies (paths and `peak_working_set` masked) and
+byte-identical files (every file of the store and the export bundle except the SQLite `index.db`, whose rows the digests in the
+replies compare). It skips without the variable. A mutation check (the `payload` column written in insertion order) made it fail at
+the streamed session's verify, so it does see map order.
+
+Not covered: a minidump that parses (the library's own tests build one in a private test module; the differential above uses a
+truncated dump), and Python-side tests: `src/hydralysis/_native.pyd` and the MCP host binary were not rebuilt in this lane, so
+`tests/test_trace_native.py` was not rerun; its `... no tool` cases need their expectations moved to the in-process answers when it is.

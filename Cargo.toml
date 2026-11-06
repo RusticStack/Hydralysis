@@ -2,7 +2,7 @@
 # (native/hydralysis-mcp). One lockfile, one target/ directory. Crate directories stay where they are.
 [workspace]
 resolver = "3"
-members = ["rust/crates/*", "native", "native/hydralysis-mcp", "native/vendor/hydra-client", "native/vendor/ghidra-fmt/*"]
+members = ["rust/crates/*", "native", "native/hydralysis-mcp", "native/vendor/hydra-client", "native/vendor/hydra-trace", "native/vendor/ghidra-fmt/*"]
 
 [workspace.package]
 version = "0.1.0"
