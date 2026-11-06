@@ -1,14 +1,12 @@
-//! The runtime recorder, which exists only on Windows. Elsewhere the host still builds and every call that would need it goes to Python.
+//! The runtime recorder, which exists only on Windows. Elsewhere the host still builds and every call that would need it is refused.
 
 #[cfg(windows)]
 pub use hy_recorder::agent::agent_dll;
 #[cfg(windows)]
-pub use hy_recorder::runner::token;
-#[cfg(windows)]
 pub use hy_recorder::{worker_main, Runner};
 
 #[cfg(not(windows))]
-pub use elsewhere::{agent_dll, token, Runner};
+pub use elsewhere::{agent_dll, Runner};
 
 #[cfg(not(windows))]
 mod elsewhere {
@@ -49,9 +47,5 @@ mod elsewhere {
 
     pub fn agent_dll() -> Result<PathBuf, NotServed> {
         Err(not_served())
-    }
-
-    pub fn token(_session: &str) -> Option<String> {
-        None
     }
 }

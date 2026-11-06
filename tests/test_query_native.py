@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -131,6 +132,26 @@ REFUSALS = [
     ("a corpus with a bad category", {"action": "type_edit", "options": {"kind": "import_types", "source": "s", "corpus": "C:/types.jsonl", "category": "/"}}),
     ("an archive that is not a gdt", {"action": "type_edit", "options": {"kind": "import_archive", "source": "s", "archive": "C:/types.jsonl"}}),
     ("a batch with a relative file", {"action": "type_edit", "options": {"kind": "batch", "source": "s", "file": "edits.json"}}),
+    # The catalog names these two kinds; no route of either implementation dispatches them (docs/python-removal-inventory.md).
+    ("an annotations export bundle", {"action": "type_edit", "options": {"kind": "export_bundle", "source": "s", "expect_revision": 0}}),
+    ("an annotations import bundle", {"action": "type_edit", "options": {"kind": "import_bundle", "source": "s", "expect_revision": 0}}),
+    # `exporting.start` and `normalized`: nothing is asked of the engine before these
+    ("export options not an object", {"action": "export", "options": 3}),
+    ("export unknown options", {"action": "export", "options": {"bogus": 1, "alpha": 2}}),
+    ("export mode", {"action": "export", "options": {"mode": "c"}}),
+    ("export limit", {"action": "export", "options": {"limit": 0}}),
+    ("export timeout a boolean", {"action": "export", "options": {"timeout_s": True}}),
+    ("export contains not text", {"action": "export", "options": {"contains": 3}}),
+    ("export view", {"action": "export", "options": {"view": "../x"}}),
+    ("export start a name", {"action": "export", "options": {"start": "main"}}),
+    ("export types by range", {"action": "export", "options": {"mode": "types", "end": "0x1"}}),
+    ("export end before start", {"action": "export", "options": {"start": "0x2", "end": "0x1"}}),
+    ("export regex", {"action": "export", "options": {"regex": "("}}),
+    ("export regex too large", {"action": "export", "options": {"regex": "a{99999999999}"}}),
+    ("export out relative", {"action": "export", "options": {"out": "x.jsonl"}}),
+    ("export resume a bad id", {"action": "export", "options": {"resume": "nope"}}),
+    ("export resume no job", {"action": "export", "options": {"resume": "export-000000000000"}}),
+    ("export of an unknown target", {"action": "export", "target": "nope"}),
 ]
 
 
@@ -219,6 +240,58 @@ class Differential(RunWorld):
                       ("import again", {"action": "address_map", "options": {"path": str(source)}}),
                       ("by name", {"address": "name:entry_dispatch"}),
                       ("by hash", {"address": "hash:0xab"})])
+
+
+@needs_binary
+@unittest.skipUnless(sys.platform == "win32", "uses the Windows process snapshot")
+class ExportJob(RunWorld):
+    """`ghidra_query action=export`: the worker is the host's own binary, and the Python reader accepts every file it writes."""
+
+    def start(self, host, options: dict) -> dict:
+        reply = host.call("ghidra_query", {"target": "owned", "action": "export", "options": options})
+        self.assertFalse(reply.get("isError"), reply)
+        self.assertFalse([name for name in children_of(host.process.pid) if "python" in name.lower()])
+        return json.loads(reply["content"][0]["text"])
+
+    def wait(self, host, job_id: str) -> dict:
+        deadline = time.monotonic() + 60
+        while True:
+            record = json.loads(host.call("job", {"action": "status", "id": job_id})["content"][0]["text"])
+            if record["state"] not in ("queued", "running", "cancelling") or time.monotonic() > deadline:
+                return record
+            time.sleep(0.2)
+
+    def test_an_export_runs_in_the_host_and_python_reads_its_files(self):
+        from hydralysis import export_worker
+        from hydralysis.backends import read_json
+        with self.host() as host:
+            for mode in ("functions", "decompile"):
+                with self.subTest(mode):
+                    started = self.start(host, {"mode": mode})
+                    self.assertTrue(started["owner_token"])
+                    self.assertEqual(("export-", "starting"), (started["id"][:7], started["stage"]))
+                    record = self.wait(host, started["id"])
+                    self.assertEqual(("done", True, True), (record["state"], record["complete"], record["parity"]["ok"]), record)
+                    path = Path(self.settings["root"]) / "exports" / started["id"] / "job.json"
+                    full = read_json(path)
+                    export_worker.validate_completed(path, full)
+                    rows = [json.loads(line) for line in Path(full["output_path"]).read_text(encoding="utf-8").splitlines()]
+                    self.assertEqual((record["completed"], record["parity"]["expected"]), (len(rows), len(rows)))
+                    self.assertTrue(rows and all(row["state"] == "done" and row["mode"] == mode for row in rows), rows)
+                    again = self.start(host, {"mode": mode})
+                    self.assertEqual((started["id"], True), (again["id"], again.get("reused")))
+                    resumed = self.start(host, {"resume": started["id"]})
+                    self.assertEqual((started["id"], True), (resumed["id"], resumed.get("reused")))
+
+    def test_a_resume_that_changes_the_recorded_limit_is_refused(self):
+        with self.host() as host:
+            # The world has one function an export selects (the other is internal): a limit of 1 reaches its end, so it is complete.
+            started = self.start(host, {"mode": "functions", "limit": 1})
+            record = self.wait(host, started["id"])
+            self.assertEqual(("done", 1, True, False), (record["state"], record["completed"], record["complete"], record["limited"]), record)
+            reply = host.call("ghidra_query", {"target": "owned", "action": "export", "options": {"resume": started["id"], "limit": 2}})
+            self.assertTrue(reply.get("isError"))
+            self.assertIn("resume cannot change the recorded export mode, filter, limit or timeout", reply["content"][0]["text"])
 
 
 @needs_binary

@@ -97,7 +97,13 @@ pub fn signature(prog: &Program<BufferFile>, f: &FunctionInfo, name: &str, defau
         let pname = table.name(symbol).ok_or_else(|| Error::unsupported("parameter without a name"))?;
         parameters.push(format!("{} {}", type_name(v.datatype_id)?, pname));
     }
-    let list = if parameters.is_empty() { "void".to_owned() } else { parameters.join(", ") };
+    // `getPrototypeString`: an empty list reads `void` only when the signature was given (source not DEFAULT).
+    let given = source.signature_source().map_err(Error::from)? != ghidra_progdb::SourceType::Default;
+    let list = match (parameters.is_empty(), given) {
+        (true, true) => "void".to_owned(),
+        (true, false) => String::new(),
+        (false, _) => parameters.join(", "),
+    };
     Ok(format!("{returns} {name}({list})"))
 }
 

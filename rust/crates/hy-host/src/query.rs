@@ -1085,7 +1085,8 @@ impl Runner {
             DecompileError::Defer(deferred) => Stop::Defer(deferred.reason),
             DecompileError::Type(message) => Stop::Refused(format!("TypeError: {message}")),
             DecompileError::Value(message) => Error::value(message).into(),
-            DecompileError::Unsupported(_) => Stop::NotNative("a decompile option only the Python reads"),
+            // Python sends such a number on to the engine, which cannot hold it either.
+            DecompileError::Unsupported(what) => Stop::Refused(format!("OverflowError: a decompile option is an {what}")),
         })
     }
 

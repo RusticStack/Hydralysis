@@ -51,7 +51,11 @@ fn export_path(settings: &Value, job_id: &str) -> Res<PathBuf> {
     job_file(settings, job_id, "export-", "exports", "export")
 }
 
-fn export_update(path: &Path, changes: Vec<(&str, Value)>) -> Res<Map<String, Value>> {
+/// `exporting.update`: change the record under its `.meta.lock`.
+///
+/// # Errors
+/// `LockBusy`, a record that cannot be read or written.
+pub fn export_update(path: &Path, changes: Vec<(&str, Value)>) -> Res<Map<String, Value>> {
     merge(path, &path.with_extension("meta.lock"), "job/target registry", changes)
 }
 

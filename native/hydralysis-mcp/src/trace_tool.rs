@@ -1,7 +1,8 @@
 //! The `trace` tool in the host: `hy_trace::action` over a native engine connection and the native recorder.
 //!
 //! A trace session of an x64 or a 32-bit target runs with no Python: with no daemon the Rust launcher starts it, and this host joins it.
-//! What still goes to the worker, always for the whole call: a damaged import file, `options.report`, `mode=pair`.
+//! Nothing goes to a Python worker: an input `hy_trace` or the recorder does not model is refused as `NotImplementedError`
+//! (`tools::unmodelled`), saying what, and changes nothing.
 
 use crate::catalog::Catalog;
 use crate::recorder::{self, Runner};
@@ -16,7 +17,6 @@ use hydra_client::error::{code, Error as ClientError};
 use hydra_client::{ConnectOptions, Endpoint, Session};
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,12 +28,10 @@ const ATTRIBUTION: &str = "rusticre";
 const STALE: Duration = Duration::from_secs(30);
 /// How long a `hello` may take (`engine_client.HELLO_DEADLINE_S`).
 const HELLO_DEADLINE_S: f64 = 5.0;
-/// The marker of the test suite's Frida stand-in (`runtime_device`): a test root that has one asked for the Python runtime and its
-/// fake backend, so the whole `runtime` tool stays there.
+/// The marker of the test suite's Frida stand-in (`runtime_device`): a test root that has one asks for the Python runtime and its
+/// fake backend, which this host does not have.
 const STAND_IN_MARKER: &str = "HYDRALYSIS_STAND_IN = True";
 const STAND_IN_PATH: &str = "runtime-backend/frida-17.24.3/frida/__init__.py";
-/// What a later `stop` of a Python-recorded session needs from its `start` reply.
-const REMEMBERED_FOR_STOP: [&str; 5] = ["cap", "owner", "runtime_session", "segment", "segment_id"];
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
@@ -50,11 +48,6 @@ struct Link {
 pub struct TraceHost {
     state: State,
     link: Mutex<Option<Link>>,
-    /// Runtime sessions a Python client started (a 32-bit target): only it holds their owner token.
-    python_runtime: Mutex<HashSet<String>>,
-    /// Trace sessions a Python runtime records (a 32-bit target), with what their `stop` needs: the worker that started one may
-    /// have closed since, and took its memory with it.
-    python_sessions: Mutex<HashMap<String, Map<String, Value>>>,
     release: String,
     protocol: (i64, i64),
 }
@@ -82,15 +75,27 @@ fn same_path(first: &Path, second: &Path) -> bool {
 }
 
 /// The agent library this package's recorder uses, when the recorder can serve: not with no library, an unreadable configuration
-/// or the test suite's Frida stand-in, which the worker's device is for.
+/// or the test suite's Frida stand-in.
 pub fn native_recorder() -> Option<std::path::PathBuf> {
-    let library = recorder::agent_dll().ok()?;
-    let settings = config::load().ok()?;
+    recorder_library().ok()
+}
+
+/// [`native_recorder`], or the refusal (`Type: message`) that says why the recorder cannot serve.
+fn recorder_library() -> Result<PathBuf, String> {
+    let library = recorder::agent_dll().map_err(|failure| {
+        format!("RuntimeError: this package has no runtime agent library: {failure}")
+    })?;
+    let settings = config::load().map_err(|failure| format!("RuntimeError: {failure}"))?;
     let stand_in = config::root_path(&settings).ok().is_some_and(|root| {
         std::fs::read_to_string(root.join(STAND_IN_PATH))
             .is_ok_and(|text| text.contains(STAND_IN_MARKER))
     });
-    (!stand_in).then_some(library)
+    if stand_in {
+        return Err(tools::unmodelled(
+            "a root with the test suite's Frida stand-in",
+        ));
+    }
+    Ok(library)
 }
 
 impl TraceHost {
@@ -98,8 +103,6 @@ impl TraceHost {
         TraceHost {
             state: State::default(),
             link: Mutex::new(None),
-            python_runtime: Mutex::new(HashSet::new()),
-            python_sessions: Mutex::new(HashMap::new()),
             release: catalog.hydra_release.clone(),
             protocol: (catalog.hydra_protocol_min, catalog.hydra_protocol),
         }
@@ -194,7 +197,7 @@ impl TraceHost {
             })
     }
 
-    /// The `trace` tool. `Outcome::Delegate` goes to the worker with [`TraceHost::delegated_params`].
+    /// The `trace` tool.
     pub fn call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
         let refused =
             |detail: String| Outcome::Refused(tools::refusal_text("trace", &detail, arguments));
@@ -205,7 +208,7 @@ impl TraceHost {
         let settings = match tools::engine_settings() {
             Ok(settings) => Value::Object(settings),
             Err(tools::Stop::Refused(detail)) => return refused(detail),
-            Err(tools::Stop::Delegate) => return Outcome::Delegate,
+            Err(tools::Stop::Delegate) => return refused(tools::unmodelled("this trace call")),
         };
         let bare = arguments.unwrap_or(&Value::Null);
         let empty = Map::new();
@@ -227,18 +230,6 @@ impl TraceHost {
         let session = args
             .get("session")
             .filter(|value| !matches!(value, Value::Null) && value.as_str() != Some(""));
-        if let Some(name) = session.and_then(Value::as_str) {
-            if let Some(known) = lock(&self.python_sessions).get(name) {
-                if action == "stop" {
-                    return Outcome::Delegate;
-                }
-                for (key, value) in known {
-                    if key == "cap" {
-                        options.entry(key.clone()).or_insert_with(|| value.clone());
-                    }
-                }
-            }
-        }
         let engine = NativeEngine {
             host: self,
             settings: &settings,
@@ -268,100 +259,12 @@ impl TraceHost {
         match answered {
             Ok(reply) | Err(Stop::Answer(reply)) => Outcome::Reply(pretty(&reply)),
             Err(Stop::Raise { kind, message }) => refused(format!("{kind}: {message}")),
-            Err(Stop::Delegate(_)) => Outcome::Delegate,
+            Err(Stop::Delegate(why)) => refused(tools::unmodelled(why)),
         }
     }
 
-    /// The params a delegated call goes to the worker with: a `stop` of a Python-recorded session carries what its `start` said.
-    pub fn delegated_params(&self, params: &Map<String, Value>) -> Value {
-        let arguments = params.get("arguments").and_then(Value::as_object);
-        let is_stop = arguments
-            .and_then(|args| args.get("action"))
-            .and_then(Value::as_str)
-            == Some("stop");
-        let name = arguments
-            .and_then(|args| args.get("session"))
-            .and_then(Value::as_str);
-        let known = name
-            .filter(|_| is_stop)
-            .and_then(|name| lock(&self.python_sessions).get(name).cloned());
-        let Some(known) = known else {
-            return Value::Object(params.clone());
-        };
-        let mut arguments = arguments.cloned().unwrap_or_default();
-        let mut options = arguments
-            .get("options")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        for (key, value) in known {
-            options.entry(key).or_insert(value);
-        }
-        arguments.insert("options".into(), Value::Object(options));
-        let mut out = params.clone();
-        out.insert("arguments".into(), Value::Object(arguments));
-        Value::Object(out)
-    }
-
-    /// After a delegated `trace` call: remember a session the Python runtime records; forget one that stopped.
-    pub fn note_delegated(&self, params: &Map<String, Value>, result: &Value) {
-        let Some(arguments) = params.get("arguments").and_then(Value::as_object) else {
-            return;
-        };
-        let action = arguments.get("action").and_then(Value::as_str);
-        if action == Some("stop") {
-            if let Some(name) = arguments.get("session").and_then(Value::as_str) {
-                lock(&self.python_sessions).remove(name);
-            }
-            return;
-        }
-        if action != Some("start") {
-            return;
-        }
-        let text = result
-            .pointer("/content/0/text")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let Ok(reply) = serde_json::from_str::<Value>(text) else {
-            return;
-        };
-        let (Some(name), Some(runtime)) = (
-            reply.get("session").and_then(Value::as_str),
-            reply.get("runtime"),
-        ) else {
-            return;
-        };
-        if let Some(session) = runtime.get("session").and_then(Value::as_str) {
-            lock(&self.python_runtime).insert(session.to_string());
-        }
-        let capture = runtime.get("capture");
-        let pick = [
-            ("cap", reply.get("cap")),
-            ("owner", runtime.get("owner")),
-            ("runtime_session", runtime.get("session")),
-            ("segment", capture.and_then(|found| found.get("segment"))),
-            (
-                "segment_id",
-                capture.and_then(|found| found.get("segment_id")),
-            ),
-        ];
-        debug_assert!(pick
-            .iter()
-            .all(|(key, _)| REMEMBERED_FOR_STOP.contains(key)));
-        let known: Map<String, Value> = pick
-            .into_iter()
-            .filter_map(|(key, value)| {
-                value
-                    .filter(|found| !found.is_null())
-                    .map(|found| (key.to_string(), found.clone()))
-            })
-            .collect();
-        lock(&self.python_sessions).insert(name.to_string(), known);
-    }
-
-    /// The `runtime` tool. A session of an x64 or a 32-bit target runs here with no Python. What goes to the worker, always for the whole
-    /// call: `setup` (the optional backend's installer), `writers` and a read or snapshot region that names a type (the saved
-    /// analysis), a session a Python client started, and a root with no agent library or with the test suite's Frida stand-in.
+    /// The `runtime` tool. A session of an x64 or a 32-bit target runs here with no Python. Refused: a root with no agent library
+    /// or with the test suite's Frida stand-in, and what the recorder does not model.
     pub fn runtime_call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
         if let Some(early) = tools::argument_check("runtime", arguments) {
             return early;
@@ -374,11 +277,13 @@ impl TraceHost {
             .and_then(Value::as_object)
             .unwrap_or(&no_arguments);
         let action = args.get("action").and_then(Value::as_str).unwrap_or("");
-        let Some(library) = native_recorder() else {
-            return Outcome::Delegate;
+        let library = match recorder_library() {
+            Ok(library) => library,
+            Err(detail) => return refused(detail),
         };
-        let Ok(settings) = config::load() else {
-            return Outcome::Delegate;
+        let settings = match config::load() {
+            Ok(settings) => settings,
+            Err(failure) => return refused(format!("RuntimeError: {failure}")),
         };
         if action == "setup" {
             // The recorder is the package's agent library: nothing to fetch. (The Python installed a pinned Frida with pip.)
@@ -399,19 +304,17 @@ impl TraceHost {
             }
             _ => &empty,
         };
-        let python_session = options
-            .get("session")
-            .and_then(Value::as_str)
-            .is_some_and(|session| lock(&self.python_runtime).contains(session));
-        if python_session {
-            return Outcome::Delegate;
-        }
-        let Ok(runner) = self.runner(&settings, harness) else {
-            return Outcome::Delegate;
+        let runner = match self.runner(&settings, harness) {
+            Ok(runner) => runner,
+            Err(Stop::Raise { kind, message }) => return refused(format!("{kind}: {message}")),
+            Err(Stop::Delegate(why)) => return refused(tools::unmodelled(why)),
+            Err(Stop::Answer(reply)) => return Outcome::Reply(dumps(&reply, Dumps::Spaced)),
         };
         match runner.call(action, options) {
             Ok(reply) => Outcome::Reply(dumps(&reply, Dumps::Spaced)),
-            Err(failure) if failure.kind == "NotNative" => Outcome::Delegate,
+            Err(failure) if failure.kind == "NotNative" => {
+                refused(tools::unmodelled(&failure.message))
+            }
             Err(failure) => refused(format!("{}: {}", failure.kind, failure.message)),
         }
     }
@@ -419,63 +322,24 @@ impl TraceHost {
     /// `prologue`, whose runtime session's live bytes this host's recorder answers.
     pub fn prologue_call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
         tools::prologue_call(arguments, &|options: &Map<String, Value>| {
-            if native_recorder().is_none() {
-                return Err(None);
-            }
-            let settings = config::load().map_err(|_| None)?;
-            let session = options.get("session").and_then(Value::as_str);
-            if session.is_some_and(|session| lock(&self.python_runtime).contains(session)) {
-                return Err(None);
-            }
-            let runner = self.runner(&settings, harness).map_err(|_| None)?;
+            recorder_library().map_err(Some)?;
+            let settings =
+                config::load().map_err(|failure| Some(format!("RuntimeError: {failure}")))?;
+            let runner = self.runner(&settings, harness).map_err(|stop| {
+                Some(match stop {
+                    Stop::Raise { kind, message } => format!("{kind}: {message}"),
+                    Stop::Delegate(why) => tools::unmodelled(why),
+                    Stop::Answer(reply) => format!("RuntimeError: {reply}"),
+                })
+            })?;
             match runner.call("patches", options) {
                 Ok(reply) => Ok(reply),
-                Err(failure) if failure.kind == "NotNative" => Err(None),
+                Err(failure) if failure.kind == "NotNative" => {
+                    Err(Some(tools::unmodelled(&failure.message)))
+                }
                 Err(failure) => Err(Some(format!("{}: {}", failure.kind, failure.message))),
             }
         })
-    }
-
-    /// The params a delegated `runtime` call goes to the worker with: a session this host started has its token here, not there.
-    pub fn runtime_delegated_params(&self, params: &Map<String, Value>) -> Value {
-        let mut out = params.clone();
-        let token = params
-            .get("arguments")
-            .and_then(|arguments| arguments.get("options"))
-            .filter(|options| options.get("owner").is_none())
-            .and_then(|options| options.get("session"))
-            .and_then(Value::as_str)
-            .and_then(recorder::token);
-        if let Some(token) = token {
-            let options = out
-                .get_mut("arguments")
-                .and_then(|arguments| arguments.get_mut("options"))
-                .and_then(Value::as_object_mut);
-            if let Some(options) = options {
-                options.insert("owner".into(), Value::String(token));
-            }
-        }
-        Value::Object(out)
-    }
-
-    /// After a delegated `runtime` call: a session the worker's client started stays with it.
-    pub fn note_runtime_delegated(&self, params: &Map<String, Value>, result: &Value) {
-        let action = params
-            .get("arguments")
-            .and_then(|arguments| arguments.get("action"))
-            .and_then(Value::as_str);
-        if !matches!(action, Some("spawn" | "attach")) {
-            return;
-        }
-        let text = result
-            .pointer("/content/0/text")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if let Ok(reply) = serde_json::from_str::<Value>(text) {
-            if let Some(session) = reply.get("session").and_then(Value::as_str) {
-                lock(&self.python_runtime).insert(session.to_string());
-            }
-        }
     }
 }
 

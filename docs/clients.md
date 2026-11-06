@@ -81,13 +81,10 @@ all: `fingerprint`, `imports`, `disasm`, `inspect`, `xrefs`, `callers`, `callees
 `prologue`, `evidence_add` and `evidence_list`. So do `backend action=help`, `job` on a script job, and every refusal that
 comes before a tool body runs. A session of those tools starts no `python.exe`, and needs none installed.
 
-The rest runs in `python -m hydralysis.worker`, a Python process the host starts on the first such call and closes after
-`HYDRALYSIS_WORKER_IDLE_S` (default 30) idle seconds: `ghidra_query`, `ghidra_run`, `runtime`, `trace`, and the `backend`,
-`prepare` and `job` actions that reach the engine or a job. A native tool also hands a call to the worker when only Python
-can answer it exactly: a `hash:` address, a `name:` the file does not export or on a build with an address map, `prologue` with a runtime session, a regex beyond the common subset,
-a PE that pefile would read in its own way (unaligned sections, for example), a path in UNC form, or an I/O or SQLite
-failure. `native/hydralysis-mcp/PORTING.md` has the exact list. `tests/test_mcp_differential.py` holds both servers to the
-same reply bytes.
+The other tools are native too: `ghidra_query` (with `export`), `ghidra_run`, `runtime`, `trace`, `backend`, `prepare` and
+`job`. The host starts no Python worker for any call. An input the Rust readers do not model exactly is refused with
+`NotImplementedError` and changes nothing; `native/hydralysis-mcp/PORTING.md` has the exact list.
+`tests/test_mcp_differential.py` holds both servers to the same reply bytes.
 
 Measured against the Python server on one machine (`benchmarks/mcp_host_compare.py`, 5 rounds with the order swapped each
 round, kernel32.dll as the fixture, NTFS): process start to the `initialize` reply 9 ms against 120 ms (medians, n=75 each);
@@ -111,5 +108,4 @@ Python launcher process alive beside it. The `rusticre` command starts the same 
 | --- | --- |
 | `HYDRALYSIS_MCP` | `python`, `native` or unset (auto) |
 | `HYDRALYSIS_MCP_BIN` | the binary to start |
-| `HYDRALYSIS_PYTHON` | the interpreter of the worker (set by `hydralysis mcp`; default `python`) |
-| `HYDRALYSIS_WORKER_IDLE_S` | seconds of idleness before the worker is closed (default 30) |
+| `HYDRALYSIS_PYTHON` | the interpreter that runs a profile's own Python query module for `trace query` (default `python`) |

@@ -31,6 +31,14 @@ pub fn win_error(failure: &std::io::Error, path: &str) -> String {
     format!("{}: [WinError {code}] {}: {}", class_of(code), words(failure), quoted(path))
 }
 
+/// A failure with no file named, as Python's `str(OSError)` reads then: `[WinError n]` and the system's words.
+pub fn os_error(failure: &std::io::Error) -> String {
+    match failure.raw_os_error() {
+        Some(code) => format!("{}: [WinError {code}] {}", class_of(code), words(failure)),
+        None => format!("OSError: {failure}"),
+    }
+}
+
 /// A failure of `open()`, which goes through the C runtime: `[Errno n]` and its words.
 pub fn open_error(failure: &std::io::Error, path: &str) -> String {
     let (class, errno, text) = match failure.raw_os_error() {

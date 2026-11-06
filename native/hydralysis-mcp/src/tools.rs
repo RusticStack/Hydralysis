@@ -1,9 +1,8 @@
 //! The tool bodies the host answers itself, built on `hy-pe`, `hy-query`, `hy-store` and `hy-engine`.
 //!
-//! `native_call` follows `hydralysis.api.call`: a reply, a refusal worded as the Python server words the exception, or
-//! [`Outcome::Delegate`] for what only Python can answer. Delegation is never a guess at an error text: a tool whose body
-//! needs a part that is not in Rust yet, an image or argument the Rust readers do not model exactly, and an I/O or SQLite
-//! failure go to the worker, whose reply is the reference.
+//! `native_call` follows `hydralysis.api.call`: a reply, or a refusal worded as the Python server words the exception.
+//! There is no Python worker: an input the Rust readers do not model exactly is refused as `NotImplementedError`
+//! ([`unmodelled`]), saying what was not modelled, and changes nothing.
 
 use hy_engine::api;
 use hy_engine::failure::Failure;
@@ -23,12 +22,11 @@ pub enum Outcome {
     Reply(String),
     /// The exception's `Type: message`, as the tool result text.
     Refused(String),
-    Delegate,
 }
 
-/// The tools that never need the worker for an ordinary call.
+/// The tools `body` answers (`trace` and `runtime` are `TraceHost`'s).
 #[cfg(test)]
-const NATIVE_TOOLS: [&str; 19] = [
+const NATIVE_TOOLS: [&str; 20] = [
     "fingerprint",
     "imports",
     "disasm",
@@ -48,6 +46,7 @@ const NATIVE_TOOLS: [&str; 19] = [
     "backend",
     "ghidra_run",
     "ghidra_query",
+    "ghidra_jobs",
 ];
 
 /// Why a body stopped before its reply.
@@ -68,7 +67,7 @@ impl From<Failure> for Stop {
             Failure::Raise(raise) => {
                 Stop::Refused(format!("{}: {}", raise.kind.name(), raise.message))
             }
-            Failure::Fallback(_) => Stop::Delegate,
+            Failure::Fallback(why) => Stop::Refused(unmodelled(&why)),
         }
     }
 }
@@ -80,7 +79,7 @@ impl From<hy_orch::fail::Fail> for Stop {
             hy_orch::fail::Fail::Raise { class, message } => {
                 Stop::Refused(format!("{class}: {message}"))
             }
-            hy_orch::fail::Fail::Delegate(_) => Stop::Delegate,
+            hy_orch::fail::Fail::Delegate(why) => Stop::Refused(unmodelled(&why)),
         }
     }
 }
@@ -102,7 +101,10 @@ impl From<PeError> for Stop {
         match failure {
             PeError::Value(message) => value_error(message),
             PeError::Overflow(message) => Stop::Refused(format!("OverflowError: {message}")),
-            PeError::Format(_) | PeError::Io(_) => Stop::Delegate,
+            PeError::Format(message) => {
+                Stop::Refused(unmodelled(&format!("this image: {message}")))
+            }
+            PeError::Io(failure) => Stop::Refused(hy_store::pyos::os_error(&failure)),
         }
     }
 }
@@ -114,15 +116,45 @@ impl From<EvidenceError> for Stop {
             EvidenceError::Integrity(error) => {
                 Stop::Refused(format!("EvidenceIntegrityError: {error}"))
             }
-            _ => Stop::Delegate,
+            EvidenceError::Sqlite(failure) => Stop::Refused(format!("OperationalError: {failure}")),
+            EvidenceError::Io(failure) => Stop::Refused(hy_store::pyos::os_error(&failure)),
+            EvidenceError::Core(failure) => Stop::from(failure),
+            EvidenceError::Bundle(failure) => {
+                Stop::Refused(unmodelled(&format!("this bundle: {failure}")))
+            }
         }
     }
 }
 
 impl From<hy_core::Error> for Stop {
-    fn from(_: hy_core::Error) -> Stop {
-        Stop::Delegate
+    fn from(failure: hy_core::Error) -> Stop {
+        use hy_core::Error as E;
+        match failure {
+            E::Value(message) => value_error(message),
+            E::Io(failure) => Stop::Refused(hy_store::pyos::os_error(&failure)),
+            E::StoreCorrupt { .. } => Stop::Refused(format!("StoreCorrupt: {failure}")),
+            E::LineageCorrupt { .. } => Stop::Refused(format!("LineageCorrupt: {failure}")),
+            E::LockBusy { .. } => Stop::Refused(format!("LockBusy: {failure}")),
+            E::Json(message) => Stop::Refused(format!("JSONDecodeError: {message}")),
+            other => Stop::Refused(format!("RuntimeError: {other}")),
+        }
     }
+}
+
+/// The refusal of a call whose native body panicked: a bug in this host, reported as one, with nothing handed on.
+pub(crate) fn panicked(tool: &str, panic: &(dyn std::any::Any + Send)) -> String {
+    let what = panic
+        .downcast_ref::<&str>()
+        .map(ToString::to_string)
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "no message".to_string());
+    format!("RuntimeError: the native {tool} body failed (a bug in the host): {what}")
+}
+
+/// The refusal of an input the host has no exact answer for. There is no Python worker to hand it to: the call changes
+/// nothing and says what was not modelled.
+pub(crate) fn unmodelled(why: &str) -> String {
+    format!("NotImplementedError: the native host has no exact answer for {why}")
 }
 
 /// The command line prints the exception alone: only an MCP refusal says what to call next (`docs/tool-mapping.md`).
@@ -196,16 +228,24 @@ fn image_of(args: &Map<String, Value>) -> Step<Image> {
     if exe.is_empty() {
         return Err(value_error("exe is required"));
     }
-    let shown = py_path_str(&exe).ok_or(Stop::Delegate)?;
+    // `str(Path(exe))`; a device path is shown as given.
+    let shown = py_path_str(&exe).unwrap_or_else(|| exe.clone());
     let path = Path::new(&shown);
     if !path.is_file() {
         return Err(value_error(format!("exe not found: {shown}")));
     }
-    Image::open_checked(path).map_err(|failure| match failure {
-        OpenError::Format(message) => value_error(format!("{shown} is not a PE file: {message}")),
-        OpenError::Value(message) => value_error(message),
-        OpenError::Unsure(_) | OpenError::Io(_) => Stop::Delegate,
-    })
+    match Image::open_checked(path) {
+        Ok(image) => Ok(image),
+        Err(OpenError::Format(message)) => {
+            Err(value_error(format!("{shown} is not a PE file: {message}")))
+        }
+        Err(OpenError::Value(message)) => Err(value_error(message)),
+        // pefile reads this image in its own way; the host answers from its own reading (PORTING.md).
+        Err(OpenError::Unsure(_)) => Ok(Image::open(path)?),
+        Err(OpenError::Io(failure)) => {
+            Err(Stop::Refused(hy_store::pyos::open_error(&failure, &shown)))
+        }
+    }
 }
 
 /// `api._cursor`: how many rows to skip. An integer past half of `i64` is Python's, the paging arithmetic must not wrap.
@@ -223,7 +263,8 @@ fn cursor_of(args: &Map<String, Value>) -> Step<i64> {
     }
     match shown.parse::<i64>() {
         Ok(value) if value <= i64::MAX / 2 => Ok(value),
-        _ => Err(Stop::Delegate),
+        // past every page: the same empty page an arbitrary Python integer gives
+        _ => Ok(i64::MAX / 2),
     }
 }
 
@@ -449,7 +490,11 @@ pub fn prologue_call(arguments: Option<&Value>, live: LivePatches<'_>) -> Outcom
     match prologue_tool(args, Some(live)) {
         Ok(text) => Outcome::Reply(text),
         Err(Stop::Refused(text)) => Outcome::Refused(refusal_text("prologue", &text, arguments)),
-        Err(Stop::Delegate) => Outcome::Delegate,
+        Err(Stop::Delegate) => Outcome::Refused(refusal_text(
+            "prologue",
+            &unmodelled("this prologue call"),
+            arguments,
+        )),
     }
 }
 
@@ -607,13 +652,15 @@ fn backend_help(component: &str, options: &Map<String, Value>) -> Step<String> {
     let Some(topic) = options.get("topic") else {
         return shown(&help[component]);
     };
-    // the refusal quotes the topic with repr()
-    let name = topic
-        .as_str()
-        .filter(|name| name.is_ascii())
-        .ok_or(Stop::Delegate)?;
-    if let Some(reply) = help["topics"][component].get(name) {
-        return shown(reply);
+    // the refusal quotes the topic with repr(): exact for any JSON value but a string holding a non-ASCII character that is
+    // not plainly printable (Python escapes those by Unicode category)
+    if let Some(name) = topic.as_str() {
+        if !name.chars().all(|c| c.is_ascii() || c.is_alphanumeric()) {
+            return Err(Stop::Delegate);
+        }
+        if let Some(reply) = help["topics"][component].get(name) {
+            return shown(reply);
+        }
     }
     Err(value_error(format!(
         "no help topic {}; topics: {}",
@@ -849,6 +896,11 @@ fn body(
         "backend" => backend(args, harness),
         "prepare" => prepare(args, harness),
         "job" => job(args),
+        // A CLI name: `_workflow("job", {"limit": int(args.get("limit") or 20)})`.
+        "ghidra_jobs" => {
+            let limit = count(args, "limit", 20)?;
+            job(&Map::from_iter([("limit".to_string(), Value::from(limit))]))
+        }
         "ghidra_run" => ghidra_run(args, harness, cancelled),
         "ghidra_query" => ghidra_query(args, harness, cancelled),
         _ => Err(Stop::Delegate),
@@ -880,7 +932,9 @@ impl From<hy_host::query::Stop> for Stop {
                 Stop::Refused(format!("{}: {error}", hy_host::jobs::python_type(&error)))
             }
             Query::Refused(detail) => Stop::Refused(detail),
-            Query::Defer(_) | Query::Capacity(_) | Query::NotNative(_) => Stop::Delegate,
+            Query::Defer(reason) => Stop::Refused(format!("DeferDecompile: {reason}")),
+            Query::Capacity(capacity) => Stop::Refused(format!("Capacity: {capacity}")),
+            Query::NotNative(why) => Stop::Refused(unmodelled(why)),
         }
     }
 }
@@ -926,6 +980,16 @@ fn ghidra_query(
     let settings = engine_settings()?;
     if let Some(harness) = harness {
         hy_views::records::set_harness(harness);
+    }
+    // `api.call`: an export reads its options as they are and answers the job record.
+    #[cfg(windows)]
+    if args.get("action").and_then(Value::as_str) == Some("export") {
+        let started = crate::export_job::start(&settings, &target_of(args), args.get("options"))
+            .map_err(|failure| match failure {
+                hy_orch::fail::Fail::Delegate(words) => Stop::Refused(format!("OSError: {words}")),
+                other => Stop::from(other),
+            })?;
+        return Ok(crate::export_job::reply_text(&started));
     }
     let call = hy_host::query::Call {
         target: target_of(args),
@@ -1022,7 +1086,11 @@ pub fn argument_check(name: &str, arguments: Option<&Value>) -> Option<Outcome> 
     .err()?;
     Some(match Stop::from(failure) {
         Stop::Refused(text) => Outcome::Refused(refusal_text(name, &text, arguments)),
-        Stop::Delegate => Outcome::Delegate,
+        Stop::Delegate => Outcome::Refused(refusal_text(
+            name,
+            &unmodelled(&format!("this {name} call")),
+            arguments,
+        )),
     })
 }
 
@@ -1043,7 +1111,7 @@ pub fn native_call(
     match body(name, args, harness, cancelled) {
         Ok(text) => Outcome::Reply(text),
         Err(Stop::Refused(text)) => refused(text),
-        Err(Stop::Delegate) => Outcome::Delegate,
+        Err(Stop::Delegate) => refused(unmodelled(&format!("this {name} call"))),
     }
 }
 
@@ -1056,7 +1124,6 @@ mod tests {
         match native_call(name, Some(&arguments), None, None) {
             Outcome::Refused(text) => text,
             Outcome::Reply(text) => panic!("{name} replied: {text}"),
-            Outcome::Delegate => panic!("{name} delegated"),
         }
     }
 
@@ -1106,15 +1173,24 @@ mod tests {
         assert_eq!(harness_label(&json!("x".repeat(80))), Some("x".repeat(64)));
     }
 
+    /// `trace` and `runtime` are `trace_tool`'s. There is no worker: `native_call` refuses a tool it has no body for
+    /// instead of handing it on.
     #[test]
-    fn exactly_the_listed_tools_have_no_worker_only_body() {
-        assert_eq!(NATIVE_TOOLS.len(), 19);
+    fn exactly_the_listed_tools_have_a_body_here_and_nothing_is_handed_on() {
+        assert_eq!(NATIVE_TOOLS.len(), 20);
         for tool in ["trace", "runtime"] {
             assert!(!NATIVE_TOOLS.contains(&tool));
-            assert!(matches!(
-                native_call(tool, Some(&json!({})), None, None),
-                Outcome::Delegate
-            ));
+            let text = refused(tool, json!({}));
+            assert!(
+                text.starts_with(
+                    "NotImplementedError: the native host has no exact answer for this "
+                ),
+                "{text}"
+            );
         }
+        assert_eq!(
+            unmodelled("this image"),
+            "NotImplementedError: the native host has no exact answer for this image"
+        );
     }
 }

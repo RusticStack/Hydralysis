@@ -1,8 +1,8 @@
 """The same command lines to the Python CLI and to the host: exit code, stdout and stderr must be the same bytes.
 
 Each implementation runs the whole list in order, from a fresh workspace with the same paths, so a claim added early is listed the same
-way later. `NATIVE` runs a second time against a host whose worker interpreter does not exist, and must still be equal: that is the proof
-that those commands start no Python. Only what differs per run is normalised (`test_mcp_differential.NORMALISED`).
+way later. The host has no Python worker: `native` runs a second time, and `corners` (the commands a worker used to answer) run, against a
+host whose `HYDRALYSIS_PYTHON` names no interpreter, and must still be equal. Only what differs per run is normalised (`test_mcp_differential.NORMALISED`).
 
 Known differences are not hidden here: they are in `DIFFERS` with why, and in native/hydralysis-mcp/PORTING.md.
 """
@@ -156,8 +156,8 @@ class Commands:
             ["tools"], ["ghidra-scripts", "--target", "t", "--options"], ["--", "tools", "--"],
         ]
 
-    def delegated(self) -> list:
-        """Commands that still go through the worker: the reply is Python's, and the route must not change a byte."""
+    def corners(self) -> list:
+        """Commands a Python worker used to answer: native now, with no Python, in the same bytes."""
         plain = self.plain
         return [
             ["fingerprint", "--exe", plain, "--detail", "exports", "--pattern", "(?P<a>x)"], ["imports", "--exe", plain, "--pattern", r"(a)\1"], ["disasm", "--exe", plain, "hash:0x12"], ["disasm", "--exe", plain, "name:nope"], ["disasm", "--exe", plain, "1_000"],
@@ -206,7 +206,7 @@ class CommandLine(unittest.TestCase):
     def prepare_files(self) -> None:
         self.commands = Commands(self.workspace.root)
         self.native_rows = self.commands.native()
-        self.delegated_rows = self.commands.delegated()
+        self.corner_rows = self.commands.corners()
 
     def test_generated_help_is_current(self):
         done = subprocess.run([sys.executable, str(REPOSITORY / "tools" / "gen_cli_help.py"), "--check"], capture_output=True, text=True, timeout=120)
@@ -226,10 +226,10 @@ class CommandLine(unittest.TestCase):
         self.prepare_files()
         self.compare(self.native_rows, HYDRALYSIS_PYTHON=str(self.folder / "no-python.exe"))
 
-    def test_commands_through_the_worker(self):
+    def test_the_former_worker_commands_with_no_python(self):
         self.workspace.rebuild()
         self.prepare_files()
-        self.compare(self.delegated_rows)
+        self.compare(self.corner_rows, HYDRALYSIS_PYTHON=str(self.folder / "no-python.exe"))
 
 
 @needs_binary

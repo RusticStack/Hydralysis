@@ -359,7 +359,8 @@ fn job_failure(error: JobError) -> Error {
 }
 
 /// `exporting.worker_settings`.
-fn worker_settings(settings: &Settings, target: &str, project: Value) -> Value {
+#[must_use]
+pub fn worker_settings(settings: &Settings, target: &str, project: Value) -> Value {
     const FIELDS: [&str; 12] = [
         "root",
         "hydra_dir",
