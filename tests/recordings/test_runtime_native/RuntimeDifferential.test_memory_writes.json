@@ -12,6 +12,7 @@
   "HYDRALYSIS_ROOT",
   "HYDRALYSIS_TEST_ROOT",
   "JAVA_HOME",
+  "JDK_VERSION",
   "PLAIN_FIXTURE_SHA256",
   "PYTHON",
   "REPO"
@@ -57,14 +58,14 @@
        "name": "fixture.exe",
        "path": "<ROOT>\\fixture.exe",
        "base": "<MASKED>",
-       "size": 245760,
+       "size": 344064,
        "file_sha256": "<<FIXTURE_SHA256>>"
       },
-      "rva": "0x38010",
+      "rva": "0x4d010",
       "address": "<MASKED>",
       "range": {
        "base": "<MASKED>",
-       "size": 4096,
+       "size": 8192,
        "protection": "rw-"
       },
       "target": {
@@ -206,14 +207,14 @@
        "name": "fixture.exe",
        "path": "<ROOT>\\fixture.exe",
        "base": "<MASKED>",
-       "size": 245760,
+       "size": 344064,
        "file_sha256": "<<FIXTURE_SHA256>>"
       },
-      "rva": "0x38010",
+      "rva": "0x4d010",
       "address": "<MASKED>",
       "range": {
        "base": "<MASKED>",
-       "size": 4096,
+       "size": 8192,
        "protection": "rw-"
       },
       "target": {
@@ -312,14 +313,14 @@
        "name": "fixture.exe",
        "path": "<ROOT>\\fixture.exe",
        "base": "<MASKED>",
-       "size": 245760,
+       "size": 344064,
        "file_sha256": "<<FIXTURE_SHA256>>"
       },
-      "rva": "0x38010",
+      "rva": "0x4d010",
       "address": "<MASKED>",
       "range": {
        "base": "<MASKED>",
-       "size": 4096,
+       "size": 8192,
        "protection": "rw-"
       },
       "target": {
