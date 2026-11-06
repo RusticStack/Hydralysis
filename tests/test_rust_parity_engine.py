@@ -5,6 +5,10 @@ value, or the exception's type and message. An input Rust declines (it answers `
 every test asserts that most of its inputs were answered by Rust, so a binding that declines everything cannot pass.
 """
 
+from python_parity import replaced_by
+
+replaced_by("cargo test -p hy-engine --test python_parity_engine")
+
 import json
 import os
 import random
