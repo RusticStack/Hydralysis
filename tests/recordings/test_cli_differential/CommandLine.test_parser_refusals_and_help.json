@@ -1,0 +1,2297 @@
+{
+ "format": 1,
+ "module": "test_cli_differential",
+ "case": "CommandLine.test_parser_refusals_and_help",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "replies": [
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\n\r\nReverse engineering for a PE you own.\r\n\r\npositional arguments:\r\n  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call}\r\n    ghidra-query        Warm read-only Ghidra query; numeric addresses are VAs\r\n    backend             Discover or privately install analysis/runtime\r\n                        engines; doctor and backups take --options (the tool's\r\n                        options object)\r\n    prepare             Adopt an analysed project in place, or import/analyse\r\n                        once as a background job\r\n    job                 Durable setup/analysis status or cancellation\r\n    runtime             Generic runtime debugging/instrumentation; backend\r\n                        help documents options\r\n    environment         Report or pin where Hydralysis runs: describe, banner,\r\n                        doctor, init\r\n    evidence-bundle     Export, verify, compare or import evidence bundles\r\n    mode                Which implementation runs (rust or python, and why),\r\n                        and where its binaries were found\r\n    call                Any MCP tool with its MCP arguments; prints one JSON\r\n                        envelope\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\n\r\nReverse engineering for a PE you own.\r\n\r\npositional arguments:\r\n  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call}\r\n    ghidra-query        Warm read-only Ghidra query; numeric addresses are VAs\r\n    backend             Discover or privately install analysis/runtime\r\n                        engines; doctor and backups take --options (the tool's\r\n                        options object)\r\n    prepare             Adopt an analysed project in place, or import/analyse\r\n                        once as a background job\r\n    job                 Durable setup/analysis status or cancellation\r\n    runtime             Generic runtime debugging/instrumentation; backend\r\n                        help documents options\r\n    environment         Report or pin where Hydralysis runs: describe, banner,\r\n                        doctor, init\r\n    evidence-bundle     Export, verify, compare or import evidence bundles\r\n    mode                Which implementation runs (rust or python, and why),\r\n                        and where its binaries were found\r\n    call                Any MCP tool with its MCP arguments; prints one JSON\r\n                        envelope\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\n\r\nReverse engineering for a PE you own.\r\n\r\npositional arguments:\r\n  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call}\r\n    ghidra-query        Warm read-only Ghidra query; numeric addresses are VAs\r\n    backend             Discover or privately install analysis/runtime\r\n                        engines; doctor and backups take --options (the tool's\r\n                        options object)\r\n    prepare             Adopt an analysed project in place, or import/analyse\r\n                        once as a background job\r\n    job                 Durable setup/analysis status or cancellation\r\n    runtime             Generic runtime debugging/instrumentation; backend\r\n                        help documents options\r\n    environment         Report or pin where Hydralysis runs: describe, banner,\r\n                        doctor, init\r\n    evidence-bundle     Export, verify, compare or import evidence bundles\r\n    mode                Which implementation runs (rust or python, and why),\r\n                        and where its binaries were found\r\n    call                Any MCP tool with its MCP arguments; prints one JSON\r\n                        envelope\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\n\r\nReverse engineering for a PE you own.\r\n\r\npositional arguments:\r\n  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call}\r\n    ghidra-query        Warm read-only Ghidra query; numeric addresses are VAs\r\n    backend             Discover or privately install analysis/runtime\r\n                        engines; doctor and backups take --options (the tool's\r\n                        options object)\r\n    prepare             Adopt an analysed project in place, or import/analyse\r\n                        once as a background job\r\n    job                 Durable setup/analysis status or cancellation\r\n    runtime             Generic runtime debugging/instrumentation; backend\r\n                        help documents options\r\n    environment         Report or pin where Hydralysis runs: describe, banner,\r\n                        doctor, init\r\n    evidence-bundle     Export, verify, compare or import evidence bundles\r\n    mode                Which implementation runs (rust or python, and why),\r\n                        and where its binaries were found\r\n    call                Any MCP tool with its MCP arguments; prints one JSON\r\n                        envelope\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: --foo\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: argument command: invalid choice: 'bogus' (choose from 'fingerprint', 'sections', 'imports', 'exports', 'disasm', 'inspect', 'xrefs', 'callers', 'callees', 'function', 'bytes', 'strings', 'sigscan', 'prologue', 'evidence-add', 'evidence-list', 'ghidra-run', 'ghidra-scripts', 'ghidra-query', 'backend', 'prepare', 'job', 'runtime', 'ghidra-jobs', 'tools', 'environment', 'evidence-bundle', 'mcp', 'mode', 'call')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: argument command: invalid choice: 'fingerprnt', maybe you meant 'fingerprint'? (choose from 'fingerprint', 'sections', 'imports', 'exports', 'disasm', 'inspect', 'xrefs', 'callers', 'callees', 'function', 'bytes', 'strings', 'sigscan', 'prologue', 'evidence-add', 'evidence-list', 'ghidra-run', 'ghidra-scripts', 'ghidra-query', 'backend', 'prepare', 'job', 'runtime', 'ghidra-jobs', 'tools', 'environment', 'evidence-bundle', 'mcp', 'mode', 'call')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: argument command: invalid choice: 'FINGERPRINT' (choose from 'fingerprint', 'sections', 'imports', 'exports', 'disasm', 'inspect', 'xrefs', 'callers', 'callees', 'function', 'bytes', 'strings', 'sigscan', 'prologue', 'evidence-add', 'evidence-list', 'ghidra-run', 'ghidra-scripts', 'ghidra-query', 'backend', 'prepare', 'job', 'runtime', 'ghidra-jobs', 'tools', 'environment', 'evidence-bundle', 'mcp', 'mode', 'call')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "fingerprint\r\nimports\r\ndisasm\r\ninspect\r\nxrefs\r\ncallers\r\ncallees\r\nfunction\r\nbytes\r\nstrings\r\nsigscan\r\nprologue\r\nevidence_add\r\nevidence_list\r\nghidra_run\r\nghidra_query\r\nbackend\r\nprepare\r\njob\r\nruntime\r\ntrace\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: --\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: argument command: invalid choice: '-' (choose from 'fingerprint', 'sections', 'imports', 'exports', 'disasm', 'inspect', 'xrefs', 'callers', 'callees', 'function', 'bytes', 'strings', 'sigscan', 'prologue', 'evidence-add', 'evidence-list', 'ghidra-run', 'ghidra-scripts', 'ghidra-query', 'backend', 'prepare', 'job', 'runtime', 'ghidra-jobs', 'tools', 'environment', 'evidence-bundle', 'mcp', 'mode', 'call')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: argument command: invalid choice: '' (choose from 'fingerprint', 'sections', 'imports', 'exports', 'disasm', 'inspect', 'xrefs', 'callers', 'callees', 'function', 'bytes', 'strings', 'sigscan', 'prologue', 'evidence-add', 'evidence-list', 'ghidra-run', 'ghidra-scripts', 'ghidra-query', 'backend', 'prepare', 'job', 'runtime', 'ghidra-jobs', 'tools', 'environment', 'evidence-bundle', 'mcp', 'mode', 'call')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: -x\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: --foo\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: --foo --bar\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: extra\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: x\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: x\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: argument command: invalid choice: '-5' (choose from 'fingerprint', 'sections', 'imports', 'exports', 'disasm', 'inspect', 'xrefs', 'callers', 'callees', 'function', 'bytes', 'strings', 'sigscan', 'prologue', 'evidence-add', 'evidence-list', 'ghidra-run', 'ghidra-scripts', 'ghidra-query', 'backend', 'prepare', 'job', 'runtime', 'ghidra-jobs', 'tools', 'environment', 'evidence-bundle', 'mcp', 'mode', 'call')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: argument command: invalid choice: '-5' (choose from 'fingerprint', 'sections', 'imports', 'exports', 'disasm', 'inspect', 'xrefs', 'callers', 'callees', 'function', 'bytes', 'strings', 'sigscan', 'prologue', 'evidence-add', 'evidence-list', 'ghidra-run', 'ghidra-scripts', 'ghidra-query', 'backend', 'prepare', 'job', 'runtime', 'ghidra-jobs', 'tools', 'environment', 'evidence-bundle', 'mcp', 'mode', 'call')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: argument command: invalid choice: 'a b' (choose from 'fingerprint', 'sections', 'imports', 'exports', 'disasm', 'inspect', 'xrefs', 'callers', 'callees', 'function', 'bytes', 'strings', 'sigscan', 'prologue', 'evidence-add', 'evidence-list', 'ghidra-run', 'ghidra-scripts', 'ghidra-query', 'backend', 'prepare', 'job', 'runtime', 'ghidra-jobs', 'tools', 'environment', 'evidence-bundle', 'mcp', 'mode', 'call')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: argument command: invalid choice: '-a b' (choose from 'fingerprint', 'sections', 'imports', 'exports', 'disasm', 'inspect', 'xrefs', 'callers', 'callees', 'function', 'bytes', 'strings', 'sigscan', 'prologue', 'evidence-add', 'evidence-list', 'ghidra-run', 'ghidra-scripts', 'ghidra-query', 'backend', 'prepare', 'job', 'runtime', 'ghidra-jobs', 'tools', 'environment', 'evidence-bundle', 'mcp', 'mode', 'call')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                              [--pattern PATTERN]\r\n                              [--detail {header,sections,exports,functions}]\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR       continue a listing: its next_cursor\r\n  --pattern PATTERN     case-insensitive regex over the export name\r\n  --detail {header,sections,exports,functions}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                              [--pattern PATTERN]\r\n                              [--detail {header,sections,exports,functions}]\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR       continue a listing: its next_cursor\r\n  --pattern PATTERN     case-insensitive regex over the export name\r\n  --detail {header,sections,exports,functions}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                              [--pattern PATTERN]\r\n                              [--detail {header,sections,exports,functions}]\r\nhydralysis fingerprint: error: the following arguments are required: --exe\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                              [--pattern PATTERN]\r\n                              [--detail {header,sections,exports,functions}]\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR       continue a listing: its next_cursor\r\n  --pattern PATTERN     case-insensitive regex over the export name\r\n  --detail {header,sections,exports,functions}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis sections [-h] --exe EXE\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n  --exe EXE\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis sections [-h] --exe EXE\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n  --exe EXE\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis sections [-h] --exe EXE\r\nhydralysis sections: error: the following arguments are required: --exe\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis sections [-h] --exe EXE\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n  --exe EXE\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis imports [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--pattern PATTERN]\r\n\r\noptions:\r\n  -h, --help         show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR    continue a listing: its next_cursor\r\n  --pattern PATTERN  case-insensitive regex over 'DLL name'\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis imports [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--pattern PATTERN]\r\n\r\noptions:\r\n  -h, --help         show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR    continue a listing: its next_cursor\r\n  --pattern PATTERN  case-insensitive regex over 'DLL name'\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis imports [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--pattern PATTERN]\r\nhydralysis imports: error: the following arguments are required: --exe\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis imports [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--pattern PATTERN]\r\n\r\noptions:\r\n  -h, --help         show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR    continue a listing: its next_cursor\r\n  --pattern PATTERN  case-insensitive regex over 'DLL name'\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis exports [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--pattern PATTERN]\r\n\r\noptions:\r\n  -h, --help         show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR    continue a listing: its next_cursor\r\n  --pattern PATTERN  case-insensitive regex over the export name\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis exports [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--pattern PATTERN]\r\n\r\noptions:\r\n  -h, --help         show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR    continue a listing: its next_cursor\r\n  --pattern PATTERN  case-insensitive regex over the export name\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis exports [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--pattern PATTERN]\r\nhydralysis exports: error: the following arguments are required: --exe\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis exports [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--pattern PATTERN]\r\n\r\noptions:\r\n  -h, --help         show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR    continue a listing: its next_cursor\r\n  --pattern PATTERN  case-insensitive regex over the export name\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis disasm [-h] --exe EXE [--count COUNT] address\r\n\r\npositional arguments:\r\n  address        rva:0x... or va:0x...; unprefixed addresses must be\r\n                 unambiguous\r\n\r\noptions:\r\n  -h, --help     show this help message and exit\r\n  --exe EXE\r\n  --count COUNT\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis disasm [-h] --exe EXE [--count COUNT] address\r\n\r\npositional arguments:\r\n  address        rva:0x... or va:0x...; unprefixed addresses must be\r\n                 unambiguous\r\n\r\noptions:\r\n  -h, --help     show this help message and exit\r\n  --exe EXE\r\n  --count COUNT\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis disasm [-h] --exe EXE [--count COUNT] address\r\nhydralysis disasm: error: the following arguments are required: --exe, address\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis disasm [-h] --exe EXE [--count COUNT] address\r\n\r\npositional arguments:\r\n  address        rva:0x... or va:0x...; unprefixed addresses must be\r\n                 unambiguous\r\n\r\noptions:\r\n  -h, --help     show this help message and exit\r\n  --exe EXE\r\n  --count COUNT\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis inspect [-h] --exe EXE address\r\n\r\npositional arguments:\r\n  address     rva:0x... or va:0x...; unprefixed addresses must be unambiguous\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n  --exe EXE\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis inspect [-h] --exe EXE address\r\n\r\npositional arguments:\r\n  address     rva:0x... or va:0x...; unprefixed addresses must be unambiguous\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n  --exe EXE\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis inspect [-h] --exe EXE address\r\nhydralysis inspect: error: the following arguments are required: --exe, address\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis inspect [-h] --exe EXE address\r\n\r\npositional arguments:\r\n  address     rva:0x... or va:0x...; unprefixed addresses must be unambiguous\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n  --exe EXE\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis xrefs [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                        address\r\n\r\npositional arguments:\r\n  address          rva:0x... or va:0x...; unprefixed addresses must be\r\n                   unambiguous\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR  continue a listing: its next_cursor\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis xrefs [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                        address\r\n\r\npositional arguments:\r\n  address          rva:0x... or va:0x...; unprefixed addresses must be\r\n                   unambiguous\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR  continue a listing: its next_cursor\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis xrefs [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                        address\r\nhydralysis xrefs: error: the following arguments are required: --exe, address\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis xrefs [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                        address\r\n\r\npositional arguments:\r\n  address          rva:0x... or va:0x...; unprefixed addresses must be\r\n                   unambiguous\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR  continue a listing: its next_cursor\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis callers [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          address\r\n\r\npositional arguments:\r\n  address          rva:0x... or va:0x...; unprefixed addresses must be\r\n                   unambiguous\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR  continue a listing: its next_cursor\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis callers [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          address\r\n\r\npositional arguments:\r\n  address          rva:0x... or va:0x...; unprefixed addresses must be\r\n                   unambiguous\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR  continue a listing: its next_cursor\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis callers [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          address\r\nhydralysis callers: error: the following arguments are required: --exe, address\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis callers [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          address\r\n\r\npositional arguments:\r\n  address          rva:0x... or va:0x...; unprefixed addresses must be\r\n                   unambiguous\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR  continue a listing: its next_cursor\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis callees [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          address\r\n\r\npositional arguments:\r\n  address          rva:0x... or va:0x...; unprefixed addresses must be\r\n                   unambiguous\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR  continue a listing: its next_cursor\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis callees [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          address\r\n\r\npositional arguments:\r\n  address          rva:0x... or va:0x...; unprefixed addresses must be\r\n                   unambiguous\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR  continue a listing: its next_cursor\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis callees [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          address\r\nhydralysis callees: error: the following arguments are required: --exe, address\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis callees [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          address\r\n\r\npositional arguments:\r\n  address          rva:0x... or va:0x...; unprefixed addresses must be\r\n                   unambiguous\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR  continue a listing: its next_cursor\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis function [-h] --exe EXE address\r\n\r\npositional arguments:\r\n  address     rva:0x... or va:0x...; unprefixed addresses must be unambiguous\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n  --exe EXE\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis function [-h] --exe EXE address\r\n\r\npositional arguments:\r\n  address     rva:0x... or va:0x...; unprefixed addresses must be unambiguous\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n  --exe EXE\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis function [-h] --exe EXE address\r\nhydralysis function: error: the following arguments are required: --exe, address\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis function [-h] --exe EXE address\r\n\r\npositional arguments:\r\n  address     rva:0x... or va:0x...; unprefixed addresses must be unambiguous\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n  --exe EXE\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis bytes [-h] --exe EXE [--size SIZE] address\r\n\r\npositional arguments:\r\n  address      rva:0x... or va:0x...; unprefixed addresses must be unambiguous\r\n\r\noptions:\r\n  -h, --help   show this help message and exit\r\n  --exe EXE\r\n  --size SIZE\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis bytes [-h] --exe EXE [--size SIZE] address\r\n\r\npositional arguments:\r\n  address      rva:0x... or va:0x...; unprefixed addresses must be unambiguous\r\n\r\noptions:\r\n  -h, --help   show this help message and exit\r\n  --exe EXE\r\n  --size SIZE\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis bytes [-h] --exe EXE [--size SIZE] address\r\nhydralysis bytes: error: the following arguments are required: --exe, address\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis bytes [-h] --exe EXE [--size SIZE] address\r\n\r\npositional arguments:\r\n  address      rva:0x... or va:0x...; unprefixed addresses must be unambiguous\r\n\r\noptions:\r\n  -h, --help   show this help message and exit\r\n  --exe EXE\r\n  --size SIZE\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis strings [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--min-length MIN_LENGTH]\r\n                          pattern\r\n\r\npositional arguments:\r\n  pattern\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR       continue a listing: its next_cursor\r\n  --min-length MIN_LENGTH\r\n                        shortest string, in characters\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis strings [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--min-length MIN_LENGTH]\r\n                          pattern\r\n\r\npositional arguments:\r\n  pattern\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR       continue a listing: its next_cursor\r\n  --min-length MIN_LENGTH\r\n                        shortest string, in characters\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis strings [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--min-length MIN_LENGTH]\r\n                          pattern\r\nhydralysis strings: error: the following arguments are required: --exe, pattern\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis strings [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--min-length MIN_LENGTH]\r\n                          pattern\r\n\r\npositional arguments:\r\n  pattern\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR       continue a listing: its next_cursor\r\n  --min-length MIN_LENGTH\r\n                        shortest string, in characters\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis sigscan [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          pattern\r\n\r\npositional arguments:\r\n  pattern\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR  continue a listing: its next_cursor\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis sigscan [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          pattern\r\n\r\npositional arguments:\r\n  pattern\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR  continue a listing: its next_cursor\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis sigscan [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          pattern\r\nhydralysis sigscan: error: the following arguments are required: --exe, pattern\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis sigscan [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          pattern\r\n\r\npositional arguments:\r\n  pattern\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --exe EXE\r\n  --limit LIMIT\r\n  --cursor CURSOR  continue a listing: its next_cursor\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis prologue [-h] --exe EXE [--expect EXPECT]\r\n                           [--checks-file CHECKS_FILE]\r\n                           [--offset-kind {rva,va}]\r\n                           [address]\r\n\r\npositional arguments:\r\n  address               rva:0x... or va:0x...; unprefixed addresses must be\r\n                        unambiguous\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --exe EXE\r\n  --expect EXPECT\r\n  --checks-file CHECKS_FILE\r\n                        JSON array of address/expect/name rows or\r\n                        offset/prologue/names rows\r\n  --offset-kind {rva,va}\r\n                        Explicit interpretation for legacy table offsets\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis prologue [-h] --exe EXE [--expect EXPECT]\r\n                           [--checks-file CHECKS_FILE]\r\n                           [--offset-kind {rva,va}]\r\n                           [address]\r\n\r\npositional arguments:\r\n  address               rva:0x... or va:0x...; unprefixed addresses must be\r\n                        unambiguous\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --exe EXE\r\n  --expect EXPECT\r\n  --checks-file CHECKS_FILE\r\n                        JSON array of address/expect/name rows or\r\n                        offset/prologue/names rows\r\n  --offset-kind {rva,va}\r\n                        Explicit interpretation for legacy table offsets\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis prologue [-h] --exe EXE [--expect EXPECT]\r\n                           [--checks-file CHECKS_FILE]\r\n                           [--offset-kind {rva,va}]\r\n                           [address]\r\nhydralysis prologue: error: the following arguments are required: --exe\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis prologue [-h] --exe EXE [--expect EXPECT]\r\n                           [--checks-file CHECKS_FILE]\r\n                           [--offset-kind {rva,va}]\r\n                           [address]\r\n\r\npositional arguments:\r\n  address               rva:0x... or va:0x...; unprefixed addresses must be\r\n                        unambiguous\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --exe EXE\r\n  --expect EXPECT\r\n  --checks-file CHECKS_FILE\r\n                        JSON array of address/expect/name rows or\r\n                        offset/prologue/names rows\r\n  --offset-kind {rva,va}\r\n                        Explicit interpretation for legacy table offsets\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis evidence-add [-h] --target TARGET --build BUILD --kind KIND\r\n                               --name NAME --note NOTE --source SOURCE\r\n                               [--address ADDRESS] [--prologue PROLOGUE]\r\n                               [--subsystem SUBSYSTEM]\r\n                               [--supersedes SUPERSEDES] [--db DB]\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --target TARGET\r\n  --build BUILD\r\n  --kind KIND\r\n  --name NAME\r\n  --note NOTE\r\n  --source SOURCE\r\n  --address ADDRESS\r\n  --prologue PROLOGUE\r\n  --subsystem SUBSYSTEM\r\n  --supersedes SUPERSEDES\r\n  --db DB\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis evidence-add [-h] --target TARGET --build BUILD --kind KIND\r\n                               --name NAME --note NOTE --source SOURCE\r\n                               [--address ADDRESS] [--prologue PROLOGUE]\r\n                               [--subsystem SUBSYSTEM]\r\n                               [--supersedes SUPERSEDES] [--db DB]\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --target TARGET\r\n  --build BUILD\r\n  --kind KIND\r\n  --name NAME\r\n  --note NOTE\r\n  --source SOURCE\r\n  --address ADDRESS\r\n  --prologue PROLOGUE\r\n  --subsystem SUBSYSTEM\r\n  --supersedes SUPERSEDES\r\n  --db DB\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis evidence-add [-h] --target TARGET --build BUILD --kind KIND\r\n                               --name NAME --note NOTE --source SOURCE\r\n                               [--address ADDRESS] [--prologue PROLOGUE]\r\n                               [--subsystem SUBSYSTEM]\r\n                               [--supersedes SUPERSEDES] [--db DB]\r\nhydralysis evidence-add: error: the following arguments are required: --target, --build, --kind, --name, --note, --source\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis evidence-add [-h] --target TARGET --build BUILD --kind KIND\r\n                               --name NAME --note NOTE --source SOURCE\r\n                               [--address ADDRESS] [--prologue PROLOGUE]\r\n                               [--subsystem SUBSYSTEM]\r\n                               [--supersedes SUPERSEDES] [--db DB]\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --target TARGET\r\n  --build BUILD\r\n  --kind KIND\r\n  --name NAME\r\n  --note NOTE\r\n  --source SOURCE\r\n  --address ADDRESS\r\n  --prologue PROLOGUE\r\n  --subsystem SUBSYSTEM\r\n  --supersedes SUPERSEDES\r\n  --db DB\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis evidence-list [-h] [--target TARGET] [--limit LIMIT]\r\n                                [--subsystem SUBSYSTEM] [--address ADDRESS]\r\n                                [--build BUILD] [--include-superseded]\r\n                                [--export EXPORT] [--db DB]\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --target TARGET\r\n  --limit LIMIT\r\n  --subsystem SUBSYSTEM\r\n  --address ADDRESS\r\n  --build BUILD\r\n  --include-superseded\r\n  --export EXPORT       Absolute .md path: the subsystem's claims (and a\r\n                        .jsonl)\r\n  --db DB\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis evidence-list [-h] [--target TARGET] [--limit LIMIT]\r\n                                [--subsystem SUBSYSTEM] [--address ADDRESS]\r\n                                [--build BUILD] [--include-superseded]\r\n                                [--export EXPORT] [--db DB]\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --target TARGET\r\n  --limit LIMIT\r\n  --subsystem SUBSYSTEM\r\n  --address ADDRESS\r\n  --build BUILD\r\n  --include-superseded\r\n  --export EXPORT       Absolute .md path: the subsystem's claims (and a\r\n                        .jsonl)\r\n  --db DB\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: --bogus\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis evidence-list [-h] [--target TARGET] [--limit LIMIT]\r\n                                [--subsystem SUBSYSTEM] [--address ADDRESS]\r\n                                [--build BUILD] [--include-superseded]\r\n                                [--export EXPORT] [--db DB]\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --target TARGET\r\n  --limit LIMIT\r\n  --subsystem SUBSYSTEM\r\n  --address ADDRESS\r\n  --build BUILD\r\n  --include-superseded\r\n  --export EXPORT       Absolute .md path: the subsystem's claims (and a\r\n                        .jsonl)\r\n  --db DB\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis ghidra-run [-h] --target TARGET [--view VIEW]\r\n                             [--timeout TIMEOUT]\r\n                             script [script_args ...]\r\n\r\npositional arguments:\r\n  script\r\n  script_args\r\n\r\noptions:\r\n  -h, --help         show this help message and exit\r\n  --target TARGET\r\n  --view VIEW        named annotation view (default: shared)\r\n  --timeout TIMEOUT\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis ghidra-run [-h] --target TARGET [--view VIEW]\r\n                             [--timeout TIMEOUT]\r\n                             script [script_args ...]\r\n\r\npositional arguments:\r\n  script\r\n  script_args\r\n\r\noptions:\r\n  -h, --help         show this help message and exit\r\n  --target TARGET\r\n  --view VIEW        named annotation view (default: shared)\r\n  --timeout TIMEOUT\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-run [-h] --target TARGET [--view VIEW]\r\n                             [--timeout TIMEOUT]\r\n                             script [script_args ...]\r\nhydralysis ghidra-run: error: the following arguments are required: --target, script\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis ghidra-run [-h] --target TARGET [--view VIEW]\r\n                             [--timeout TIMEOUT]\r\n                             script [script_args ...]\r\n\r\npositional arguments:\r\n  script\r\n  script_args\r\n\r\noptions:\r\n  -h, --help         show this help message and exit\r\n  --target TARGET\r\n  --view VIEW        named annotation view (default: shared)\r\n  --timeout TIMEOUT\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis ghidra-scripts [-h] --target TARGET [--filter FILTER]\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --target TARGET\r\n  --filter FILTER\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis ghidra-scripts [-h] --target TARGET [--filter FILTER]\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --target TARGET\r\n  --filter FILTER\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-scripts [-h] --target TARGET [--filter FILTER]\r\nhydralysis ghidra-scripts: error: the following arguments are required: --target\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis ghidra-scripts [-h] --target TARGET [--filter FILTER]\r\n\r\noptions:\r\n  -h, --help       show this help message and exit\r\n  --target TARGET\r\n  --filter FILTER\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\n\r\npositional arguments:\r\n  address\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --target TARGET\r\n  --action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}\r\n  --limit LIMIT\r\n  --cursor CURSOR\r\n  --contains CONTAINS\r\n  --timeout TIMEOUT\r\n  --max-characters N    decompile: keep at most N characters (1..2097152,\r\n                        default 32000) of the C text; the rest is cut and the\r\n                        reply says truncated with total_characters. A\r\n                        presentation clip of one function's text\r\n  --max-result-mb MB    decompile: bound the engine's WHOLE reply (C text,\r\n                        fragments, metadata) to MB MiB (1..1024). Unlike\r\n                        --max-characters, which only clips the text after\r\n                        decompiling, this stops the engine early on a huge\r\n                        function; the reply is then partial (truncated,\r\n                        bytes_emitted, reason, fragments of class\r\n                        code/data/unknown), not a failure. Omit it for the\r\n                        engine's adaptive budget\r\n  --max-result-kb KB    decompile: like --max-result-mb in KiB (1..1048576);\r\n                        wins when both are given\r\n  --offset N            decompile: return the page of the C text from\r\n                        character N (pages are --max-characters long); the\r\n                        reply's next_offset is where the next page starts\r\n  --wait SECONDS        decompile: a function the script cannot decompile runs\r\n                        as an engine job; wait for it up to SECONDS, reporting\r\n                        progress on stderr (0 = print the job and return)\r\n  --options OPTIONS\r\n  --options-file OPTIONS_FILE\r\n                        UTF-8 JSON object; avoids shell quoting and command\r\n                        length limits\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\n\r\npositional arguments:\r\n  address\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --target TARGET\r\n  --action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}\r\n  --limit LIMIT\r\n  --cursor CURSOR\r\n  --contains CONTAINS\r\n  --timeout TIMEOUT\r\n  --max-characters N    decompile: keep at most N characters (1..2097152,\r\n                        default 32000) of the C text; the rest is cut and the\r\n                        reply says truncated with total_characters. A\r\n                        presentation clip of one function's text\r\n  --max-result-mb MB    decompile: bound the engine's WHOLE reply (C text,\r\n                        fragments, metadata) to MB MiB (1..1024). Unlike\r\n                        --max-characters, which only clips the text after\r\n                        decompiling, this stops the engine early on a huge\r\n                        function; the reply is then partial (truncated,\r\n                        bytes_emitted, reason, fragments of class\r\n                        code/data/unknown), not a failure. Omit it for the\r\n                        engine's adaptive budget\r\n  --max-result-kb KB    decompile: like --max-result-mb in KiB (1..1048576);\r\n                        wins when both are given\r\n  --offset N            decompile: return the page of the C text from\r\n                        character N (pages are --max-characters long); the\r\n                        reply's next_offset is where the next page starts\r\n  --wait SECONDS        decompile: a function the script cannot decompile runs\r\n                        as an engine job; wait for it up to SECONDS, reporting\r\n                        progress on stderr (0 = print the job and return)\r\n  --options OPTIONS\r\n  --options-file OPTIONS_FILE\r\n                        UTF-8 JSON object; avoids shell quoting and command\r\n                        length limits\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\nhydralysis ghidra-query: error: the following arguments are required: --target\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\n\r\npositional arguments:\r\n  address\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --target TARGET\r\n  --action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}\r\n  --limit LIMIT\r\n  --cursor CURSOR\r\n  --contains CONTAINS\r\n  --timeout TIMEOUT\r\n  --max-characters N    decompile: keep at most N characters (1..2097152,\r\n                        default 32000) of the C text; the rest is cut and the\r\n                        reply says truncated with total_characters. A\r\n                        presentation clip of one function's text\r\n  --max-result-mb MB    decompile: bound the engine's WHOLE reply (C text,\r\n                        fragments, metadata) to MB MiB (1..1024). Unlike\r\n                        --max-characters, which only clips the text after\r\n                        decompiling, this stops the engine early on a huge\r\n                        function; the reply is then partial (truncated,\r\n                        bytes_emitted, reason, fragments of class\r\n                        code/data/unknown), not a failure. Omit it for the\r\n                        engine's adaptive budget\r\n  --max-result-kb KB    decompile: like --max-result-mb in KiB (1..1048576);\r\n                        wins when both are given\r\n  --offset N            decompile: return the page of the C text from\r\n                        character N (pages are --max-characters long); the\r\n                        reply's next_offset is where the next page starts\r\n  --wait SECONDS        decompile: a function the script cannot decompile runs\r\n                        as an engine job; wait for it up to SECONDS, reporting\r\n                        progress on stderr (0 = print the job and return)\r\n  --options OPTIONS\r\n  --options-file OPTIONS_FILE\r\n                        UTF-8 JSON object; avoids shell quoting and command\r\n                        length limits\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\n\r\npositional arguments:\r\n  {inspect,install,status,stop,help,doctor,backups}\r\n                        same as --action; default inspect\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --action {inspect,install,status,stop,help,doctor,backups}\r\n  --component {analysis,runtime}\r\n  --options OPTIONS\r\n  --options-file OPTIONS_FILE\r\n                        UTF-8 JSON object; avoids shell quoting and command\r\n                        length limits\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\n\r\npositional arguments:\r\n  {inspect,install,status,stop,help,doctor,backups}\r\n                        same as --action; default inspect\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --action {inspect,install,status,stop,help,doctor,backups}\r\n  --component {analysis,runtime}\r\n  --options OPTIONS\r\n  --options-file OPTIONS_FILE\r\n                        UTF-8 JSON object; avoids shell quoting and command\r\n                        length limits\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: --bogus\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\n\r\npositional arguments:\r\n  {inspect,install,status,stop,help,doctor,backups}\r\n                        same as --action; default inspect\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --action {inspect,install,status,stop,help,doctor,backups}\r\n  --component {analysis,runtime}\r\n  --options OPTIONS\r\n  --options-file OPTIONS_FILE\r\n                        UTF-8 JSON object; avoids shell quoting and command\r\n                        length limits\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis prepare [-h] [--exe EXE] [--adopt PATH] [--sha256 SHA256]\r\n                          [--program PROGRAM] [--target TARGET]\r\n                          [--timeout TIMEOUT] [--install] [--plan]\r\n\r\noptions:\r\n  -h, --help         show this help message and exit\r\n  --exe EXE\r\n  --adopt PATH       Register an analysed project (.gpr, its folder or a\r\n                     parent) without importing or copying it\r\n  --sha256 SHA256    With --adopt: the build hash, when the executable is not\r\n                     at hand\r\n  --program PROGRAM  With --adopt: the program path when the project holds\r\n                     several\r\n  --target TARGET\r\n  --timeout TIMEOUT\r\n  --install          Also download and install missing engines (about 700 MB);\r\n                     off by default\r\n  --plan             Inspect the proposed setup/analysis without creating a\r\n                     job or importing\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis prepare [-h] [--exe EXE] [--adopt PATH] [--sha256 SHA256]\r\n                          [--program PROGRAM] [--target TARGET]\r\n                          [--timeout TIMEOUT] [--install] [--plan]\r\n\r\noptions:\r\n  -h, --help         show this help message and exit\r\n  --exe EXE\r\n  --adopt PATH       Register an analysed project (.gpr, its folder or a\r\n                     parent) without importing or copying it\r\n  --sha256 SHA256    With --adopt: the build hash, when the executable is not\r\n                     at hand\r\n  --program PROGRAM  With --adopt: the program path when the project holds\r\n                     several\r\n  --target TARGET\r\n  --timeout TIMEOUT\r\n  --install          Also download and install missing engines (about 700 MB);\r\n                     off by default\r\n  --plan             Inspect the proposed setup/analysis without creating a\r\n                     job or importing\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: --bogus\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis prepare [-h] [--exe EXE] [--adopt PATH] [--sha256 SHA256]\r\n                          [--program PROGRAM] [--target TARGET]\r\n                          [--timeout TIMEOUT] [--install] [--plan]\r\n\r\noptions:\r\n  -h, --help         show this help message and exit\r\n  --exe EXE\r\n  --adopt PATH       Register an analysed project (.gpr, its folder or a\r\n                     parent) without importing or copying it\r\n  --sha256 SHA256    With --adopt: the build hash, when the executable is not\r\n                     at hand\r\n  --program PROGRAM  With --adopt: the program path when the project holds\r\n                     several\r\n  --target TARGET\r\n  --timeout TIMEOUT\r\n  --install          Also download and install missing engines (about 700 MB);\r\n                     off by default\r\n  --plan             Inspect the proposed setup/analysis without creating a\r\n                     job or importing\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis job [-h] [--action {status,cancel}] [--limit LIMIT]\r\n                      [--owner OWNER]\r\n                      [id]\r\n\r\npositional arguments:\r\n  id\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --action {status,cancel}\r\n  --limit LIMIT\r\n  --owner OWNER         the owner_token the job's start returned (needed to\r\n                        cancel it)\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis job [-h] [--action {status,cancel}] [--limit LIMIT]\r\n                      [--owner OWNER]\r\n                      [id]\r\n\r\npositional arguments:\r\n  id\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --action {status,cancel}\r\n  --limit LIMIT\r\n  --owner OWNER         the owner_token the job's start returned (needed to\r\n                        cancel it)\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: --bogus\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis job [-h] [--action {status,cancel}] [--limit LIMIT]\r\n                      [--owner OWNER]\r\n                      [id]\r\n\r\npositional arguments:\r\n  id\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --action {status,cancel}\r\n  --limit LIMIT\r\n  --owner OWNER         the owner_token the job's start returned (needed to\r\n                        cancel it)\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis runtime [-h] [--options OPTIONS |\r\n                          --options-file OPTIONS_FILE]\r\n                          action\r\n\r\npositional arguments:\r\n  action\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --options OPTIONS\r\n  --options-file OPTIONS_FILE\r\n                        UTF-8 JSON object; avoids shell quoting and command\r\n                        length limits\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis runtime [-h] [--options OPTIONS |\r\n                          --options-file OPTIONS_FILE]\r\n                          action\r\n\r\npositional arguments:\r\n  action\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --options OPTIONS\r\n  --options-file OPTIONS_FILE\r\n                        UTF-8 JSON object; avoids shell quoting and command\r\n                        length limits\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis runtime [-h] [--options OPTIONS |\r\n                          --options-file OPTIONS_FILE]\r\n                          action\r\nhydralysis runtime: error: the following arguments are required: action\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis runtime [-h] [--options OPTIONS |\r\n                          --options-file OPTIONS_FILE]\r\n                          action\r\n\r\npositional arguments:\r\n  action\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --options OPTIONS\r\n  --options-file OPTIONS_FILE\r\n                        UTF-8 JSON object; avoids shell quoting and command\r\n                        length limits\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis ghidra-jobs [-h]\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis ghidra-jobs [-h]\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: --bogus\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis ghidra-jobs [-h]\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis tools [-h]\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis tools [-h]\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: --bogus\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis tools [-h]\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis mcp [-h]\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis mcp [-h]\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: --bogus\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis mcp [-h]\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis mode [-h]\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis mode [-h]\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: --bogus\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis mode [-h]\r\n\r\noptions:\r\n  -h, --help  show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\r\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\n\r\npositional arguments:\r\n  {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --args ARGS\r\n  --args-file ARGS_FILE\r\n                        UTF-8 JSON object of the tool's arguments\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\r\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\n\r\npositional arguments:\r\n  {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --args ARGS\r\n  --args-file ARGS_FILE\r\n                        UTF-8 JSON object of the tool's arguments\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\r\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\nhydralysis call: error: the following arguments are required: tool\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\r\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\n\r\npositional arguments:\r\n  {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --args ARGS\r\n  --args-file ARGS_FILE\r\n                        UTF-8 JSON object of the tool's arguments\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                              [--pattern PATTERN]\r\n                              [--detail {header,sections,exports,functions}]\r\nhydralysis fingerprint: error: the following arguments are required: --exe\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                              [--pattern PATTERN]\r\n                              [--detail {header,sections,exports,functions}]\r\nhydralysis fingerprint: error: argument --exe: expected one argument\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                              [--pattern PATTERN]\r\n                              [--detail {header,sections,exports,functions}]\r\nhydralysis fingerprint: error: argument --exe: expected one argument\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: exe not found: nope.exe\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: exe not found: nope.exe\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: exe not found: nope.exe\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                              [--pattern PATTERN]\r\n                              [--detail {header,sections,exports,functions}]\r\nhydralysis fingerprint: error: argument --limit: invalid int value: 'x'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                              [--pattern PATTERN]\r\n                              [--detail {header,sections,exports,functions}]\r\nhydralysis fingerprint: error: argument --limit: invalid int value: '1.5'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                              [--pattern PATTERN]\r\n                              [--detail {header,sections,exports,functions}]\r\nhydralysis fingerprint: error: argument --detail: invalid choice: 'x' (choose from 'header', 'sections', 'exports', 'functions')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis fingerprint [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                              [--pattern PATTERN]\r\n                              [--detail {header,sections,exports,functions}]\r\nhydralysis fingerprint: error: argument --detail: invalid choice: 'header2', maybe you meant 'header'? (choose from 'header', 'sections', 'exports', 'functions')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: exe not found: a\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: extra\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis disasm [-h] --exe EXE [--count COUNT] address\r\nhydralysis disasm: error: the following arguments are required: --exe, address\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis disasm [-h] --exe EXE [--count COUNT] address\r\nhydralysis disasm: error: the following arguments are required: address\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis disasm [-h] --exe EXE [--count COUNT] address\r\nhydralysis disasm: error: the following arguments are required: --exe\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: c\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis disasm [-h] --exe EXE [--count COUNT] address\r\nhydralysis disasm: error: argument --count: invalid int value: 'x'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis xrefs [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                        address\r\nhydralysis xrefs: error: the following arguments are required: --exe, address\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis bytes [-h] --exe EXE [--size SIZE] address\r\nhydralysis bytes: error: argument --size: invalid int value: 'x'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: limit must be 1..200\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis strings [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--min-length MIN_LENGTH]\r\n                          pattern\r\nhydralysis strings: error: the following arguments are required: pattern\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: exe not found: a\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis strings [-h] --exe EXE [--limit LIMIT] [--cursor CURSOR]\r\n                          [--min-length MIN_LENGTH]\r\n                          pattern\r\nhydralysis strings: error: argument --min-length: invalid int value: 'z'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: exe not found: a\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: prologue needs an address/--expect pair or --checks-file\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "ValueError: prologue needs an address/--expect pair or --checks-file\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis prologue [-h] --exe EXE [--expect EXPECT]\r\n                           [--checks-file CHECKS_FILE]\r\n                           [--offset-kind {rva,va}]\r\n                           [address]\r\nhydralysis prologue: error: argument --offset-kind: invalid choice: 'x' (choose from 'rva', 'va')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis evidence-add [-h] --target TARGET --build BUILD --kind KIND\r\n                               --name NAME --note NOTE --source SOURCE\r\n                               [--address ADDRESS] [--prologue PROLOGUE]\r\n                               [--subsystem SUBSYSTEM]\r\n                               [--supersedes SUPERSEDES] [--db DB]\r\nhydralysis evidence-add: error: the following arguments are required: --target, --build, --kind, --name, --note, --source\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis evidence-add [-h] --target TARGET --build BUILD --kind KIND\r\n                               --name NAME --note NOTE --source SOURCE\r\n                               [--address ADDRESS] [--prologue PROLOGUE]\r\n                               [--subsystem SUBSYSTEM]\r\n                               [--supersedes SUPERSEDES] [--db DB]\r\nhydralysis evidence-add: error: the following arguments are required: --build, --kind, --name, --note, --source\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis evidence-add [-h] --target TARGET --build BUILD --kind KIND\r\n                               --name NAME --note NOTE --source SOURCE\r\n                               [--address ADDRESS] [--prologue PROLOGUE]\r\n                               [--subsystem SUBSYSTEM]\r\n                               [--supersedes SUPERSEDES] [--db DB]\r\nhydralysis evidence-add: error: argument --supersedes: invalid int value: 'a'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis evidence-list [-h] [--target TARGET] [--limit LIMIT]\r\n                                [--subsystem SUBSYSTEM] [--address ADDRESS]\r\n                                [--build BUILD] [--include-superseded]\r\n                                [--export EXPORT] [--db DB]\r\nhydralysis evidence-list: error: argument --include-superseded: ignored explicit argument '1'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis evidence-list [-h] [--target TARGET] [--limit LIMIT]\r\n                                [--subsystem SUBSYSTEM] [--address ADDRESS]\r\n                                [--build BUILD] [--include-superseded]\r\n                                [--export EXPORT] [--db DB]\r\nhydralysis evidence-list: error: argument --limit: invalid int value: 'x'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis evidence-list [-h] [--target TARGET] [--limit LIMIT]\r\n                                [--subsystem SUBSYSTEM] [--address ADDRESS]\r\n                                [--build BUILD] [--include-superseded]\r\n                                [--export EXPORT] [--db DB]\r\nhydralysis evidence-list: error: argument --include-superseded: ignored explicit argument '1'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-run [-h] --target TARGET [--view VIEW]\r\n                             [--timeout TIMEOUT]\r\n                             script [script_args ...]\r\nhydralysis ghidra-run: error: the following arguments are required: --target, script\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-run [-h] --target TARGET [--view VIEW]\r\n                             [--timeout TIMEOUT]\r\n                             script [script_args ...]\r\nhydralysis ghidra-run: error: the following arguments are required: script\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-run [-h] --target TARGET [--view VIEW]\r\n                             [--timeout TIMEOUT]\r\n                             script [script_args ...]\r\nhydralysis ghidra-run: error: the following arguments are required: --target\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-run [-h] --target TARGET [--view VIEW]\r\n                             [--timeout TIMEOUT]\r\n                             script [script_args ...]\r\nhydralysis ghidra-run: error: argument --timeout: invalid int value: 'x'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\nhydralysis ghidra-query: error: the following arguments are required: --target\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\nhydralysis ghidra-query: error: argument --action: invalid choice: 'x' (choose from 'address_map', 'blocks', 'data', 'decompile', 'diff', 'dossier', 'export', 'function', 'functions', 'orphans', 'pcode', 'scan', 'status', 'stop', 'trace', 'type', 'type_edit', 'types', 'variables', 'vcalls', 'vtables', 'writes', 'xrefs')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\nhydralysis ghidra-query: error: argument --action: invalid choice: 'decompil', maybe you meant 'decompile'? (choose from 'address_map', 'blocks', 'data', 'decompile', 'diff', 'dossier', 'export', 'function', 'functions', 'orphans', 'pcode', 'scan', 'status', 'stop', 'trace', 'type', 'type_edit', 'types', 'variables', 'vcalls', 'vtables', 'writes', 'xrefs')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\nhydralysis ghidra-query: error: argument --max-characters: invalid int value: 'x'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\nhydralysis ghidra-query: error: ambiguous option: --max could match --max-characters, --max-result-mb, --max-result-kb\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\nhydralysis ghidra-query: error: argument --options: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\nhydralysis ghidra-query: error: argument --options: options must be a JSON object\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\nhydralysis ghidra-query: error: argument --options-file: not allowed with argument --options\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis ghidra-query [-h] --target TARGET\r\n                               [--action {address_map,blocks,data,decompile,diff,dossier,export,function,functions,orphans,pcode,scan,status,stop,trace,type,type_edit,types,variables,vcalls,vtables,writes,xrefs}]\r\n                               [--limit LIMIT] [--cursor CURSOR]\r\n                               [--contains CONTAINS] [--timeout TIMEOUT]\r\n                               [--max-characters N] [--max-result-mb MB]\r\n                               [--max-result-kb KB] [--offset N]\r\n                               [--wait SECONDS] [--options OPTIONS |\r\n                               --options-file OPTIONS_FILE]\r\n                               [address]\r\nhydralysis ghidra-query: error: argument --options: not allowed with argument --options-file\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: b\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\nhydralysis backend: error: argument action: invalid choice: 'repair' (choose from 'inspect', 'install', 'status', 'stop', 'help', 'doctor', 'backups')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\nhydralysis backend: error: argument --action: invalid choice: 'repair' (choose from 'inspect', 'install', 'status', 'stop', 'help', 'doctor', 'backups')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\nhydralysis backend: error: argument --action: invalid choice: 'x' (choose from 'inspect', 'install', 'status', 'stop', 'help', 'doctor', 'backups')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\nhydralysis backend: error: argument --component: invalid choice: 'x' (choose from 'analysis', 'runtime')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\nhydralysis backend: error: argument --options: options must be a JSON object\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\nhydralysis backend: error: argument --options: Expecting value: line 1 column 1 (char 0)\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\nhydralysis backend: error: argument --options: Expecting value: line 1 column 6 (char 5)\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\nhydralysis backend: error: argument --options: Illegal trailing comma before end of object: line 1 column 8 (char 7)\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\nhydralysis backend: error: argument --options: options must be a JSON object\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\nhydralysis backend: error: ambiguous option: --o could match --options, --options-file\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis backend [-h]\r\n                          [--action {inspect,install,status,stop,help,doctor,backups}]\r\n                          [--component {analysis,runtime}]\r\n                          [--options OPTIONS | --options-file OPTIONS_FILE]\r\n                          [{inspect,install,status,stop,help,doctor,backups}]\r\nhydralysis backend: error: argument --options: Expecting value: line 1 column 1 (char 0)\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis prepare [-h] [--exe EXE] [--adopt PATH] [--sha256 SHA256]\r\n                          [--program PROGRAM] [--target TARGET]\r\n                          [--timeout TIMEOUT] [--install] [--plan]\r\nhydralysis prepare: error: argument --timeout: invalid int value: 'x'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis prepare [-h] [--exe EXE] [--adopt PATH] [--sha256 SHA256]\r\n                          [--program PROGRAM] [--target TARGET]\r\n                          [--timeout TIMEOUT] [--install] [--plan]\r\nhydralysis prepare: error: argument --plan: ignored explicit argument '1'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis prepare [-h] [--exe EXE] [--adopt PATH] [--sha256 SHA256]\r\n                          [--program PROGRAM] [--target TARGET]\r\n                          [--timeout TIMEOUT] [--install] [--plan]\r\nhydralysis prepare: error: ambiguous option: --p could match --program, --plan\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: b\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis job [-h] [--action {status,cancel}] [--limit LIMIT]\r\n                      [--owner OWNER]\r\n                      [id]\r\nhydralysis job: error: argument --action: invalid choice: 'x' (choose from 'status', 'cancel')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis job [-h] [--action {status,cancel}] [--limit LIMIT]\r\n                      [--owner OWNER]\r\n                      [id]\r\nhydralysis job: error: argument --limit: invalid int value: 'x'\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis runtime [-h] [--options OPTIONS |\r\n                          --options-file OPTIONS_FILE]\r\n                          action\r\nhydralysis runtime: error: the following arguments are required: action\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis runtime [-h] [--options OPTIONS |\r\n                          --options-file OPTIONS_FILE]\r\n                          action\r\nhydralysis runtime: error: argument --options: options must be a JSON object\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis [-h]\r\n                  {fingerprint,sections,imports,exports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence-add,evidence-list,ghidra-run,ghidra-scripts,ghidra-query,backend,prepare,job,runtime,ghidra-jobs,tools,environment,evidence-bundle,mcp,mode,call} ...\r\nhydralysis: error: unrecognized arguments: b\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\r\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\nhydralysis call: error: the following arguments are required: tool\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\r\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\nhydralysis call: error: argument tool: invalid choice: 'x' (choose from 'fingerprint', 'imports', 'disasm', 'inspect', 'xrefs', 'callers', 'callees', 'function', 'bytes', 'strings', 'sigscan', 'prologue', 'evidence_add', 'evidence_list', 'ghidra_run', 'ghidra_query', 'backend', 'prepare', 'job', 'runtime', 'trace')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\r\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\nhydralysis call: error: argument tool: invalid choice: 'fingerprnt', maybe you meant 'fingerprint'? (choose from 'fingerprint', 'imports', 'disasm', 'inspect', 'xrefs', 'callers', 'callees', 'function', 'bytes', 'strings', 'sigscan', 'prologue', 'evidence_add', 'evidence_list', 'ghidra_run', 'ghidra_query', 'backend', 'prepare', 'job', 'runtime', 'trace')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\r\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\nhydralysis call: error: argument --args: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\r\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\nhydralysis call: error: argument --args: options must be a JSON object\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis call [-h] [--args ARGS | --args-file ARGS_FILE]\r\n                       {fingerprint,imports,disasm,inspect,xrefs,callers,callees,function,bytes,strings,sigscan,prologue,evidence_add,evidence_list,ghidra_run,ghidra_query,backend,prepare,job,runtime,trace}\r\nhydralysis call: error: argument --args-file: not allowed with argument --args\r\n"
+     }
+    ]
+   }
+  ]
+ }
+}

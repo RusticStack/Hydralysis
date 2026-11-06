@@ -13,7 +13,9 @@ from pathlib import Path
 
 import fakehydra
 import fakewire
-from test_runtime_native import (PYTHON_NAMES, READY, WHY, Root, Script, descendants, native, paths_apart, python_rust_mode)
+from recordings import Recording
+from test_runtime_native import (PYTHON_NAMES, READY, WHY, Root, Script, built_values, descendants, native, paths_apart, python_rust_mode,
+                                 stable_apart)
 from test_mcp_differential import INITIALIZE
 
 TYPES = {
@@ -151,15 +153,7 @@ class AnalysisDifferential(unittest.TestCase):
         return script.rows, seen
 
     def test_every_reply_matches_the_python_server_and_the_host_starts_no_python(self):
-        python, _ = self.run_on(python_rust_mode)
-        host, seen = self.run_on(native, watch=True)
-        self.assertFalse(PYTHON_NAMES & set(seen), "the host started Python")
-        self.assertEqual([row[0] for row in python], [row[0] for row in host])
-        # the agent library's folder differs by how a server finds it, and the fake numbers each project it is given
-        def plain(rows):
-            text = re.sub(r"[^ \"]*hy_agent_dll[.]dll", "<agent>", json.dumps(rows))
-            text = re.sub(r"p[0-9]+:/fixture", "p:/fixture", text)
-            rows = json.loads(re.sub(r"query_s[^0-9]{1,8}[0-9.]+", "query_s", text))
+        def threads_masked(rows):
             # A snapshot counts the fixture's threads at that moment, and Windows starts and ends loader and thread-pool
             # workers on its own schedule (seen: 4 in one run, 5 in the other). Only that count is masked, and it must be one.
             for row in rows:
@@ -169,7 +163,29 @@ class AnalysisDifferential(unittest.TestCase):
                     self.assertGreaterEqual(threads["count"], 1, row[0])
                     threads["count"] = "<THREADS>"
             return rows
-        python, host = plain(python), plain(host)
+        # Python's rows are recorded with that count already masked (`recordings`), so a recording is the same every time
+        recording = Recording(self, relocate={"FOLDER": self.temp, **built_values()})
+        hashes = []
+
+        def python_side():
+            # the thread count masked as the comparison masks it, and the snapshots' stable hashes (`stable_apart`), so a recording is the same every time
+            rows, found = stable_apart(threads_masked(self.run_on(python_rust_mode)[0]))
+            hashes.append(found)
+            # a query's time is set to one value that `plain` reads as it reads any other
+            return json.loads(re.sub(r"(query_s[^0-9]{1,8})[0-9.]+", r"\g<1>0.0", json.dumps(rows)))
+        python = recording.reference("rows", python_side)
+        host, seen = self.run_on(native, watch=True)
+        host, found = stable_apart(host)
+        if hashes:
+            self.assertEqual(hashes[0], found, "the stable hashes differ")
+        self.assertFalse(PYTHON_NAMES & set(seen), "the host started Python")
+        self.assertEqual([row[0] for row in python], [row[0] for row in host])
+        # the agent library's folder differs by how a server finds it, and the fake numbers each project it is given
+        def plain(rows):
+            text = re.sub(r"[^ \"]*hy_agent_dll[.]dll", "<agent>", json.dumps(rows))
+            text = re.sub(r"p[0-9]+:/fixture", "p:/fixture", text)
+            return json.loads(re.sub(r"query_s[^0-9]{1,8}[0-9.]+", "query_s", text))
+        python, host = plain(python), plain(threads_masked(host))
         different = [(p[0], p[1:], h[1:]) for p, h in zip(python, host) if p != h]
         report = "\n".join("%s\n%s" % (label, "\n".join(paths_apart(left, right))) for label, left, right in different)
         self.assertEqual([], [row[0] for row in different], "%d of %d differ\n%s" % (len(different), len(python), report[:8000]))

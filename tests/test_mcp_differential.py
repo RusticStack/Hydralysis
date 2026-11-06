@@ -12,6 +12,7 @@ is a native one. `corner_cases` are the corners a Python worker used to answer; 
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import json
 import os
 import queue
@@ -25,7 +26,9 @@ import threading
 import unittest
 from ctypes import wintypes
 from pathlib import Path
+from unittest.mock import patch
 
+from recordings import Recording, needs_python
 from test_mcp_native import BINARY, REPOSITORY, SOURCE, build_pe, needs_binary
 
 # (what, pattern, replacement): the per-run parts of a reply. A claim's id hashes its content, so it needs no entry.
@@ -39,6 +42,24 @@ def normalise(raw: bytes) -> bytes:
     for _, pattern, replacement in NORMALISED:
         raw = pattern.sub(replacement, raw)
     return raw
+
+
+SYSTEM = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+SYSTEM_IMAGES = ("kernel32.dll", "ntdll.dll", "user32.dll", "notepad.exe", "cmd.exe", "shell32.dll", "d3d11.dll")
+# Where the files Python seals (a lineage's lines, an address map's record) say their project and source are. Their hashes cover the
+# path, so it cannot be this run's folder, which a replay moves: it is one fixed path, which no run has.
+SEALED = Path(r"C:\hydralysis-recorded")
+
+
+def system_images() -> dict[str, str]:
+    """The SHA-256 of each system image a case reads: a recording of replies on them holds for these bytes only."""
+    return {name: hashlib.sha256((SYSTEM / name).read_bytes()).hexdigest() for name in SYSTEM_IMAGES if (SYSTEM / name).is_file()}
+
+
+def changed_images(recorded: dict[str, str]) -> set[str]:
+    """The system images whose bytes are not the recording's (a Windows update)."""
+    now = system_images()
+    return {name for name, digest in recorded.items() if now.get(name) != digest}
 
 
 def request_line(ident: int, tool, arguments=None, *, omit_arguments: bool = False) -> bytes:
@@ -575,15 +596,30 @@ class Differential(unittest.TestCase):
                 "\n".join("%s\n  python: %r\n  native: %r" % item for item in mismatches), encoding="utf-8")
         self.assertEqual([], [item[0] for item in mismatches], "%d of %d differ\n%s" % (len(mismatches), len(labels), report))
 
-    def both(self, requests: list[bytes], *, python_for_host: str | None = None) -> tuple[list[bytes], list[bytes]]:
+    def recording(self) -> Recording:
+        return Recording(self, relocate={"FOLDER": self.temp})
+
+    def python_side(self, requests: list[bytes]) -> list[bytes]:
         self.workspace.rebuild()
-        env = self.workspace.environment()
-        expected = run(python_server(env, self.root), requests)
+        return run(python_server(self.workspace.environment(), self.root), requests)
+
+    def both(self, requests: list[bytes], *, python_for_host: str | None = None) -> tuple[list[bytes], list[bytes]]:
+        """Python's replies (recorded, `recordings`), then the host's. A request on a system image that changed since the recording
+        is left out of both, by name (a Windows update changes the image; its copy is not ours to keep)."""
+        recorded = self.recording().reference("replies", lambda: {"system_images": system_images(), "replies": self.python_side(requests)})
+        expected = recorded["replies"]
         self.workspace.rebuild()
         env = self.workspace.environment()
         if python_for_host:
             env["HYDRALYSIS_PYTHON"] = python_for_host
-        return expected, run(native_host(env, self.root), requests)
+        actual = run(native_host(env, self.root), requests)
+        changed = changed_images(recorded["system_images"])
+        if changed:
+            left_out = {index for index, raw in enumerate(requests) if any(name.encode() in raw for name in changed)}
+            print("\n%s: %d requests on changed system images %s are not compared" % (self.id(), len(left_out), sorted(changed)), file=sys.stderr)
+            expected = [b"<changed system image>" if index in left_out else reply for index, reply in enumerate(expected)]
+            actual = [b"<changed system image>" if index in left_out else reply for index, reply in enumerate(actual)]
+        return expected, actual
 
     def test_initialize_and_envelopes(self):
         labels = ["initialize"] + [label for label, _ in ENVELOPES]
@@ -612,16 +648,25 @@ class Differential(unittest.TestCase):
             from hydralysis import address_maps, pe
             digest = pe.Image(plain).fingerprint()["sha256"]
             settings = {"root": str(self.root / "data")}
+            normalize = address_maps._normalize
             for number, rows in enumerate(([{"name": "Mapped", "hash": "0xab", "rva": "0x10"}, {"name": "Both", "rva": "0x20"}, {"name": "Clash", "rva": "0x30"}],
                                            [{"name": "Both", "rva": "0x20"}, {"name": "Clash", "rva": "0x40"}])):
                 source = self.root / ("map%d.json" % number)
                 source.write_text(json.dumps({"sha256": digest, "source": "a citation", "entries": rows}), encoding="utf-8")
-                address_maps.import_map(settings, digest, str(source))
+                # the record names its source at the sealed path, not this run's
+                with patch("hydralysis.address_maps._normalize", lambda raw, sha256, path: normalize(raw, sha256, SEALED / path.name)):
+                    address_maps.import_map(settings, digest, str(source))
             return env
+        recording = self.recording()
+
+        def python_side():
+            self.workspace.rebuild()
+            return run(python_server(with_maps(self.workspace.environment()), self.root), requests)
+        expected = recording.reference("replies", python_side)
         self.workspace.rebuild()
-        expected = run(python_server(with_maps(self.workspace.environment()), self.root), requests)
-        self.workspace.rebuild()
-        env = with_maps(self.workspace.environment())
+        env = self.workspace.environment()
+        # the maps are imported by Python's `address_maps` (the files are recorded, and written back in replay)
+        recording.tree("maps", self.root / "data" / "address-maps", lambda: with_maps(env), verbatim=True)
         env["HYDRALYSIS_PYTHON"] = str(self.root / "no-python.exe")
         self.compare(labels, expected, run(native_host(env, self.root), requests))
 
@@ -668,6 +713,7 @@ class Differential(unittest.TestCase):
                 requests.append(request_line(len(requests) + 100, tool, {"exe": str(exe), **arguments}))
         self.compare(labels, *self.both(requests))
 
+    @needs_python("the help is generated from the Python implementation")
     def test_the_help_file_is_current(self):
         checked = subprocess.run([sys.executable, str(REPOSITORY / "tools" / "gen_mcp_help.py"), "--check"], capture_output=True, text=True)
         self.assertEqual(0, checked.returncode, checked.stderr)

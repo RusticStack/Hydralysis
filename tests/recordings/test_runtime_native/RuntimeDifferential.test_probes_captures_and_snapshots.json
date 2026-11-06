@@ -1,0 +1,1812 @@
+{
+ "format": 1,
+ "module": "test_runtime_native",
+ "case": "RuntimeDifferential.test_probes_captures_and_snapshots",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "AGENT_SHA256",
+  "FIXTURE_SHA256",
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PLAIN_FIXTURE_SHA256",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "rows": [
+   {
+    "$tuple": [
+     "spawn",
+     false,
+     {
+      "session": "<MASKED>",
+      "owner": "<MASKED>",
+      "pid": "<MASKED>",
+      "arch": "x64",
+      "pointer_size": 8,
+      "state": "spawn_paused",
+      "exe": "<ROOT>\\fixture.exe",
+      "sha256": "<<FIXTURE_SHA256>>",
+      "cwd": null,
+      "env_keys": [],
+      "worker": "<MASKED>",
+      "log": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "status paused",
+     false,
+     {
+      "session": "<MASKED>",
+      "state": "spawn_paused",
+      "pid": "<MASKED>",
+      "target_created_ms": "<MASKED>",
+      "spawn_paused": true,
+      "detached": false,
+      "scripts": "<MASKED>",
+      "paused_hooks": "<MASKED>",
+      "last_sequence": "<MASKED>",
+      "dropped_events": 0,
+      "log": "<MASKED>",
+      "messages_seen": "<MASKED>",
+      "worker_alive": true,
+      "events": "<MASKED>",
+      "truncated": false,
+      "next_after": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "status bad limit",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"status limit must be 1..200; after must be nonnegative\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "status bad after",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"status limit must be 1..200; after must be nonnegative\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "modules limit",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"limit must be 1..200\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "modules one",
+     false,
+     {
+      "total": "<MASKED>",
+      "truncated": "<MASKED>",
+      "modules": [
+       {
+        "name": "fixture.exe",
+        "path": "<ROOT>\\fixture.exe",
+        "base": "<MASKED>",
+        "size": 245760
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "threads limit",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"limit must be 1..200\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "threads one",
+     false,
+     {
+      "total": "<MASKED>",
+      "truncated": "<MASKED>",
+      "threads": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "read by rva",
+     false,
+     {
+      "module": {
+       "name": "fixture.exe",
+       "path": "<ROOT>\\fixture.exe",
+       "base": "<MASKED>",
+       "size": 245760,
+       "file_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "rva": "0x13330",
+      "address": "<MASKED>",
+      "range": {
+       "base": "<MASKED>",
+       "size": 94208,
+       "protection": "r-x"
+      },
+      "target": {
+       "pid": "<MASKED>",
+       "created_ms": "<MASKED>",
+       "exe": "<ROOT>\\fixture.exe",
+       "exe_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "bytes": "50 48 B8 15 7C 4A 7F B9"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "read size",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"read size must be 1..4096\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "read both",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"read requires address or module+rva, not both\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "read no module",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"select one loaded module by exact name or path\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "read outside",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"RVA is outside selected module\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "read bad rva",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"invalid literal for int() with base 0: 'zz'\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "read wrong hash",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"loaded module's backing file SHA256 differs from expected build\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "read overflow",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"absolute read address overflows the target pointer width\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "read bad address",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"invalid literal for int() with base 0: 'zz'\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "read typed by layout",
+     false,
+     {
+      "module": {
+       "name": "fixture.exe",
+       "path": "<ROOT>\\fixture.exe",
+       "base": "<MASKED>",
+       "size": 245760,
+       "file_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "rva": "0x13330",
+      "address": "<MASKED>",
+      "fields": [
+       {
+        "name": "first",
+        "offset": "0x0",
+        "type": "u32",
+        "value": 364398672
+       },
+       {
+        "name": "raw",
+        "offset": "0x4",
+        "type": "bytes",
+        "bytes": "7C 4A 7F B9"
+       }
+      ],
+      "type": "Declared",
+      "layout_source": {
+       "by": "test"
+      },
+      "range": {
+       "base": "<MASKED>",
+       "size": 94208,
+       "protection": "r-x"
+      },
+      "target": {
+       "pid": "<MASKED>",
+       "created_ms": "<MASKED>",
+       "exe": "<ROOT>\\fixture.exe",
+       "exe_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "bytes": "50 48 B8 15 7C 4A 7F B9"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "read bad layout",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"layout is a list of at most 512 {name, offset, type, size?} fields\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "read bad layout field",
+     false,
+     {
+      "module": {
+       "name": "fixture.exe",
+       "path": "<ROOT>\\fixture.exe",
+       "base": "<MASKED>",
+       "size": 245760,
+       "file_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "rva": "0x0",
+      "address": "<MASKED>",
+      "fields": [
+       {
+        "name": "x",
+        "offset": "0x0",
+        "type": "nope",
+        "bytes": ""
+       }
+      ],
+      "type": null,
+      "range": {
+       "base": "<MASKED>",
+       "size": 4096,
+       "protection": "r--"
+      },
+      "target": {
+       "pid": "<MASKED>",
+       "created_ms": "<MASKED>",
+       "exe": "<ROOT>\\fixture.exe",
+       "exe_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "bytes": "4D 5A 90 00 03 00 00 00 04 00 00 00 FF FF 00 00 B8 00 00 00 00 00 00 00 40 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 E8 00 00 00"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "patches no rows",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"patches needs rows=[{module, rva, size?}], 1..200\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "patches clean",
+     false,
+     {
+      "rows": [
+       {
+        "name": "site",
+        "module": "fixture.exe",
+        "rva": "0x13330",
+        "address": "<MASKED>",
+        "file_bytes": "50 48 B8 15 7C 4A 7F B9",
+        "live_bytes": "50 48 B8 15 7C 4A 7F B9",
+        "patched": false
+       }
+      ],
+      "checked": 1,
+      "patched": 0,
+      "provenance": "file bytes from the module's file on disk; live bytes read now; detours decoded, not executed"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "patches size",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"patch check size must be 1..64 bytes inside the module\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "patches row not an object",
+     true,
+     "RuntimeError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"'int' object is not a mapping\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "wrong owner",
+     true,
+     "PermissionError: runtime session <ID> is owned by rusticre:<PID> (difftest-1) since <TIME>; other clients may use status, modules, threads, read and patches; driving it needs options.owner, the token its spawn/attach returned"
+    ]
+   },
+   {
+    "$tuple": [
+     "observe no hash",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"live probes require options.sha256: the full SHA-256 of the selected module's file (for the main executable, the same hash as spawn/attach)\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "observe no expect",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"runtime probe requires 5..64 exact expected bytes; wildcards cannot validate a live hook\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "observe mismatch",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"PROLOGUE MISMATCH; hook refused: got 50 48 B8 15 7C\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "observe limit",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"probe limit must be 1..200\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "observe bad capture",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"capture must be a list of at most 4 argument captures\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "observe sample for a break",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"sample is for observe: {window_s 1..300, capture: index of a numeric capture}\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "observe bad sample",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"sample needs window_s 1..300 and a capture index whose decoder is a number\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "observe bad convention",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"convention is native, thiscall or fastcall (the last two for 32-bit x86)\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "observe no such export",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"the module's export table has no export nope (0 exports)\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "resume",
+     false,
+     {
+      "state": "running",
+      "pid": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "resume twice",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"resume is only for this session's paused spawn; use continue for a breakpoint\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "continue a hook that is not paused",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"hook is not currently paused\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "continue nothing",
+     false,
+     {
+      "continued": "all",
+      "state": "running"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "unload nothing",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"script_id/hook_id is not owned by this session\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "observe",
+     false,
+     {
+      "hook_id": "<MASKED>",
+      "verified": true,
+      "module": {
+       "name": "fixture.exe",
+       "path": "<ROOT>\\fixture.exe",
+       "base": "<MASKED>",
+       "size": 245760,
+       "file_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "rva": "0x13330",
+      "instruction": false,
+      "address": "<MASKED>",
+      "script_sha256": "<MASKED>",
+      "pause_deadline_s": null,
+      "expect_source": "caller"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "capture bad option",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"unknown capture options: nope\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "capture bad op",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"capture op is one of start, stop, read, verify, list, counters\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "capture bad name",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"name is 1..40 letters, digits, `_`, `.` or `-`\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "capture stop none open",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"no capture is open\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "capture start",
+     false,
+     {
+      "capture": "<MASKED>",
+      "name": "win",
+      "state": "open",
+      "from_sequence": "<MASKED>",
+      "started_ms": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "capture start twice",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"capture <CAP> is open; stop it first (one capture at a time)\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "capture stop wrong",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"the open capture is <CAP> (win)\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "capture read while open",
+     true,
+     "ValueError: limit is 1..200; after is not before the capture's start (2)"
+    ]
+   },
+   {
+    "$tuple": [
+     "capture counters",
+     false,
+     {
+      "counters": "<MASKED>",
+      "log": "<MASKED>",
+      "hooks": {
+       "<ID>": {
+        "seen": 5,
+        "hits": 3,
+        "limit": 3
+       }
+      }
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "status has the hook",
+     false,
+     {
+      "session": "<MASKED>",
+      "state": "running",
+      "pid": "<MASKED>",
+      "target_created_ms": "<MASKED>",
+      "spawn_paused": false,
+      "detached": false,
+      "scripts": "<MASKED>",
+      "paused_hooks": "<MASKED>",
+      "last_sequence": "<MASKED>",
+      "dropped_events": 0,
+      "log": "<MASKED>",
+      "messages_seen": "<MASKED>",
+      "worker_alive": true,
+      "events": [
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "probe_installed",
+          "hook_id": "<MASKED>",
+          "address": "<MASKED>",
+          "verified_bytes": [
+           80,
+           72,
+           184,
+           21,
+           124,
+           74,
+           127,
+           185
+          ]
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "enter",
+          "hook_id": "<MASKED>",
+          "hit": 1,
+          "thread": "<MASKED>",
+          "address": "<MASKED>",
+          "return_address": "<MASKED>",
+          "context": "<MASKED>",
+          "arguments": [
+           "0x0"
+          ],
+          "backtrace": "<MASKED>",
+          "decoded": [
+           {
+            "arg": 0,
+            "label": "index",
+            "pointer": "<MASKED>",
+            "value": 0
+           }
+          ]
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "return",
+          "hook_id": "<MASKED>",
+          "thread": "<MASKED>",
+          "value": "0x0"
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "enter",
+          "hook_id": "<MASKED>",
+          "hit": 2,
+          "thread": "<MASKED>",
+          "address": "<MASKED>",
+          "return_address": "<MASKED>",
+          "context": "<MASKED>",
+          "arguments": [
+           "0x1"
+          ],
+          "backtrace": "<MASKED>",
+          "decoded": [
+           {
+            "arg": 0,
+            "label": "index",
+            "pointer": "<MASKED>",
+            "value": 1
+           }
+          ]
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "return",
+          "hook_id": "<MASKED>",
+          "thread": "<MASKED>",
+          "value": "<ADDRESS>"
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "enter",
+          "hook_id": "<MASKED>",
+          "hit": 3,
+          "thread": "<MASKED>",
+          "address": "<MASKED>",
+          "return_address": "<MASKED>",
+          "context": "<MASKED>",
+          "arguments": [
+           "0x2"
+          ],
+          "backtrace": "<MASKED>",
+          "decoded": [
+           {
+            "arg": 0,
+            "label": "index",
+            "pointer": "<MASKED>",
+            "value": 2
+           }
+          ]
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "return",
+          "hook_id": "<MASKED>",
+          "thread": "<MASKED>",
+          "value": "<ADDRESS>"
+         }
+        }
+       }
+      ],
+      "truncated": false,
+      "next_after": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "capture stop",
+     false,
+     {
+      "version": 1,
+      "capture": "<MASKED>",
+      "name": "win",
+      "session": "<MASKED>",
+      "state": "closed",
+      "from_sequence": "<MASKED>",
+      "start_hash": "<MASKED>",
+      "started_ms": "<MASKED>",
+      "target": {
+       "pid": "<MASKED>",
+       "exe": "<ROOT>\\fixture.exe",
+       "exe_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "hooks_at_start": [
+       {
+        "hook_id": "<MASKED>",
+        "kind": "observe",
+        "module": "fixture.exe",
+        "rva": "0x13330",
+        "export": null,
+        "limit": 3,
+        "sampled": false,
+        "script_sha256": "<MASKED>"
+       }
+      ],
+      "baseline": {
+       "counters": {
+        "messages": 1,
+        "clipped": 0,
+        "recorded": 1,
+        "log_failed": 0,
+        "log_full_dropped": 0,
+        "ring_evicted": 0
+       },
+       "hooks": {
+        "<ID>": {
+         "seen": 0,
+         "hits": 0,
+         "limit": 3
+        }
+       }
+      },
+      "events_recorded": 6,
+      "hooks": [
+       {
+        "hook_id": "<MASKED>",
+        "kind": "observe",
+        "module": "fixture.exe",
+        "rva": "0x13330",
+        "export": null,
+        "limit": 3,
+        "sampled": false,
+        "script_sha256": "<MASKED>",
+        "recorded": 3,
+        "samples": 0,
+        "returns": 3,
+        "seen": 5,
+        "lost": 2,
+        "limit_reached": true
+       }
+      ],
+      "counters": {
+       "messages": 6,
+       "clipped": 0,
+       "recorded": 8,
+       "log_failed": 0,
+       "log_full_dropped": 0,
+       "ring_evicted": 0
+      },
+      "coverage": {
+       "status": "partial",
+       "limitations": [
+        "hit_limit_reached"
+       ]
+      },
+      "limitations": [
+       "hit_limit_reached",
+       "single_run"
+      ],
+      "log": "<MASKED>",
+      "evidence": {
+       "from_capture": "<MASKED>",
+       "coverage": {
+        "status": "partial",
+        "limitations": [
+         "hit_limit_reached"
+        ]
+       },
+       "limitations": [
+        "hit_limit_reached",
+        "single_run"
+       ],
+       "subject_sha256": "<<FIXTURE_SHA256>>",
+       "parameters": {
+        "capture": "<MASKED>",
+        "session": "<MASKED>",
+        "script_sha256": "<MASKED>",
+        "hooks": [
+         {
+          "module": "fixture.exe",
+          "rva": "0x13330",
+          "export": null,
+          "kind": "observe",
+          "limit": 3,
+          "script_sha256": "<MASKED>"
+         }
+        ]
+       }
+      },
+      "to_sequence": "<MASKED>",
+      "end_hash": "<MASKED>",
+      "ended_ms": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "capture read",
+     false,
+     {
+      "version": 1,
+      "capture": "<MASKED>",
+      "name": "win",
+      "session": "<MASKED>",
+      "state": "closed",
+      "from_sequence": "<MASKED>",
+      "start_hash": "<MASKED>",
+      "started_ms": "<MASKED>",
+      "target": {
+       "pid": "<MASKED>",
+       "exe": "<ROOT>\\fixture.exe",
+       "exe_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "hooks_at_start": [
+       {
+        "hook_id": "<MASKED>",
+        "kind": "observe",
+        "module": "fixture.exe",
+        "rva": "0x13330",
+        "export": null,
+        "limit": 3,
+        "sampled": false,
+        "script_sha256": "<MASKED>"
+       }
+      ],
+      "events_recorded": 6,
+      "hooks": [
+       {
+        "hook_id": "<MASKED>",
+        "kind": "observe",
+        "module": "fixture.exe",
+        "rva": "0x13330",
+        "export": null,
+        "limit": 3,
+        "sampled": false,
+        "script_sha256": "<MASKED>",
+        "recorded": 3,
+        "samples": 0,
+        "returns": 3,
+        "seen": 5,
+        "lost": 2,
+        "limit_reached": true
+       }
+      ],
+      "counters": {
+       "messages": 6,
+       "clipped": 0,
+       "recorded": 8,
+       "log_failed": 0,
+       "log_full_dropped": 0,
+       "ring_evicted": 0
+      },
+      "coverage": {
+       "status": "partial",
+       "limitations": [
+        "hit_limit_reached"
+       ]
+      },
+      "limitations": [
+       "hit_limit_reached",
+       "single_run"
+      ],
+      "log": "<MASKED>",
+      "evidence": {
+       "from_capture": "<MASKED>",
+       "coverage": {
+        "status": "partial",
+        "limitations": [
+         "hit_limit_reached"
+        ]
+       },
+       "limitations": [
+        "hit_limit_reached",
+        "single_run"
+       ],
+       "subject_sha256": "<<FIXTURE_SHA256>>",
+       "parameters": {
+        "capture": "<MASKED>",
+        "session": "<MASKED>",
+        "script_sha256": "<MASKED>",
+        "hooks": [
+         {
+          "module": "fixture.exe",
+          "rva": "0x13330",
+          "export": null,
+          "kind": "observe",
+          "limit": 3,
+          "script_sha256": "<MASKED>"
+         }
+        ]
+       }
+      },
+      "to_sequence": "<MASKED>",
+      "end_hash": "<MASKED>",
+      "ended_ms": "<MASKED>",
+      "events": [
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "t_ms": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "enter",
+          "hook_id": "<MASKED>",
+          "hit": 1,
+          "thread": "<MASKED>",
+          "address": "<MASKED>",
+          "return_address": "<MASKED>",
+          "context": "<MASKED>",
+          "arguments": [
+           "0x0"
+          ],
+          "backtrace": "<MASKED>",
+          "decoded": [
+           {
+            "arg": 0,
+            "label": "index",
+            "pointer": "<MASKED>",
+            "value": 0
+           }
+          ]
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "t_ms": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "return",
+          "hook_id": "<MASKED>",
+          "thread": "<MASKED>",
+          "value": "0x0"
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "t_ms": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "enter",
+          "hook_id": "<MASKED>",
+          "hit": 2,
+          "thread": "<MASKED>",
+          "address": "<MASKED>",
+          "return_address": "<MASKED>",
+          "context": "<MASKED>",
+          "arguments": [
+           "0x1"
+          ],
+          "backtrace": "<MASKED>",
+          "decoded": [
+           {
+            "arg": 0,
+            "label": "index",
+            "pointer": "<MASKED>",
+            "value": 1
+           }
+          ]
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "t_ms": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "return",
+          "hook_id": "<MASKED>",
+          "thread": "<MASKED>",
+          "value": "<ADDRESS>"
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "t_ms": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "enter",
+          "hook_id": "<MASKED>",
+          "hit": 3,
+          "thread": "<MASKED>",
+          "address": "<MASKED>",
+          "return_address": "<MASKED>",
+          "context": "<MASKED>",
+          "arguments": [
+           "0x2"
+          ],
+          "backtrace": "<MASKED>",
+          "decoded": [
+           {
+            "arg": 0,
+            "label": "index",
+            "pointer": "<MASKED>",
+            "value": 2
+           }
+          ]
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "t_ms": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "return",
+          "hook_id": "<MASKED>",
+          "thread": "<MASKED>",
+          "value": "<ADDRESS>"
+         }
+        }
+       }
+      ],
+      "next_after": "<MASKED>",
+      "truncated": false
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "capture read page",
+     false,
+     {
+      "version": 1,
+      "capture": "<MASKED>",
+      "name": "win",
+      "session": "<MASKED>",
+      "state": "closed",
+      "from_sequence": "<MASKED>",
+      "start_hash": "<MASKED>",
+      "started_ms": "<MASKED>",
+      "target": {
+       "pid": "<MASKED>",
+       "exe": "<ROOT>\\fixture.exe",
+       "exe_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "hooks_at_start": [
+       {
+        "hook_id": "<MASKED>",
+        "kind": "observe",
+        "module": "fixture.exe",
+        "rva": "0x13330",
+        "export": null,
+        "limit": 3,
+        "sampled": false,
+        "script_sha256": "<MASKED>"
+       }
+      ],
+      "events_recorded": 6,
+      "hooks": [
+       {
+        "hook_id": "<MASKED>",
+        "kind": "observe",
+        "module": "fixture.exe",
+        "rva": "0x13330",
+        "export": null,
+        "limit": 3,
+        "sampled": false,
+        "script_sha256": "<MASKED>",
+        "recorded": 3,
+        "samples": 0,
+        "returns": 3,
+        "seen": 5,
+        "lost": 2,
+        "limit_reached": true
+       }
+      ],
+      "counters": {
+       "messages": 6,
+       "clipped": 0,
+       "recorded": 8,
+       "log_failed": 0,
+       "log_full_dropped": 0,
+       "ring_evicted": 0
+      },
+      "coverage": {
+       "status": "partial",
+       "limitations": [
+        "hit_limit_reached"
+       ]
+      },
+      "limitations": [
+       "hit_limit_reached",
+       "single_run"
+      ],
+      "log": "<MASKED>",
+      "evidence": {
+       "from_capture": "<MASKED>",
+       "coverage": {
+        "status": "partial",
+        "limitations": [
+         "hit_limit_reached"
+        ]
+       },
+       "limitations": [
+        "hit_limit_reached",
+        "single_run"
+       ],
+       "subject_sha256": "<<FIXTURE_SHA256>>",
+       "parameters": {
+        "capture": "<MASKED>",
+        "session": "<MASKED>",
+        "script_sha256": "<MASKED>",
+        "hooks": [
+         {
+          "module": "fixture.exe",
+          "rva": "0x13330",
+          "export": null,
+          "kind": "observe",
+          "limit": 3,
+          "script_sha256": "<MASKED>"
+         }
+        ]
+       }
+      },
+      "to_sequence": "<MASKED>",
+      "end_hash": "<MASKED>",
+      "ended_ms": "<MASKED>",
+      "events": [
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "t_ms": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "enter",
+          "hook_id": "<MASKED>",
+          "hit": 1,
+          "thread": "<MASKED>",
+          "address": "<MASKED>",
+          "return_address": "<MASKED>",
+          "context": "<MASKED>",
+          "arguments": [
+           "0x0"
+          ],
+          "backtrace": "<MASKED>",
+          "decoded": [
+           {
+            "arg": 0,
+            "label": "index",
+            "pointer": "<MASKED>",
+            "value": 0
+           }
+          ]
+         }
+        }
+       }
+      ],
+      "next_after": "<MASKED>",
+      "truncated": true
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "capture read bad limit",
+     true,
+     "ValueError: limit is 1..200; after is not before the capture's start (2)"
+    ]
+   },
+   {
+    "$tuple": [
+     "capture verify",
+     false,
+     {
+      "capture": "<MASKED>",
+      "state": "closed",
+      "ok": true,
+      "records": "<MASKED>",
+      "head": "<MASKED>",
+      "last_sequence": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "capture verify log",
+     false,
+     {
+      "ok": true,
+      "records": "<MASKED>",
+      "head": "<MASKED>",
+      "last_sequence": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "capture list",
+     false,
+     {
+      "captures": [
+       {
+        "capture": "<MASKED>",
+        "name": "win",
+        "state": "closed",
+        "from_sequence": "<MASKED>",
+        "to_sequence": "<MASKED>",
+        "started_ms": "<MASKED>",
+        "coverage": "partial"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "unload wrong",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"script_id/hook_id is not owned by this session\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "unload",
+     false,
+     {
+      "unloaded": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "unload twice",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"script_id/hook_id is not owned by this session\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot bad option",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"unknown snapshot options: nope; accepted: name, regions, hash_modules, threads, keep_bytes, modules_limit\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot bad op",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"snapshot op is take (the default) or list\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot bad name",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"name is 1..40 letters, digits, `_`, `.` or `-`\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot bad regions",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"regions is a list of at most 32 {name, module+rva | address, size, layout?}\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot bad modules limit",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"modules_limit is 1..200\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot bad hash modules",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"hash_modules is a list of module names\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot bad region",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"a region is {name, module+rva | address, size, layout?}\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot unknown region field",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"unknown region fields: nope\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot region no name",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"region 0 needs a name: 1..40 letters, digits, `_`, `.` or `-`\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot region size",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"a region is 1..4096 bytes\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot region twice",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"region name a is used twice\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot",
+     false,
+     {
+      "version": 1,
+      "name": "one",
+      "session": "<MASKED>",
+      "taken_at_ms": "<MASKED>",
+      "sequence": "<MASKED>",
+      "log_head": "<MASKED>",
+      "target": {
+       "pid": "<MASKED>",
+       "created_ms": "<MASKED>",
+       "exe": "<ROOT>\\fixture.exe",
+       "exe_sha256": "<<FIXTURE_SHA256>>",
+       "arch": "x64",
+       "pointer_size": 8
+      },
+      "modules": "<MASKED>",
+      "modules_complete": true,
+      "threads": "<MASKED>",
+      "regions": [
+       {
+        "name": "cell",
+        "ok": true,
+        "address": "<MASKED>",
+        "size": 8,
+        "module": "fixture.exe",
+        "rva": "0x38010",
+        "sha256": "f606572e3044ccd7853ebc5822929543f783789954f5a8de2e95b9d3b51289be",
+        "range": {
+         "base": "<MASKED>",
+         "protection": "rw-"
+        },
+        "bytes": "1111000000000000",
+        "type": null,
+        "fields": [
+         {
+          "name": "value",
+          "offset": "0x0",
+          "type": "u64",
+          "value": 4369
+         }
+        ]
+       },
+       {
+        "name": "gone",
+        "ok": false,
+        "error": "RuntimeError: read exceeds readable memory range"
+       }
+      ],
+      "hooks": [],
+      "counters": "<MASKED>",
+      "regions_complete": false,
+      "snapshot": "<MASKED>",
+      "stable_sha256": "<STABLE_SHA256>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot again",
+     false,
+     {
+      "version": 1,
+      "name": "two",
+      "session": "<MASKED>",
+      "taken_at_ms": "<MASKED>",
+      "sequence": "<MASKED>",
+      "log_head": "<MASKED>",
+      "target": {
+       "pid": "<MASKED>",
+       "created_ms": "<MASKED>",
+       "exe": "<ROOT>\\fixture.exe",
+       "exe_sha256": "<<FIXTURE_SHA256>>",
+       "arch": "x64",
+       "pointer_size": 8
+      },
+      "modules": "<MASKED>",
+      "modules_complete": true,
+      "threads": "<MASKED>",
+      "regions": [
+       {
+        "name": "cell",
+        "ok": true,
+        "address": "<MASKED>",
+        "size": 8,
+        "module": "fixture.exe",
+        "rva": "0x38010",
+        "sha256": "f606572e3044ccd7853ebc5822929543f783789954f5a8de2e95b9d3b51289be",
+        "range": {
+         "base": "<MASKED>",
+         "protection": "rw-"
+        },
+        "bytes": "1111000000000000",
+        "type": null,
+        "fields": [
+         {
+          "name": "value",
+          "offset": "0x0",
+          "type": "u64",
+          "value": 4369
+         }
+        ]
+       }
+      ],
+      "hooks": [],
+      "counters": "<MASKED>",
+      "regions_complete": true,
+      "snapshot": "<MASKED>",
+      "stable_sha256": "<STABLE_SHA256>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "snapshot list",
+     false,
+     {
+      "snapshots": [
+       {
+        "snapshot": "<MASKED>",
+        "name": "one",
+        "taken_at_ms": "<MASKED>",
+        "stable_sha256": "<STABLE_SHA256>"
+       },
+       {
+        "snapshot": "<MASKED>",
+        "name": "two",
+        "taken_at_ms": "<MASKED>",
+        "stable_sha256": "<STABLE_SHA256>"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "compare",
+     false,
+     {
+      "equal": false,
+      "ok": false,
+      "differences": [
+       {
+        "path": "name",
+        "a": "<MASKED>",
+        "b": "<MASKED>"
+       },
+       {
+        "path": "regions/gone/error",
+        "a": "<MASKED>",
+        "b": "<MASKED>",
+        "only_in": "a"
+       },
+       {
+        "path": "regions/gone/name",
+        "a": "<MASKED>",
+        "b": "<MASKED>",
+        "only_in": "a"
+       },
+       {
+        "path": "regions/gone/ok",
+        "a": "<MASKED>",
+        "b": "<MASKED>",
+        "only_in": "a"
+       },
+       {
+        "path": "regions_complete",
+        "a": "<MASKED>",
+        "b": "<MASKED>"
+       }
+      ],
+      "difference_count": 5,
+      "truncated": false,
+      "masked_differences": 2,
+      "mask": [
+       "snapshot",
+       "session",
+       "taken_at_ms",
+       "sequence",
+       "log_head",
+       "counters/*",
+       "hooks/*/hook_id",
+       "hooks/*/address",
+       "target/pid",
+       "target/created_ms",
+       "modules/*/base",
+       "modules/*/path",
+       "threads/*",
+       "regions/*/address",
+       "regions/*/range/base"
+      ],
+      "only_in_a": [
+       "regions/gone/error",
+       "regions/gone/name",
+       "regions/gone/ok"
+      ],
+      "only_in_b": [],
+      "predicates": [],
+      "rows_compared": 67,
+      "a": "<MASKED>",
+      "b": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "compare predicate",
+     false,
+     {
+      "equal": false,
+      "ok": true,
+      "differences": [
+       {
+        "path": "name",
+        "a": "<MASKED>",
+        "b": "<MASKED>"
+       },
+       {
+        "path": "regions/gone/error",
+        "a": "<MASKED>",
+        "b": "<MASKED>",
+        "only_in": "a"
+       },
+       {
+        "path": "regions/gone/name",
+        "a": "<MASKED>",
+        "b": "<MASKED>",
+        "only_in": "a"
+       },
+       {
+        "path": "regions/gone/ok",
+        "a": "<MASKED>",
+        "b": "<MASKED>",
+        "only_in": "a"
+       },
+       {
+        "path": "regions_complete",
+        "a": "<MASKED>",
+        "b": "<MASKED>"
+       }
+      ],
+      "difference_count": 5,
+      "truncated": false,
+      "masked_differences": 2,
+      "mask": [
+       "snapshot",
+       "session",
+       "taken_at_ms",
+       "sequence",
+       "log_head",
+       "counters/*",
+       "hooks/*/hook_id",
+       "hooks/*/address",
+       "target/pid",
+       "target/created_ms",
+       "modules/*/base",
+       "modules/*/path",
+       "threads/*",
+       "regions/*/address",
+       "regions/*/range/base"
+      ],
+      "only_in_a": [
+       "regions/gone/error",
+       "regions/gone/name",
+       "regions/gone/ok"
+      ],
+      "only_in_b": [],
+      "predicates": [
+       {
+        "path": "name",
+        "op": "changed",
+        "a": "<MASKED>",
+        "b": "<MASKED>",
+        "ok": true
+       },
+       {
+        "path": "version",
+        "op": "unchanged",
+        "a": "<MASKED>",
+        "b": "<MASKED>",
+        "ok": true
+       }
+      ],
+      "rows_compared": 67,
+      "a": "<MASKED>",
+      "b": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "compare bad predicate",
+     true,
+     "ValueError: predicate op must be one of unchanged, changed, increased, decreased, eq, ne, lt, le, gt, ge, between, present, absent"
+    ]
+   },
+   {
+    "$tuple": [
+     "compare bad mask",
+     true,
+     "ValueError: mask is a list of at most 64 path patterns (letters, digits, `_.:-/#`, `*` and `?`)"
+    ]
+   },
+   {
+    "$tuple": [
+     "compare unknown option",
+     true,
+     "ValueError: unknown compare options: nope"
+    ]
+   },
+   {
+    "$tuple": [
+     "observe x86 convention",
+     true,
+     "RuntimeError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"convention thiscall is for 32-bit x86 targets\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "detach",
+     false,
+     {
+      "state": "detached",
+      "target_state": "unknown",
+      "pid": "<MASKED>",
+      "spawn_resumed": true,
+      "scripts_released": true
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "status after detach",
+     false,
+     {
+      "session": "<MASKED>",
+      "worker_alive": false,
+      "state": "<MASKED>",
+      "log": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "modules after detach",
+     true,
+     "RuntimeError: runtime session <ID> has ended (detached); the target was detached cleanly and keeps running: attach again with pid <PID>"
+    ]
+   },
+   {
+    "$tuple": [
+     "capture list after detach",
+     false,
+     {
+      "captures": [
+       {
+        "capture": "<MASKED>",
+        "name": "win",
+        "state": "closed",
+        "from_sequence": "<MASKED>",
+        "to_sequence": "<MASKED>",
+        "started_ms": "<MASKED>",
+        "coverage": "partial"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "compare after detach",
+     false,
+     {
+      "equal": false,
+      "ok": false,
+      "differences": [
+       {
+        "path": "name",
+        "a": "<MASKED>",
+        "b": "<MASKED>"
+       },
+       {
+        "path": "regions/gone/error",
+        "a": "<MASKED>",
+        "b": "<MASKED>",
+        "only_in": "a"
+       },
+       {
+        "path": "regions/gone/name",
+        "a": "<MASKED>",
+        "b": "<MASKED>",
+        "only_in": "a"
+       },
+       {
+        "path": "regions/gone/ok",
+        "a": "<MASKED>",
+        "b": "<MASKED>",
+        "only_in": "a"
+       },
+       {
+        "path": "regions_complete",
+        "a": "<MASKED>",
+        "b": "<MASKED>"
+       }
+      ],
+      "difference_count": 5,
+      "truncated": false,
+      "masked_differences": 2,
+      "mask": [
+       "snapshot",
+       "session",
+       "taken_at_ms",
+       "sequence",
+       "log_head",
+       "counters/*",
+       "hooks/*/hook_id",
+       "hooks/*/address",
+       "target/pid",
+       "target/created_ms",
+       "modules/*/base",
+       "modules/*/path",
+       "threads/*",
+       "regions/*/address",
+       "regions/*/range/base"
+      ],
+      "only_in_a": [
+       "regions/gone/error",
+       "regions/gone/name",
+       "regions/gone/ok"
+      ],
+      "only_in_b": [],
+      "predicates": [],
+      "rows_compared": 67,
+      "a": "<MASKED>",
+      "b": "<MASKED>"
+     }
+    ]
+   }
+  ]
+ }
+}

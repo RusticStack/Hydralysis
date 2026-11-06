@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from hydralysis import api
+from recordings import Recording
 from test_mcp_differential import children_of
 from test_mcp_native import needs_binary
 from test_native_host import RunWorld, asked, normal
@@ -169,7 +170,17 @@ class Differential(RunWorld):
             except Exception as error:  # the server's own catch
                 return True, api.refusal_text("ghidra_query", arguments, error)
 
+    def recording(self) -> Recording:
+        return Recording(self, relocate={"ROOT": self.root})
+
+    def python_side(self, arguments: dict) -> tuple:
+        """Python's reply (taken as `same` takes it) and what it asked the engine: recorded under the label (`recordings`)."""
+        before = len(self.daemon.calls)
+        python_error, python_text = self.python_query(arguments)
+        return python_error, same(python_text, self.root), asked(self.calls()[before:])
+
     def compare(self, calls):
+        recording = self.recording()
         with self.host() as host:
             for label, arguments in calls:
                 with self.subTest(label):
@@ -177,10 +188,9 @@ class Differential(RunWorld):
                     native_error, native_text = self.native_query(host, arguments)
                     native_calls = self.calls()[before:]
                     self.assertEqual([], children_of(host.process.pid), "a native ghidra_query started a worker")
-                    before = len(self.daemon.calls)
-                    python_error, python_text = self.python_query(arguments)
+                    python_error, python_text, python_calls = recording.reference(label, lambda: self.python_side(arguments))
                     self.assertEqual((python_error, same(python_text, self.root)), (native_error, same(native_text, self.root)))
-                    self.assertEqual(asked(self.calls()[before:]), asked(native_calls))
+                    self.assertEqual(python_calls, asked(native_calls))
 
     def test_every_answer_matches_the_python_server(self):
         self.compare(ANSWERS)
@@ -203,7 +213,7 @@ class Differential(RunWorld):
             self.assertTrue(again[0], again[1])
             self.assertEqual([], children_of(host.process.pid), "a native type_edit started a worker")
         options["view"] = "carol"
-        error, python = self.python_query(arguments)
+        error, python = self.recording().reference("the edit", lambda: (lambda error, text: (error, same(text, self.root)))(*self.python_query(arguments)))
         self.assertFalse(error, python)
         self.assertEqual(same(python, self.root).replace("carol", "bob"), same(native, self.root))
 

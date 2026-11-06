@@ -1,0 +1,447 @@
+{
+ "format": 1,
+ "module": "test_runtime_native",
+ "case": "RuntimeDifferential.test_watches",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "AGENT_SHA256",
+  "FIXTURE_SHA256",
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PLAIN_FIXTURE_SHA256",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "rows": [
+   {
+    "$tuple": [
+     "spawn for a watch",
+     false,
+     {
+      "session": "<MASKED>",
+      "owner": "<MASKED>",
+      "pid": "<MASKED>",
+      "arch": "x64",
+      "pointer_size": 8,
+      "state": "spawn_paused",
+      "exe": "<ROOT>\\fixture.exe",
+      "sha256": "<<FIXTURE_SHA256>>",
+      "cwd": null,
+      "env_keys": [],
+      "worker": "<MASKED>",
+      "log": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "watch list empty",
+     false,
+     {
+      "watches": [],
+      "tainted": null
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "watch bad op",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"watch op is arm, disarm, rearm or list\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "arm without a stamp",
+     true,
+     "PermissionError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"watch needs a passing conformance stamp for x64 (frida 17.24.3) on this fixture build: run tools/watch_conformance.py; none matches\", \"error_type\": \"PermissionError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "arm short reason",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"watch requires options.reason (8 characters or more)\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "arm bad size",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"watch size is 1, 2, 4 or 8; access is write or readwrite; limit 1..200\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "arm bad access",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"watch size is 1, 2, 4 or 8; access is write or readwrite; limit 1..200\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "arm bad limit",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"watch size is 1, 2, 4 or 8; access is write or readwrite; limit 1..200\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "arm unaligned",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"a hardware watch must be aligned to its size\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "arm in code",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"EXECUTABLE RANGE; watch refused\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "arm unmapped",
+     true,
+     "RuntimeError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"arming failed: 0x10 is not committed memory; rolled back: clear\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "rearm unknown",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"watch 'x' is not a armed watch of this session\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "disarm unknown",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"watch 'x' is not a known watch of this session\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "arm",
+     false,
+     {
+      "watch": {
+       "id": "<MASKED>",
+       "state": "armed",
+       "slot": 0,
+       "address": "<MASKED>",
+       "size": 8,
+       "access": "write",
+       "limit": 3,
+       "reason": "watching this cell",
+       "mode": "fixture",
+       "hits": 0,
+       "threads": "<MASKED>",
+       "failed": [],
+       "coverage": "the threads that existed at arm time; rearm adds later ones"
+      }
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "status names the watch",
+     false,
+     {
+      "session": "<MASKED>",
+      "state": "spawn_paused",
+      "pid": "<MASKED>",
+      "target_created_ms": "<MASKED>",
+      "spawn_paused": true,
+      "detached": false,
+      "scripts": "<MASKED>",
+      "paused_hooks": "<MASKED>",
+      "last_sequence": "<MASKED>",
+      "dropped_events": 0,
+      "log": "<MASKED>",
+      "messages_seen": "<MASKED>",
+      "watches": {
+       "<SHORT-ID>": {
+        "state": "armed",
+        "slot": 0,
+        "hits": 0
+       }
+      },
+      "worker_alive": true,
+      "events": "<MASKED>",
+      "truncated": "<MASKED>",
+      "next_after": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "resume",
+     false,
+     {
+      "state": "running",
+      "pid": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "watch list",
+     false,
+     {
+      "watches": [
+       {
+        "id": "<MASKED>",
+        "state": "clear",
+        "slot": 0,
+        "address": "<MASKED>",
+        "size": 8,
+        "access": "write",
+        "limit": 20,
+        "reason": "watching this cell",
+        "mode": "fixture",
+        "hits": 0,
+        "threads": "<MASKED>",
+        "failed": "<MASKED>",
+        "coverage": "the threads that existed at arm time; rearm adds later ones",
+        "verified": {
+         "unset": "<MASKED>",
+         "threads_read": "<MASKED>",
+         "still_enabled": [],
+         "unreadable": [],
+         "attempts": "<MASKED>",
+         "at_ms": "<MASKED>"
+        }
+       },
+       {
+        "id": "<MASKED>",
+        "state": "armed",
+        "slot": 0,
+        "address": "<MASKED>",
+        "size": 8,
+        "access": "write",
+        "limit": 3,
+        "reason": "watching this cell",
+        "mode": "fixture",
+        "hits": 3,
+        "threads": "<MASKED>",
+        "failed": "<MASKED>",
+        "coverage": "the threads that existed at arm time; rearm adds later ones",
+        "seen": 5
+       }
+      ],
+      "tainted": null
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "hits in the log",
+     false,
+     {
+      "session": "<MASKED>",
+      "state": "running",
+      "pid": "<MASKED>",
+      "target_created_ms": "<MASKED>",
+      "spawn_paused": "<MASKED>",
+      "detached": false,
+      "scripts": "<MASKED>",
+      "paused_hooks": "<MASKED>",
+      "last_sequence": "<MASKED>",
+      "dropped_events": 0,
+      "log": "<MASKED>",
+      "messages_seen": "<MASKED>",
+      "watches": {
+       "<SHORT-ID>": {
+        "state": "armed",
+        "slot": 0,
+        "hits": 3
+       }
+      },
+      "worker_alive": true,
+      "events": [
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "memory_agent_ready",
+          "arch": "x64"
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "watch_hit",
+          "watch": "<SHORT-ID>",
+          "thread": "<MASKED>",
+          "pc": "<MASKED>",
+          "ctx": {
+           "pc": "<MASKED>"
+          }
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "watch_hit",
+          "watch": "<SHORT-ID>",
+          "thread": "<MASKED>",
+          "pc": "<MASKED>",
+          "ctx": {
+           "pc": "<MASKED>"
+          }
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "watch_hit",
+          "watch": "<SHORT-ID>",
+          "thread": "<MASKED>",
+          "pc": "<MASKED>",
+          "ctx": {
+           "pc": "<MASKED>"
+          }
+         }
+        }
+       }
+      ],
+      "truncated": false,
+      "next_after": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "rearm",
+     false,
+     {
+      "watch": {
+       "id": "<MASKED>",
+       "state": "armed",
+       "slot": 0,
+       "address": "<MASKED>",
+       "size": 8,
+       "access": "write",
+       "limit": 3,
+       "reason": "watching this cell",
+       "mode": "fixture",
+       "hits": 3,
+       "threads": "<MASKED>",
+       "failed": [],
+       "coverage": "the threads that existed at arm time; rearm adds later ones",
+       "seen": "<MASKED>"
+      },
+      "added": "<MASKED>",
+      "failed": []
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "disarm",
+     false,
+     {
+      "watch": {
+       "id": "<MASKED>",
+       "state": "clear",
+       "slot": 0,
+       "address": "<MASKED>",
+       "size": 8,
+       "access": "write",
+       "limit": 3,
+       "reason": "watching this cell",
+       "mode": "fixture",
+       "hits": 3,
+       "threads": "<MASKED>",
+       "failed": [],
+       "coverage": "the threads that existed at arm time; rearm adds later ones",
+       "seen": "<MASKED>",
+       "verified": {
+        "unset": "<MASKED>",
+        "threads_read": "<MASKED>",
+        "still_enabled": "<MASKED>",
+        "unreadable": [],
+        "attempts": "<MASKED>",
+        "at_ms": "<MASKED>"
+       }
+      },
+      "state": "clear"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "disarm again",
+     false,
+     {
+      "watch": {
+       "id": "<MASKED>",
+       "state": "clear",
+       "slot": 0,
+       "address": "<MASKED>",
+       "size": 8,
+       "access": "write",
+       "limit": 3,
+       "reason": "watching this cell",
+       "mode": "fixture",
+       "hits": 3,
+       "threads": "<MASKED>",
+       "failed": [],
+       "coverage": "the threads that existed at arm time; rearm adds later ones",
+       "seen": "<MASKED>",
+       "verified": {
+        "unset": "<MASKED>",
+        "threads_read": "<MASKED>",
+        "still_enabled": "<MASKED>",
+        "unreadable": [],
+        "attempts": "<MASKED>",
+        "at_ms": "<MASKED>"
+       }
+      },
+      "state": "clear"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "rearm a clear one",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"watch '<SHORT-ID>' is not a armed watch of this session\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "detach after the watch",
+     false,
+     {
+      "state": "detached",
+      "target_state": "unknown",
+      "pid": "<MASKED>",
+      "spawn_resumed": true,
+      "scripts_released": true
+     }
+    ]
+   }
+  ]
+ }
+}

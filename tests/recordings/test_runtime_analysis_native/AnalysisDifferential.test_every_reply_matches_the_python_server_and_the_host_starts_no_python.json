@@ -1,0 +1,621 @@
+{
+ "format": 1,
+ "module": "test_runtime_analysis_native",
+ "case": "AnalysisDifferential.test_every_reply_matches_the_python_server_and_the_host_starts_no_python",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "AGENT_SHA256",
+  "FIXTURE_SHA256",
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PLAIN_FIXTURE_SHA256",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "rows": [
+   [
+    "spawn",
+    false,
+    {
+     "session": "<MASKED>",
+     "owner": "<MASKED>",
+     "pid": "<MASKED>",
+     "arch": "x64",
+     "pointer_size": 8,
+     "state": "spawn_paused",
+     "exe": "<ROOT>\\fixture.exe",
+     "sha256": "<<FIXTURE_SHA256>>",
+     "cwd": null,
+     "env_keys": [],
+     "worker": "<MASKED>",
+     "log": "<MASKED>"
+    }
+   ],
+   [
+    "read a type",
+    false,
+    {
+     "module": {
+      "name": "fixture.exe",
+      "path": "<ROOT>\\fixture.exe",
+      "base": "<MASKED>",
+      "size": 245760,
+      "file_sha256": "<<FIXTURE_SHA256>>"
+     },
+     "rva": "0x13330",
+     "address": "<MASKED>",
+     "fields": [
+      {
+       "name": "first",
+       "offset": "0x0",
+       "type": "uint",
+       "value": 364398672
+      },
+      {
+       "name": "(no member 3112127100)",
+       "offset": "0x4",
+       "type": "Mode",
+       "value": 3112127100
+      }
+     ],
+     "type": "/Declared",
+     "layout_source": {
+      "target": "fx",
+      "view": "shared",
+      "revision": 0
+     },
+     "range": {
+      "base": "<MASKED>",
+      "size": 94208,
+      "protection": "r-x"
+     },
+     "target": {
+      "pid": "<MASKED>",
+      "created_ms": "<MASKED>",
+      "exe": "<ROOT>\\fixture.exe",
+      "exe_sha256": "<<FIXTURE_SHA256>>"
+     },
+     "bytes": "50 48 B8 15 7C 4A 7F B9"
+    }
+   ],
+   [
+    "read a type, a size",
+    false,
+    {
+     "module": {
+      "name": "fixture.exe",
+      "path": "<ROOT>\\fixture.exe",
+      "base": "<MASKED>",
+      "size": 245760,
+      "file_sha256": "<<FIXTURE_SHA256>>"
+     },
+     "rva": "0x13330",
+     "address": "<MASKED>",
+     "fields": [
+      {
+       "name": "first",
+       "offset": "0x0",
+       "type": "uint",
+       "value": 364398672
+      },
+      {
+       "name": "field_4",
+       "offset": "0x4",
+       "type": "Mode",
+       "bytes": ""
+      }
+     ],
+     "type": "/Declared",
+     "layout_source": {
+      "target": "fx",
+      "view": "shared",
+      "revision": 0
+     },
+     "range": {
+      "base": "<MASKED>",
+      "size": 94208,
+      "protection": "r-x"
+     },
+     "target": {
+      "pid": "<MASKED>",
+      "created_ms": "<MASKED>",
+      "exe": "<ROOT>\\fixture.exe",
+      "exe_sha256": "<<FIXTURE_SHA256>>"
+     },
+     "bytes": "50 48 B8 15"
+    }
+   ],
+   [
+    "read a type on a view",
+    false,
+    {
+     "module": {
+      "name": "fixture.exe",
+      "path": "<ROOT>\\fixture.exe",
+      "base": "<MASKED>",
+      "size": 245760,
+      "file_sha256": "<<FIXTURE_SHA256>>"
+     },
+     "rva": "0x13330",
+     "address": "<MASKED>",
+     "fields": [
+      {
+       "name": "first",
+       "offset": "0x0",
+       "type": "uint",
+       "value": 364398672
+      },
+      {
+       "name": "(no member 3112127100)",
+       "offset": "0x4",
+       "type": "Mode",
+       "value": 3112127100
+      }
+     ],
+     "type": "/Declared",
+     "layout_source": {
+      "target": "fx",
+      "view": "alice",
+      "revision": 0
+     },
+     "range": {
+      "base": "<MASKED>",
+      "size": 94208,
+      "protection": "r-x"
+     },
+     "target": {
+      "pid": "<MASKED>",
+      "created_ms": "<MASKED>",
+      "exe": "<ROOT>\\fixture.exe",
+      "exe_sha256": "<<FIXTURE_SHA256>>"
+     },
+     "bytes": "50 48 B8 15 7C 4A 7F B9"
+    }
+   ],
+   [
+    "read a type, no target",
+    true,
+    "ValueError: read with type needs options.target: the analysis target that defines the type"
+   ],
+   [
+    "read a type, unknown target",
+    true,
+    "ValueError: no analysis target 'nope'; known: fx. Register one with prepare action=adopt (an analysed project) or prepare action=start (a fresh executable)"
+   ],
+   [
+    "read a type nobody defines",
+    true,
+    "RuntimeError: {\"id\": \"<ID>\", \"ok\": false, \"sha256\": \"<<FIXTURE_SHA256>>\", \"image_base\": \"<ADDRESS>\", \"address_kind\": \"VA\", \"overlay_state\": \"\", \"error\": \"no data type /Missing\", \"recoverable\": true, \"engine\": {\"program\": \"p1:/fixture.exe\", \"mode\": \"contained\", \"script_s\": 0.001}, \"target\": \"fx\", \"view\": \"master\", \"query_s\": 0.0}"
+   ],
+   [
+    "read a type with no fields",
+    true,
+    "ValueError: type /Empty has no fields to read"
+   ],
+   [
+    "snapshot of a typed region",
+    false,
+    {
+     "version": 1,
+     "name": "",
+     "session": "<MASKED>",
+     "taken_at_ms": "<MASKED>",
+     "sequence": "<MASKED>",
+     "log_head": "<MASKED>",
+     "target": {
+      "pid": "<MASKED>",
+      "created_ms": "<MASKED>",
+      "exe": "<ROOT>\\fixture.exe",
+      "exe_sha256": "<<FIXTURE_SHA256>>",
+      "arch": "x64",
+      "pointer_size": 8
+     },
+     "modules": [
+      {
+       "name": "fixture.exe",
+       "path": "<ROOT>\\fixture.exe",
+       "base": "<MASKED>",
+       "size": 245760,
+       "file_sha256": "<<FIXTURE_SHA256>>"
+      },
+      {
+       "name": "ntdll.dll",
+       "path": "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+       "base": "<MASKED>",
+       "size": 2539520
+      },
+      {
+       "name": "KERNEL32.DLL",
+       "path": "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+       "base": "<MASKED>",
+       "size": 831488
+      },
+      {
+       "name": "KERNELBASE.dll",
+       "path": "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+       "base": "<MASKED>",
+       "size": 4231168
+      },
+      {
+       "name": "ucrtbase.dll",
+       "path": "C:\\WINDOWS\\System32\\ucrtbase.dll",
+       "base": "<MASKED>",
+       "size": 1359872
+      },
+      {
+       "name": "VCRUNTIME140.dll",
+       "path": "C:\\WINDOWS\\SYSTEM32\\VCRUNTIME140.dll",
+       "base": "<MASKED>",
+       "size": 180224
+      },
+      {
+       "name": "hy_agent_dll.dll",
+       "path": "<<REPO>>\\src\\hydralysis\\bin\\hy_agent_dll.dll",
+       "base": "<MASKED>",
+       "size": 524288
+      }
+     ],
+     "modules_complete": true,
+     "threads": {
+      "count": "<THREADS>"
+     },
+     "regions": [
+      {
+       "name": "cell",
+       "ok": true,
+       "address": "<MASKED>",
+       "size": 8,
+       "module": "fixture.exe",
+       "rva": "0x38010",
+       "sha256": "f606572e3044ccd7853ebc5822929543f783789954f5a8de2e95b9d3b51289be",
+       "range": {
+        "base": "<MASKED>",
+        "protection": "rw-"
+       },
+       "bytes": "1111000000000000",
+       "type": "/Declared",
+       "fields": [
+        {
+         "name": "first",
+         "offset": "0x0",
+         "type": "uint",
+         "value": 4369
+        },
+        {
+         "name": "field_4",
+         "offset": "0x4",
+         "type": "Mode",
+         "value": 0,
+         "member": "(no member 0)"
+        }
+       ],
+       "layout_source": {
+        "target": "fx",
+        "view": "shared",
+        "revision": 0
+       }
+      }
+     ],
+     "hooks": [],
+     "counters": {
+      "messages": 0,
+      "clipped": 0,
+      "recorded": 0,
+      "ring_evicted": 0
+     },
+     "regions_complete": true,
+     "snapshot": "<MASKED>",
+     "stable_sha256": "<STABLE_SHA256>"
+    }
+   ],
+   [
+    "snapshot of a sized typed region",
+    false,
+    {
+     "version": 1,
+     "name": "",
+     "session": "<MASKED>",
+     "taken_at_ms": "<MASKED>",
+     "sequence": "<MASKED>",
+     "log_head": "<MASKED>",
+     "target": {
+      "pid": "<MASKED>",
+      "created_ms": "<MASKED>",
+      "exe": "<ROOT>\\fixture.exe",
+      "exe_sha256": "<<FIXTURE_SHA256>>",
+      "arch": "x64",
+      "pointer_size": 8
+     },
+     "modules": [
+      {
+       "name": "fixture.exe",
+       "path": "<ROOT>\\fixture.exe",
+       "base": "<MASKED>",
+       "size": 245760,
+       "file_sha256": "<<FIXTURE_SHA256>>"
+      },
+      {
+       "name": "ntdll.dll",
+       "path": "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+       "base": "<MASKED>",
+       "size": 2539520
+      },
+      {
+       "name": "KERNEL32.DLL",
+       "path": "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+       "base": "<MASKED>",
+       "size": 831488
+      },
+      {
+       "name": "KERNELBASE.dll",
+       "path": "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+       "base": "<MASKED>",
+       "size": 4231168
+      },
+      {
+       "name": "ucrtbase.dll",
+       "path": "C:\\WINDOWS\\System32\\ucrtbase.dll",
+       "base": "<MASKED>",
+       "size": 1359872
+      },
+      {
+       "name": "VCRUNTIME140.dll",
+       "path": "C:\\WINDOWS\\SYSTEM32\\VCRUNTIME140.dll",
+       "base": "<MASKED>",
+       "size": 180224
+      },
+      {
+       "name": "hy_agent_dll.dll",
+       "path": "<<REPO>>\\src\\hydralysis\\bin\\hy_agent_dll.dll",
+       "base": "<MASKED>",
+       "size": 524288
+      }
+     ],
+     "modules_complete": true,
+     "threads": {
+      "count": "<THREADS>"
+     },
+     "regions": [
+      {
+       "name": "cell",
+       "ok": true,
+       "address": "<MASKED>",
+       "size": 4,
+       "module": "fixture.exe",
+       "rva": "0x38010",
+       "sha256": "bef7a913e4007ebdcac3c20bc545a8f4e659bf7196963596fa4f66b42d0bd10f",
+       "range": {
+        "base": "<MASKED>",
+        "protection": "rw-"
+       },
+       "bytes": "11110000",
+       "type": "/Declared",
+       "fields": [
+        {
+         "name": "first",
+         "offset": "0x0",
+         "type": "uint",
+         "value": 4369
+        },
+        {
+         "name": "field_4",
+         "offset": "0x4",
+         "type": "Mode",
+         "bytes": ""
+        }
+       ],
+       "layout_source": {
+        "target": "fx",
+        "view": "shared",
+        "revision": 0
+       }
+      }
+     ],
+     "hooks": [],
+     "counters": {
+      "messages": 0,
+      "clipped": 0,
+      "recorded": 0,
+      "ring_evicted": 0
+     },
+     "regions_complete": true,
+     "snapshot": "<MASKED>",
+     "stable_sha256": "<STABLE_SHA256>"
+    }
+   ],
+   [
+    "snapshot, a region with no target",
+    true,
+    "ValueError: read with type needs options.target: the analysis target that defines the type"
+   ],
+   [
+    "writers, not the owner",
+    true,
+    "PermissionError: runtime session <ID> is owned by rusticre:<PID> (difftest-1) since <TIME>; other clients may use status, modules, threads, read and patches; driving it needs options.owner, the token its spawn/attach returned"
+   ],
+   [
+    "writers, no rows",
+    true,
+    "ValueError: writers needs rows: 1..32 store sites from ghidra_query action=writes"
+   ],
+   [
+    "writers, too many rows",
+    true,
+    "ValueError: writers needs rows: 1..32 store sites from ghidra_query action=writes"
+   ],
+   [
+    "writers, no target",
+    true,
+    "ValueError: writers needs target: the analysis target, to check each site before probing it"
+   ],
+   [
+    "writers, no object",
+    true,
+    "ValueError: writers needs object (the live object's address) and offset (the field's)"
+   ],
+   [
+    "writers, bad offset",
+    true,
+    "ValueError: writers needs object (the live object's address) and offset (the field's)"
+   ],
+   [
+    "writers, bad size",
+    true,
+    "ValueError: writers size is 1..64 and window_s 1..60"
+   ],
+   [
+    "writers, bad window",
+    true,
+    "ValueError: writers size is 1..64 and window_s 1..60"
+   ],
+   [
+    "writers, an instruction with no such operand",
+    false,
+    {
+     "object": "0x1000",
+     "offset": "0x8",
+     "size": 4,
+     "window_s": 1.0,
+     "writers": [],
+     "sites": [
+      {
+       "site": "<ADDRESS>",
+       "rva": "0x13330",
+       "instruction": "MOV EAX, EBX",
+       "probed": false,
+       "reason": "no [register + offset] store operand at this offset"
+      }
+     ],
+     "coverage": "the given static sites only (ghidra_query action=writes and what it does not cover: computed offsets, block copies, stores outside analysed code); a site counts as a writer when a probed call's base register plus the displacement addressed the field during the window. Up to 200 calls are recorded per site."
+    }
+   ],
+   [
+    "writers, another offset",
+    false,
+    {
+     "object": "0x1000",
+     "offset": "0x8",
+     "size": 4,
+     "window_s": 1.0,
+     "writers": [],
+     "sites": [
+      {
+       "site": "<ADDRESS>",
+       "rva": "0x13330",
+       "instruction": "MOV dword ptr [RCX + 0x10],EAX",
+       "probed": false,
+       "reason": "no [register + offset] store operand at this offset"
+      }
+     ],
+     "coverage": "the given static sites only (ghidra_query action=writes and what it does not cover: computed offsets, block copies, stores outside analysed code); a site counts as a writer when a probed call's base register plus the displacement addressed the field during the window. Up to 200 calls are recorded per site."
+    }
+   ],
+   [
+    "writers, a jump lands inside",
+    false,
+    {
+     "object": "0x1000",
+     "offset": "0x8",
+     "size": 4,
+     "window_s": 1.0,
+     "writers": [],
+     "sites": [
+      {
+       "site": "<ADDRESS>",
+       "rva": "0x13330",
+       "instruction": "MOV dword ptr [RCX + 0x8],EAX",
+       "probed": false,
+       "reason": "a jump lands inside the bytes a probe would overwrite: ['0x1']"
+      }
+     ],
+     "coverage": "the given static sites only (ghidra_query action=writes and what it does not cover: computed offsets, block copies, stores outside analysed code); a site counts as a writer when a probed call's base register plus the displacement addressed the field during the window. Up to 200 calls are recorded per site."
+    }
+   ],
+   [
+    "writers, a site by VA is probed",
+    false,
+    {
+     "object": "0x1000",
+     "offset": "0x8",
+     "size": 4,
+     "window_s": 1.0,
+     "writers": [],
+     "sites": [
+      {
+       "site": "<ADDRESS>",
+       "rva": "0x13330",
+       "instruction": "MOV dword ptr [RCX + 0x8],EAX",
+       "probed": true,
+       "via": "site",
+       "base": "<MASKED>",
+       "calls": 0,
+       "wrote": 0,
+       "other_objects": []
+      }
+     ],
+     "coverage": "the given static sites only (ghidra_query action=writes and what it does not cover: computed offsets, block copies, stores outside analysed code); a site counts as a writer when a probed call's base register plus the displacement addressed the field during the window. Up to 200 calls are recorded per site."
+    }
+   ],
+   [
+    "writers, a probed site",
+    false,
+    {
+     "object": "0x1000",
+     "offset": "0x8",
+     "size": 4,
+     "window_s": 1.0,
+     "writers": [],
+     "sites": [
+      {
+       "site": "<ADDRESS>",
+       "rva": "0x13330",
+       "instruction": "MOV dword ptr [RCX + 0x8],EAX",
+       "probed": true,
+       "via": "site",
+       "base": "<MASKED>",
+       "calls": 0,
+       "wrote": 0,
+       "other_objects": []
+      }
+     ],
+     "coverage": "the given static sites only (ghidra_query action=writes and what it does not cover: computed offsets, block copies, stores outside analysed code); a site counts as a writer when a probed call's base register plus the displacement addressed the field during the window. Up to 200 calls are recorded per site."
+    }
+   ],
+   [
+    "writers, a bad expected byte falls back and finds no argument",
+    false,
+    {
+     "object": "0x1000",
+     "offset": "0x8",
+     "size": 4,
+     "window_s": 1.0,
+     "writers": [],
+     "sites": [
+      {
+       "site": "<ADDRESS>",
+       "rva": "0x38010",
+       "instruction": "MOV dword ptr [RCX + 0x8],EAX",
+       "probed": true,
+       "via": "site",
+       "base": "<MASKED>",
+       "calls": 0,
+       "wrote": 0,
+       "other_objects": []
+      }
+     ],
+     "coverage": "the given static sites only (ghidra_query action=writes and what it does not cover: computed offsets, block copies, stores outside analysed code); a site counts as a writer when a probed call's base register plus the displacement addressed the field during the window. Up to 200 calls are recorded per site."
+    }
+   ],
+   [
+    "no probe is left behind",
+    false,
+    null
+   ]
+  ]
+ }
+}

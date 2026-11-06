@@ -1,0 +1,271 @@
+{
+ "format": 1,
+ "module": "test_native_host",
+ "case": "GhidraRunDifferential.test_every_reply_and_refusal_matches_the_python_server",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO",
+  "ROOT"
+ ],
+ "entries": {
+  "no view of mine, the master": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=master script=Names.java mode=private state=done duration=<s>\nisolation=private attemptedChanges=false (0) basedOn=<rev> view_saved=no\n--- script output ---\nnames={}\n",
+    [
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "no bag": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=master script=Names.java mode=private state=done duration=<s>\nisolation=private attemptedChanges=false (0) basedOn=<rev> view_saved=no\n--- script output ---\nnames={}\n",
+    [
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "arguments as a line": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=alice script=Names.java mode=worker state=done duration=<s>\nisolation=worker attemptedChanges=false (0) basedOn=<rev> view_saved=no\n--- script output ---\nnames={\"0x140001000\": \"Edited\"}\n",
+    [
+     "info",
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "arguments as a list": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=alice script=Names.java mode=worker state=done duration=<s>\nisolation=worker attemptedChanges=false (0) basedOn=<rev> view_saved=no\n--- script output ---\nnames={\"0x140001000\": \"Edited\"}\n",
+    [
+     "info",
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "no arguments": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=alice script=Names.java mode=worker state=done duration=<s>\nisolation=worker attemptedChanges=false (0) basedOn=<rev> view_saved=no\n--- script output ---\nnames={\"0x140001000\": \"Edited\"}\n",
+    [
+     "info",
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "my view by name": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=alice script=Names.java mode=worker state=done duration=<s>\nisolation=worker attemptedChanges=false (0) basedOn=<rev> view_saved=no\n--- script output ---\nnames={\"0x140001000\": \"Edited\"}\n",
+    [
+     "info",
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "worker on a view with overlays": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=alice script=Names.java mode=worker state=done duration=<s>\nisolation=worker attemptedChanges=false (0) basedOn=<rev> view_saved=no\n--- script output ---\nnames={\"0x140001000\": \"Edited\"}\n",
+    [
+     "info",
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "exclusive": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=alice script=Names.java mode=contained state=done duration=<s>\nisolation=exclusive attemptedChanges=false (0) basedOn=<rev> view_saved=no\n--- script output ---\nnames={\"0x140001000\": \"Edited\"}\n",
+    [
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "private": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=alice script=Names.java mode=private state=done duration=<s>\nisolation=private attemptedChanges=false (0) basedOn=<rev> view_saved=no\n--- script output ---\nnames={\"0x140001000\": \"Edited\"}\n",
+    [
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "shared": {
+   "$tuple": [
+    true,
+    "ValueError: a user ghidra_run never runs shared (its changes would be visible to other readers while it runs); omit isolation to get private, worker or exclusive, or ask for private or exclusive",
+    []
+   ]
+  },
+  "readonly that changes nothing": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=alice script=Names.java mode=worker state=done duration=<s>\nisolation=worker attemptedChanges=false (0) basedOn=<rev> view_saved=no\n--- script output ---\nnames={\"0x140001000\": \"Edited\"}\n",
+    [
+     "info",
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "readonly that changes something": {
+   "$tuple": [
+    true,
+    "RuntimeError: script job job-<id> failed: readonly run: the script attempted 1 change(s); nothing of it was kept",
+    [
+     "info",
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "a script that fails": {
+   "$tuple": [
+    true,
+    "RuntimeError: script job job-<id> failed: {\"engine_error\": \"cancelled\", \"message\": \"script timed out; its worker process was killed\", \"command\": \"script\"}",
+    [
+     "info",
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "no such script": {
+   "$tuple": [
+    true,
+    "ValueError: script Missing.java is not in target owned's scripts directory (<root>\\scripts)\nnext: put the script there, or set scripts for the target in the config; ghidra_query covers most questions without a script (backend action=help)",
+    []
+   ]
+  },
+  "a script of another kind": {
+   "$tuple": [
+    true,
+    "ValueError: script x.txt.java is not in target owned's scripts directory (<root>\\scripts)\nnext: put the script there, or set scripts for the target in the config; ghidra_query covers most questions without a script (backend action=help)",
+    []
+   ]
+  },
+  "a path": {
+   "$tuple": [
+    true,
+    "ValueError: script must be a simple .java or .py file name",
+    []
+   ]
+  },
+  "no script": {
+   "$tuple": [
+    true,
+    "ValueError: script must be a simple .java or .py file name",
+    []
+   ]
+  },
+  "no target": {
+   "$tuple": [
+    true,
+    "ValueError: no analysis target ''; known: owned. Register one with prepare action=adopt (an analysed project) or prepare action=start (a fresh executable)",
+    []
+   ]
+  },
+  "unknown target": {
+   "$tuple": [
+    true,
+    "ValueError: no analysis target 'nope'; known: owned. Register one with prepare action=adopt (an analysed project) or prepare action=start (a fresh executable)",
+    []
+   ]
+  },
+  "unsafe view": {
+   "$tuple": [
+    true,
+    "ValueError: view must be a name of 1..64 letters, digits, dots, dashes or underscores",
+    []
+   ]
+  },
+  "timeout zero means the default": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=master script=Names.java mode=private state=done duration=<s>\nisolation=private attemptedChanges=false (0) basedOn=<rev> view_saved=no\n--- script output ---\nnames={}\n",
+    [
+     "info",
+     "script"
+    ]
+   ]
+  },
+  "timeout under": {
+   "$tuple": [
+    true,
+    "ValueError: timeout_s must be 1..14400",
+    []
+   ]
+  },
+  "timeout over": {
+   "$tuple": [
+    true,
+    "ValueError: timeout_s must be 1..14400",
+    []
+   ]
+  },
+  "too many arguments": {
+   "$tuple": [
+    true,
+    "ValueError: script arguments must be at most 64 strings",
+    []
+   ]
+  },
+  "a long argument": {
+   "$tuple": [
+    true,
+    "ValueError: script arguments must be at most 64 strings",
+    []
+   ]
+  },
+  "options not an object": {
+   "$tuple": [
+    true,
+    "ValueError: options must be an object",
+    []
+   ]
+  },
+  "isolation unknown": {
+   "$tuple": [
+    true,
+    "ValueError: ghidra_run options.isolation must be private, shared or exclusive",
+    []
+   ]
+  },
+  "readonly not a boolean": {
+   "$tuple": [
+    true,
+    "ValueError: ghidra_run options.readonly must be a boolean",
+    []
+   ]
+  },
+  "an agent name that is refused": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=master script=Names.java mode=private state=done duration=<s>\nisolation=private attemptedChanges=false (0) basedOn=<rev> view_saved=no\n--- script output ---\nnames={}\n",
+    [
+     "info",
+     "script"
+    ]
+   ]
+  }
+ }
+}

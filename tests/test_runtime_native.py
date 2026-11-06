@@ -26,6 +26,7 @@ import unittest
 from ctypes import wintypes
 from pathlib import Path
 
+from recordings import Recording, needs_python, replaying
 from test_mcp_differential import BINARY, INITIALIZE, Pipe, Workspace, _Entry, end_process, is_process, request_line
 from test_mcp_native import REPOSITORY, SOURCE
 
@@ -34,7 +35,8 @@ PACKAGED_DLL = SOURCE / "hydralysis" / "bin" / "hy_agent_dll.dll"
 NATIVE_PYD = SOURCE / "hydralysis" / "_native.pyd"
 MARKER = b"HYDRALYSIS_FIXTURE_ONLY"
 PYTHON_NAMES = {"python.exe", "pythonw.exe", "py.exe"}
-READY = sys.platform == "win32" and Path(BINARY).is_file() and HY_FIXTURE.is_file() and PACKAGED_DLL.is_file() and NATIVE_PYD.is_file()
+# The extension is what the Python side runs on; in replay there is no Python side.
+READY = sys.platform == "win32" and Path(BINARY).is_file() and HY_FIXTURE.is_file() and PACKAGED_DLL.is_file() and (replaying() or NATIVE_PYD.is_file())
 WHY = "needs target/release/hydralysis-mcp.exe and hy-fixture.exe and the packaged runtime: python tools/build_native.py --fixtures"
 
 # A key whose value differs per run, or per process, whatever the implementation.
@@ -49,6 +51,28 @@ PATTERNS = ((re.compile(r"snap_[0-9a-f]{64}"), "<SNAP>"), (re.compile(r"cap_[0-9
             (re.compile(r"rusticre:\d+"), "rusticre:<PID>"), (re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"), "<TIME>"),
             (re.compile(r"\bpid \d+"), "pid <PID>"), (re.compile(r"\b0x[0-9a-f]{9,16}\b"), "<ADDRESS>"),
             (re.compile(r"\b[0-9a-f]{12}\b"), "<SHORT-ID>"))
+
+
+def stable_apart(rows):
+    """ROWS with every `stable_sha256` masked, and the hashes in their order. A snapshot's stable hash covers what the fixture's
+    memory held (its regions, how many and how big), which differs between two runs of the fixture: a recording holds it masked.
+    Where Python runs (live, record) the hashes are still compared, Python's with the host's, in their order."""
+    found = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            out = {}
+            for key, item in value.items():
+                if key == "stable_sha256" and isinstance(item, str) and item != "<STABLE_SHA256>":
+                    found.append(item)
+                    out[key] = "<STABLE_SHA256>"
+                else:
+                    out[key] = walk(item)
+            return out
+        if isinstance(value, (list, tuple)):
+            return type(value)(walk(item) for item in value)
+        return value
+    return walk(rows), found
 
 
 def masked(value, root: str, extra=()):
@@ -578,6 +602,13 @@ SCENARIOS = {"refusals": refusals_with_no_session, "probes": probes_and_captures
              "authorized": authorized_targets, "watches": watches}
 
 
+def built_values(fixture: Path = HY_FIXTURE, library: Path = PACKAGED_DLL) -> dict:
+    """What a reply can hold of this machine's build (the fixture's and the agent library's digests): relocated in a recording."""
+    data = fixture.read_bytes()
+    return {"FIXTURE_SHA256": hashlib.sha256(data + MARKER).hexdigest(), "PLAIN_FIXTURE_SHA256": hashlib.sha256(data).hexdigest(),
+            "AGENT_SHA256": hashlib.sha256(library.read_bytes()).hexdigest()}
+
+
 def python_rust_mode(env: dict, cwd: Path) -> Pipe:
     return Pipe([sys.executable, "-X", "utf8", "-P", "-c", "from hydralysis.mcp import Server; Server().serve()"],
                 {**env, "HYDRALYSIS_IMPL": "rust"}, cwd)
@@ -704,10 +735,21 @@ class RuntimeDifferential(unittest.TestCase):
                 self.workspace.stop_workers()
         return script.rows
 
+    def recording(self) -> Recording:
+        return Recording(self, relocate={"FOLDER": self.temp, **built_values()})
+
     def differential(self, name: str) -> None:
         scenario = SCENARIOS[name]
-        python = self.run_on(python_rust_mode, {}, scenario)
-        host = self.run_on(native, {}, scenario)
+        hashes = []
+
+        def python_side():
+            rows, found = stable_apart(self.run_on(python_rust_mode, {}, scenario))
+            hashes.append(found)
+            return rows
+        python = self.recording().reference("rows", python_side)
+        host, found = stable_apart(self.run_on(native, {}, scenario))
+        if hashes:
+            self.assertEqual(hashes[0], found, "the stable hashes differ")
         self.assertEqual([row[0] for row in python], [row[0] for row in host])
         different = [(p[0], p[1:], h[1:]) for p, h in zip(python, host) if p != h]
         report = "\n".join("%s\n%s" % (label, "\n".join(paths_apart(left, right))) for label, left, right in different)
@@ -777,7 +819,9 @@ class RuntimeDifferential(unittest.TestCase):
     def test_prologue_with_a_session_starts_no_python(self):
         """`prologue session=` on the host's recorder against the Python server's: the live columns are the same."""
         replies = []
-        for side in ("python", "native"):
+        recording = self.recording()
+
+        def run(side):
             self.workspace.rebuild()
             self.workspace.settings()
             env = self.workspace.environment()
@@ -796,10 +840,11 @@ class RuntimeDifferential(unittest.TestCase):
                                                     {"exe": exe, "checks": [{**checks[0], "expect": "00 00"}], "session": session})):
                     reply = json.loads(server.ask(request_line(800 + number, "prologue", arguments), timeout=60))["result"]
                     rows.append((reply.get("isError"), masked(reply["content"][0]["text"].replace(session, "<session>"), str(self.root))))
-                replies.append(rows)
+                return rows
             finally:
                 script.finish()
                 server.close()
+        replies = [recording.reference("rows", lambda: run("python")), run("native")]
         self.assertEqual(replies[0], replies[1])
         self.assertIn("live_bytes", replies[1][0][1])
 
@@ -860,23 +905,27 @@ class AgentLibrary(unittest.TestCase):
     def test_a_library_that_does_not_match_its_record_is_refused_before_anything_runs(self):
         self.record.write_text("0" * 64 + "\n", encoding="ascii")
         named = {"HYDRALYSIS_AGENT_DLL": str(self.library)}
-        answers = []
-        for make in (python_rust_mode, native):
+
+        def answer(make):
             refused, value, processes = self.spawn(make, **named)
             self.assertTrue(refused, value)
             self.assertIn("does not match the hash recorded for it at build time (recorded %s," % ("0" * 64), value)
             self.assertIn("nothing was injected; reinstall the package, or rebuild it with python tools/build_native.py", value)
             self.assertTrue(self.no_target(processes), "a refused library left a target")
-            answers.append(masked(value, str(self.root)))
+            return masked(value, str(self.root))
+        recording = Recording(self, relocate={"FOLDER": str(self.root.parent), **built_values()})
+        answers = [recording.reference("refusal", lambda: answer(python_rust_mode)), answer(native)]
         self.assertEqual(answers[0], answers[1])
 
     def test_a_library_that_matches_or_was_named_without_a_record_runs(self):
+        """Python's side only asserts (the library runs there too); in replay it is the host's alone."""
         named = {"HYDRALYSIS_AGENT_DLL": str(self.library)}
-        for make in (python_rust_mode, native):
+        makers = (native,) if replaying() else (python_rust_mode, native)
+        for make in makers:
             refused, value, _ = self.spawn(make, **named)          # named, with no record: the caller's choice
             self.assertFalse(refused, value)
         self.record.write_text(hashlib.sha256(self.library.read_bytes()).hexdigest() + "\n", encoding="ascii")
-        for make in (python_rust_mode, native):
+        for make in makers:
             refused, value, _ = self.spawn(make, **named)
             self.assertFalse(refused, value)
 
@@ -903,6 +952,7 @@ class AgentLibrary(unittest.TestCase):
         self.assertEqual(record.read_text(encoding="ascii").strip(), hashlib.sha256(PACKAGED_DLL.read_bytes()).hexdigest())
 
 
+@needs_python("`runtime._missing` of the Python implementation is what is tested")
 class MissingBackend(unittest.TestCase):
     """`runtime._missing`: the Frida device needs its backend; the Rust device needs none, and leaves a 32-bit target to the native host."""
 
@@ -961,6 +1011,7 @@ class MissingBackend(unittest.TestCase):
         self.assertIn("optional runtime backend is not installed", answer["reason"])
 
 
+@needs_python("the Python runtime worker is what is tested")
 class DetachOfAPausedSpawn(unittest.TestCase):
     """A paused spawn is resumed before the session goes: on the Rust device the session holds the only handle that can resume it."""
 

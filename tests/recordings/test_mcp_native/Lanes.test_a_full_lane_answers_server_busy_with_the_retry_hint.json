@@ -1,0 +1,23 @@
+{
+ "format": 1,
+ "module": "test_mcp_native",
+ "case": "Lanes.test_a_full_lane_answers_server_busy_with_the_retry_hint",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "lane limits": {
+   "$tuple": [
+    32,
+    2000
+   ]
+  }
+ }
+}

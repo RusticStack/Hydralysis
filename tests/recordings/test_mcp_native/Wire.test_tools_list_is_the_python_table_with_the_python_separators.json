@@ -1,0 +1,670 @@
+{
+ "format": 1,
+ "module": "test_mcp_native",
+ "case": "Wire.test_tools_list_is_the_python_table_with_the_python_separators",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "tool table": [
+   {
+    "name": "fingerprint",
+    "description": "Use first on any PE: build identity (the sha256 to quote with addresses), architecture, packing triage. detail=sections|exports|functions lists that table instead (functions: x64 pdata bounds, no leaf functions); pattern filters exports; limit, cursor. No engine. Next: imports, strings.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "header",
+        "sections",
+        "exports",
+        "functions"
+       ]
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "pattern": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "exe"
+     ]
+    }
+   },
+   {
+    "name": "imports",
+    "description": "Use to see which DLL functions a PE calls: one line per import with its IAT slot RVA. pattern is a case-insensitive regex over \"dll name\"; limit (80), cursor. No engine. Next: xrefs on a slot lists its call sites; callers cannot.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "pattern": {
+       "type": "string"
+      },
+      "cursor": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "exe"
+     ]
+    }
+   },
+   {
+    "name": "disasm",
+    "description": "Use to read instructions at a known address. Linear decode: a wrong start gives garbage. count defaults to 40 (about 1.2 KB); the last line says where to continue. Jump targets are RVAs. No engine. For C use ghidra_query.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "address": {
+       "type": "string",
+       "description": "Use rva:/va: or name:<export>; ambiguous unprefixed addresses are refused."
+      },
+      "count": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "exe",
+      "address"
+     ]
+    }
+   },
+   {
+    "name": "inspect",
+    "description": "Use for a first look at one function without an engine: x64 pdata bounds, prologue, 16 instructions, up to 12 call and 12 data references (about 1 KB). Byte candidates, not a call graph. Continue with callers, xrefs or disasm; analysed bounds and C come from ghidra_query.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "address": {
+       "type": "string",
+       "description": "Use rva:/va: or name:<export>; ambiguous unprefixed addresses are refused."
+      }
+     },
+     "required": [
+      "exe",
+      "address"
+     ]
+    }
+   },
+   {
+    "name": "xrefs",
+    "description": "Use to find code that references an address (string, global, IAT slot) without an engine. Byte scan of executable sections: x64 rip-relative operands (lea, mov, cmp, call [slot], SSE loads), x86 absolute addresses. Candidates; misses computed and data references: ghidra_query action=xrefs is the analysed list. limit (40), cursor.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "address": {
+       "type": "string",
+       "description": "Use rva:/va: or name:<export>; ambiguous unprefixed addresses are refused."
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "exe",
+      "address"
+     ]
+    }
+   },
+   {
+    "name": "callers",
+    "description": "Use to find direct calls and jumps to a function without an engine: E8/E9 bytes that land on the address. Candidates, boundaries unverified. Misses calls through pointers and import slots (use xrefs); analysed: ghidra_query action=dossier. limit (50), cursor.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "address": {
+       "type": "string",
+       "description": "Use rva:/va: or name:<export>; ambiguous unprefixed addresses are refused."
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "exe",
+      "address"
+     ]
+    }
+   },
+   {
+    "name": "callees",
+    "description": "Use to list the direct calls a function makes without an engine: decodes its pdata range, or from the address to int3 padding when it has none. Misses indirect calls; analysed: ghidra_query action=dossier. limit (30), cursor.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "address": {
+       "type": "string",
+       "description": "Use rva:/va: or name:<export>; ambiguous unprefixed addresses are refused."
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "exe",
+      "address"
+     ]
+    }
+   },
+   {
+    "name": "function",
+    "description": "Use to get the bounds and first 32 bytes of the x64 pdata function containing an address, for example for a prologue check. Leaf functions and x86 images have no pdata: use disasm or ghidra_query action=function.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "address": {
+       "type": "string",
+       "description": "Use rva:/va: or name:<export>; ambiguous unprefixed addresses are refused."
+      }
+     },
+     "required": [
+      "exe",
+      "address"
+     ]
+    }
+   },
+   {
+    "name": "bytes",
+    "description": "Use to read raw file bytes at an address (size 32 by default, at most 65536; 3 characters per byte). Not relocated or live memory: that is runtime action=read.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "address": {
+       "type": "string",
+       "description": "Use rva:/va: or name:<export>; ambiguous unprefixed addresses are refused."
+      },
+      "size": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "exe",
+      "address"
+     ]
+    }
+   },
+   {
+    "name": "strings",
+    "description": "Use to find text in a PE and its RVA; xrefs on that RVA then finds the code that uses it. pattern is a case-sensitive Python regex over whole ASCII and UTF-16LE runs of min_length (4)+ characters. Data sections come first; matches in code are mostly noise. limit (30), cursor. No engine.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "pattern": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "min_length": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "exe",
+      "pattern"
+     ]
+    }
+   },
+   {
+    "name": "sigscan",
+    "description": "Use to locate a byte pattern in executable sections, typically a hook site in a new build: 48 8B ?? 24 10, where ?? is a wildcard. limit (20), cursor. No engine. Next: inspect a hit, then prologue.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "pattern": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "exe",
+      "pattern"
+     ]
+    }
+   },
+   {
+    "name": "prologue",
+    "description": "Use to verify a PE build's file bytes before hooking: one address and expect, or checks[{address,expect (or a list),name?}]. Bytes come from function or bytes. Any mismatch is an error: do not hook. sha256 and image_base pin the build; session adds live bytes and who patched them.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "address": {
+       "type": "string",
+       "description": "Use rva:/va: or name:<export>; ambiguous unprefixed addresses are refused."
+      },
+      "expect": {
+       "type": "string"
+      },
+      "checks": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "image_base": {
+       "type": "string"
+      },
+      "session": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "exe"
+     ]
+    }
+   },
+   {
+    "name": "evidence_add",
+    "description": "Use to record one proved claim so it survives sessions and builds. target is your name for the binary, build its fingerprint sha256, kind for example function or hook, source the line that proves it (empty is refused). prologue stores bytes to re-check; subsystem groups; supersedes=<id> replaces an older claim, keeping it; from_trace cites a trace.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "target": {
+       "type": "string"
+      },
+      "build": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "note": {
+       "type": "string"
+      },
+      "source": {
+       "type": "string"
+      },
+      "address": {
+       "type": "string"
+      },
+      "prologue": {
+       "type": "string"
+      },
+      "db": {
+       "type": "string"
+      },
+      "subsystem": {
+       "type": "string"
+      },
+      "supersedes": {
+       "type": "integer"
+      },
+      "from_trace": {
+       "type": "object"
+      }
+     },
+     "required": [
+      "target",
+      "build",
+      "kind",
+      "name",
+      "note",
+      "source"
+     ]
+    }
+   },
+   {
+    "name": "evidence_list",
+    "description": "Use to read recorded claims before deriving them again: newest first, by target, subsystem, address or build; superseded ones on request. export=<absolute path.md> writes a subsystem (and .jsonl). limit (50).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "target": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "db": {
+       "type": "string"
+      },
+      "subsystem": {
+       "type": "string"
+      },
+      "address": {
+       "type": "string"
+      },
+      "build": {
+       "type": "string"
+      },
+      "include_superseded": {
+       "type": "boolean"
+      },
+      "export": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   {
+    "name": "ghidra_run",
+    "description": "Use only when no ghidra_query action can answer: runs a trusted script from the target's scripts directory on saved analysis. Changes are rolled back, but other clients can see them while it runs. Up to timeout_s (600).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "target": {
+       "type": "string"
+      },
+      "script": {
+       "type": "string"
+      },
+      "view": {
+       "type": "string"
+      },
+      "args": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "timeout_s": {
+       "type": "integer"
+      },
+      "options": {
+       "type": "object"
+      }
+     },
+     "required": [
+      "target",
+      "script"
+     ]
+    }
+   },
+   {
+    "name": "ghidra_query",
+    "description": "Use for decompiled C, analysed functions, references and types of a target registered with prepare. action defaults to decompile; address is a VA, rva:, va: or name:<function>. Milliseconds to seconds on the warm engine. functions (contains; 40 rows is about 7 KB) and other pages use next_cursor; dossier is a function with callers and callees; type_edit needs options.source and expect_revision (from status). decompile: options.max_characters clips the C text, max_result_mb bounds the whole reply; truncated/fragments mark a partial result; a reply with a job id is polled with job. export starts a bulk job; address_map imports cited name/hash maps. Options: backend action=help options.topic=<action>.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "target": {
+       "type": "string"
+      },
+      "action": {
+       "type": "string",
+       "enum": [
+        "decompile",
+        "function",
+        "functions",
+        "xrefs",
+        "types",
+        "type",
+        "data",
+        "scan",
+        "variables",
+        "dossier",
+        "blocks",
+        "pcode",
+        "trace",
+        "type_edit",
+        "diff",
+        "vcalls",
+        "vtables",
+        "writes",
+        "orphans",
+        "export",
+        "address_map",
+        "status",
+        "stop"
+       ]
+      },
+      "address": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "contains": {
+       "type": "string"
+      },
+      "timeout_s": {
+       "type": "integer"
+      },
+      "max_result_mb": {
+       "type": "integer"
+      },
+      "options": {
+       "type": "object"
+      }
+     },
+     "required": [
+      "target"
+     ]
+    }
+   },
+   {
+    "name": "backend",
+    "description": "Use for setup, when a tool reports a missing engine, or to look up options. inspect: what is installed; install: a durable job (private engines, never other MCPs); status, stop: the shared engine; doctor and backups take options. help lists all options (about 10 KB); options.topic returns one section.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "action": {
+       "type": "string",
+       "enum": [
+        "inspect",
+        "install",
+        "status",
+        "stop",
+        "help",
+        "doctor",
+        "backups"
+       ]
+      },
+      "component": {
+       "type": "string",
+       "enum": [
+        "analysis",
+        "runtime"
+       ]
+      },
+      "options": {
+       "type": "object"
+      }
+     }
+    }
+   },
+   {
+    "name": "prepare",
+    "description": "Use once per build before ghidra_query. action=plan is a read-only preview; adopt registers an analysed project in place (path=.gpr or folder; hash-checked, no copy); start, the default, imports and analyses as a durable job: seconds for a small PE, possibly hours for a large one. Poll the reply's next.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "exe": {
+       "type": "string"
+      },
+      "target": {
+       "type": "string"
+      },
+      "timeout_s": {
+       "type": "integer"
+      },
+      "install": {
+       "type": "boolean"
+      },
+      "action": {
+       "type": "string",
+       "enum": [
+        "plan",
+        "start",
+        "adopt"
+       ]
+      },
+      "path": {
+       "type": "string"
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "program": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   {
+    "name": "job",
+    "description": "Use to poll what prepare, export, decompile or install started: status with id gives state, stage and a bounded log, plus next once a build is ready. No id lists every client's jobs. cancel needs owner, its start's owner_token.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "action": {
+       "type": "string",
+       "enum": [
+        "status",
+        "cancel"
+       ]
+      },
+      "id": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "owner": {
+       "type": "string"
+      },
+      "options": {
+       "type": "object"
+      }
+     }
+    }
+   },
+   {
+    "name": "runtime",
+    "description": "Use to observe your own process live: spawn/attach, modules, memory reads, verified probes and breakpoints, registers, continue, detach. Probes need the module sha256 and matching live bytes; no CPU stepping. Options: backend action=help component=runtime.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "action": {
+       "type": "string"
+      },
+      "options": {
+       "type": "object"
+      }
+     },
+     "required": [
+      "action"
+     ]
+    }
+   },
+   {
+    "name": "trace",
+    "description": "Use to ask what a recorded or running program did: bounded answers citing event ids, revision and coverage gaps, never a raw trace. Actions start/stop (capture via runtime), status, query, diff, explain, mark, export, check, import, resymbolize, reprocess, relations, evict, bundle. No event proves nothing without coverage. start and stop answer compactly; options.detail=true answers in full. Options: backend action=help options.topic=trace.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "action": {
+       "type": "string",
+       "enum": [
+        "start",
+        "stop",
+        "status",
+        "query",
+        "diff",
+        "explain",
+        "mark",
+        "export",
+        "check",
+        "import",
+        "resymbolize",
+        "reprocess",
+        "relations",
+        "evict",
+        "bundle"
+       ]
+      },
+      "session": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "options": {
+       "type": "object"
+      }
+     },
+     "required": [
+      "action"
+     ]
+    }
+   }
+  ]
+ }
+}

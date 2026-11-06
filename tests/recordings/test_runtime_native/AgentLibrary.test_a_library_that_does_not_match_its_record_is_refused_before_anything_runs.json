@@ -1,0 +1,22 @@
+{
+ "format": 1,
+ "module": "test_runtime_native",
+ "case": "AgentLibrary.test_a_library_that_does_not_match_its_record_is_refused_before_anything_runs",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "AGENT_SHA256",
+  "FIXTURE_SHA256",
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PLAIN_FIXTURE_SHA256",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "refusal": "RuntimeError: runtime startup failed: the agent library <ROOT>\\agent.dll does not match the hash recorded for it at build time (recorded 0000000000000000000000000000000000000000000000000000000000000000, found <<AGENT_SHA256>>); nothing was injected; reinstall the package, or rebuild it with python tools/build_native.py; log=<ROOT>\\data\\runtime-sessions\\<ID>\\worker.log"
+ }
+}

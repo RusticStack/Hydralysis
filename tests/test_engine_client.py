@@ -16,9 +16,14 @@ import time
 import unittest
 from pathlib import Path
 
-from hydralysis import engine_client
+from recordings import needs_python, replaying
 
-native = engine_client._native
+# `Daemon` and `HELLO` are the fake engine other modules use (test_mcp_differential_orch); they need no Python implementation.
+if replaying():
+    engine_client = native = None
+else:
+    from hydralysis import engine_client
+    native = engine_client._native
 CLIENT_FILE = os.environ.get("HYDRALYSIS_INTEGRATION_CLIENT") or os.environ.get("RUSTICRE_INTEGRATION_CLIENT")
 
 HELLO = {"protocol": 3, "protocolMin": 2, "protocolMax": 3, "minClient": "1.0.0", "hydraVersion": "12.3-test", "ghidraVersion": "12.3"}
@@ -113,6 +118,7 @@ def library(path):
     return module
 
 
+@needs_python("the Python engine client is what is tested")
 @unittest.skipIf(native is None, "hydralysis._native is not built")
 class Session(unittest.TestCase):
     def setUp(self):
@@ -413,6 +419,7 @@ class Session(unittest.TestCase):
         self.assertTrue(session._closed)
 
 
+@needs_python("the Python engine client is what is tested")
 @unittest.skipIf(native is None or not CLIENT_FILE or not Path(CLIENT_FILE).is_file(), "no engine client library (HYDRALYSIS_INTEGRATION_CLIENT)")
 class Parity(unittest.TestCase):
     """The same script through the engine's Python library and through the native session: the same values and errors."""
@@ -466,6 +473,7 @@ class Parity(unittest.TestCase):
         self.assertEqual(a[3]["deadlineS"], b[3]["deadlineS"])
 
 
+@needs_python("the Python engine client is what is tested")
 class NativeClientFacade(unittest.TestCase):
     def test_the_native_client_follows_the_switch(self):
         if native is None:
@@ -484,6 +492,7 @@ class NativeClientFacade(unittest.TestCase):
         self.assertEqual((str(error), error.details, error.trace), ("c: m", {}, None))
 
 
+@needs_python("the Python engine client is what is tested")
 @unittest.skipIf(native is None, "hydralysis._native is not built")
 class Attach(unittest.TestCase):
     def setUp(self):

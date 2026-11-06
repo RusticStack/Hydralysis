@@ -1,0 +1,305 @@
+{
+ "format": 1,
+ "module": "test_query_native",
+ "case": "Differential.test_every_answer_matches_the_python_server",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO",
+  "ROOT"
+ ],
+ "entries": {
+  "status": {
+   "$tuple": [
+    false,
+    "{\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"ghidraVersion\": \"12.3\",\n  \"hydraVersion\": \"12.3-hydra.6\",\n  \"installId\": \"fake\",\n  \"startedAt\": null\n },\n \"identity\": {\n  \"client\": \"rusticre:<pid>\",\n  \"harness\": \"cli\"\n },\n \"note\": \"this agent has no view yet; it reads the sealed master and its first edit creates its view (expect_revision 0)\",\n \"overlays\": {\n  \"committed\": 0,\n  \"edits\": 0,\n  \"in_sync\": true,\n  \"last_sync\": null,\n  \"latest_editor\": null,\n  \"pending\": 0,\n  \"recent\": [],\n  \"reverted\": 0,\n  \"revision\": 0,\n  \"view_revision\": 0,\n  \"working_copy\": null,\n  \"working_state\": null\n },\n \"session\": {\n  \"agent\": \"cli@<agent>\",\n  \"agent_kind\": \"default\",\n  \"agent_name\": \"cli\"\n },\n \"target\": {\n  \"gpr\": \"<root>\\\\analysed\\\\Owned\\\\Owned.gpr\",\n  \"name\": \"owned\",\n  \"program\": \"/owned.exe\",\n  \"sha256\": \"<hex><hex>\",\n  \"view\": \"master\"\n },\n \"view\": \"master\",\n \"view_revision\": 0\n}",
+    []
+   ]
+  },
+  "status of the changes": {
+   "$tuple": [
+    false,
+    "{\n \"agent\": \"cli@<agent>\",\n \"archived_commits\": 0,\n \"base\": null,\n \"changes\": [],\n \"note\": \"this agent has no view yet: it reads the sealed master, which has no unpublished records\",\n \"since\": 0,\n \"state\": \"all\",\n \"target\": {\n  \"name\": \"owned\",\n  \"program\": \"/owned.exe\",\n  \"sha256\": \"<hex><hex>\",\n  \"view\": \"master\"\n },\n \"truncated\": false,\n \"view\": \"master\",\n \"view_revision\": 0\n}",
+    []
+   ]
+  },
+  "status of the queue": {
+   "$tuple": [
+    false,
+    "{\n \"lineage\": null,\n \"note\": \"no publish has been made on this target; there is no queue\",\n \"queue\": {\n  \"changesets\": [],\n  \"leader\": false,\n  \"length\": 0\n },\n \"target\": {\n  \"name\": \"owned\",\n  \"view\": \"master\"\n }\n}",
+    []
+   ]
+  },
+  "status of the views": {
+   "$tuple": [
+    false,
+    "{\n \"adoptable\": [],\n \"agent_name\": \"cli\",\n \"default_agent\": \"cli@<agent>\",\n \"default_kind\": \"default\",\n \"lineage\": null,\n \"views\": [],\n \"you\": {\n  \"agent\": \"cli@<agent>\",\n  \"view\": \"cli.at.<agent>\"\n }\n}",
+    []
+   ]
+  },
+  "status of the lineage": {
+   "$tuple": [
+    false,
+    "{\n \"generation\": 0,\n \"gpr\": \"<root>\\\\analysed\\\\Owned\\\\Owned.gpr\",\n \"lineage\": null,\n \"note\": \"no commit has been made on this target; generation 0 is the adopted project, never written\",\n \"target\": {\n  \"name\": \"owned\",\n  \"program\": \"/owned.exe\",\n  \"sha256\": \"<hex><hex>\",\n  \"view\": \"master\"\n }\n}",
+    []
+   ]
+  },
+  "decompile": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"c\": \"void FUN_140001000(void) {}\\n\",\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"function\": {\n  \"address\": \"0x140001000\",\n  \"name\": \"FUN_140001000\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "decompile by rva": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"c\": \"void FUN_rva:0x1000(void) {}\\n\",\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"function\": {\n  \"address\": \"rva:0x1000\",\n  \"name\": \"FUN_rva:0x1000\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "decompile by va": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"c\": \"void FUN_va:0x140001000(void) {}\\n\",\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"function\": {\n  \"address\": \"va:0x140001000\",\n  \"name\": \"FUN_va:0x140001000\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "decompile capped": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"c\": \"void FUN_140001000(void) {}\\n\",\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"function\": {\n  \"address\": \"0x140001000\",\n  \"name\": \"FUN_140001000\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "function": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"function\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "functions": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"functions\": [\n  {\n   \"address\": \"0x140001000\",\n   \"name\": \"first\"\n  }\n ],\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"truncated\": false,\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "functions containing": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"functions\": [\n  {\n   \"address\": \"0x140001000\",\n   \"name\": \"first\"\n  }\n ],\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"truncated\": false,\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "functions from a cursor": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"functions\": [\n  {\n   \"address\": \"0x140001000\",\n   \"name\": \"first\"\n  }\n ],\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"truncated\": false,\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "xrefs": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"xrefs\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "types": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"types\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "type by path": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"type\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "variables": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"variables\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "dossier": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"dossier\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "blocks": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"blocks\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "pcode": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"pcode\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "data": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"data\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "scan": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"scan\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "scan by a regular expression": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"scan\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "scan by what only re reads": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"scan\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "vtables": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"vtables\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "vcalls": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"vcalls\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "writes": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"writes\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "orphans": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"result\": \"orphans\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "on my view": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": {\n  \"generation\": 0,\n  \"lineage\": \"\"\n },\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p3:/owned.exe\"\n },\n \"functions\": [\n  {\n   \"address\": \"0x140001000\",\n   \"name\": \"first\"\n  }\n ],\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"{\\\"revision\\\":1,\\\"edits\\\":1,\\\"ids_sha256\\\":\\\"<hex><hex>\\\",\\\"base\\\":{\\\"lineage\\\":\\\"\\\",\\\"generation\\\":0},\\\"committed_sha256\\\":\\\"<hex><hex>\\\"}\",\n \"overlays\": {\n  \"base\": {\n   \"generation\": 0,\n   \"lineage\": \"\"\n  },\n  \"committed_sha256\": \"<hex><hex>\",\n  \"edits\": 1,\n  \"ids_sha256\": \"<hex><hex>\",\n  \"revision\": 1\n },\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"truncated\": false,\n \"view\": \"alice\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "as an agent": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"alice\",\n \"base\": {\n  \"generation\": 0,\n  \"lineage\": \"\"\n },\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p3:/owned.exe\"\n },\n \"functions\": [\n  {\n   \"address\": \"0x140001000\",\n   \"name\": \"first\"\n  }\n ],\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"{\\\"revision\\\":1,\\\"edits\\\":1,\\\"ids_sha256\\\":\\\"<hex><hex>\\\",\\\"base\\\":{\\\"lineage\\\":\\\"\\\",\\\"generation\\\":0},\\\"committed_sha256\\\":\\\"<hex><hex>\\\"}\",\n \"overlays\": {\n  \"base\": {\n   \"generation\": 0,\n   \"lineage\": \"\"\n  },\n  \"committed_sha256\": \"<hex><hex>\",\n  \"edits\": 1,\n  \"ids_sha256\": \"<hex><hex>\",\n  \"revision\": 1\n },\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"truncated\": false,\n \"view\": \"alice\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "on the master": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": null,\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p1:/owned.exe\"\n },\n \"functions\": [\n  {\n   \"address\": \"0x140001000\",\n   \"name\": \"first\"\n  }\n ],\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"\",\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"truncated\": false,\n \"view\": \"master\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "following the head": {
+   "$tuple": [
+    false,
+    "{\n \"address_kind\": \"VA\",\n \"agent\": \"cli@<agent>\",\n \"base\": {\n  \"generation\": 0,\n  \"lineage\": \"\"\n },\n \"engine\": {\n  \"mode\": \"contained\",\n  \"program\": \"p3:/owned.exe\"\n },\n \"functions\": [\n  {\n   \"address\": \"0x140001000\",\n   \"name\": \"first\"\n  }\n ],\n \"image_base\": \"0x140000000\",\n \"ok\": true,\n \"overlay_state\": \"{\\\"revision\\\":1,\\\"edits\\\":1,\\\"ids_sha256\\\":\\\"<hex><hex>\\\",\\\"base\\\":{\\\"lineage\\\":\\\"\\\",\\\"generation\\\":0},\\\"committed_sha256\\\":\\\"<hex><hex>\\\"}\",\n \"overlays\": {\n  \"base\": {\n   \"generation\": 0,\n   \"lineage\": \"\"\n  },\n  \"committed_sha256\": \"<hex><hex>\",\n  \"edits\": 1,\n  \"ids_sha256\": \"<hex><hex>\",\n  \"revision\": 1\n },\n \"sha256\": \"<hex><hex>\",\n \"target\": \"owned\",\n \"truncated\": false,\n \"view\": \"alice\"\n}",
+    [
+     "script"
+    ]
+   ]
+  },
+  "stop": {
+   "$tuple": [
+    false,
+    "{\n \"discarded\": [],\n \"failed\": [],\n \"note\": \"the shared engine keeps warm programs for keepWarm seconds\",\n \"ok\": true,\n \"released\": [\n  \"p1:/owned.exe\"\n ]\n}",
+    [
+     "close_program"
+    ]
+   ]
+  }
+ }
+}

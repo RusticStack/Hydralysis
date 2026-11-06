@@ -1,0 +1,41 @@
+{
+ "format": 1,
+ "module": "test_runtime_native",
+ "case": "RuntimeDifferential.test_prologue_with_a_session_starts_no_python",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "AGENT_SHA256",
+  "FIXTURE_SHA256",
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PLAIN_FIXTURE_SHA256",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "rows": [
+   {
+    "$tuple": [
+     false,
+     "{\n  \"fingerprint\": {\n    \"exe\": \"fixture.exe\",\n    \"size\": 228887,\n    \"timeDateStamp\": \"0x6aec4b87\",\n    \"sha256\": \"<<FIXTURE_SHA256>>\",\n    \"image_base\": \"<ADDRESS>\",\n    \"machine\": \"0x8664\",\n    \"bits\": 64,\n    \"entry_point_rva\": \"0x27740\",\n    \"entry_point_section\": \".text\",\n    \"analysis_warnings\": [],\n    \"packing_status\": \"no obvious indicators; not proof of unpacked code\"\n  },\n  \"rows\": [\n    {\n      \"name\": \"site\",\n      \"input_address\": \"rva:0x13330\",\n      \"rva\": \"rva:0x13330\",\n      \"va\": \"va:<ADDRESS>\",\n      \"expect\": \"50 48 B8 15 7C 4A 7F B9\",\n      \"actual\": \"50 48 B8 15 7C 4A 7F B9\",\n      \"match\": true,\n      \"live_bytes\": \"50 48 B8 15 7C 4A 7F B9\",\n      \"live_patched\": false\n    }\n  ],\n  \"summary\": {\n    \"checked\": 1,\n    \"matched\": 1,\n    \"failed\": 0,\n    \"live_patched\": 0\n  },\n  \"matched\": true,\n  \"live_provenance\": \"file bytes from the module's file on disk; live bytes read now; detours decoded, not executed\"\n}"
+    ]
+   },
+   {
+    "$tuple": [
+     true,
+     "ValueError: session must be the runtime session id returned by spawn/attach"
+    ]
+   },
+   {
+    "$tuple": [
+     true,
+     "ValueError: PROLOGUE TABLE MISMATCH\n{\n  \"fingerprint\": {\n    \"exe\": \"fixture.exe\",\n    \"size\": 228887,\n    \"timeDateStamp\": \"0x6aec4b87\",\n    \"sha256\": \"<<FIXTURE_SHA256>>\",\n    \"image_base\": \"<ADDRESS>\",\n    \"machine\": \"0x8664\",\n    \"bits\": 64,\n    \"entry_point_rva\": \"0x27740\",\n    \"entry_point_section\": \".text\",\n    \"analysis_warnings\": [],\n    \"packing_status\": \"no obvious indicators; not proof of unpacked code\"\n  },\n  \"rows\": [\n    {\n      \"name\": \"site\",\n      \"input_address\": \"rva:0x13330\",\n      \"rva\": \"rva:0x13330\",\n      \"va\": \"va:<ADDRESS>\",\n      \"expect\": \"00 00\",\n      \"actual\": \"50 48\",\n      \"match\": false,\n      \"live_bytes\": \"50 48\",\n      \"live_patched\": false\n    }\n  ],\n  \"summary\": {\n    \"checked\": 1,\n    \"matched\": 0,\n    \"failed\": 1,\n    \"live_patched\": 0\n  },\n  \"matched\": false,\n  \"live_provenance\": \"file bytes from the module's file on disk; live bytes read now; detours decoded, not executed\"\n}\nnext: do not hook the failed rows: find them in this build with sigscan exe=<ROOT>\\fixture.exe pattern=<stable bytes, ?? for the rest>"
+    ]
+   }
+  ]
+ }
+}

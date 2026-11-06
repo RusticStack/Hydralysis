@@ -1,0 +1,88 @@
+{
+ "format": 1,
+ "module": "test_query_native",
+ "case": "Differential.test_the_files_an_edit_or_diff_reads_are_checked_the_same",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO",
+  "ROOT"
+ ],
+ "entries": {
+  "a batch file that is missing": {
+   "$tuple": [
+    true,
+    "FileNotFoundError: [Errno 2] No such file or directory: '<root>\\\\none.json'",
+    []
+   ]
+  },
+  "a batch file not JSON": {
+   "$tuple": [
+    true,
+    "JSONDecodeError: Expecting value: line 1 column 4 (char 3)",
+    []
+   ]
+  },
+  "a batch file not UTF-8": {
+   "$tuple": [
+    true,
+    "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+    []
+   ]
+  },
+  "a batch file too large": {
+   "$tuple": [
+    true,
+    "ValueError: batch input exceeds 256 KiB",
+    []
+   ]
+  },
+  "a batch file not a list": {
+   "$tuple": [
+    true,
+    "ValueError: batch must contain 1..200 edits",
+    []
+   ]
+  },
+  "a batch file an edit that is not an object": {
+   "$tuple": [
+    true,
+    "ValueError: batch edit 0 requires address and options",
+    []
+   ]
+  },
+  "a corpus that is missing": {
+   "$tuple": [
+    true,
+    "ValueError: corpus must be an absolute path to a JSONL type corpus",
+    []
+   ]
+  },
+  "an archive that is missing": {
+   "$tuple": [
+    true,
+    "FileNotFoundError: [WinError 2] O sistema não conseguiu localizar o ficheiro especificado: '<root>\\\\none.gdt'",
+    []
+   ]
+  },
+  "an archive that is empty": {
+   "$tuple": [
+    true,
+    "ValueError: archive must be a file containing 1 byte to 1 GiB",
+    []
+   ]
+  },
+  "checks that are missing": {
+   "$tuple": [
+    true,
+    "ValueError: checks must be an absolute path to the source build's prologue table",
+    []
+   ]
+  }
+ }
+}

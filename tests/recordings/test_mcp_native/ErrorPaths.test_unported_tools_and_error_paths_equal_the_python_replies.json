@@ -1,0 +1,114 @@
+{
+ "format": 1,
+ "module": "test_mcp_native",
+ "case": "ErrorPaths.test_unported_tools_and_error_paths_equal_the_python_replies",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO",
+  "WORK"
+ ],
+ "entries": {
+  "disasm {\"address\": \"rva:0x1000\", \"count\": 4, \"exe\": \"<<WORK|json1>>\\\\plain.exe\"}": {
+   "$tuple": [
+    "# exe plain.exe size 3072 tds 0x5f5e1000 sha256 c8591e40194d15839cb46aaaee2259f21257249827adb9b2d78f1ab8065ee9f8\n# bits 64 image_base 0x140000000 entry_rva 0x1000\nrva:0x00001000: mov qword ptr [rsp + 8], rbx\nrva:0x00001005: call 0x1100\nrva:0x0000100a: lea rax, [rip + 0xfef]  ; -> rva:0x2000 \"Hello Native Host\"\nrva:0x00001011: ret \n[count reached; continue at rva:0x1012]",
+    true
+   ]
+  },
+  "inspect {\"address\": \"rva:0x1100\", \"exe\": \"<<WORK|json1>>\\\\plain.exe\"}": {
+   "$tuple": [
+    "# exe plain.exe size 3072 tds 0x5f5e1000 sha256 c8591e40194d15839cb46aaaee2259f21257249827adb9b2d78f1ab8065ee9f8\n# bits 64 image_base 0x140000000 entry_rva 0x1000\nfunction 0x1100-0x1110 size 0x10\nprologue 48 89 5C 24 08 57 C3 00 00 00 00 00 00 00 00 00\nrva:0x00001100: mov qword ptr [rsp + 8], rbx\nrva:0x00001105: push rdi\nrva:0x00001106: ret \nrva:0x00001107: add byte ptr [rax], al\nrva:0x00001109: add byte ptr [rax], al\nrva:0x0000110b: add byte ptr [rax], al\nrva:0x0000110d: add byte ptr [rax], al\nrva:0x0000110f: add byte ptr [rax], al\nrva:0x00001111: add byte ptr [rax], al\nrva:0x00001113: add byte ptr [rax], al\nrva:0x00001115: add byte ptr [rax], al\nrva:0x00001117: add byte ptr [rax], al\nrva:0x00001119: add byte ptr [rax], al\nrva:0x0000111b: add byte ptr [rax], al\nrva:0x0000111d: add byte ptr [rax], al\nrva:0x0000111f: add byte ptr [rax], al\n[count reached; continue at rva:0x1121]\n--- call candidates ---\n1 byte candidate(s) -> 0x1100; instruction boundaries unverified; limit 12\nrva:0x1005 E8 call candidate -> rva:0x1100\n--- data references ---\n0 RIP-relative byte candidate(s) -> 0x1100 ; instruction boundaries unverified; limit 12",
+    true
+   ]
+  },
+  "callees {\"address\": \"rva:0x1000\", \"exe\": \"<<WORK|json1>>\\\\plain.exe\"}": {
+   "$tuple": [
+    "# exe plain.exe size 3072 tds 0x5f5e1000 sha256 c8591e40194d15839cb46aaaee2259f21257249827adb9b2d78f1ab8065ee9f8\n# bits 64 image_base 0x140000000 entry_rva 0x1000\nfunction 0x1000-0x1020\n1 decoded direct call(s); linear decode is not a complete control-flow graph; limit 30\nrva:0x1005 call rva:0x1100",
+    true
+   ]
+  },
+  "fingerprint {\"detail\": \"exports\", \"exe\": \"<<WORK|json1>>\\\\plain.exe\"}": {
+   "$tuple": [
+    "# exe plain.exe size 3072 tds 0x5f5e1000 sha256 c8591e40194d15839cb46aaaee2259f21257249827adb9b2d78f1ab8065ee9f8\n# bits 64 image_base 0x140000000 entry_rva 0x1000\n(no exports)",
+    true
+   ]
+  },
+  "fingerprint {\"detail\": \"functions\", \"exe\": \"<<WORK|json1>>\\\\plain.exe\", \"limit\": 1}": {
+   "$tuple": [
+    "# exe plain.exe size 3072 tds 0x5f5e1000 sha256 c8591e40194d15839cb46aaaee2259f21257249827adb9b2d78f1ab8065ee9f8\n# bits 64 image_base 0x140000000 entry_rva 0x1000\n2 pdata function(s); leaf functions have no row; limit 1\nrva:0x1000-0x1020 size 0x20\n[limit reached; results may be incomplete] truncated=true next_cursor=1",
+    true
+   ]
+  },
+  "disasm {\"address\": \"main\", \"exe\": \"<<WORK|json1>>\\\\plain.exe\"}": {
+   "$tuple": [
+    "ValueError: invalid literal for int() with base 0: 'main'\nnext: address is rva:0x..., va:0x... or name:<export>; list names: fingerprint exe=<<WORK>>\\plain.exe detail=exports, or ghidra_query action=functions contains=<text>",
+    false
+   ]
+  },
+  "disasm {\"exe\": \"<<WORK|json1>>\\\\plain.exe\"}": {
+   "$tuple": [
+    "ValueError: address is required\nnext: address=rva:0x1000 or va:0x140001000; strings, imports, sigscan and fingerprint detail=functions print RVAs",
+    false
+   ]
+  },
+  "fingerprint {}": {
+   "$tuple": [
+    "ValueError: exe is required\nnext: fingerprint exe=<absolute path of a PE>",
+    false
+   ]
+  },
+  "strings {\"exe\": \"<<WORK|json1>>\\\\plain.exe\", \"min_length\": 0, \"pattern\": \"x\"}": {
+   "$tuple": [
+    "ValueError: min_length must be 1..4096\nnext: strings exe=<<WORK>>\\plain.exe pattern=x min_length=4",
+    false
+   ]
+  },
+  "function {\"address\": \"rva:0xffffffff\", \"exe\": \"<<WORK|json1>>\\\\plain.exe\"}": {
+   "$tuple": [
+    "# exe plain.exe size 3072 tds 0x5f5e1000 sha256 c8591e40194d15839cb46aaaee2259f21257249827adb9b2d78f1ab8065ee9f8\n# bits 64 image_base 0x140000000 entry_rva 0x1000\nno pdata function contains 0xffffffff; leaf functions have no pdata row: disasm reads it, ghidra_query action=function gives analysed bounds",
+    true
+   ]
+  },
+  "function {\"address\": \"rva:0x1000\", \"exe\": \"<<WORK|json1>>\\\\plain.exe.missing\"}": {
+   "$tuple": [
+    "ValueError: exe not found: <<WORK>>\\plain.exe.missing\nnext: check the path, then fingerprint exe=<absolute path of a PE>",
+    false
+   ]
+  },
+  "bytes {\"address\": \"rva:0x1000\", \"exe\": \"<<WORK|json1>>\\\\plain.exe\", \"size\": 0}": {
+   "$tuple": [
+    "ValueError: size must be 1..65536\nnext: use size=65536 at most and read the rest from the next address",
+    false
+   ]
+  },
+  "strings {\"exe\": \"<<WORK|json1>>\\\\plain.exe\", \"pattern\": \"(?i)hello\"}": {
+   "$tuple": [
+    "# exe plain.exe size 3072 tds 0x5f5e1000 sha256 c8591e40194d15839cb46aaaee2259f21257249827adb9b2d78f1ab8065ee9f8\n# bits 64 image_base 0x140000000 entry_rva 0x1000\nrva:0x2000 ascii Hello Native Host",
+    true
+   ]
+  },
+  "strings {\"exe\": \"<<WORK|json1>>\\\\plain.exe\", \"pattern\": \"(\"}": {
+   "$tuple": [
+    "ValueError: pattern is not a valid regular expression: missing ), unterminated subpattern at position 0\nnext: Python regex syntax; escape literal ( [ . with a backslash, for example pattern=\"Create(File|Thread)\"",
+    false
+   ]
+  },
+  "sigscan {\"exe\": \"<<WORK|json1>>\\\\plain.exe\", \"pattern\": \"zz\"}": {
+   "$tuple": [
+    "ValueError: prologue requires whole hexadecimal bytes or ?? wildcards: zz\nnext: sigscan exe=<<WORK>>\\plain.exe pattern=\"48 8B ?? 24 10\" (hex bytes, ?? is a wildcard)",
+    false
+   ]
+  },
+  "evidence_list {\"db\": \"<<WORK|json1>>\\\\evidence.db\"}": {
+   "$tuple": [
+    "no claims yet",
+    true
+   ]
+  }
+ }
+}

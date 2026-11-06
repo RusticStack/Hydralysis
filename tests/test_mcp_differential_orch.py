@@ -8,27 +8,48 @@ answers deterministic: both servers and both workers see the same ones.
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import msvcrt
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
+from recordings import Recording, constant
 from test_engine_client import HELLO, Daemon
-from test_mcp_differential import INITIALIZE, Workspace, native_host, normalise, python_server, request_line
+from test_mcp_differential import SEALED, INITIALIZE, Workspace, native_host, normalise, python_server, request_line
 from test_mcp_native import needs_binary
 
-from hydralysis import hydra
-from hydralysis.preparation import process_start_ms
+# The release the fake engine and install claim to be: the Python implementation's, recorded (`recordings.constant`).
+RELEASE = constant("hydra.RELEASE", lambda: __import__("hydralysis.hydra", fromlist=["RELEASE"]).RELEASE)
 
 OLD = 1_000_000_000.0
+# A lineage with commit intents of every end, written by the Python implementation with its lineage id and clock fixed.
+WEAR_LINEAGE = """
+import itertools, json, sys, uuid
+from unittest.mock import patch
+from hydralysis import commits, lineage
+assert getattr(lineage, "IMPL", "python") != "rust"
+settings, gpr = json.loads(sys.argv[1]), sys.argv[2]
+numbers = itertools.count(1)
+with patch("hydralysis.lineage.now_iso", return_value="2001-09-09T01:46:40Z"), patch("uuid.uuid4", side_effect=lambda: uuid.UUID(int=next(numbers))):
+    lid = lineage.ensure(settings, {"name": "owned", "gpr": gpr, "program": "/a", "key": "k", "origin_key": "k", "sha256": "0" * 64})["id"]
+    lineage.append_current(settings, lid, {"gen": 1, "gpr": gpr, "reason": "commit"})
+    for cid, steps in (("c-0123456789ab", ("PREPARE", "PUBLISHED", "FINALIZED")), ("c-0123456789ac", ("PREPARE", "ABORTED")), ("c-0123456789ad", ("PREPARE", "PUBLISHED"))):
+        intent = commits.Intent(settings, lid, cid, 1)
+        for step in steps:
+            intent.write(step)
+"""
 TOKEN = "f" * 32
 TERMINAL = ("done", "failed", "cancelled", "interrupted", "blocked")
 # The real client library, its release stamp pinned: Python imports the file, a file with the stamps alone does not load.
@@ -77,13 +98,32 @@ def reply_text(raw: bytes) -> str:
     return json.loads(raw)["result"]["content"][0]["text"]
 
 
+def process_start_ms(pid: int) -> int | None:
+    """When PID started, in ms since the epoch, while it runs; None once it has ended or cannot be opened."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.GetProcessTimes.argtypes = [ctypes.c_void_p] + [ctypes.POINTER(ctypes.c_ulonglong)] * 4
+    kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel.OpenProcess(0x1000 | 0x00100000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZE
+    if not handle:
+        return None
+    try:
+        times = [ctypes.c_ulonglong() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *[ctypes.byref(time) for time in times]) or kernel.WaitForSingleObject(handle, 0) == 0:
+            return None
+        return times[0].value // 10_000 - 11_644_473_600_000
+    finally:
+        kernel.CloseHandle(handle)
+
+
 # ---- the fake engine ----------------------------------------------------------------------------------------------
 
 
 class FakeEngine:
     """Answers the commands of a prepare, a status and a doctor. MODE picks the path a job takes."""
 
-    STATUS = {"protocol": 3, "hydraVersion": hydra.RELEASE, "ghidraVersion": "12.3", "installId": "fake", "pid": 4242, "startedAt": 5,
+    STATUS = {"protocol": 3, "hydraVersion": RELEASE, "ghidraVersion": "12.3", "installId": "fake", "pid": 4242, "startedAt": 5,
               "memory": {"usedMb": 1}, "youAre": "c1",
               "projects": [{"id": "p1", "name": "analysis", "gpr": "x.gpr", "writable": True, "revision": 2, "stale": False, "users": 1}],
               "programs": [{"key": "p1:/a", "mode": "read", "owner": None, "users": 1, "busy": False}],
@@ -91,7 +131,7 @@ class FakeEngine:
 
     def __init__(self, state: Path, mode: str = "ok", install: Path | None = None):
         self.mode = mode
-        self.hello = {**HELLO, "hydraVersion": "12.3-hydra.3" if mode == "old_engine" else hydra.RELEASE,
+        self.hello = {**HELLO, "hydraVersion": "12.3-hydra.3" if mode == "old_engine" else RELEASE,
                       "paths": {"state": "S"}, "platform": "windows-x64", "analysisIdentity": {"decompilerHash": "abc"}}
         self.digest = ""
         self.adopted = ""
@@ -194,8 +234,10 @@ class FakeEngine:
 class Seeded(Workspace):
     """The workspace of the differential, with an installed fake backend, a config naming it, and job records of every kind."""
 
-    def __init__(self, root: Path, *, install: bool = False, jobs: bool = False, wear: bool = False, java: str = "25.0.4.1"):
+    def __init__(self, root: Path, *, install: bool = False, jobs: bool = False, wear: bool = False, java: str = "25.0.4.1",
+                 recording: Recording | None = None):
         self.install, self.jobs, self.wear, self.java = install, jobs, wear, java
+        self.recording = recording
         self.worn = root.parent / "worn"
         super().__init__(root)
 
@@ -215,23 +257,22 @@ class Seeded(Workspace):
                 shutil.copytree(self.worn, self.root / "data")
 
     def worn_data(self) -> None:
-        """What sessions leave behind, one finding each."""
-        from hydralysis import commits, lineage
+        """What sessions leave behind, one finding each. The lineage and its commit intents are written by Python's `lineage` and
+        `commits` (its id and clock fixed, so a recording of them is the same every time), recorded, and written back in replay."""
         settings = {"root": str(self.root / "data")}
-        gpr = self.root / "project" / "analysis.gpr"
-        gpr.parent.mkdir()
-        gpr.write_text("", encoding="utf-8")
-        lid = lineage.ensure(settings, {"name": "owned", "gpr": str(gpr), "program": "/a", "key": "k", "origin_key": "k", "sha256": "0" * 64})["id"]
-        lineage.append_current(settings, lid, {"gen": 1, "gpr": str(gpr), "reason": "commit"})
-        folder = lineage.lineage_dir(settings, lid)
+
+        def python_lineage():
+            # The Python implementation itself, in a process of its own: in this one `lineage.ensure` is the Rust module's, which
+            # takes its id and clock where no patch reaches.
+            subprocess.run([sys.executable, "-c", WEAR_LINEAGE, json.dumps(settings), str(SEALED / "project" / "analysis.gpr")],
+                           env={**os.environ, "HYDRALYSIS_IMPL": "python"}, check=True, timeout=120)
+        lineages = self.root / "data" / "lineages"
+        self.recording.tree("worn lineage", lineages, python_lineage, verbatim=True)
+        folder, = [path for path in lineages.iterdir() if path.is_dir()]
         for number in range(1, 6):
             (folder / "gen" / ("%04d" % number)).mkdir(parents=True, exist_ok=True)
         with open(folder / "CURRENT.log", "ab") as handle:
             handle.write(b"{torn")
-        for cid, steps in (("c-0123456789ab", ("PREPARE", "PUBLISHED", "FINALIZED")), ("c-0123456789ac", ("PREPARE", "ABORTED")), ("c-0123456789ad", ("PREPARE", "PUBLISHED"))):
-            intent = commits.Intent(settings, lid, cid, 1)
-            for step in steps:
-                intent.write(step)
         data = self.root / "data"
         old = data / "x.json.abc.tmp"
         old.write_text("x", encoding="utf-8")
@@ -261,11 +302,11 @@ class Seeded(Workspace):
         lib = engine / "Ghidra/Features/HeadlessSession/lib"
         lib.mkdir(parents=True)
         with zipfile.ZipFile(lib / "HeadlessSession.jar", "w") as jar:
-            jar.writestr("hydra.properties", "hydra.version=%s\n" % hydra.RELEASE)
+            jar.writestr("hydra.properties", "hydra.version=%s\n" % RELEASE)
         client = self.root / "client" / "ghidra_session.py"
         client.parent.mkdir()
         source = REAL_CLIENT.read_text(encoding="utf-8")
-        client.write_text(re.sub(r'(?m)^HYDRA_RELEASE = "[^"]*"', 'HYDRA_RELEASE = "%s"' % hydra.RELEASE, source), encoding="utf-8")
+        client.write_text(re.sub(r'(?m)^HYDRA_RELEASE = "[^"]*"', 'HYDRA_RELEASE = "%s"' % RELEASE, source), encoding="utf-8")
         (java / "bin").mkdir(parents=True)
         for name in ("java.exe", "javac.exe"):
             (java / "bin" / name).write_bytes(executable)
@@ -410,6 +451,8 @@ class OrchDifferential(unittest.TestCase):
         self.temp = tempfile.mkdtemp(prefix="hyorch-diff-")
         self.root = Path(self.temp) / "w"
         self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)
+        # Python's side of every scenario, recorded (`recordings`); the fake daemon answers, the client library is the one named here
+        self.recording = Recording(self, relocate={"FOLDER": self.temp}, engine="none: the test's fake daemon, with the client library %s" % REAL_CLIENT.as_posix())
 
     def compare(self, labels: list, expected: list, actual: list) -> None:
         mismatches = [(label, left, right) for label, left, right in zip(labels, expected, actual) if left != right]
@@ -420,10 +463,11 @@ class OrchDifferential(unittest.TestCase):
         self.assertEqual(len(labels), len(actual))
         self.assertEqual([], [item[0] for item in mismatches], "%d of %d differ\n%s" % (len(mismatches), len(labels), report))
 
-    def run_both(self, workspace: Seeded, script, *, mode: str | None = None) -> None:
-        """SCRIPT(session) gives (labels, replies). The host's worker interpreter does not exist."""
-        results = []
-        for host in (False, True):
+    def run_both(self, workspace: Seeded, script, *, mode: str | None = None, key: str = "replies") -> None:
+        """SCRIPT(session) gives (labels, replies): Python's (recorded), then the host's. The host's worker interpreter does not exist."""
+        workspace.recording = self.recording
+
+        def side(host: bool):
             workspace.rebuild()
             env = workspace.environment()
             if host:
@@ -432,14 +476,15 @@ class OrchDifferential(unittest.TestCase):
             self.fake = fake
             server = (native_host if host else python_server)(env, self.root)
             try:
-                results.append(script(Session(server)))
+                result = script(Session(server))
                 self.settled()
+                return result
             finally:
                 server.close()
                 if fake:
                     fake.stop()
-        labels, expected = results[0]
-        self.compare(labels, expected, results[1][1])
+        labels, expected = self.recording.reference(key, lambda: side(False))
+        self.compare(labels, expected, side(True)[1])
 
     def adopting(self, mode: str, state: str, *calls: dict) -> None:
         """`prepare action=adopt` on a project the fake engine lists, every way it ends."""
@@ -485,7 +530,7 @@ class OrchDifferential(unittest.TestCase):
             replies = [session.ask("backend", {"action": "backups", "options": row}) for row in rows]
             self.assertIn('"op": "list"', reply_text(session.raw("backend", {"action": "backups", "options": rows[0]})))
             return ["backups %s" % (row,) for row in rows], replies
-        self.run_both(Seeded(self.root, install=True, wear=True), script)
+        self.run_both(Seeded(self.root, install=True, wear=True, recording=self.recording), script)
 
     def settled(self) -> None:
         """Waits for the workers of this run: one left running would write its record into the next server's tree."""
@@ -525,15 +570,22 @@ class OrchDifferential(unittest.TestCase):
         kernel32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "kernel32.dll"
 
         def script(session: Session):
-            from hydralysis import address_maps, pe
             plain = self.root / "plain.exe"
-            digest = pe.Image(plain).fingerprint()["sha256"]
+            digest = hashlib.sha256(plain.read_bytes()).hexdigest()
             settings = {"root": str(self.root / "data")}
-            for number, rows in enumerate(([{"name": "Mapped", "hash": "0xab", "rva": "0x1000"}, {"name": "Both", "rva": "0x1100"}, {"name": "Clash", "rva": "0x1000"}],
-                                           [{"name": "Both", "rva": "0x1100"}, {"name": "Clash", "rva": "0x1100"}])):
-                source = self.root / ("map%d.json" % number)
-                source.write_text(json.dumps({"sha256": digest, "source": "a citation", "entries": rows}), encoding="utf-8")
-                address_maps.import_map(settings, digest, str(source))
+
+            def python_import():
+                from hydralysis import address_maps
+                normalize = address_maps._normalize
+                for number, rows in enumerate(([{"name": "Mapped", "hash": "0xab", "rva": "0x1000"}, {"name": "Both", "rva": "0x1100"}, {"name": "Clash", "rva": "0x1000"}],
+                                               [{"name": "Both", "rva": "0x1100"}, {"name": "Clash", "rva": "0x1100"}])):
+                    source = self.root / ("map%d.json" % number)
+                    source.write_text(json.dumps({"sha256": digest, "source": "a citation", "entries": rows}), encoding="utf-8")
+                    # the record names its source at the sealed path, not this run's
+                    with patch("hydralysis.address_maps._normalize", lambda raw, sha256, path: normalize(raw, sha256, SEALED / path.name)):
+                        address_maps.import_map(settings, digest, str(source))
+            # the maps are imported by Python's `address_maps`: their files are recorded, and written back in replay
+            self.recording.tree("maps", self.root / "data" / "address-maps", python_import, verbatim=True)
             address = lambda selector, **others: {"exe": str(plain), "address": selector, **others}
             calls = [("mapped name", address("name:Mapped", size=8)), ("mapped hash", address("hash:0x00AB", size=8)), ("spaced", address("  name:Mapped ", size=8)),
                      ("two maps agree", address("name:Both", size=8)), ("a conflict", address("name:Clash", size=8)), ("not in the maps", address("name:nope", size=8)),
@@ -560,7 +612,7 @@ class OrchDifferential(unittest.TestCase):
         rows = backend_calls(self.root) + [("backend", {"action": "stop"}), ("backend", {"action": "status"}), ("backend", {"action": "stop", "force": True})]
         self.calls(Seeded(self.root, install=True), rows, mode="ok")
 
-    def prepared(self, mode: str, state: str, sent: tuple, error: str = "", **start) -> None:
+    def prepared(self, mode: str, state: str, sent: tuple, error: str = "", key: str = "replies", **start) -> None:
         """A whole job against the fake engine. STATE, SENT and ERROR are asserted on both servers, so that equal replies
         cannot be two equal failures of something else."""
         def script(session: Session):
@@ -578,7 +630,7 @@ class OrchDifferential(unittest.TestCase):
             again = session.ask("prepare", arguments, racing=True)
             listing = session.ask("job", {}, racing=True)
             return (["plan", "start", "final", "again", "listing"], [plan, stable(raw, racing=True), final, again, listing])
-        self.run_both(Seeded(self.root, install=True), script, mode=mode)
+        self.run_both(Seeded(self.root, install=True), script, mode=mode, key=key)
 
     DOCTOR = [("backend", {"action": "doctor"}), ("backend", {"action": "doctor", "options": {"verbose": True}}),
               ("backend", {"action": "doctor", "options": {"sections": ["lineage", "tmp"], "verbose": True}}),
@@ -595,7 +647,7 @@ class OrchDifferential(unittest.TestCase):
         self.run_both(workspace, script, mode=mode)
 
     def test_doctor_on_what_sessions_leave_behind(self):
-        self.findings_of(Seeded(self.root, install=True, wear=True), None,
+        self.findings_of(Seeded(self.root, install=True, wear=True, recording=self.recording), None,
                          ("lineage_torn_tail", "lineage_unfinished_candidates", "generation_retention", "backups_none", "tmp_leftovers",
                           "daemon_dies_with_harness", "daemon_in_kill_on_close_job", "daemon_unhealthy"))
 
@@ -648,7 +700,7 @@ class OrchDifferential(unittest.TestCase):
                                   ("not_analyzed", ("create_project", "info"), "analysis did not verify"),
                                   ("analysis_cancelled", ("create_project", "info"), "cancelled or timed out")):
             with self.subTest(mode=mode):
-                self.prepared(mode, "failed", sent, error, target="named")
+                self.prepared(mode, "failed", sent, error, target="named", key=mode)
 
     def test_install_finds_the_backend_ready(self):
         def script(session: Session):

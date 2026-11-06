@@ -1,0 +1,38 @@
+{
+ "format": 1,
+ "module": "test_mcp_differential_orch",
+ "case": "OrchDifferential.test_start_and_cancel_in_one_session_needs_no_owner",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none: the test's fake daemon, with the client library C:/dev-overflow/hydra-engines/v12.3-hydra.6-published/client/hydra-client-12.3-hydra.6/ghidra_session.py",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "replies": {
+   "$tuple": [
+    [
+     "cancel",
+     "final",
+     "nothing registered"
+    ],
+    [
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"job_id\\\": \\\"prepare-<ID>\\\",\\n  \\\"kind\\\": \\\"prepare\\\",\\n  \\\"state\\\": \\\"<RACE>\\\",\\n  \\\"stage\\\": \\\"<RACE>\\\",\\n  \\\"created_at\\\": <N>,\\n  \\\"target\\\": \\\"gone\\\",\\n  \\\"aliases\\\": [\\n    \\\"gone\\\"\\n  ],\\n  \\\"exe\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\plain.exe\\\",\\n  \\\"sha256\\\": \\\"b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\\\",\\n  \\\"size\\\": 4096,\\n  \\\"timeout_s\\\": 3600,\\n  \\\"install\\\": false,\\n  \\\"preflight\\\": {\\n    \\\"format\\\": \\\"PE\\\",\\n    \\\"bits\\\": 64,\\n    \\\"packing_status\\\": \\\"no obvious indicators; not proof of unpacked code\\\",\\n    \\\"warnings\\\": [],\\n    \\\"wrapper_sections\\\": []\\n  },\\n  \\\"log_path\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\preparation\\\\\\\\jobs\\\\\\\\prepare-<ID>\\\\\\\\worker.log\\\",\\n  \\\"owner\\\": {\\n    \\\"client\\\": \\\"<CLIENT>\\\",\\n    \\\"harness\\\": \\\"difftest-1\\\"\\n  },\\n  \\\"updated_at\\\": <N>,\\n  \\\"project_dir\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\projects\\\\\\\\b4143f4c39e180b2\\\\\\\\prepare-<ID>\\\",\\n  \\\"analysis_started_at\\\": <N>,\\n  \\\"engine_request\\\": 4,\\n  \\\"progress_tail\\\": \\\"\\\",\\n  \\\"elapsed_s\\\": <N>\\n}\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"job_id\\\": \\\"prepare-<ID>\\\",\\n  \\\"kind\\\": \\\"prepare\\\",\\n  \\\"state\\\": \\\"cancelled\\\",\\n  \\\"stage\\\": \\\"cancelled\\\",\\n  \\\"created_at\\\": <N>,\\n  \\\"target\\\": \\\"gone\\\",\\n  \\\"aliases\\\": [\\n    \\\"gone\\\"\\n  ],\\n  \\\"exe\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\plain.exe\\\",\\n  \\\"sha256\\\": \\\"b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\\\",\\n  \\\"size\\\": 4096,\\n  \\\"timeout_s\\\": 3600,\\n  \\\"install\\\": false,\\n  \\\"preflight\\\": {\\n    \\\"format\\\": \\\"PE\\\",\\n    \\\"bits\\\": 64,\\n    \\\"packing_status\\\": \\\"no obvious indicators; not proof of unpacked code\\\",\\n    \\\"warnings\\\": [],\\n    \\\"wrapper_sections\\\": []\\n  },\\n  \\\"log_path\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\preparation\\\\\\\\jobs\\\\\\\\prepare-<ID>\\\\\\\\worker.log\\\",\\n  \\\"owner\\\": {\\n    \\\"client\\\": \\\"<CLIENT>\\\",\\n    \\\"harness\\\": \\\"difftest-1\\\"\\n  },\\n  \\\"worker_pid\\\": <N>,\\n  \\\"worker_started_ms\\\": <N>,\\n  \\\"updated_at\\\": <N>,\\n  \\\"project_dir\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\projects\\\\\\\\b4143f4c39e180b2\\\\\\\\prepare-<ID>\\\",\\n  \\\"analysis_started_at\\\": <N>,\\n  \\\"engine_request\\\": 4,\\n  \\\"error\\\": \\\"analysis cancelled; the engine discarded the unsaved import\\\",\\n  \\\"finished_at\\\": <N>,\\n  \\\"progress_tail\\\": \\\"\\\",\\n  \\\"elapsed_s\\\": <N>\\n}\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: no analysis target 'gone'; known: (none). Register one with prepare action=adopt (an analysed project) or prepare action=start (a fresh executable)\"}], \"isError\": true}}\n"
+     }
+    ]
+   ]
+  }
+ }
+}

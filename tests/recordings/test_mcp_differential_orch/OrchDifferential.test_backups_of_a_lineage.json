@@ -1,0 +1,78 @@
+{
+ "format": 1,
+ "module": "test_mcp_differential_orch",
+ "case": "OrchDifferential.test_backups_of_a_lineage",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none: the test's fake daemon, with the client library C:/dev-overflow/hydra-engines/v12.3-hydra.6-published/client/hydra-client-12.3-hydra.6/ghidra_session.py",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "worn lineage": {
+   ".create.8254c329a92850f6d539dd37.lock": {
+    "$bytes": "0"
+   },
+   "L-00000000/commits/c-0123456789ab.intent.log": {
+    "$bytes": "544e2bc8 {\"cid\":\"c-0123456789ab\",\"attempt\":1,\"step\":\"PREPARE\",\"at\":\"2001-09-09T01:46:40Z\"}\n9444d7db {\"cid\":\"c-0123456789ab\",\"attempt\":1,\"step\":\"PUBLISHED\",\"at\":\"2001-09-09T01:46:40Z\"}\n8d582727 {\"cid\":\"c-0123456789ab\",\"attempt\":1,\"step\":\"FINALIZED\",\"at\":\"2001-09-09T01:46:40Z\"}\n"
+   },
+   "L-00000000/commits/c-0123456789ab.intent.log.lock": {
+    "$bytes": "0"
+   },
+   "L-00000000/commits/c-0123456789ac.intent.log": {
+    "$bytes": "9e9da547 {\"cid\":\"c-0123456789ac\",\"attempt\":1,\"step\":\"PREPARE\",\"at\":\"2001-09-09T01:46:40Z\"}\nc5c4e221 {\"cid\":\"c-0123456789ac\",\"attempt\":1,\"step\":\"ABORTED\",\"at\":\"2001-09-09T01:46:40Z\"}\n"
+   },
+   "L-00000000/commits/c-0123456789ac.intent.log.lock": {
+    "$bytes": "0"
+   },
+   "L-00000000/commits/c-0123456789ad.intent.log": {
+    "$bytes": "87340629 {\"cid\":\"c-0123456789ad\",\"attempt\":1,\"step\":\"PREPARE\",\"at\":\"2001-09-09T01:46:40Z\"}\n96fe9a79 {\"cid\":\"c-0123456789ad\",\"attempt\":1,\"step\":\"PUBLISHED\",\"at\":\"2001-09-09T01:46:40Z\"}\n"
+   },
+   "L-00000000/commits/c-0123456789ad.intent.log.lock": {
+    "$bytes": "0"
+   },
+   "L-00000000/CURRENT.log": {
+    "$bytes": "77282f67 {\"seq\":1,\"gen\":0,\"cid\":null,\"reason\":\"register\",\"gpr\":\"C:\\\\hydralysis-recorded\\\\project\\\\analysis.gpr\",\"manifestSha256\":null,\"engine\":null,\"at\":\"2001-09-09T01:46:40Z\",\"prevHash\":null}\n89a5a371 {\"seq\":2,\"gen\":1,\"gpr\":\"C:\\\\hydralysis-recorded\\\\project\\\\analysis.gpr\",\"reason\":\"commit\",\"at\":\"2001-09-09T01:46:40Z\",\"prevHash\":\"194d08c35b9ad52aeda4db72e13fc620f1be87dc80e08776d90ee4d420a85128\"}\n"
+   },
+   "L-00000000/CURRENT.log.lock": {
+    "$bytes": "0"
+   },
+   "L-00000000/lineage.json": {
+    "$bytes": "{\n  \"format\": 1,\n  \"id\": \"L-00000000\",\n  \"origin_key\": \"k\",\n  \"origin_gpr\": \"C:\\\\hydralysis-recorded\\\\project\\\\analysis.gpr\",\n  \"program\": \"/a\",\n  \"sha256\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n  \"createdAt\": \"2001-09-09T01:46:40Z\",\n  \"seal\": {\n    \"algo\": \"sha256\",\n    \"value\": \"cabba9eb182f5783873816dad34d844a534db82d5864ac02878b9e50e7a6196b\"\n  }\n}"
+   }
+  },
+  "replies": {
+   "$tuple": [
+    [
+     "backups {'lineage': 'L-00000000'}",
+     "backups {'op': 'list', 'lineage': 'L-00000000', 'verify_all': True}",
+     "backups {'op': 'verify', 'lineage': 'L-00000000'}",
+     "backups {'op': 'remove', 'lineage': 'L-00000000'}",
+     "backups {'op': 'remove', 'lineage': 'L-00000000', 'backup': 'nope'}"
+    ],
+    [
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"op\\\": \\\"list\\\",\\n  \\\"lineage\\\": \\\"L-00000000\\\",\\n  \\\"backups\\\": [],\\n  \\\"invisible\\\": [],\\n  \\\"independent_verified\\\": 0,\\n  \\\"logged_but_missing\\\": [],\\n  \\\"policy\\\": {\\n    \\\"backup_min_verified\\\": 1,\\n    \\\"backup_min_independent\\\": 0,\\n    \\\"backup_confirm_gb\\\": 50,\\n    \\\"backup_root_warn_gb\\\": 200\\n  },\\n  \\\"roots\\\": [\\n    {\\n      \\\"path\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\backups\\\",\\n      \\\"mode\\\": \\\"auto\\\",\\n      \\\"required\\\": true\\n    }\\n  ]\\n}\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"op\\\": \\\"list\\\",\\n  \\\"lineage\\\": \\\"L-00000000\\\",\\n  \\\"backups\\\": [],\\n  \\\"invisible\\\": [],\\n  \\\"independent_verified\\\": 0,\\n  \\\"logged_but_missing\\\": [],\\n  \\\"policy\\\": {\\n    \\\"backup_min_verified\\\": 1,\\n    \\\"backup_min_independent\\\": 0,\\n    \\\"backup_confirm_gb\\\": 50,\\n    \\\"backup_root_warn_gb\\\": 200\\n  },\\n  \\\"roots\\\": [\\n    {\\n      \\\"path\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\data\\\\\\\\backups\\\",\\n      \\\"mode\\\": \\\"auto\\\",\\n      \\\"required\\\": true\\n    }\\n  ]\\n}\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"op\\\": \\\"verify\\\",\\n  \\\"lineage\\\": \\\"L-00000000\\\",\\n  \\\"results\\\": []\\n}\"}], \"isError\": false}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: backups remove needs exactly one of id (a backup) or generation (a generation folder)\"}], \"isError\": true}}\n"
+     },
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: backups remove needs exactly one of id (a backup) or generation (a generation folder)\"}], \"isError\": true}}\n"
+     }
+    ]
+   ]
+  }
+ }
+}

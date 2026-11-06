@@ -1,0 +1,27 @@
+{
+ "format": 1,
+ "module": "test_query_native",
+ "case": "Differential.test_an_error_of_the_engine_matches",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO",
+  "ROOT"
+ ],
+ "entries": {
+  "the script refuses": {
+   "$tuple": [
+    true,
+    "RuntimeError: {\"id\": \"<moves>\", \"ok\": false, \"sha256\": \"c9dbd68fbff10aebc1949e2a639036cc0f2286a75cbba356b6c442e4704ab451\", \"image_base\": \"0x140000000\", \"address_kind\": \"VA\", \"overlay_state\": \"\", \"error\": \"deliberate refusal of functions\", \"recoverable\": true, \"engine\": {\"program\": \"p1:/owned.exe\", \"mode\": \"contained\", \"script_s\": \"<moves>\"}, \"target\": \"owned\", \"view\": \"master\", \"query_s\": \"<moves>\"}",
+    [
+     "script"
+    ]
+   ]
+  }
+ }
+}

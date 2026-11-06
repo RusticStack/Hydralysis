@@ -1,0 +1,243 @@
+{
+ "format": 1,
+ "module": "test_runtime_native",
+ "case": "RuntimeDifferential.test_breakpoints",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "AGENT_SHA256",
+  "FIXTURE_SHA256",
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PLAIN_FIXTURE_SHA256",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "rows": [
+   {
+    "$tuple": [
+     "spawn pause",
+     false,
+     {
+      "session": "<MASKED>",
+      "owner": "<MASKED>",
+      "pid": "<MASKED>",
+      "arch": "x64",
+      "pointer_size": 8,
+      "state": "spawn_paused",
+      "exe": "<ROOT>\\fixture.exe",
+      "sha256": "<<FIXTURE_SHA256>>",
+      "cwd": null,
+      "env_keys": [],
+      "worker": "<MASKED>",
+      "log": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "break",
+     false,
+     {
+      "hook_id": "<MASKED>",
+      "verified": true,
+      "module": {
+       "name": "fixture.exe",
+       "path": "<ROOT>\\fixture.exe",
+       "base": "<MASKED>",
+       "size": 245760,
+       "file_sha256": "<<FIXTURE_SHA256>>"
+      },
+      "rva": "0x13330",
+      "instruction": false,
+      "address": "<MASKED>",
+      "script_sha256": "<MASKED>",
+      "pause_deadline_s": 30,
+      "expect_source": "caller"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "resume into the break",
+     false,
+     {
+      "state": "running",
+      "pid": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "break event",
+     false,
+     {
+      "session": "<MASKED>",
+      "state": "running",
+      "pid": "<MASKED>",
+      "target_created_ms": "<MASKED>",
+      "spawn_paused": "<MASKED>",
+      "detached": false,
+      "scripts": "<MASKED>",
+      "paused_hooks": "<MASKED>",
+      "last_sequence": "<MASKED>",
+      "dropped_events": 0,
+      "log": "<MASKED>",
+      "messages_seen": "<MASKED>",
+      "worker_alive": true,
+      "events": [
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "probe_installed",
+          "hook_id": "<MASKED>",
+          "address": "<MASKED>",
+          "verified_bytes": [
+           80,
+           72,
+           184,
+           21,
+           124,
+           74,
+           127,
+           185
+          ]
+         }
+        }
+       },
+       {
+        "sequence": "<MASKED>",
+        "script": "<MASKED>",
+        "message": {
+         "type": "send",
+         "payload": {
+          "event": "break",
+          "hook_id": "<MASKED>",
+          "hit": 1,
+          "thread": "<MASKED>",
+          "address": "<MASKED>",
+          "return_address": "<MASKED>",
+          "context": "<MASKED>",
+          "arguments": [
+           "0x7"
+          ],
+          "backtrace": "<MASKED>",
+          "captures": []
+         }
+        }
+       }
+      ],
+      "truncated": false,
+      "next_after": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "capture counters while parked",
+     false,
+     {
+      "counters": "<MASKED>",
+      "log": "<MASKED>",
+      "hooks": {
+       "<ID>": {
+        "unavailable": "the probe is paused at a breakpoint"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "continue wrong",
+     true,
+     "ValueError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"hook is not currently paused\", \"error_type\": \"ValueError\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "continue",
+     false,
+     {
+      "continued": "<ID>",
+      "state": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "target exited after continue",
+     false,
+     true
+    ]
+   },
+   {
+    "$tuple": [
+     "resume after exit",
+     true,
+     "RuntimeError: {\"id\": \"<ID>\", \"ok\": false, \"error\": \"target session is detached\"}"
+    ]
+   },
+   {
+    "$tuple": [
+     "detach after exit",
+     false,
+     {
+      "state": "detached",
+      "target_state": "unknown",
+      "pid": "<MASKED>",
+      "spawn_resumed": true,
+      "scripts_released": true
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "spawn to give up on",
+     false,
+     {
+      "session": "<MASKED>",
+      "owner": "<MASKED>",
+      "pid": "<MASKED>",
+      "arch": "x64",
+      "pointer_size": 8,
+      "state": "spawn_paused",
+      "exe": "<ROOT>\\fixture.exe",
+      "sha256": "<<FIXTURE_SHA256>>",
+      "cwd": null,
+      "env_keys": [],
+      "worker": "<MASKED>",
+      "log": "<MASKED>"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "detach a paused spawn",
+     false,
+     {
+      "state": "detached",
+      "target_state": "unknown",
+      "pid": "<MASKED>",
+      "spawn_resumed": true,
+      "scripts_released": true
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     "a paused spawn detached runs to its end",
+     false,
+     true
+    ]
+   }
+  ]
+ }
+}

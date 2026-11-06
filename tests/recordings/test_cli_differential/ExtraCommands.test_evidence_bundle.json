@@ -1,0 +1,207 @@
+{
+ "format": 1,
+ "module": "test_cli_differential",
+ "case": "ExtraCommands.test_evidence_bundle",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "replies": [
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis evidence-bundle [-h] {export,verify,compare,import} ...\r\nhydralysis evidence-bundle: error: the following arguments are required: command\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis evidence-bundle [-h] {export,verify,compare,import} ...\r\n\r\nExportable evidence bundles: export, verify, compare, import (PROTOCOL-3.md\r\nZ9, audit C1-42, C2-28).\r\n\r\npositional arguments:\r\n  {export,verify,compare,import}\r\n    export              write the ledger's claims as a bundle folder\r\n    verify              prove a bundle: file hashes, every evidence id,\r\n                        bundle_id\r\n    compare             classify the differences between two bundles\r\n    import              verify a bundle and store its claims in the ledger\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "usage: hydralysis evidence-bundle export [-h] [--db DB] [--target GAME]\r\n                                         [--subsystem SUBSYSTEM]\r\n                                         [--build BUILD] [--captures CAPTURES]\r\n                                         [--traces TRACES] [--overwrite]\r\n                                         out\r\n\r\npositional arguments:\r\n  out\r\n\r\noptions:\r\n  -h, --help            show this help message and exit\r\n  --db DB\r\n  --target, --game GAME\r\n  --subsystem SUBSYSTEM\r\n  --build BUILD\r\n  --captures CAPTURES   folder with <capture_id>.json files to include\r\n  --traces TRACES       folder with <session>.json trace pins to include\r\n  --overwrite\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis evidence-bundle [-h] {export,verify,compare,import} ...\r\nhydralysis evidence-bundle: error: argument command: invalid choice: 'nope' (choose from 'export', 'verify', 'compare', 'import')\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     2,
+     {
+      "$bytes": ""
+     },
+     {
+      "$bytes": "usage: hydralysis evidence-bundle verify [-h] bundle\r\nhydralysis evidence-bundle verify: error: the following arguments are required: bundle\r\n"
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": "{\r\n  \"ok\": false,\r\n  \"error\": \"bundle_missing\",\r\n  \"message\": \"<<FOLDER|json1>>\\\\w\\\\gone is not a bundle folder\"\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": "{\r\n  \"error\": \"bundle_missing\",\r\n  \"message\": \"<<FOLDER|json1>>\\\\w\\\\gone is not a bundle folder\"\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": "{\r\n  \"error\": \"bundle_missing\",\r\n  \"message\": \"<<FOLDER|json1>>\\\\w\\\\gone is not a bundle folder\"\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "claim 1 stored t k n evidence_id=ev_0b85d1864e0f12db5780f8b96cb79178153018edd7069575e2baa2ff712db0e0\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  \"bundle\": \"<<FOLDER|json1>>\\\\w\\\\out\",\r\n  *,\r\n  \"records\": 1,\r\n  \"captures\": 0,\r\n  \"missing_captures\": [],\r\n  \"limitations\": [\r\n    \"coverage_unknown\"\r\n  ]\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": "{\r\n  \"error\": \"bundle_exists\",\r\n  \"message\": \"<<FOLDER|json1>>\\\\w\\\\out exists; pass overwrite to replace a bundle\"\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": "{\r\n  \"error\": \"empty_selection\",\r\n  \"message\": \"no claims match game='g' subsystem='s' build='b'\"\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  \"ok\": true,\r\n  *,\r\n  \"records\": 1,\r\n  \"captures\": 0,\r\n  \"missing_captures\": [],\r\n  \"dangling_links\": [],\r\n  \"limitations\": [\r\n    \"coverage_unknown\"\r\n  ]\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  \"status\": \"equal\",\r\n  \"left_bundle_id\": \"eb_595416380f327db7297c7a6cbf5c816713ffaf00b84f198145ba6f394da88cfe\",\r\n  \"right_bundle_id\": \"eb_595416380f327db7297c7a6cbf5c816713ffaf00b84f198145ba6f394da88cfe\",\r\n  \"summary\": {\r\n    \"records_unchanged\": 1,\r\n    \"records_added\": 0,\r\n    \"records_removed\": 0,\r\n    \"records_changed\": 0\r\n  },\r\n  \"changes\": [],\r\n  \"volatile_ignored\": {\r\n    \"fields\": [\r\n      \"manifest.volatile\",\r\n      \"meta.created\",\r\n      \"meta.client\",\r\n      \"meta.harness\",\r\n      \"meta.provenance\",\r\n      \"environment.json\"\r\n    ],\r\n    \"files_differing\": []\r\n  }\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": "{\r\n  \"error\": \"empty_selection\",\r\n  \"message\": \"no claims match game='other' subsystem='' build=''\"\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     1,
+     {
+      "$bytes": "{\r\n  \"error\": \"bundle_missing\",\r\n  \"message\": \"<<FOLDER|json1>>\\\\w\\\\out2 is not a bundle folder\"\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   },
+   {
+    "$tuple": [
+     0,
+     {
+      "$bytes": "{\r\n  *,\r\n  \"records\": 1,\r\n  \"added\": 1,\r\n  \"already_present\": 0,\r\n  \"history_diverged\": 0,\r\n  \"dangling_links\": 0,\r\n  \"missing_captures\": []\r\n}\r\n"
+     },
+     {
+      "$bytes": ""
+     }
+    ]
+   }
+  ]
+ }
+}

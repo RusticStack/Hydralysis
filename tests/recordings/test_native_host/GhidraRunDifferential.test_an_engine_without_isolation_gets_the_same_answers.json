@@ -1,0 +1,41 @@
+{
+ "format": 1,
+ "module": "test_native_host",
+ "case": "GhidraRunDifferential.test_an_engine_without_isolation_gets_the_same_answers",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO",
+  "ROOT"
+ ],
+ "entries": {
+  "isolation on an engine without it": {
+   "$tuple": [
+    false,
+    "{\n  \"not_available\": \"scriptIsolation\",\n  \"message\": \"this engine has no script isolation (hydra.2/3); the script was not run. Call ghidra_run without options for today's contained mode\",\n  \"tool\": \"ghidra_run\",\n  \"options\": [\n    \"isolation\"\n  ],\n  \"catalog\": {\n    \"epoch\": 7,\n    \"hash\": \"1ee1d414b2fadb52413c04e03b8ef3d4ce26dda4de788769e321560f23493957\"\n  }\n}",
+    []
+   ]
+  },
+  "readonly on an engine without it": {
+   "$tuple": [
+    false,
+    "{\n  \"not_available\": \"attemptedChanges\",\n  \"message\": \"this engine does not report attemptedChanges (hydra.2/3), so a readonly run cannot be checked; the script was not run\",\n  \"tool\": \"ghidra_run\",\n  \"options\": [\n    \"readonly\"\n  ],\n  \"catalog\": {\n    \"epoch\": 7,\n    \"hash\": \"1ee1d414b2fadb52413c04e03b8ef3d4ce26dda4de788769e321560f23493957\"\n  }\n}",
+    []
+   ]
+  },
+  "no options on an engine without it": {
+   "$tuple": [
+    false,
+    "job=job-<id> target=owned view=master script=Names.java mode=contained state=done duration=<s>\n--- script output ---\nuser script ran\n",
+    [
+     "script"
+    ]
+   ]
+  }
+ }
+}

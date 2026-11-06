@@ -1,0 +1,18 @@
+{
+ "format": 1,
+ "module": "test_mcp_native",
+ "case": "Wire.test_malformed_input_gets_the_json_rpc_errors_of_the_python_server",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none (no engine, or the test's fake daemon)",
+ "relocated": [
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "unknown tool": "ValueError: unknown tool nope\nnext: the tools are in tools/list; decompilation and analysed queries are ghidra_query, for example ghidra_query target=<name> action=decompile address=<VA>"
+ }
+}

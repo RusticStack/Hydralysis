@@ -1,0 +1,30 @@
+{
+ "format": 1,
+ "module": "test_mcp_differential_orch",
+ "case": "OrchDifferential.test_adopt_with_no_build_named_lists_the_candidates",
+ "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
+ "engine": "none: the test's fake daemon, with the client library C:/dev-overflow/hydra-engines/v12.3-hydra.6-published/client/hydra-client-12.3-hydra.6/ghidra_session.py",
+ "relocated": [
+  "FOLDER",
+  "HYDRALYSIS_CONFIG",
+  "HYDRALYSIS_ROOT",
+  "HYDRALYSIS_TEST_ROOT",
+  "JAVA_HOME",
+  "PYTHON",
+  "REPO"
+ ],
+ "entries": {
+  "replies": {
+   "$tuple": [
+    [
+     "adopt {}"
+    ],
+    [
+     {
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"{\\n  \\\"kind\\\": \\\"adopt\\\",\\n  \\\"state\\\": \\\"needs_build_hash\\\",\\n  \\\"registered\\\": false,\\n  \\\"project\\\": \\\"<<FOLDER|json2>>\\\\\\\\w\\\\\\\\saved\\\\\\\\analysis.gpr\\\",\\n  \\\"candidates\\\": [\\n    {\\n      \\\"program\\\": \\\"/plain.exe\\\",\\n      \\\"sha256\\\": \\\"b4143f4c39e180b2d8145dda49a24ca95f03a2474fb27ace1db2669261e48a43\\\",\\n      \\\"format\\\": \\\"PE\\\",\\n      \\\"language\\\": \\\"x86\\\"\\n    }\\n  ],\\n  \\\"reason\\\": \\\"pass exe (the executable you own) or its sha256; adopt names a target only after the program's recorded hash matches the build\\\"\\n}\"}], \"isError\": false}}\n"
+     }
+    ]
+   ]
+  }
+ }
+}

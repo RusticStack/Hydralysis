@@ -1,0 +1,10 @@
+{
+ "hydra.RELEASE": "12.3-hydra.6",
+ "hydra.RELEASE, PROTOCOL, CLIENT_VERSION": {
+  "$tuple": [
+   "12.3-hydra.6",
+   3,
+   "1.1.0"
+  ]
+ }
+}
