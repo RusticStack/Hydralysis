@@ -57,8 +57,10 @@ def run_native(environ=None) -> int | None:
             return 2
         return None
     environ.setdefault("HYDRALYSIS_PYTHON", sys.executable)
+    # `hydralysis.exe` with no arguments prints its help; the server is `hydralysis mcp`. A host under its old name serves bare.
+    argv = [binary] if Path(binary).stem.lower() == OLD_NAME else [binary, "mcp"]
     try:
-        child = proc.popen_host([binary], env=environ)
+        child = proc.popen_host(argv, env=environ)
     except OSError as exc:
         if chosen == "native":
             print("hydralysis: cannot start %s: %s" % (binary, exc), file=sys.stderr)
