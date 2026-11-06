@@ -952,6 +952,42 @@ def trace_rows(folder: Path) -> list[tuple[str, str]]:
     return [(kind, name) for _, kind, name in sorted(rows)]
 
 
+class LockQueueFullNative(Routed, test_views.ViewWorld, unittest.TestCase):
+    """`busy` with `reason:"lock_queue_full"` is answered before the request runs: the host sends it again, bounded, and the
+    edit lands. Any other `busy` still reaches the caller as it came."""
+
+    def queue_full_once(self, command, reason="lock_queue_full"):
+        def full():
+            raise hydra.EngineError("busy", "too many requests already wait; retry", {"reason": reason}, retry_after_ms=250)
+        self.wire.hooks[command] = full
+
+    def sent(self, command):
+        return sum(1 for _, seen in self.wire.commands if seen == command)
+
+    def first_engine_command(self):
+        self.edit("Probe", A, view="one")
+        return next(seen for _, seen in self.wire.commands if seen not in ("hello", "ping", "cancel"))
+
+    def test_an_edit_whose_lock_queue_is_full_is_sent_again_and_lands(self):
+        command = self.first_engine_command()
+        self.wire.commands.clear()
+        self.queue_full_once(command)
+        result = self.edit("Mine", A, view="two")
+        self.assertNotIn("busy", json.dumps(result), result)
+        self.assertGreaterEqual(self.sent(command), 2, self.wire.commands)
+
+    def test_another_busy_is_not_sent_again(self):
+        command = self.first_engine_command()
+        self.wire.commands.clear()
+        self.queue_full_once(command, reason="lock_wait")
+        try:
+            result = self.edit("Mine", A, view="two")
+        except RuntimeError as error:
+            result = str(error)
+        self.assertIn("busy", json.dumps(result), result)
+        self.assertEqual(self.sent(command), 1, self.wire.commands)
+
+
 class PublishRecoveryNative(Routed, test_views.PublishRecovery):
     def test_start_job_does_not_hold_the_registry_lock_across_dispatch(self):
         """Stronger than the Python twin: a publish job takes `.start.lock` at no point. Another client holding it past the bound of
