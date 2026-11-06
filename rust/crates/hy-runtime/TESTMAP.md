@@ -54,7 +54,7 @@ removed. Counts are `def test_` per file.
 The claims below were only tested on the Frida stand-in (it wins the device selection in the MCP suites). They now run against
 `hy-fixture.exe` (new modes `patched FILE` and `env FILE`; `info` also prints `SPARE`/`SPAREBYTES`).
 
-| Claim | Frida stand-in test | Rust-device test |
+| Claim | MCP test on the native agent (was the Frida stand-in until r/h8-rtests) | Rust-device test |
 | --- | --- | --- |
 | a live detour is reported with file bytes and patcher | `test_mcp_runtime.PatchedFunctionOverMCP.test_live_patch_is_reported...` | `Agent.test_a_live_detour_is_reported...`, `MCP.test_live_patch_is_reported_over_mcp` |
 | probe past a detour only with `accept_patch` and the original prologue | `PatchedFunctionOverMCP.test_probe_past_a_detour...` | `Agent.test_a_probe_past_a_detour_needs...`, `Agent.test_the_probe_past_a_detour_fires_through_it`, `MCP.test_probe_past_a_detour_only_with_accept_patch_over_mcp` |
@@ -87,7 +87,7 @@ Run with `HYDRALYSIS_IMPL=rust` and the pyd on `PYTHONPATH` (or `HYDRALYSIS_RT_P
 | test_trace_e2e.py (13): frameloop, trace_app, interleave, veh_freeze, deadlock watchdog, exact, thinned, overflow, restart, kill-writer, etw, attach-to-nothing, ingest by hydra-trace | 13 pass | the real worker, TRACE-1 encoder, `hydra-trace` ingest and symbolization |
 | test_trace_e2e.py::test_failure_modes_lose_the_producer_versus_a_clean_stop | passes with an explicit expectation | after a kill Frida says `ended-without-final-counters`, the Rust runtime says `final` (the counters live in the host's mapping). The test names the implementation for that one word; see PORTING.md, difference 1 |
 | test_runtime_capture.py (49) | 49 pass | `CaptureOverMCP.test_capture_window_snapshot_and_compare_end_to_end` runs a real probe on `hy-fixture.exe hits 5 FILE` instead of the fake binding's invented hits; same assertions (5 seen, 3 recorded, partial coverage, snapshot, compare, verify) |
-| test_mcp_runtime.py (15) | pass, unchanged, on the fake binding | real worker process with tests/fakefrida in its backend folder: the stand-in wins over the variable, so these test the MCP transport. Rust-device equivalents: test_rust_runtime `ThroughTheWorker`/`ThroughTheAgent`, test_runtime_scenario_fixture |
+| test_mcp_runtime.py (10) | pass on the native host and agent (`hy-fixture.exe`), no Frida stand-in (r/h8-rtests); the inspect/setup cases are covered by test_runtime_native |  Rust-device equivalents: test_rust_runtime `ThroughTheWorker`/`ThroughTheAgent`, test_runtime_scenario_fixture |
 | tests/test_runtime_device.py (4) | pass | the selection rule, both directions, in fresh interpreters |
 | test_runtime, _snapshot, _write, _watch, _authorized, _decode (141) | pass, unchanged | fake-binding suites: they do not reach the device, the variable does not change what they test |
 | tests/test_rust_runtime.py | `ThroughTheWorker` (trace through the worker, incl. `trace_module`, `entered`/`left`, `rate_per_s`), `ThroughTheAgent` (real `RuntimeAgent` on `hy-fixture.exe`: thread state and registers, observe enter/return/limit/counters, wrong prologue refused, break parks until continue, CAS write/undo/DIVERGED, watch arm/readback/disarm clear, watch from old and new threads), `Surface` (the PyO3 calls) | the memory and probe templates are exercised through the worker, not only through `RtSession` |

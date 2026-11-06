@@ -93,7 +93,6 @@ counterpart to be tested against, so it stays.
 `hy-fixture.exe`). The Python side: `tests/test_rust_runtime.py` (`ThroughTheWorker`, `ThroughTheAgent`, `Surface`), and the
 existing suites run unchanged with `HYDRALYSIS_IMPL=rust`. The fake-binding suites (`test_runtime*.py` on `tests/fakefrida`)
 do not go through the device, so the variable does not change what they test. The MCP suites that start a real worker process
-(`test_mcp_runtime.py`, `CaptureOverMCP`, `TwoHarnessesOneGame`) put the fake binding in the worker's backend folder; since a
-configured stand-in wins, they stay on the fake under `HYDRALYSIS_IMPL=rust` and test the transport, not the device. Their
-Rust-device counterparts are `tests/test_rust_runtime.py` (`ThroughTheWorker`, `ThroughTheAgent`) and
-`test_runtime_scenario_fixture.py`; `CaptureOverMCP`'s `hy-fixture.exe hits 5 FILE` branch is therefore no longer reached.
+(`test_mcp_runtime.py`, `CaptureOverMCP`, `TwoHarnessesOneGame`) now run on the native host and agent (`hy-fixture.exe`), with no
+Frida stand-in (r/h8-rtests): the native host refuses a root that holds one, since V1.0 removes Frida. `CaptureOverMCP` always
+probes `hy-fixture.exe hits 5 FILE`.
