@@ -214,7 +214,8 @@ fn validate_options_rs(action: &str, options: Option<&str>, record: bool) -> PyR
     match validate_options(action, parsed.as_ref(), record) {
         Ok(v) => Ok(v.to_string()),
         Err(Invalid::Value(m)) => Err(PyValueError::new_err(m)),
-        Err(Invalid::Fallback) => Err(pyo3::exceptions::PyNotImplementedError::new_err(
+        // another exception class: the Python validator raises it itself
+        Err(Invalid::Raise { .. }) => Err(pyo3::exceptions::PyNotImplementedError::new_err(
             "python only",
         )),
     }

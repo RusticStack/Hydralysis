@@ -559,7 +559,7 @@ pub fn run_publish(path: &Path) -> Result<()> {
     }
 }
 
-/// `overlayjobs.run` for the kinds with a native body (`edit`, `commit`, `sync`; a `diff` stays in its Python worker).
+/// `overlayjobs.run`: kinds `edit`, `commit`, `sync` and `diff` (`crate::crossbuild`).
 pub fn run_overlay(path: &Path) -> Result<()> {
     let record = read_json(path).map_err(Error::Core)?;
     let settings = read_json(&path.parent().unwrap_or(Path::new("")).join("settings.json")).map_err(Error::Core)?;
@@ -579,6 +579,7 @@ pub fn run_overlay(path: &Path) -> Result<()> {
             }
             "commit" => crate::commit::run_commit(&host, &settings, &selected, &options, TIMEOUT_S, None),
             "sync" => host.copies().repair(&settings, &selected, TIMEOUT_S),
+            "diff" => crate::crossbuild::run(&settings, &record, path.parent().unwrap_or(Path::new(""))),
             other => Err(Error::value(format!("the native worker has no body for a {other} job"))),
         }
     })();

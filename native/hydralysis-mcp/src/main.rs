@@ -11,7 +11,6 @@ mod cli;
 mod env;
 mod pyerror;
 mod pyjson;
-mod pyregex;
 mod recorder;
 mod server;
 mod tools;

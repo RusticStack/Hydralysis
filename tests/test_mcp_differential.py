@@ -113,6 +113,7 @@ class Workspace:
         self.stop_workers()
         shutil.rmtree(self.root, ignore_errors=True)
         (self.root / "home").mkdir(parents=True)
+        (self.root / "home" / "hydralysis.local.json").write_text("{}", encoding="utf-8")
         (self.root / "data" / "jobs").mkdir(parents=True)
         pe = self.root / "plain.exe"
         build_pe(pe, version="1.2.3.4")
@@ -158,7 +159,7 @@ class Workspace:
             if name.upper().startswith(("HYDRALYSIS_", "RUSTICRE_")):
                 del env[name]
         home = str(self.root / "home")
-        env.update({"HYDRALYSIS_ROOT": str(self.root / "data"), "APPDATA": home, "LOCALAPPDATA": home, "USERPROFILE": home,
+        env.update({"HYDRALYSIS_ROOT": str(self.root / "data"), "HYDRALYSIS_CONFIG": str(self.root / "home" / "hydralysis.local.json"), "APPDATA": home, "LOCALAPPDATA": home, "USERPROFILE": home,
                     "HOME": home, "PYTHONPATH": str(SOURCE), "PYTHONUTF8": "1", "HYDRALYSIS_PYTHON": sys.executable})
         return env
 
@@ -389,6 +390,15 @@ def surface_cases(root: Path) -> list:
         for tool in ("strings", "imports"):
             cases.append(("%s pattern %r" % (tool, pattern), tool, {"exe": plain, "pattern": pattern}))
     cases.append(("strings bad pattern, exe first", "strings", {"exe": str(root / "gone.exe"), "pattern": "("}))
+    # What only Python's `re` read before `hy_query::pyre`: extensions, backreferences, lookaround, possessive and atomic repeats,
+    # literal braces, sets that the regex crate reads as classes or operators, and the refusals of each.
+    for pattern in ("(?i)hello", "a*+", "a?+*", "a{,2}x", "H(?=ello)", "(?<=H)ello", "(?<!x)ello", "(?!zzz)Hel", r"(l)\1", "(?P<l>l)(?P=l)",
+                    "(?>He|H)llo", r"(?a)\w+", r"\x48ello", r"\110ello", "[[:alpha:]]", "[a&&b]", "a{", "x{1,}?", "(?x) H e l", "(?#c)H",
+                    "(?s)H.", "(?i:WIDE)", "(l)?(?(1)l|x)", "[z-a]", r"[\d-a]", "(?Q)", "(?<n>x)", "a(?i)b", "(?L)a", "(?P=n)", r"\8",
+                    "(?P<1>a)", r"(a\1)", r"\x4", "a{2,1}", "a{99999999999}", "(?P<", "(?(0)a)"):
+        for tool in ("strings", "imports"):
+            cases.append(("%s re-only pattern %r" % (tool, pattern), tool, {"exe": plain, "pattern": pattern}))
+    cases.append(("fingerprint exports re-only pattern", "fingerprint", {"exe": plain, "detail": "exports", "pattern": "(?i)^(?!zzz)"}))
     system = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "kernel32.dll"
     if system.is_file():
         exe = str(system)
@@ -409,13 +419,6 @@ def surface_cases(root: Path) -> list:
 def delegated_cases(root: Path) -> list:
     plain = str(root / "plain.exe")
     cases = [
-        ("strings exotic pattern", "strings", {"exe": plain, "pattern": "(?i)hello"}),
-        ("strings possessive", "strings", {"exe": plain, "pattern": "a*+"}),
-        ("strings possessive then a repeat", "strings", {"exe": plain, "pattern": "a?+*"}),
-        ("strings brace with no minimum", "strings", {"exe": plain, "pattern": "a{,2}x"}),
-        ("imports brace with no minimum", "imports", {"exe": plain, "pattern": "a{,2}x"}),
-        ("strings lookahead", "strings", {"exe": plain, "pattern": "H(?=ello)"}),
-        ("strings invalid range", "strings", {"exe": plain, "pattern": "[z-a]"}),
         ("help topic not text", "backend", {"action": "help", "options": {"topic": 3}}),
         ("disasm hash address", "disasm", {"exe": plain, "address": "hash:0x12"}),
         ("disasm name: alone", "disasm", {"exe": plain, "address": "name:"}),
@@ -677,10 +680,10 @@ class NoPython(unittest.TestCase):
                 for index, (_, tool, arguments) in enumerate(native_cases(root)[-120:]):
                     self.assertIsNotNone(server.ask(request_line(index + 10, tool, arguments, omit_arguments=arguments is None)))
                     self.assertEqual([], children_of(server.process.pid), tool)
-                # A regular expression outside `pyregex`'s common subset is one of the few things the host still hands on.
-                delegated = server.ask(request_line(9000, "strings", {"exe": str(root / "plain.exe"), "pattern": "(?i)hello"}))
-                self.assertIn(b'"result"', delegated)
-                self.assertEqual(1, len(children_of(server.process.pid)))
+                # A regular expression only Python's `re` read is native too (`hy_query::pyre`).
+                answered = server.ask(request_line(9000, "strings", {"exe": str(root / "plain.exe"), "pattern": "(?i)hello"}))
+                self.assertIn(b'"result"', answered)
+                self.assertEqual([], children_of(server.process.pid))
             finally:
                 server.close()
 

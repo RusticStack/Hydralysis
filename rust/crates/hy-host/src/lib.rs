@@ -7,6 +7,7 @@ pub mod address_maps;
 pub mod candidate;
 pub mod commit;
 pub mod copies;
+pub mod crossbuild;
 pub mod host;
 pub mod jobs;
 pub mod link;

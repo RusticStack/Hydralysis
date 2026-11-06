@@ -1,7 +1,7 @@
 """`ghidra_query` on the Rust host against the Python server, on one world: the reply, the refusal, and what the engine was asked.
 
 The world is `test_native_host.RunWorld`: the fake daemon behind a real socket. A call that starts a Python worker fails here; the
-calls that still have no native body (`export`, `diff`, bulk type imports, a batch from a file) have their own test, which says so.
+options of `diff`, bulk type imports and a batch from a file are checked natively too, before any job starts.
 """
 
 from __future__ import annotations
@@ -76,6 +76,7 @@ ANSWERS = [
     ("data", {"action": "data", "address": ENTRY, "limit": 5}),
     ("scan", {"action": "scan", "address": ENTRY, "options": {"mnemonic": "cmp"}, "limit": 5}),
     ("scan by a regular expression", {"action": "scan", "address": ENTRY, "options": {"regex": "^mov"}, "limit": 5}),
+    ("scan by what only re reads", {"action": "scan", "address": ENTRY, "options": {"regex": "(?=mov)m(?!x)"}, "limit": 5}),
     ("vtables", {"action": "vtables", "address": ENTRY, "limit": 5}),
     ("vcalls", {"action": "vcalls", "address": ENTRY, "options": {"offset": "0xc0"}, "limit": 5}),
     ("writes", {"action": "writes", "address": ENTRY, "options": {"offset": "0x8"}, "limit": 5}),
@@ -119,6 +120,17 @@ REFUSALS = [
     ("edit with no revision", {"action": "type_edit", "address": ENTRY, "options": {"source": "cited", "kind": "rename", "name": "x"}}),
     ("edit with an old revision", {"action": "type_edit", "address": ENTRY, "options": {"source": "cited", "kind": "rename", "name": "x", "expect_revision": 999}}),
     ("revert of nothing", {"action": "type_edit", "options": {"kind": "revert", "ids": ["nope"], "expect_revision": 0}}),
+    ("a regular expression too large", {"action": "scan", "address": ENTRY, "options": {"regex": "a{99999999999}"}}),
+    ("a regular expression re refuses", {"action": "scan", "address": ENTRY, "options": {"regex": "a**"}}),
+    ("diff with nothing to compare", {"action": "diff"}),
+    ("diff against an unknown target", {"action": "diff", "options": {"against": "nope"}}),
+    ("diff against a bad view", {"action": "diff", "options": {"against": "owned", "against_view": "-x"}}),
+    ("diff with relative checks", {"action": "diff", "options": {"against": "owned", "checks": "checks.json"}}),
+    ("an unhashable kind", {"action": "type_edit", "address": ENTRY, "options": {"kind": ["x"]}}),
+    ("a relative corpus", {"action": "type_edit", "options": {"kind": "import_types", "source": "s", "corpus": "types.jsonl"}}),
+    ("a corpus with a bad category", {"action": "type_edit", "options": {"kind": "import_types", "source": "s", "corpus": "C:/types.jsonl", "category": "/"}}),
+    ("an archive that is not a gdt", {"action": "type_edit", "options": {"kind": "import_archive", "source": "s", "archive": "C:/types.jsonl"}}),
+    ("a batch with a relative file", {"action": "type_edit", "options": {"kind": "batch", "source": "s", "file": "edits.json"}}),
 ]
 
 
@@ -173,6 +185,31 @@ class Differential(RunWorld):
         error, python = self.python_query(arguments)
         self.assertFalse(error, python)
         self.assertEqual(same(python, self.root).replace("carol", "bob"), same(native, self.root))
+
+    def test_the_files_an_edit_or_diff_reads_are_checked_the_same(self):
+        """A batch file, a type corpus, a type archive and a checks table: each missing, unreadable or malformed."""
+        corpus, archive, checks = (self.root / name for name in ("types.jsonl", "types.gdt", "checks.json"))
+        corpus.write_text("{}\n", encoding="utf-8")
+        archive.write_bytes(b"")
+        checks.write_text("[]", encoding="utf-8")
+        missing = str(self.root / "none.json")
+
+        def edit(**options):
+            return {"action": "type_edit", "options": {"source": "s", **options}}
+
+        calls = [("a batch file that is missing", edit(kind="batch", file=missing))]
+        for label, body in (("not JSON", b"[1,"), ("not UTF-8", b"\xff"), ("too large", b" " * (256 * 1024 + 1)),
+                            ("not a list", b"{}"), ("an edit that is not an object", b"[1]")):
+            path = self.root / ("batch-%d.json" % len(calls))
+            path.write_bytes(body)
+            calls.append(("a batch file " + label, edit(kind="batch", file=str(path))))
+        calls += [
+            ("a corpus that is missing", edit(kind="import_types", corpus=missing)),
+            ("an archive that is missing", edit(kind="import_archive", archive=str(self.root / "none.gdt"))),
+            ("an archive that is empty", edit(kind="import_archive", archive=str(archive))),
+            ("checks that are missing", {"action": "diff", "options": {"against": "owned", "checks": missing}}),
+        ]
+        self.compare(calls)
 
     def test_an_address_map_imports_and_resolves_the_same(self):
         source = self.root / "map.json"

@@ -8,7 +8,10 @@ description = "Hydralysis PE-side query tool bodies"
 [dependencies]
 hy-pe = { path = "../hy-pe" }
 hy-disasm = { path = "../hy-disasm" }
+hy-core = { path = "../hy-core" }
+hy-store = { path = "../hy-store" }
 regex.workspace = true
+fancy-regex = "0.20.0"
 memchr = "2"
 indexmap = "2"
 memmap2.workspace = true

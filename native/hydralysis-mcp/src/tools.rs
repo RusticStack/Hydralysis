@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::pyregex::{self, Reading};
+use hy_query::pyre::{self, PyRegex, ReError};
 
 /// What the host does with one call.
 pub enum Outcome {
@@ -349,15 +349,15 @@ fn address_of(image: &mut Image, address: Option<&Value>) -> Step<i64> {
     Ok(rva)
 }
 
-/// `api._regex`: the pattern, refused in `re`'s words. What only Python reads goes to the worker.
+/// `api._regex`: the pattern, refused in `re`'s words (`hy_query::pyre`).
 fn pattern_of(args: &Map<String, Value>) -> Step<String> {
     let pattern = text(args, "pattern");
-    match pyregex::read(&pattern) {
-        Reading::Same => Ok(pattern),
-        Reading::Refused(message) => Err(value_error(format!(
+    match PyRegex::compile(&pattern, pyre::Case::Sensitive) {
+        Ok(_) => Ok(pattern),
+        Err(ReError::Pattern(message)) => Err(value_error(format!(
             "pattern is not a valid regular expression: {message}"
         ))),
-        Reading::PythonOnly => Err(Stop::Delegate),
+        Err(ReError::Overflow(message)) => Err(Stop::Refused(format!("OverflowError: {message}"))),
     }
 }
 
@@ -927,11 +927,6 @@ fn ghidra_query(
     if let Some(harness) = harness {
         hy_views::records::set_harness(harness);
     }
-    hy_query::analysis::set_regex_reader(|pattern| match pyregex::read(pattern) {
-        Reading::Same => hy_query::analysis::RegexReading::Compiles,
-        Reading::Refused(why) => hy_query::analysis::RegexReading::Refused(why),
-        Reading::PythonOnly => hy_query::analysis::RegexReading::Unknown,
-    });
     let call = hy_host::query::Call {
         target: target_of(args),
         action: if args.get("action").is_some_and(py_truthy) {

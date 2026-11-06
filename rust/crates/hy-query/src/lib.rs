@@ -8,6 +8,7 @@ pub mod decompile_job;
 pub mod export;
 pub mod proc;
 pub mod prologue;
+pub mod pyre;
 pub mod session;
 pub mod system;
 pub mod tools;

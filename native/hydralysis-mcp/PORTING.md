@@ -12,7 +12,9 @@ requests to the Python server and to the host and compares reply bytes.
 | the `json.loads` and UTF-8 error texts of a bad message | `pyerror.rs` |
 | `api._check_call` | `hy_engine::api::validate_call` |
 | `api._image`, `_addr`, `_exported_name` | `tools::image_of`, `resolve_address`, `exported_address` |
-| `api._cursor`, `_regex`, `refusal_text` | `tools::cursor_of`, `pyregex.rs`, `tools::refusal_text` |
+| `api._cursor`, `_regex`, `refusal_text` | `tools::cursor_of`, `hy_query::pyre`, `tools::refusal_text` |
+| Python's `re` (compile errors, `re.I`, `(?a)`, lookarounds, backreferences) | `hy_query::pyre`: a translation to `regex`, or to `fancy-regex` for what only a backtracker reads |
+| `crossbuild.run` (`ghidra_query action=diff`) | `hy_host::crossbuild`, run by the `overlay-job` worker as kind `diff` |
 | `api.call` PE branches | `hy_query::tools`, `hy_query::prologue` through `tools::body` |
 | `api.call` evidence branches | `hy_store::evidence` through `tools::evidence_add`, `evidence_list` |
 | `api._workflow` checks, `backend action=help` | `tools::backend`, `prepare`, `job`, `help.json` |
@@ -46,7 +48,7 @@ Delegated, with what is missing in Rust:
 
 | What | Missing |
 | --- | --- |
-| `ghidra_query`, only: `export`; `diff`; `type_edit` with `import_types`, `import_archive` or a batch `file`; a scan `regex` that `pyregex` calls `PythonOnly` | `exporting` and its export worker; the crossbuild worker; the type validator's fallback and the bulk jobs; `re` |
+| `ghidra_query`, only: `export` | `exporting` and its export worker |
 | `ghidra_jobs` (a CLI name, not in the MCP catalog) | `job` listing, as below |
 | `runtime`, only: a session a Python worker started, an install with a Frida stand-in or no agent library | Frida |
 | `trace`, only: an import file that is not clean, a report input of a shape the builders do not model (a frame that is a float, a payload that is not an object, an `int()` of odd text), an install the host cannot read plainly | Damage wording |
@@ -59,8 +61,7 @@ Delegated, with what is missing in Rust:
 
 Corners of the native tools that also go to Python, so the reply stays the reference: a `hash:` address, a `name:` address on a
 build with an address map whose records cannot be read at all (their words are the store's) or one the file does not export with no address map to ask first,
-`prologue session=` of a session a Python worker started or with no agent library, a regex outside the common subset (`pyregex.rs`: extensions, possessive repeats,
-backreferences, exotic escapes, a bad range), a non-text help topic, a `cursor` past half of `i64`, an image `hy-pe` calls `Unsure`
+`prologue session=` of a session a Python worker started or with no agent library, a non-text help topic, a `cursor` past half of `i64`, an image `hy-pe` calls `Unsure`
 (pefile's quirks), a device path (`\\\\?\\`; UNC and drive-relative paths are native, `hy_store::config::py_path_str`), an address with `_` or non-ASCII digits or quotes,
 a configuration that cannot be read, and any I/O or SQLite failure (Python words those in the OS's text).
 
@@ -135,6 +136,14 @@ record is not one a worker writes:
 - `trace` and cancellation: `notifications/cancelled` during a native `trace` call stops nothing in the engine. The Python sends the
   engine a `cancel`. Native `trace` calls are bounded by the engine's own patience, and long work comes back as a job.
 - A profile that is not valid TOML: `profile_unreadable` in both, with the Rust parser's words after `not valid TOML: `.
+- Regular expressions (`hy_query::pyre`, every tool and action that takes a pattern): a pattern `re` refuses is refused with `re`'s words and position;
+  `(?a)` makes only `\w`, `\d`, `\s` and `\b` ASCII. Differences from `re`, each on a pattern no caller has sent: `\N{name}` is refused; a repeated
+  lookaround (`(?=a)*`) is refused with `fancy-regex`'s words; a lookbehind of variable width (`(?<=a+)b`) is accepted where `re` refuses it; an error
+  only `fancy-regex` finds is worded as it words it; a match that reaches the backtracking limit (one million steps) counts as no match, where `re` would
+  keep going. `HY_PYRE_CASES` runs `pyre`'s ignored test against a table of `re`'s own answers (`differential::answers_as_python_re`).
+- `ghidra_query action=diff`: a checks file that is not JSON is `ValueError` with `json`'s words; Python raises `JSONDecodeError` with the same words.
+- `ghidra_query` options that read a file (`diff` checks, a batch `file`, a corpus, an archive): an operating system failure other than a missing file
+  or a denied one is worded `[WinError n]` with the system's text, as `os.stat` words it.
 
 ## Preserved quirks
 

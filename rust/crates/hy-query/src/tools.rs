@@ -304,7 +304,7 @@ fn wide_runs(raw: &[u8], minimum: usize) -> Vec<(usize, usize)> {
 }
 
 pub fn find_strings(img: &Image, pattern: &str, limit: i64, cursor: i64, min_length: i64) -> Result<String> {
-    let regex = regex::Regex::new(pattern).map_err(|e| PeError::Value(e.to_string()))?;
+    let regex = crate::pyre::PyRegex::compile(pattern, crate::pyre::Case::Sensitive).map_err(|e| PeError::Value(e.to_string()))?;
     let minimum = usize::try_from(min_length).unwrap_or(4);
     let mut lines = vec![img.header()];
     let mut seen = 0i64;
@@ -377,12 +377,16 @@ pub fn sections_text(img: &Image) -> String {
     join(lines)
 }
 
+/// `re.compile(pattern, re.I) if pattern else None`.
+fn insensitive(pattern: &str) -> Result<Option<crate::pyre::PyRegex>> {
+    if pattern.is_empty() {
+        return Ok(None);
+    }
+    crate::pyre::PyRegex::compile(pattern, crate::pyre::Case::Insensitive).map(Some).map_err(|e| PeError::Value(e.to_string()))
+}
+
 pub fn imports_text(img: &Image, limit: i64, pattern: &str, cursor: i64) -> Result<String> {
-    let wanted = if pattern.is_empty() {
-        None
-    } else {
-        Some(regex::RegexBuilder::new(pattern).case_insensitive(true).build().map_err(|e| PeError::Value(e.to_string()))?)
-    };
+    let wanted = insensitive(pattern)?;
     let mut lines = vec![img.header()];
     let mut seen = 0i64;
     for imp in img.imports() {
@@ -412,11 +416,7 @@ pub fn imports_text(img: &Image, limit: i64, pattern: &str, cursor: i64) -> Resu
 }
 
 pub fn exports_text(img: &Image, limit: i64, cursor: i64, pattern: &str) -> Result<String> {
-    let wanted = if pattern.is_empty() {
-        None
-    } else {
-        Some(regex::RegexBuilder::new(pattern).case_insensitive(true).build().map_err(|e| PeError::Value(e.to_string()))?)
-    };
+    let wanted = insensitive(pattern)?;
     let mut lines = vec![img.header()];
     let mut seen = 0i64;
     for item in img.exports() {

@@ -717,9 +717,7 @@ impl Runner {
             Ok(Value::Object(valid)) => valid,
             Ok(_) => Map::new(),
             Err(Invalid::Value(message)) => return Err(Error::value(message).into()),
-            Err(Invalid::Fallback) => {
-                return Err(Stop::NotNative("an option only the Python reads (a file or a Python regular expression)"));
-            }
+            Err(raised @ Invalid::Raise { .. }) => return Err(Stop::Refused(raised.to_string())),
         };
         // Batch and corpus normalization construct a new object; the validated revision is kept for the eventual write.
         if action == "type_edit"
@@ -745,10 +743,6 @@ impl Runner {
         }
         if !call.cursor.is_empty() && !is_cursor(&call.cursor) {
             return Err(Error::value("use a numeric VA or hexadecimal row cursor, not a symbol name").into());
-        }
-        // No Rust body yet for these; nothing above has changed anything.
-        if action == "diff" {
-            return Err(Stop::NotNative("diff runs crossbuild, whose worker is Python"));
         }
         if context.mode != Mode::Master && action != "stop" {
             if lifecycle::heal(&self.settings, &selected)? {
@@ -784,6 +778,12 @@ impl Runner {
             let released = self.stop(&stopping)?;
             GOVERNOR.forget(text_of(&selected, "key"));
             return Ok(py_dumps(&released));
+        }
+        if action == "diff" {
+            self.target(options.get("against").and_then(Value::as_str).unwrap_or_default())?;
+            let view = view.as_str().unwrap_or_default();
+            let job = jobs::start_overlay(&self.settings, text_of(&selected, "name"), "diff", "", &Value::Object(options.clone()), view)?;
+            return Ok(py_dumps_text(&Value::Object(job)));
         }
         if action == "type_edit" && valid_kind == "revert" {
             let ids: Vec<String> = options
