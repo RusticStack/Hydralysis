@@ -287,7 +287,11 @@ pub fn main(args: &[String], serve: &dyn Fn() -> i32) -> i32 {
     } {
         return run_python(args);
     }
-    tools::plain_refusals();
+    // `hydralysis mcp` serves MCP, whose refusals end with the `next:` call agents follow; every other command prints the bare
+    // exception as cli.py does.
+    if !mcp_asked {
+        tools::plain_refusals();
+    }
     let all: Value = serde_json::from_str(HELP_TEXTS).unwrap_or(Value::Null);
     let texts = texts_of(&all);
     if args.first().is_some_and(|first| first == "environment") {
