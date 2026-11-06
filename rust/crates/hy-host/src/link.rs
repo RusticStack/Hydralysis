@@ -53,6 +53,20 @@ fn gates() -> &'static Gates {
     GATES.get_or_init(Mutex::default)
 }
 
+/// `Engine.stop`'s `pool.close_all` and `reset`: close every connection this process holds, so that a `backend stop` is
+/// not refused because of this host's own clients ("N other client(s) are connected"). The next call connects again.
+pub fn close_all() {
+    let sessions: Vec<(String, Arc<Session>)> = {
+        let mut state = guard(shared());
+        state.used.clear();
+        state.sessions.drain().collect()
+    };
+    for (key, session) in sessions {
+        session.close_ref();
+        crate::copies::forget_key(&key);
+    }
+}
+
 /// `hydra.state_dir`.
 #[must_use]
 pub fn state_dir(settings: &Settings) -> PathBuf {

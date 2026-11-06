@@ -170,7 +170,8 @@ impl TraceHost {
         Ok(session)
     }
 
-    fn reset(&self) {
+    /// Close the trace connection (a `backend stop` closes this host's connections first); the next call connects again.
+    pub(crate) fn reset(&self) {
         if let Some(link) = lock(&self.link).take() {
             link.session.close_ref();
         }
