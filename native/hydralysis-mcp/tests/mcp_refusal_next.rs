@@ -14,13 +14,21 @@ fn fixture() -> String {
         .into_owned()
 }
 
-fn isolated(name: &str) -> (Command, PathBuf) {
+/// A command for the built host in its own work folder. `renamed` copies it there as `hydralysis-mcp.exe` first: under that old name,
+/// with no arguments, it is the server (a registration kept from before the rename); `hydralysis` with no arguments prints its help.
+fn isolated(name: &str, renamed: bool) -> (Command, PathBuf) {
     let work = std::env::temp_dir().join(format!("hy-mcp-refusal-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(work.join("root")).unwrap();
     let config = work.join("config.json");
     std::fs::write(&config, "{}").unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_hydralysis"));
+    let mut program = PathBuf::from(env!("CARGO_BIN_EXE_hydralysis"));
+    if renamed {
+        let copy = work.join(format!("hydralysis-mcp{}", std::env::consts::EXE_SUFFIX));
+        std::fs::copy(&program, &copy).expect("the host copies");
+        program = copy;
+    }
+    let mut command = Command::new(program);
     for (key, _) in std::env::vars_os() {
         let key = key.to_string_lossy();
         if key.starts_with("HYDRALYSIS_") || key.starts_with("RUSTICRE_") {
@@ -36,7 +44,10 @@ fn isolated(name: &str) -> (Command, PathBuf) {
 
 /// The text of each `tools/call` reply of an `mcp` server started with ARGS.
 fn refusals(args: &[&str], calls: &[Value]) -> Vec<String> {
-    let (mut command, work) = isolated(args.join("-").as_str());
+    let (mut command, work) = isolated(
+        if args.is_empty() { "bare" } else { "mcp" },
+        args.is_empty(),
+    );
     let mut child = command
         .args(args)
         .stdin(Stdio::piped())
@@ -92,14 +103,14 @@ fn the_mcp_command_keeps_the_next_line_of_a_refusal() {
          for example ghidra_query target=<name> action=decompile address=<VA>",
         "ValueError: size must be 1..65536\nnext: use size=65536 at most and read the rest from the next address",
     ];
-    // `hydralysis mcp` (the registered command of the single executable) and the bare host answer alike.
+    // `hydralysis mcp` (the registered command of the single executable) and the bare host under its old name answer alike.
     assert_eq!(refusals(&["mcp"], &calls), want);
     assert_eq!(refusals(&[], &calls), want);
 }
 
 #[test]
 fn a_command_line_refusal_stays_the_bare_exception() {
-    let (mut command, work) = isolated("cli");
+    let (mut command, work) = isolated("cli", false);
     let output = command
         .args([
             "bytes",
