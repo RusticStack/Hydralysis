@@ -1,6 +1,7 @@
 """Runtime capture: the durable event log, counters, capture windows with coverage, export-name hooks (Z10).
 
-Everything here runs on the fake frida binding (tests/fakefrida): no process is started and nothing is injected.
+The worker-side cases run on the fake frida binding (tests/fakefrida): no process is started and nothing is injected.
+`CaptureOverMCP` is the exception: the stdio server and the native agent in a real `hy-fixture.exe`.
 The real-process side is tests/fixtures/verify_fixtures.py (`capture`, `export_hook`, `break_continue`), which needs
 MSVC and the pinned Frida and is not run by CI.
 """
@@ -654,42 +655,30 @@ class ExportHooks(unittest.TestCase):
 
 
 class CaptureOverMCP(unittest.TestCase):
-    """The same actions through the stdio server, a real worker process and its authenticated IPC (fake binding)."""
+    """The same actions through the stdio server, a real worker and the native agent in `hy-fixture.exe hits 5 FILE`: the target
+    calls the hooked function exactly five times once the probe is installed (the file says when). V1.0 has no Frida."""
 
     @classmethod
     def setUpClass(cls):
         import shutil
         import subprocess
         import time
-        from test_mcp_runtime import FAKE_FRIDA, Server
+        from test_mcp_runtime import HY_FIXTURE, READY, WHY, Server, spaced
+        if not READY:
+            raise unittest.SkipTest(WHY)
         cls.work = workdir("mcp-capture")
         cls.root = Path(cls.work.name)
-        shutil.copytree(FAKE_FRIDA, cls.root / "runtime-backend" / "frida-17.24.3" / "frida")
-        cls.exe = str(Path(sys.executable).resolve())
-        cls.site_rva = "0x0"
-        cls.go = None
-        cls.rust = False
-        from hydralysis.runtime_device import implementation
-        if implementation() == "rust":
-            # The fake binding invents its hits (HYDRALYSIS_FAKE_HITS); the Rust device runs the real probe, so it gets a
-            # real target that calls the hooked function exactly five times once the probe is installed (a file says when).
-            from hydralysis import rust_frida
-            fixture = Path(os.environ.get("HYDRALYSIS_HY_FIXTURE") or Path(__file__).resolve().parent.parent / "target" / "release" / "hy-fixture.exe")
-            if not fixture.is_file():
-                raise unittest.SkipTest("the Rust device needs hy-fixture.exe (python tools/build_native.py --fixtures)")
-            cls.exe = str(fixture.resolve())
-            info = dict(word.split("=", 1) for word in subprocess.run([cls.exe, "info"], capture_output=True, text=True,
-                                                                      timeout=60).stdout.split())
-            cls.site_rva = "0x" + info["RVA"]
-            cls.head = " ".join(info["BYTES"][i:i + 2].upper() for i in range(0, 10, 2))
-            cls.go = cls.root / "go"
-            cls.target = subprocess.Popen([cls.exe, "hits", "5", str(cls.go)], stdin=subprocess.DEVNULL)
-            cls.rust = True
-        else:
-            cls.head = " ".join("%02X" % byte for byte in Path(cls.exe).read_bytes()[:5])
-            cls.target = subprocess.Popen([cls.exe, "-c", "import time;time.sleep(120)"], stdin=subprocess.DEVNULL)
-        cls.digest = hashlib.sha256(Path(cls.exe).read_bytes()).hexdigest()
-        cls.server = Server(cls.root, HYDRALYSIS_FAKE_HITS="5")
+        exe = cls.root / "hy-fixture.exe"
+        shutil.copyfile(HY_FIXTURE, exe)
+        cls.exe = str(exe)
+        info = dict(word.split("=", 1) for word in subprocess.run([cls.exe, "info"], capture_output=True, text=True,
+                                                                  timeout=60, stdin=subprocess.DEVNULL).stdout.split())
+        cls.site_rva = "0x" + info["RVA"]
+        cls.head = spaced(info["BYTES"], 5)
+        cls.go = cls.root / "go"
+        cls.target = subprocess.Popen([cls.exe, "hits", "5", str(cls.go)], stdin=subprocess.DEVNULL)
+        cls.digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+        cls.server = Server(cls.root)
         cls.time = time
 
     @classmethod
@@ -716,15 +705,13 @@ class CaptureOverMCP(unittest.TestCase):
             self.call("capture", session=session, owner=owner, op="start", name="mcp")
             probe = self.call("observe", session=session, owner=owner, module=module, rva=self.site_rva, sha256=self.digest,
                               expect=self.head, limit=3)
-            if self.rust:
-                self.go.write_text("go")             # the target calls the hooked function five times now
-                end = self.time.monotonic() + 30
-                while self.time.monotonic() < end:
-                    seen = self.call("status", session=session, limit=200)["events"]
-                    if sum(1 for e in seen if (e["message"].get("payload") or {}).get("event") == "enter") >= 3:
-                        break
-                    self.time.sleep(0.05)
-                self.time.sleep(0.3)                  # the fourth and fifth hits are counted, not recorded
+            self.go.write_text("go")                 # the target calls the hooked function five times now
+            end = self.time.monotonic() + 30
+            while self.time.monotonic() < end:
+                counters = self.call("capture", session=session, op="counters")
+                if ((counters.get("hooks") or {}).get(probe["hook_id"]) or {}).get("seen") == 5:
+                    break
+                self.time.sleep(0.05)
             region = {"name": "head", "module": module, "rva": "0x0", "size": 16}
             first = self.call("snapshot", session=session, regions=[region])
             second = self.call("snapshot", session=session, regions=[region])

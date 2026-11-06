@@ -1,9 +1,15 @@
-"""Every runtime action through the real stdio MCP server, with stdin held open.
+"""Every runtime action through the real stdio MCP server, with stdin held open, on the native agent and `hy-fixture.exe`.
 
-An MCP client keeps the server's stdin open and the server blocks reading it.
-Children that inherited that pipe hung on Windows until their timeouts (15 s and
-20 s) while the CLI answered in 0.3 s. These tests keep stdin open the same way,
-start real child processes, and require every answer well inside those budgets.
+An MCP client keeps the server's stdin open and the server blocks reading it. Children that inherited that pipe hung on
+Windows until their timeouts (15 s and 20 s) while the CLI answered in 0.3 s. These tests keep stdin open the same way,
+start real targets, and require every answer well inside those budgets.
+
+V1.0 has no Frida: the targets are `hy-fixture.exe` (rust/crates/hy-runtime/src/bin/hy-fixture.rs) and the session runs the
+native agent (`hy_agent_dll.dll`). Behaviour checked elsewhere and no longer here (the Frida stand-in versions were removed):
+
+* `backend inspect component=runtime` and `runtime setup`: test_runtime_native.RuntimeDifferential.test_the_recorder_has_nothing_to_install
+  (the native agent has nothing to install; `setup` answers `ready` at once instead of starting a job).
+* the cwd and environment of a spawned session: test_rust_runtime_live.MCP.test_spawn_honours_cwd_and_env.
 """
 
 from __future__ import annotations
@@ -22,14 +28,26 @@ from pathlib import Path
 
 from support import REPOSITORY, workdir
 
-FAKE_FRIDA = REPOSITORY / "tests" / "fakefrida" / "frida"
+HY_FIXTURE = Path(os.environ.get("HYDRALYSIS_HY_FIXTURE") or REPOSITORY / "target" / "release" / "hy-fixture.exe")
+AGENT_DLL = REPOSITORY / "src" / "hydralysis" / "bin" / "hy_agent_dll.dll"
+READY = sys.platform == "win32" and HY_FIXTURE.is_file() and AGENT_DLL.is_file()
+WHY = "needs hy-fixture.exe and the packaged native agent: python tools/build_native.py --fixtures"
+if not READY and sys.platform == "win32" and os.environ.get("HYDRALYSIS_REQUIRE_BINARIES"):
+    raise RuntimeError("%s, and HYDRALYSIS_REQUIRE_BINARIES is set" % WHY)
 BUDGET_S = 10
 
 
 class Server:
+    """`python -m hydralysis mcp` on pipes. Its config is the one given, else an empty one in ROOT: never the user's own."""
+
     def __init__(self, root: Path, **extra):
         env = dict(os.environ)
         env.pop("HYDRALYSIS_CONFIG", None)
+        if "HYDRALYSIS_CONFIG" not in extra:
+            config = root / "hydralysis.test-config.json"
+            if not config.is_file():
+                config.write_text("{}", encoding="utf-8")
+            extra["HYDRALYSIS_CONFIG"] = str(config)
         env.update(HYDRALYSIS_ROOT=str(root), PYTHONPATH=str(REPOSITORY / "src"), **extra)
         self.process = subprocess.Popen([sys.executable, "-m", "hydralysis", "mcp"], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=str(root))
@@ -67,247 +85,295 @@ class Server:
         self.process.stderr.close()
 
 
-class RuntimeOverMCP(unittest.TestCase):
+def spaced(hex_text: str, count: int) -> str:
+    return " ".join(hex_text[i:i + 2].upper() for i in range(0, count * 2, 2))
+
+
+def wait_until(what, test, timeout=30.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        value = test()
+        if value:
+            return value
+        time.sleep(0.05)
+    raise AssertionError("never: " + what)
+
+
+def kill_pid(pid: int) -> None:
+    """End a target this test started through the server (it knows it only by pid)."""
+    subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=30)
+
+
+@unittest.skipUnless(READY, WHY)
+class FixtureCase(unittest.TestCase):
+    """A work root with its own copy of `hy-fixture.exe`, the targets this class started, and the servers it ends."""
+
+    PREFIX = "mcp-runtime"
+
     @classmethod
     def setUpClass(cls):
-        cls.work = workdir("mcp-runtime")
+        cls.work = workdir(cls.PREFIX)
         cls.root = Path(cls.work.name)
-        site = cls.root / "runtime-backend" / "frida-17.24.3"
-        shutil.copytree(FAKE_FRIDA, site / "frida")
-        cls.exe = str(Path(sys.executable).resolve())
-        cls.digest = hashlib.sha256(Path(cls.exe).read_bytes()).hexdigest()
-        cls.head = " ".join("%02X" % byte for byte in Path(cls.exe).read_bytes()[:5])
-        cls.server = Server(cls.root)
-        cls.children: list[subprocess.Popen | int] = []
+        exe = cls.root / "hy-fixture.exe"
+        shutil.copyfile(HY_FIXTURE, exe)
+        cls.exe = str(exe)
+        cls.module = exe.name
+        cls.digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+        # The first run of a file the system has not seen maps apphelp.dll into it: this is that run.
+        out = subprocess.run([cls.exe, "info"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout
+        cls.info = dict(word.split("=", 1) for word in out.split())
+        cls.hit_rva, cls.spare_rva = int(cls.info["RVA"], 16), int(cls.info["SPARE"], 16)
+        cls.hit_head = spaced(cls.info["BYTES"], 8)
+        cls.spare_head = spaced(cls.info["SPAREBYTES"], 5)
+        cls.file_head = " ".join("%02X" % byte for byte in exe.read_bytes()[:5])
+        cls.children: list[subprocess.Popen] = []
+        cls.pids: list[int] = []
+        cls.servers: list[Server] = []
 
     @classmethod
     def tearDownClass(cls):
-        cls.server.close()
+        for server in cls.servers:
+            server.close()
         for child in cls.children:
-            try:
-                if isinstance(child, int):
-                    os.kill(child, 9)  # spawned by the worker, not this test process
-                else:
-                    child.kill()
-            except OSError:
-                pass
-            if not isinstance(child, int):
-                child.wait(timeout=10)
-        # A killed child releases its working directory a moment later on Windows.
+            child.kill()
+            child.wait(timeout=10)
+            for stream in (child.stdout, child.stdin):
+                if stream:
+                    stream.close()
+        for pid in cls.pids:
+            kill_pid(pid)
+        # A killed target releases its working directory a moment later on Windows.
         deadline = time.monotonic() + 10
         while Path(cls.work.name).exists() and time.monotonic() < deadline:
             cls.work.cleanup()
             time.sleep(0.1)
 
-    def call(self, name, arguments, error=False):
-        result, elapsed = self.server.tool(name, arguments)
+    @classmethod
+    def serve(cls, root: Path | None = None, **extra) -> Server:
+        server = Server(root or cls.root, **extra)
+        cls.servers.append(server)
+        return server
+
+    def running(self, *argv) -> subprocess.Popen:
+        """A target this test starts itself: `write` waits for a value nobody writes, so it stays until it is killed."""
+        target = subprocess.Popen([self.exe, *(argv or ("write",))], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        self.children.append(target)
+        target.stdout.readline()          # ADDR= or PATCHED: the target is past its start
+        return target
+
+    def tool(self, server, name, arguments, error=False):
+        result, elapsed = server.tool(name, arguments)
         text = result["content"][0]["text"]
         self.assertLess(elapsed, BUDGET_S, "%s %s took %.1f s: %s" % (name, arguments.get("action"), elapsed, text[:300]))
         self.assertEqual(result["isError"], error, text[:2000])
-        return text
-
-    def runtime(self, action, **options):
-        return json.loads(self.call("runtime", {"action": action, "options": options}))
-
-    def test_backend_inspect_runtime(self):
-        report = json.loads(self.call("backend", {"action": "inspect", "component": "runtime"}))
-        self.assertTrue(report["ready"])
-
-    def test_setup_reuses_an_installed_backend_as_a_job(self):
-        job = json.loads(self.call("runtime", {"action": "setup"}))
-        deadline = time.monotonic() + 30
-        while True:
-            status = json.loads(self.call("job", {"id": job["job_id"]}))
-            if status["state"] in ("done", "failed", "cancelled", "cleanup_failed") or time.monotonic() > deadline:
-                break
-            time.sleep(0.2)
-        self.assertEqual(status["state"], "done", status)
-
-    def test_processes(self):
-        self.assertTrue(self.runtime("processes", limit=5)["processes"])
-
-    def test_spawn_session_lifecycle_honours_cwd_and_env(self):
-        target = self.root / "game-dir"
-        target.mkdir()
-        proof = "import os,time;open('cwd-proof.txt','w').write(os.getcwd()+'|'+os.environ.get('RRE_PROOF','')+'|'+os.environ.get('HYDRALYSIS_TARGET_ENV_RESTORE','none'));time.sleep(60)"
-        started = self.runtime("spawn", exe=self.exe, sha256=self.digest, argv=["-c", proof],
-                               cwd=str(target), env={"RRE_PROOF": "from-caller"})
-        session = started["session"]
-        self.children.append(int(started["worker"]["target"]["pid"]))
-        self.assertEqual(started["cwd"], str(target.resolve()))
-        self.assertEqual(started["env_keys"], ["RRE_PROOF"])
-        deadline = time.monotonic() + 10
-        while not (target / "cwd-proof.txt").is_file() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        time.sleep(0.2)
-        cwd, value, leaked = (target / "cwd-proof.txt").read_text().split("|")
-        self.assertEqual(Path(cwd).resolve(), target.resolve())
-        self.assertEqual(value, "from-caller")
-        self.assertEqual(leaked, "none")
-
-        module = Path(self.exe).name
-        self.assertIn("state", self.runtime("status", session=session))
-        self.assertEqual(self.runtime("modules", session=session)["total"], 1)
-        self.assertEqual(self.runtime("threads", session=session)["total"], 1)
-        read = self.runtime("read", session=session, module=module, rva="0x0", size=5)
-        self.assertEqual(read["bytes"], self.head)
-        observed = self.runtime("observe", session=session, module=module, rva="0x0", sha256=self.digest, expect=self.head)
-        self.assertTrue(observed["verified"])
-        paused = self.runtime("break", session=session, module=module, rva="0x0", sha256=self.digest, expect=self.head)
-        self.assertTrue(paused["verified"])
-        events = self.runtime("status", session=session)["events"]
-        self.assertTrue(any(event["message"].get("payload", {}).get("event") == "break" for event in events))
-        self.assertEqual(self.runtime("continue", session=session)["continued"], "all")
-        self.assertEqual(self.runtime("unload", session=session, hook_id=observed["hook_id"])["unloaded"], observed["hook_id"])
-        self.assertEqual(self.runtime("resume", session=session)["state"], "running")
-        self.assertEqual(self.runtime("detach", session=session)["state"], "detached")
-
-    def test_probe_decodes_captured_arguments_and_samples(self):
-        target = subprocess.Popen([self.exe, "-c", "import time;time.sleep(60)"], stdin=subprocess.DEVNULL)
-        self.children.append(target)
-        session = self.runtime("attach", exe=self.exe, sha256=self.digest, pid=target.pid)["session"]
-        try:
-            site = {"session": session, "module": Path(self.exe).name, "rva": "0x0", "sha256": self.digest, "expect": self.head}
-            self.runtime("observe", **site, capture=[{"arg": 1, "deref": [0], "size": 8, "as": "utf8", "label": "path"}])
-            sampled = self.runtime("observe", **site, capture=[{"arg": 2, "as": "f32"}], sample={"window_s": 10, "capture": 0})
-            events = [event["message"]["payload"] for event in self.runtime("status", session=session, limit=200)["events"]
-                      if event["message"].get("type") == "send"]
-            hit = next(event for event in events if event.get("event") == "enter" and event.get("decoded"))
-            self.assertEqual(hit["decoded"][0], {"arg": 1, "label": "path", "pointer": "0x140000000", "value": "ABC"})
-            summary = next(event for event in events if event.get("event") == "sample" and event["hook_id"] == sampled["hook_id"])
-            self.assertEqual((summary["count"], summary["max"]), (120, 4.0))
-            text = self.call("runtime", {"action": "observe", "options": {**site, "sample": {"window_s": 10, "capture": 0}}}, error=True)
-            self.assertIn("decoder is a number", text)
-        finally:
-            self.runtime("detach", session=session)
-
-    def test_observe_without_hash_names_the_option(self):
-        target = subprocess.Popen([self.exe, "-c", "import time;time.sleep(60)"], stdin=subprocess.DEVNULL)
-        self.children.append(target)
-        session = self.runtime("attach", exe=self.exe, sha256=self.digest, pid=target.pid)["session"]
-        text = self.call("runtime", {"action": "observe", "options": {"session": session, "module": Path(self.exe).name,
-                                                                         "rva": "0x0", "expect": self.head}}, error=True)
-        self.assertIn("options.sha256", text)
-        self.assertEqual(self.runtime("detach", session=session)["state"], "detached")
-
-    def test_attach_requires_the_build_hash(self):
-        text = self.call("runtime", {"action": "attach", "options": {"exe": self.exe, "pid": os.getpid()}}, error=True)
-        self.assertIn("options.sha256", text)
-
-
-class TwoHarnessesOneGame(unittest.TestCase):
-    """One driving session per program; the other harness reads, and a project lock can refuse."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.work = workdir("mcp-owners")
-        cls.root = Path(cls.work.name)
-        shutil.copytree(FAKE_FRIDA, cls.root / "runtime-backend" / "frida-17.24.3" / "frida")
-        cls.exe = str(Path(sys.executable).resolve())
-        cls.digest = hashlib.sha256(Path(cls.exe).read_bytes()).hexdigest()
-        cls.first = Server(cls.root, HYDRALYSIS_HARNESS="harness-a")
-        cls.second = Server(cls.root, HYDRALYSIS_HARNESS="harness-b")
-        refuse = cls.root / "refuse.json"
-        refuse.write_text(json.dumps({"runtime_lock_check": [sys.executable, "-c", "import sys; print('held by agent-x'); sys.exit(2)"]}))
-        shutil.copytree(FAKE_FRIDA, cls.root / "locked-root" / "runtime-backend" / "frida-17.24.3" / "frida")
-        cls.locked = Server(cls.root / "locked-root", HYDRALYSIS_CONFIG=str(refuse), HYDRALYSIS_HARNESS="harness-c")
-        cls.target = subprocess.Popen([cls.exe, "-c", "import time;time.sleep(60)"], stdin=subprocess.DEVNULL)
-
-    @classmethod
-    def tearDownClass(cls):
-        for server in (cls.first, cls.second, cls.locked):
-            server.close()
-        cls.target.kill()
-        cls.target.wait(10)
-        deadline = time.monotonic() + 10
-        while Path(cls.work.name).exists() and time.monotonic() < deadline:
-            cls.work.cleanup()
-            time.sleep(0.1)
-
-    def tool(self, server, action, error=False, **options):
-        result, elapsed = server.tool("runtime", {"action": action, "options": options})
-        self.assertLess(elapsed, BUDGET_S)
-        text = result["content"][0]["text"]
-        self.assertEqual(result["isError"], error, text[:1500])
         return text if error else json.loads(text)
 
-    def test_the_second_harness_reads_but_cannot_drive_or_attach(self):
-        started = self.tool(self.first, "attach", exe=self.exe, sha256=self.digest, pid=self.target.pid)
+    def on(self, server, action, error=False, **options):
+        return self.tool(server, "runtime", {"action": action, "options": options}, error)
+
+    def hook_events(self, server, session, hook):
+        listed = self.on(server, "status", session=session, limit=200)["events"]
+        return [e["message"]["payload"] for e in listed if (e["message"].get("payload") or {}).get("hook_id") == hook]
+
+    def released(self, server, started):
+        """Detach when the test ends, so a failing test cannot hold the program for the next one."""
+        self.addCleanup(server.tool, "runtime", {"action": "detach", "options": {"session": started["session"], "owner": started.get("owner", "")}})
+        return started
+
+
+class RuntimeOverMCP(FixtureCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.server = cls.serve()
+
+    def call(self, name, arguments, error=False):
+        return self.tool(self.server, name, arguments, error)
+
+    def runtime(self, action, error=False, **options):
+        return self.on(self.server, action, error, **options)
+
+    def spawned(self, *argv):
+        started = self.runtime("spawn", exe=self.exe, sha256=self.digest, argv=[str(a) for a in argv])
+        self.pids.append(int(started["pid"]))
+        return self.released(self.server, started)
+
+    def test_processes(self):
+        listed = self.runtime("processes", limit=5)
+        self.assertEqual(len(listed["processes"]), 5)
+        self.assertTrue(listed["truncated"])
+        self.assertGreater(listed["total"], 5)
+
+    def test_attach_requires_the_build_hash(self):
+        text = self.runtime("attach", error=True, exe=self.exe, pid=os.getpid())
+        self.assertIn("options.sha256", text)
+
+    def test_observe_without_hash_names_the_option(self):
+        target = self.running()
+        session = self.released(self.server, self.runtime("attach", exe=self.exe, sha256=self.digest, pid=target.pid))["session"]
+        text = self.runtime("observe", error=True, session=session, module=self.module, rva=hex(self.hit_rva), expect=self.hit_head)
+        self.assertIn("options.sha256", text)
+        self.assertEqual(self.runtime("detach", session=session)["state"], "detached")
+
+    def test_spawn_session_lifecycle(self):
+        """status, modules, threads, read, observe, break, the break's event, unload, continue and detach of one spawned target."""
+        started = self.spawned("pause")          # calls fx_hit(7) once on the main thread, then ends
         session = started["session"]
-        self.assertTrue(started["owner"])
-        refused = self.tool(self.second, "attach", error=True, exe=self.exe, sha256=self.digest, pid=self.target.pid)
-        self.assertIn("harness-a", refused)
-        self.assertEqual(self.tool(self.second, "modules", session=session)["total"], 1)
-        denied = self.tool(self.second, "detach", error=True, session=session)
-        self.assertIn("owned by", denied)
-        self.assertIn("harness-a", denied)
-        self.assertEqual(self.tool(self.second, "detach", session=session, owner=started["owner"])["state"], "detached")
-        again = self.tool(self.second, "attach", exe=self.exe, sha256=self.digest, pid=self.target.pid)
-        self.assertEqual(self.tool(self.second, "detach", session=again["session"])["state"], "detached")
+        self.assertEqual(started["state"], "spawn_paused")
+        self.assertEqual(self.runtime("status", session=session)["state"], "spawn_paused")
+        modules = self.runtime("modules", session=session)
+        self.assertEqual(modules["modules"][0]["name"], self.module)
+        self.assertGreaterEqual(self.runtime("threads", session=session)["total"], 1)
+        self.assertEqual(self.runtime("read", session=session, module=self.module, rva="0x0", size=5)["bytes"], self.file_head)
+        site = {"session": session, "module": self.module, "sha256": self.digest}
+        observed = self.runtime("observe", **site, rva=hex(self.spare_rva), expect=self.spare_head)
+        self.assertTrue(observed["verified"])
+        paused = self.runtime("break", **site, rva=hex(self.hit_rva), expect=self.hit_head)
+        self.assertTrue(paused["verified"])
+        self.assertEqual(self.runtime("resume", session=session)["state"], "running")
+        parked = wait_until("the break parks", lambda: self.runtime("status", session=session)["paused_hooks"])
+        self.assertEqual(parked, [paused["hook_id"]])
+        events = self.runtime("status", session=session, limit=200)["events"]
+        hits = [e["message"]["payload"] for e in events if (e["message"].get("payload") or {}).get("event") == "break"]
+        self.assertEqual(len(hits), 1, events)
+        self.assertEqual(int(hits[0]["arguments"][0], 16), 7)
+        self.assertEqual(self.runtime("unload", session=session, hook_id=observed["hook_id"])["unloaded"], observed["hook_id"])
+        self.runtime("continue", session=session, hook_id=paused["hook_id"])
+        self.assertEqual(self.runtime("detach", session=session)["state"], "detached")
 
-    def test_the_projects_own_game_lock_can_refuse(self):
-        refused = self.tool(self.locked, "attach", error=True, exe=self.exe, sha256=self.digest, pid=self.target.pid)
-        self.assertIn("held by agent-x", refused)
+    def test_probe_decodes_captured_arguments(self):
+        go = self.root / "go-decode"
+        session = self.spawned("hits", 5, go)["session"]       # five calls fx_hit(0..4) once GO exists
+        site = {"session": session, "module": self.module, "rva": hex(self.hit_rva), "sha256": self.digest, "expect": self.hit_head}
+        capture = [{"arg": 0, "as": "u64", "names": {"0x1": "one"}, "label": "index"},
+                   {"arg": 0, "deref": [0], "size": 8, "as": "utf8", "label": "path"},
+                   {"reg": "rcx", "as": "pointer", "label": "rcx"}]
+        hook = self.runtime("observe", **site, limit=5, capture=capture)["hook_id"]
+        self.runtime("resume", session=session)
+        go.write_text("go")
+        entered = wait_until("five enters", lambda: (lambda e: e if len(e) >= 5 else None)(
+            [e for e in self.hook_events(self.server, session, hook) if e.get("event") == "enter"]))
+        for index, event in enumerate(entered):
+            rows = {row["label"]: row for row in event["decoded"]}
+            self.assertEqual(rows["index"]["value"], {"value": index, "name": "one" if index == 1 else None})
+            self.assertEqual(rows["path"], {"arg": 0, "label": "path", "error": "unreadable pointer at %#x" % index})
+            self.assertEqual((rows["rcx"]["reg"], rows["rcx"]["value"]), ("rcx", hex(index)))
+        self.assertEqual(self.runtime("detach", session=session)["state"], "detached")
+
+    def test_probe_samples_a_numeric_capture(self):
+        go = self.root / "go-sample"
+        session = self.spawned("hits", 5, go)["session"]
+        site = {"session": session, "module": self.module, "rva": hex(self.hit_rva), "sha256": self.digest, "expect": self.hit_head}
+        refused = self.runtime("observe", error=True, **site, capture=[{"arg": 0, "as": "hex", "size": 8}], sample={"window_s": 1, "capture": 0})
+        self.assertIn("decoder is a number", refused)
+        refused = self.runtime("observe", error=True, **site, sample={"window_s": 1, "capture": 0})
+        self.assertIn("decoder is a number", refused)
+        sampled = self.runtime("observe", **site, limit=200, capture=[{"arg": 0, "as": "u64"}], sample={"window_s": 1, "capture": 0})
+        self.runtime("resume", session=session)
+        go.write_text("go")
+        windows = wait_until("a sample window with the five hits", lambda: [
+            e for e in self.hook_events(self.server, session, sampled["hook_id"]) if e.get("event") == "sample" and e.get("count")])
+        self.assertEqual((windows[0]["count"], windows[0]["min"], windows[0]["max"], windows[0]["last"]), (5, 0, 4, 4), windows[0])
+        self.assertEqual([e for e in self.hook_events(self.server, session, sampled["hook_id"]) if e.get("event") == "enter"], [],
+                         "a sampling probe aggregates; it sends no per-hit event")
+        self.assertEqual(self.runtime("detach", session=session)["state"], "detached")
 
 
-class PatchedFunctionOverMCP(RuntimeOverMCP):
-    """A function another tool detoured: reported with its patcher, and probed past on request."""
+class TwoHarnessesOneGame(FixtureCase):
+    """One driving session per program; the other harness reads, and a project lock can refuse."""
+
+    PREFIX = "mcp-owners"
 
     @classmethod
     def setUpClass(cls):
-        import pefile
-        exe = Path(sys.executable).resolve()
-        pe = pefile.PE(str(exe), fast_load=True)
-        text = next(section for section in pe.sections if section.Characteristics & 0x20000000)
-        cls.site = text.VirtualAddress + 0x10
-        cls.original = " ".join("%02X" % byte for byte in pe.get_data(cls.site, 5))
-        pe.close()
-        cls.work = workdir("mcp-patch")
-        cls.root = Path(cls.work.name)
-        shutil.copytree(FAKE_FRIDA, cls.root / "runtime-backend" / "frida-17.24.3" / "frida")
-        cls.exe = str(exe)
-        cls.digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-        cls.head = " ".join("%02X" % byte for byte in exe.read_bytes()[:5])
-        cls.server = Server(cls.root, HYDRALYSIS_FAKE_PATCH="%#x=E9 FB FF FF FF" % cls.site)
-        cls.children = []
+        super().setUpClass()
+        cls.first = cls.serve(HYDRALYSIS_HARNESS="harness-a")
+        cls.second = cls.serve(HYDRALYSIS_HARNESS="harness-b")
+        refuse = cls.root / "refuse.json"
+        refuse.write_text(json.dumps({"runtime_lock_check": [sys.executable, "-c", "import sys; print('held by agent-x'); sys.exit(2)"]}))
+        (cls.root / "locked-root").mkdir()
+        cls.locked = cls.serve(cls.root / "locked-root", HYDRALYSIS_CONFIG=str(refuse), HYDRALYSIS_HARNESS="harness-c")
+
+    def test_the_second_harness_reads_but_cannot_drive_or_attach(self):
+        target = self.running()
+        started = self.released(self.first, self.on(self.first, "attach", exe=self.exe, sha256=self.digest, pid=target.pid))
+        session = started["session"]
+        self.assertTrue(started["owner"])
+        refused = self.on(self.second, "attach", error=True, exe=self.exe, sha256=self.digest, pid=target.pid)
+        self.assertIn("harness-a", refused)
+        self.assertEqual(self.on(self.second, "modules", session=session)["modules"][0]["name"], self.module)
+        self.assertEqual(self.on(self.second, "read", session=session, module=self.module, rva="0x0", size=2)["bytes"], "4D 5A")
+        for action, options in (("detach", {}), ("resume", {}),
+                                ("observe", {"module": self.module, "rva": hex(self.hit_rva), "sha256": self.digest, "expect": self.hit_head})):
+            denied = self.on(self.second, action, error=True, session=session, **options)
+            self.assertIn("owned by", denied, action)
+            self.assertIn("harness-a", denied, action)
+        self.assertEqual(self.on(self.second, "detach", session=session, owner=started["owner"])["state"], "detached")
+        again = self.on(self.second, "attach", exe=self.exe, sha256=self.digest, pid=target.pid)
+        self.assertEqual(self.on(self.second, "detach", session=again["session"])["state"], "detached")
+
+    def test_the_projects_own_game_lock_can_refuse(self):
+        target = self.running()
+        refused = self.on(self.locked, "attach", error=True, exe=self.exe, sha256=self.digest, pid=target.pid)
+        self.assertIn("held by agent-x", refused)
+        refused = self.on(self.locked, "spawn", error=True, exe=self.exe, sha256=self.digest, argv=["write"])
+        self.assertIn("held by agent-x", refused)
+        self.assertEqual(list((self.root / "locked-root").glob("runtime-sessions/*")), [], "a refused call starts no session")
+
+
+class PatchedFunctionOverMCP(FixtureCase):
+    """A function another tool detoured (`hy-fixture patched`): reported with its patcher, and probed past on request."""
+
+    PREFIX = "mcp-patch"
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.server = cls.serve()
 
     def attached(self):
-        target = subprocess.Popen([self.exe, "-c", "import time;time.sleep(60)"], stdin=subprocess.DEVNULL)
+        go = self.root / ("go-%d" % len(self.children))
+        target = subprocess.Popen([self.exe, "patched", str(go)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
         self.children.append(target)
-        return self.runtime("attach", exe=self.exe, sha256=self.digest, pid=target.pid)["session"]
+        line = target.stdout.readline().decode()
+        self.assertIn("PATCHED", line)
+        live = spaced(line.split("BYTES=", 1)[1].strip(), 5)
+        started = self.released(self.server, self.on(self.server, "attach", exe=self.exe, sha256=self.digest, pid=target.pid))
+        return started["session"], go, live
 
     def test_live_patch_is_reported_with_the_file_bytes_and_its_patcher(self):
-        session = self.attached()
-        found = self.runtime("patches", session=session, sha256=self.digest,
-                             rows=[{"module": Path(self.exe).name, "rva": hex(self.site), "size": 5}])
+        session, _, live = self.attached()
+        found = self.on(self.server, "patches", session=session, sha256=self.digest,
+                        rows=[{"module": self.module, "rva": hex(self.spare_rva), "size": 5}])
         row = found["rows"][0]
         self.assertTrue(row["patched"])
-        self.assertEqual(row["file_bytes"], self.original)
-        self.assertEqual(row["live_bytes"], "E9 FB FF FF FF")
+        self.assertEqual(row["file_bytes"], self.spare_head)
+        self.assertEqual(row["live_bytes"], live)
         self.assertEqual(row["patch"]["jump"], "jmp rel32")
-        self.assertEqual(row["patch"]["patcher_module"], Path(self.exe).name)
-        table = json.loads(self.call("prologue", {"exe": self.exe, "session": session,
-                                                  "checks": [{"address": "rva:%#x" % self.site, "expect": self.original}]}))
+        self.assertEqual(row["patch"]["patcher_module"], self.module)
+        self.assertEqual(row["patch"]["hops"][0]["target_rva"], hex(self.hit_rva))
+        table = self.tool(self.server, "prologue", {"exe": self.exe, "session": session,
+                                                    "checks": [{"address": "rva:%#x" % self.spare_rva, "expect": self.spare_head}]})
         self.assertTrue(table["matched"])
         self.assertTrue(table["rows"][0]["live_patched"])
-        self.runtime("detach", session=session)
+        self.assertEqual(table["rows"][0]["live_bytes"], live)
+        self.on(self.server, "detach", session=session)
 
     def test_probe_past_a_detour_only_with_accept_patch_and_the_original_bytes(self):
-        session = self.attached()
-        site = {"session": session, "module": Path(self.exe).name, "rva": hex(self.site), "sha256": self.digest}
-        refused = self.call("runtime", {"action": "observe", "options": {**site, "expect": self.original}}, error=True)
+        session, go, _ = self.attached()
+        site = {"session": session, "module": self.module, "rva": hex(self.spare_rva), "sha256": self.digest}
+        refused = self.on(self.server, "observe", error=True, **site, expect=self.spare_head)
         self.assertIn("live detour jmp rel32", refused)
-        wrong = self.call("runtime", {"action": "observe", "options": {**site, "expect": "90 90 90 90 90", "accept_patch": True}}, error=True)
+        wrong = self.on(self.server, "observe", error=True, **site, expect="90 90 90 90 90", accept_patch=True)
         self.assertIn("original prologue", wrong)
-        probe = self.runtime("observe", **site, expect=self.original, accept_patch=True)
+        probe = self.on(self.server, "observe", **site, expect=self.spare_head, accept_patch=True, limit=3)
         self.assertTrue(probe["verified"])
         self.assertEqual(probe["past_patch"]["jump"], "jmp rel32")
-        self.runtime("detach", session=session)
-
-    # The inherited lifecycle tests run unpatched code paths; only the patch tests matter here.
-    test_spawn_session_lifecycle_honours_cwd_and_env = None
-    test_observe_without_hash_names_the_option = None
-    test_setup_reuses_an_installed_backend_as_a_job = None
+        go.write_text("go")              # the target now calls the detoured function three times, arguments 0..2
+        entered = wait_until("three enters through the detour", lambda: (lambda e: e if len(e) >= 3 else None)(
+            [e for e in self.hook_events(self.server, session, probe["hook_id"]) if e.get("event") == "enter"]))
+        self.assertEqual(sorted(int(e["arguments"][0], 16) for e in entered), [0, 1, 2])
+        self.on(self.server, "detach", session=session)
 
 
 if __name__ == "__main__":
