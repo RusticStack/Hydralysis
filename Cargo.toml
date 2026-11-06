@@ -56,3 +56,19 @@ inherits = "release"
 lto = "fat"
 debug = 0
 strip = true
+
+# The shipped single executable (`cargo xtask dist`): fat LTO, one codegen unit, opt-level 3 for the host too (start-up and request
+# paths are measured in microseconds). Debug info goes to hydralysis.pdb, not into the exe: on MSVC the image keeps only the PDB's
+# name, and `strip` would drop the PDB itself, so it stays off. No target-cpu: the baseline x86-64 that every x64 Windows runs.
+[profile.exe]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+debug = "limited"
+strip = "none"
+
+[profile.exe.package.hydralysis-mcp]
+opt-level = 3
+debug = "limited"
+strip = "none"

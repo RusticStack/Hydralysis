@@ -5,8 +5,8 @@
 //! catalog, lanes, output cap and every tool are native. No call starts Python: an input the Rust readers do not model
 //! exactly is refused as `NotImplementedError` and changes nothing (`tools::unmodelled`).
 //!
-//! Environment: HYDRALYSIS_PYTHON (the interpreter that runs a profile's own Python query module for `trace query`,
-//! default `python`; the only Python the host can start, and only when a profile names such a module).
+//! No path of this executable starts Python. A profile's own Python query module is refused by `trace query`, and no variable
+//! chooses another implementation: `HYDRALYSIS_IMPL`, `HYDRALYSIS_MCP` and `HYDRALYSIS_PYTHON` are not read.
 
 mod catalog;
 mod cli;
@@ -26,7 +26,33 @@ use std::io::BufReader;
 /// The version of this build. `Catalog.version` must agree: see the test below.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The agent libraries this build carries (`build.rs`): `None` unless `HYDRALYSIS_EMBED_AGENTS` named them at build time.
+mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/agents.rs"));
+}
+
+/// Hand the carried agent libraries to the recorder, which unpacks one on first use. Two pointers stored; nothing is read or written.
+#[cfg(windows)]
+fn register_agents() {
+    if let Some([(x64, x64_sha256), (x86, x86_sha256)]) = embedded::AGENTS {
+        hy_recorder::unpack::embed(
+            hy_recorder::unpack::Embedded {
+                bytes: x64,
+                sha256: x64_sha256,
+            },
+            hy_recorder::unpack::Embedded {
+                bytes: x86,
+                sha256: x86_sha256,
+            },
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn register_agents() {}
+
 fn main() {
+    register_agents();
     let first = std::env::args().nth(1);
     match first.as_deref() {
         Some("--version") | Some("-V") => {

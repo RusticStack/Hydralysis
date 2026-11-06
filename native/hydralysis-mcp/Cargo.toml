@@ -3,7 +3,7 @@ name = "hydralysis-mcp"
 version = "0.8.0"
 edition = "2021"
 license = "MIT"
-description = "The hydralysis executable: the command line, the stdio MCP server, the job workers and the embedded agents; what has no Rust body yet is delegated to a short-lived Python worker"
+description = "The hydralysis executable: the command line, the stdio MCP server, the job workers and the embedded agents, with no Python"
 publish = false
 
 [[bin]]
@@ -22,6 +22,9 @@ hy-host = { path = "../../rust/crates/hy-host" }
 hy-trace = { path = "../../rust/crates/hy-trace" }
 hy-views = { path = "../../rust/crates/hy-views" }
 hydra-client = { path = "../vendor/hydra-client" }
+
+[build-dependencies]
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 hy-recorder = { path = "../../rust/crates/hy-recorder" }
