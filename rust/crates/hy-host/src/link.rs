@@ -211,6 +211,9 @@ fn launch(settings: &Settings, command: &str) -> Result<Session, EngineError> {
         .map_err(|error| launcher_failure(settings, command, &ClientError::from(error)))?;
     let joined =
         daemon.connect(&client, &harness, Start::IfAbsent, ENDPOINT_WAIT_S).map_err(|error| launcher_failure(settings, command, &error))?;
+    if joined.started {
+        hy_core::iotrace::mark("daemon", &format!("started the daemon: {command}"));
+    }
     // The stop may have been recorded between the check above and the start: the daemon this worker just started goes again.
     if joined.started
         && let Some(why) = hy_engine::stops::refused_start(&state_path, INSTANCE)
@@ -245,7 +248,10 @@ pub fn start_daemon(settings: &Settings, command: &str) -> Result<(), EngineErro
 /// that could not be made, before anything is written.
 fn refuse_after_stop(settings: &Settings, command: &str) -> Result<(), EngineError> {
     match hy_engine::stops::refused_start(&state_dir(settings), INSTANCE) {
-        Some(why) => Err(not_connected(command, why)),
+        Some(why) => {
+            hy_core::iotrace::mark("daemon", &format!("start refused after a stop: {command}"));
+            Err(not_connected(command, why))
+        }
         None => Ok(()),
     }
 }

@@ -56,7 +56,8 @@ The wire is `tests/fakewire.py`: `fakehydra` behind the socket `hydra-client` sp
   `link::launch`/`start_daemon`/`Link::connect` answer `_not_connected` with the stop's words instead of starting one, and a daemon it
   started in the instant the stop was recorded is stopped again. Python's workers start a new, detached daemon that outlives the stop
   for `hydra_idle_s`: a publish worker still settling its changeset (`settle_own`, `retire_copies` on a fresh writer link) after the
-  agent saw the outcome is the leading explanation of the surviving daemons (from code reading; not yet shown by a trace). Interactive processes are unchanged.
+  agent saw the outcome is the cause of the surviving daemons, shown live (`E:\Projects\Hydra\_archive\h8-evidence\daemon`: on the
+  pre-fix binary a `publish-job` worker spawned the surviving JVM after `backend stop`, at once or after `ENDPOINT_WAIT_S`; none with the fix). Interactive processes are unchanged.
 - **Cancellation goes through the engine's `cancel`**, on the worker's own connection; `ghidra_run` watches the host's call state.
 - **The stamp check of `hydra.load_client` is not repeated at attach.** A worker joins a daemon that the host already checked; the pin
   check on `hello` is kept (`hydra_allow_unpinned` included).
