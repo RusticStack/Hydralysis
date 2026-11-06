@@ -32,9 +32,9 @@ pub fn configured(settings: &Settings) -> Result<Map<String, Value>> {
 }
 
 fn stat_of(path: &Path) -> Result<(u64, u128)> {
-    let info = fs::metadata(path)?;
-    let nanos = info.modified()?.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    Ok((info.len(), nanos))
+    let info = hy_core::stat::stat(path)?;
+    let nanos = info.modified.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    Ok((info.len, nanos))
 }
 
 fn hash_file(path: &Path) -> Result<String> {

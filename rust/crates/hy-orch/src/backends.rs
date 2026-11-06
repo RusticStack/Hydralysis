@@ -322,7 +322,7 @@ pub(crate) fn mtime_ns(metadata: &fs::Metadata) -> i128 {
 }
 
 fn stat_of(path: &Path) -> Stat {
-    fs::metadata(path).ok().map(|found| (mtime_ns(&found), found.len()))
+    hy_core::stat::stat(path).ok().map(|found| (found.mtime_ns(), found.len))
 }
 
 /// `backends._STAMPED`: what a candidate is judged by.
@@ -705,7 +705,7 @@ pub fn require_native_client(settings: &Value) -> Res<()> {
     // The check reads and scans the whole library (about 150 KB) on every call; a file that passed and has not changed since
     // (same size and write time) passes again. A failure is never kept: it is checked again, and words its own error.
     let key = (path.to_owned(), allow);
-    let mark = fs::metadata(path).ok().filter(fs::Metadata::is_file).map(|found| (mtime_ns(&found), found.len()));
+    let mark = hy_core::stat::stat(Path::new(path)).ok().filter(hy_core::stat::Stat::is_file).map(|found| (found.mtime_ns(), found.len));
     let passed = || clients_passed().lock().unwrap_or_else(PoisonError::into_inner);
     if mark.is_some() && passed().get(&key) == mark.as_ref() {
         return Ok(());

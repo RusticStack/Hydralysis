@@ -7,6 +7,7 @@
 //! * [`lock`]: cross-process queued file locks.
 //! * [`pyjson`]: Python's wording of a JSON/UTF-8 decode refusal.
 //! * [`fault`]: the crash-injection test hook.
+//! * [`stat`]: a file's size, write time and kind without opening it.
 
 pub mod appendlog;
 pub mod error;
@@ -17,6 +18,7 @@ pub mod json;
 pub mod lock;
 pub mod pyjson;
 pub mod sealed;
+pub mod stat;
 
 pub use error::{Error, Result};
 pub use serde_json::{Map, Value};
