@@ -133,6 +133,16 @@ pub struct Built {
     pub generation: Option<i64>,
     pub csids: Vec<String>,
     pub manifest_sha256: Option<String>,
+    /// The shared base to warm for the new generation once its changesets are settled ([`Host::warm_base`]).
+    pub warm: Option<Warm>,
+}
+
+/// A new generation whose shared base the leader builds before it lets the engine go.
+#[derive(Debug, Clone)]
+pub struct Warm {
+    pub target: Target,
+    pub gpr: String,
+    pub generation: i64,
 }
 
 /// What a drain did.
@@ -380,6 +390,10 @@ pub fn build(
         }
         Ok(built) => {
             settle_all(host, settings, lineage_id, &settles)?;
+            // After the results and the settles: a publisher has its answer and its view is final before this build runs.
+            if let Some(warm) = &built.warm {
+                host.warm_base(settings, lineage_id, warm);
+            }
             Ok(built)
         }
     }
@@ -557,6 +571,7 @@ fn build_locked(
             generation: None,
             csids: results.iter().map(|d| s_of(&d.cs, "csid").to_string()).collect(),
             manifest_sha256: None,
+            warm: None,
         });
     }
     host.publish_candidate(

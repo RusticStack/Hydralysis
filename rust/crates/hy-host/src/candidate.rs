@@ -11,7 +11,7 @@ use hy_views::classify::WILDCARD;
 use hy_views::error::{Error, PublishFailure, Result};
 use hy_views::generations::{manifest_file_sha256, reserve_generation, write_manifest};
 use hy_views::layout::{Settings, generation_dir, root_path};
-use hy_views::publish::{Built, CandidateRequest, PublishError, Settle};
+use hy_views::publish::{Built, CandidateRequest, PublishError, Settle, Warm};
 use hy_views::queue::write_done;
 use hy_views::records::truthy;
 use hy_views::revisions::subjects_of;
@@ -450,8 +450,6 @@ fn build(
     let appended = append_line(settings, lineage_id, &line)?;
     point("after_append")?;
     let build_ms = i64::try_from(request.started.elapsed().as_millis()).unwrap_or(i64::MAX);
-    // Warm the shared base of this generation before the results are visible, while the leader still holds the engine.
-    copies::warm_base(settings, engine, target, &candidate_gpr, lineage_id, generation);
     for item in accepted {
         let done = json!({"outcome": item.outcome, "generation": generation, "gpr": candidate_gpr, "manifestSha256": manifest_sha,
                           "record_outcomes": item.records, "seq": appended.get("seq"), "base_generation": head_gen, "build_ms": build_ms,
@@ -463,5 +461,9 @@ fn build(
     for (item, ids) in accepted.iter().zip(ids_of) {
         settles.push(Settle { cs: item.cs.clone(), generation: Some(generation), ids, subjects: Some(subjects.clone()) });
     }
-    Ok(Built { generation: Some(generation), csids, manifest_sha256: Some(manifest_sha) })
+    // The shared base of this generation is warmed by the leader after the settles (`Host::warm_base`), while it still holds the
+    // engine: the publishers have their answer and a final view first, and a reader that needs the base meanwhile waits for this
+    // one build (its lease).
+    let warm = Warm { target: target.clone(), gpr: candidate_gpr, generation };
+    Ok(Built { generation: Some(generation), csids, manifest_sha256: Some(manifest_sha), warm: Some(warm) })
 }

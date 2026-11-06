@@ -237,6 +237,7 @@ impl hy_views::views::Host for Fake {
             generation: Some(generation),
             csids: request.accepted.iter().map(|d| d.cs["csid"].as_str().unwrap().to_string()).collect(),
             manifest_sha256: Some(sha),
+            warm: None,
         })
     }
 }
