@@ -12,8 +12,8 @@ src/hydralysis/resources/           what the Python fallback reads: a copy of na
 
 A process that has the extension loaded keeps the file locked. Windows refuses the copy then, and a stale extension gives hangs
 that look like anything else, so a failed or unequal copy is an error here and names the process's file. None of these files are
-committed; tools/build_wheel.py uses this script for the release build. The single executable, which embeds the agents, is `cargo run -p
-xtask -- dist`: no Python builds it.
+committed. This is the development layout the Python test suite drives: the host here embeds no agent and finds the libraries beside
+it. The product, one hydralysis.exe with both agents embedded and a static C runtime, is `cargo xtask dist`: no Python builds it.
 """
 
 from __future__ import annotations

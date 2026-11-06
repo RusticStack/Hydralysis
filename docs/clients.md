@@ -1,6 +1,17 @@
 # Register the server
 
-The command is the console script of the virtual environment you installed into:
+The release is one file, `hydralysis.exe` (Windows x64, `cargo xtask dist` builds it): the command line and the MCP server in one
+Rust executable with both agent libraries embedded and a static C runtime. It needs no Python and no Visual C++ redistributable, and
+runs from any folder:
+
+```text
+<folder>\hydralysis.exe mcp
+```
+
+On first use of the runtime it writes the agent library it injects to `<data root>\unpacked\<sha256>\` and checks that hash before
+every injection. `HYDRALYSIS_IMPL`, `HYDRALYSIS_MCP` and `HYDRALYSIS_PYTHON` mean nothing to it: there is one implementation.
+
+From a checkout, the command is the console script of the virtual environment you installed into:
 
 ```text
 <checkout>\.venv\Scripts\hydralysis.exe mcp
