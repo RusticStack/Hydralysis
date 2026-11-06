@@ -12,7 +12,6 @@ import sys
 import time
 from pathlib import Path
 
-from hydralysis.client import Client
 
 
 def target_name(key: str, build: dict) -> str:
@@ -22,6 +21,7 @@ def target_name(key: str, build: dict) -> str:
 
 def main(out_dir: str) -> int:
     manifest = json.loads((Path(out_dir) / "manifest.json").read_text())
+    from hydralysis.client import Client
     re = Client()
     jobs = {}
     for key, build in manifest.items():

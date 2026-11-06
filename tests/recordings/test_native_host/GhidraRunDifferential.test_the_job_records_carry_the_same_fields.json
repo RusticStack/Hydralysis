@@ -9,6 +9,7 @@
   "HYDRALYSIS_ROOT",
   "HYDRALYSIS_TEST_ROOT",
   "JAVA_HOME",
+  "JDK_VERSION",
   "PYTHON",
   "REPO",
   "ROOT"
@@ -38,7 +39,8 @@
     "worker": "{\"cloneMs\": 20, \"killed\": false, \"pid\": 4242, \"startMs\": 400, \"totalMs\": 900}",
     "view_saves": null,
     "finished_at": null,
-    "duration_s": null
+    "duration_s": null,
+    "seal": null
    },
    {
     "job_id": null,
@@ -64,7 +66,8 @@
     "error": "\"readonly run: the script attempted 1 change(s); nothing of it was kept\"",
     "view_saves": null,
     "finished_at": null,
-    "duration_s": null
+    "duration_s": null,
+    "seal": null
    },
    {
     "job_id": null,
@@ -81,7 +84,8 @@
     "error": "\"{\\\"engine_error\\\": \\\"cancelled\\\", \\\"message\\\": \\\"script timed out; its worker process was killed\\\", \\\"command\\\": \\\"script\\\"}\"",
     "view_saves": null,
     "finished_at": null,
-    "duration_s": null
+    "duration_s": null,
+    "seal": null
    }
   ]
  }

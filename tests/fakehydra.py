@@ -779,3 +779,53 @@ class FakeEngine:
             out.update(result=action)
         return {"output": json.dumps(out) + "\n", "mode": "owner" if owner else "contained", "truncated": False,
                 "seconds": 0.001}
+
+
+class IsolatingEngine(FakeEngine):
+    """FakeEngine plus the E4/E7 script-isolation surface (opt-in through CAPS)."""
+
+    CAPS: dict = {}
+    RUNS: list = []
+    REVISIONS = {"n": 0}
+
+    def capabilities(self):
+        return dict(self.CAPS)
+
+    def _info(self, program, **fields):
+        reply = super()._info(program, **fields)
+        reply["revision"] = self._program(program).get("rev", "rev-0")
+        return reply
+
+    def _save(self, program, **fields):
+        reply = super()._save(program, **fields)
+        self.REVISIONS["n"] += 1
+        self._program(program)["rev"] = "rev-%d" % self.REVISIONS["n"]
+        return {**reply, "revision": self._program(program)["rev"]}
+
+    def _script(self, script, program=None, args=(), isolation=None, **fields):
+        if script == "RusticQuery.java" or isolation is None:
+            return super()._script(script, program=program, args=args, **fields)
+        entry = self._program(program)
+        unsaved = entry["live"] is not None and entry["live"] != entry["saved"]
+        self.RUNS.append({"script": script, "isolation": isolation, "program": program, "basedOn": fields.get("basedOn"),
+                          "unsaved": unsaved})
+        if isolation == "worker":
+            if not self.CAPS.get("scriptIsolation", 0) >= 2:
+                raise EngineError("bad_request", "isolation must be one of [shared, exclusive, private]", {"field": "isolation"})
+            if unsaved:
+                raise EngineError("conflict", "%s has 1 unsaved edit(s); save it first" % program,
+                                  {"reason": "unsaved", "program": program, "unsavedEdits": 1}, "script",
+                                  next={"cmd": "save", "program": program})
+            if script == "Deaf.java":
+                raise EngineError("cancelled", "script timed out; its worker process was killed", {}, "script")
+        seen = entry["saved"] if isolation in ("private", "worker") else self._view(entry)
+        attempted = 1 if "mutate" in args else 0
+        reply = {"output": "names=%s\n" % json.dumps(seen["names"], sort_keys=True), "truncated": False,
+                 "mode": {"exclusive": "contained"}.get(isolation, isolation), "changed": False, "isolation": isolation,
+                 "attemptedChanges": attempted > 0, "attemptedChangesCount": attempted,
+                 "basedOn": {"saved": True, "programRevision": entry.get("rev", "rev-0")}, "unsavedIgnored": 0}
+        if isolation == "private" and unsaved:
+            reply["unsavedIgnored"] = 1
+        if isolation == "worker":
+            reply["worker"] = {"pid": 4242, "totalMs": 900, "startMs": 400, "cloneMs": 20, "killed": False}
+        return reply

@@ -23,6 +23,14 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "fixtures"))
 sys.path.insert(0, str(HERE.parent / "src"))
 
+from python_parity import replaced_by  # noqa: E402
+
+# The Python runtime layer and the PyO3 surface this drives go with the package; the same behaviours are held by the Rust tests
+# of the session and the recorder, and by the native host's runtime tool over MCP.
+replaced_by("cargo test -p hy-runtime --test live (the RtSession surface: write, watch, breakpoint, sampling)",
+            "cargo test -p hy-recorder --test frameloop (the capture the worker served)",
+            "tests/test_runtime_native.py and tests/test_rust_runtime_live.py (the agent templates through the host)")
+
 from hydralysis import rust_frida  # noqa: E402
 
 try:

@@ -13,12 +13,15 @@ import struct
 import sys
 from pathlib import Path
 
-from hydralysis.client import Client
+try:
+    from hydralysis.client import Client
+except ImportError:     # no Python implementation: the ground-truth readers below still work, the checks need a client
+    Client = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prepare_fixtures import target_name  # noqa: E402
 
-re = Client()
+re = Client() if Client is not None else None
 # The engine's exact refusal texts (hydra-2 engine, measured): an unknown action, a name outside every map, a map of another build.
 UNKNOWN_ACTION = "unknown saved-analysis query action"
 REFUSAL_TEXT = {"unknown name": "no address map entry for name:not_in_any_map", "other build": "address map build SHA-256 mismatch"}

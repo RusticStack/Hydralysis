@@ -15,11 +15,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from hydralysis import api
 from recordings import Recording
 from test_mcp_differential import children_of
 from test_mcp_native import needs_binary
-from test_native_host import RunWorld, asked, normal
+from test_native_host import PYTHON, RunWorld, asked, normal
 
 ENTRY = "0x140001000"
 # Clock, ids and the digest of a temporary path differ between two runs of the same call.
@@ -163,6 +162,7 @@ class Differential(RunWorld):
         return bool(reply.get("isError")), reply["content"][0]["text"]
 
     def python_query(self, arguments: dict) -> tuple[bool, str]:
+        from hydralysis import api
         arguments = {"target": "owned", **arguments}
         with patch("hydralysis.api._settings", return_value=self.settings), patch.dict(os.environ, self.environment):
             try:
@@ -272,8 +272,6 @@ class ExportJob(RunWorld):
             time.sleep(0.2)
 
     def test_an_export_runs_in_the_host_and_python_reads_its_files(self):
-        from hydralysis import export_worker
-        from hydralysis.backends import read_json
         with self.host() as host:
             for mode in ("functions", "decompile"):
                 with self.subTest(mode):
@@ -283,8 +281,10 @@ class ExportJob(RunWorld):
                     record = self.wait(host, started["id"])
                     self.assertEqual(("done", True, True), (record["state"], record["complete"], record["parity"]["ok"]), record)
                     path = Path(self.settings["root"]) / "exports" / started["id"] / "job.json"
-                    full = read_json(path)
-                    export_worker.validate_completed(path, full)
+                    full = json.loads(path.read_text(encoding="utf-8"))
+                    if PYTHON:   # the Python reader accepts the files (it goes with the package)
+                        from hydralysis import export_worker
+                        export_worker.validate_completed(path, full)
                     rows = [json.loads(line) for line in Path(full["output_path"]).read_text(encoding="utf-8").splitlines()]
                     self.assertEqual((record["completed"], record["parity"]["expected"]), (len(rows), len(rows)))
                     self.assertTrue(rows and all(row["state"] == "done" and row["mode"] == mode for row in rows), rows)
