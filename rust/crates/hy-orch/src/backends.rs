@@ -6,9 +6,10 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use hy_core::watch::Watch;
 use hy_engine::hydra as pure;
 use hy_engine::pytext::{self, Dumps};
 use hy_query::system;
@@ -305,6 +306,21 @@ struct Known {
     stamp: Stamp,
     report: Value,
     answer: Map<String, Value>,
+    /// The paths the stamp was taken of.
+    paths: Vec<PathBuf>,
+    /// The folders of `paths`, watched since before the stamp was last found equal, and when that was.
+    watch: Option<(Arc<Watch>, Instant)>,
+}
+
+/// How long a quiet [`Watch`] is trusted before the stamp is compared again in full. Within it, a change the watched
+/// folders do not report (a junction above them retargeted) is seen at the next full comparison.
+const WATCH_TRUST: Duration = Duration::from_secs(2);
+
+/// The variables the stamp reads.
+const STAMPED_ENVIRONMENT: [&str; 5] = ["HYDRALYSIS_HYDRA_DIR", "RUSTICRE_HYDRA_DIR", "JAVA_HOME", "PATH", "ProgramFiles"];
+
+fn environment() -> Vec<Option<String>> {
+    STAMPED_ENVIRONMENT.iter().map(|name| std::env::var(name).ok()).collect()
 }
 
 fn memo() -> &'static Mutex<HashMap<String, Known>> {
@@ -334,8 +350,9 @@ fn stamped_parts() -> Vec<PathBuf> {
     ]
 }
 
-/// `backends._stamp`: `None` when the report left failures out, so it cannot be told what to watch.
-fn stamp(settings: &Value, report: Option<&Value>) -> Res<Option<Stamp>> {
+/// `backends._stamp`: `None` when the report left failures out, so it cannot be told what to watch. With it, the paths
+/// it was taken of.
+fn stamp(settings: &Value, report: Option<&Value>) -> Res<Option<(Stamp, Vec<PathBuf>)>> {
     let root = root_path(settings)?;
     let mut paths =
         vec![root.join("backend.json"), root.join("backend.json.bak"), root.join("backends"), program_files().join("Eclipse Adoptium")];
@@ -367,11 +384,7 @@ fn stamp(settings: &Value, report: Option<&Value>) -> Res<Option<Stamp>> {
             paths.extend(decompilers);
         }
     }
-    let environment = ["HYDRALYSIS_HYDRA_DIR", "RUSTICRE_HYDRA_DIR", "JAVA_HOME", "PATH", "ProgramFiles"]
-        .iter()
-        .map(|name| std::env::var(name).ok())
-        .collect();
-    Ok(Some(Stamp { stats: stats_of(&paths), environment }))
+    Ok(Some((Stamp { stats: stats_of(&paths), environment: environment() }, paths)))
 }
 
 /// The write time and size of every path (`None` when it cannot be read), in order. A path under one already found missing (not found), or found to be a file, is missing
@@ -414,10 +427,25 @@ fn resolved_answer(settings: &Value, report: &Value) -> Map<String, Value> {
 pub fn resolved(settings: &Value) -> Res<Value> {
     let key = config::dumps_sorted(settings);
     let known = memo().lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned();
-    if let Some(known) = known
-        && stamp(settings, Some(&known.report))?.as_ref() == Some(&known.stamp)
-    {
-        return Ok(Value::Object(known.answer));
+    if let Some(known) = known {
+        // Nothing the stamp looks at can have changed: no watched folder saw a change since it was last found equal.
+        if known.watch.as_ref().is_some_and(|(watch, since)| since.elapsed() < WATCH_TRUST && watch.quiet())
+            && environment() == known.stamp.environment
+        {
+            return Ok(Value::Object(known.answer));
+        }
+        // Armed before the comparison, so a change after it is reported, and one before it is in the comparison.
+        let watch = Watch::arm(&known.paths).map(Arc::new);
+        let now = Instant::now();
+        if let Some((stamp, paths)) = stamp(settings, Some(&known.report))?
+            && stamp == known.stamp
+        {
+            let watch = watch.filter(|_| paths == known.paths).map(|watch| (watch, now));
+            if let Some(entry) = memo().lock().unwrap_or_else(PoisonError::into_inner).get_mut(&key) {
+                entry.watch = watch;
+            }
+            return Ok(Value::Object(known.answer));
+        }
     }
     let started = i128::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos()))
         .unwrap_or(i128::MAX);
@@ -431,10 +459,11 @@ pub fn resolved(settings: &Value) -> Res<Value> {
         )));
     }
     let answer = resolved_answer(settings, &report);
-    if let Some(stamp) = stamp(settings, Some(&report))? {
+    if let Some((stamp, paths)) = stamp(settings, Some(&report))? {
         let settled = stamp.stats.iter().flatten().all(|(mtime, _)| *mtime < started - RACY_NS);
         if settled {
-            memo().lock().unwrap_or_else(PoisonError::into_inner).insert(key, Known { stamp, report, answer: answer.clone() });
+            let known = Known { stamp, report, answer: answer.clone(), paths, watch: None };
+            memo().lock().unwrap_or_else(PoisonError::into_inner).insert(key, known);
         }
     }
     Ok(Value::Object(answer))

@@ -8,6 +8,7 @@
 //! * [`pyjson`]: Python's wording of a JSON/UTF-8 decode refusal.
 //! * [`fault`]: the crash-injection test hook.
 //! * [`stat`]: a file's size, write time and kind without opening it.
+//! * [`watch`]: whether a set of folders changed since a moment.
 
 pub mod appendlog;
 pub mod error;
@@ -19,6 +20,7 @@ pub mod lock;
 pub mod pyjson;
 pub mod sealed;
 pub mod stat;
+pub mod watch;
 
 pub use error::{Error, Result};
 pub use serde_json::{Map, Value};
