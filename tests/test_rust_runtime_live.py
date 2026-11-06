@@ -1,8 +1,8 @@
 """The Rust runtime device on the scenarios only the Frida stand-in covered before.
 
-`test_mcp_runtime.PatchedFunctionOverMCP`, `TwoHarnessesOneGame` and the cwd/env lifecycle run on the fake binding even under
-`HYDRALYSIS_IMPL=rust` (a configured stand-in wins), and `test_runtime_decode` never reaches a probe. These tests run the same
-claims against `hy-fixture.exe` on the Rust device, in a real worker (`MCP`) or a `RuntimeAgent` (`Agent`):
+`test_mcp_runtime` ran these on the Frida stand-in until V1.0 removed Frida; it now runs them over MCP on `hy-fixture.exe` too,
+and `test_runtime_decode` never reaches a probe. These tests run the same claims against `hy-fixture.exe` on the Rust device,
+in a real worker (`MCP`) or a `RuntimeAgent` (`Agent`):
 
 * a live detour another tool wrote: reported with the file bytes and its patcher, refused by `observe`, probed past with
   `accept_patch` and the original prologue (and the probe really fires through the detour);
