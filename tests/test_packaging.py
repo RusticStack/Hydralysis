@@ -48,7 +48,8 @@ class ReleaseContents(unittest.TestCase):
         version = pyproject()["project"]["version"]
         crate = tomllib.loads((ROOT / "native" / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
         init = re.search(r'__version__ = "([^"]+)"', (ROOT / "src" / "hydralysis" / "__init__.py").read_text(encoding="utf-8")).group(1)
-        self.assertEqual({version, crate, init}, {version})
+        host = tomllib.loads((ROOT / "native" / "hydralysis-mcp" / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+        self.assertEqual({version, crate, init, host}, {version})
 
     def test_one_workspace_one_lockfile(self):
         manifest = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]
@@ -61,9 +62,64 @@ class ReleaseContents(unittest.TestCase):
     def test_the_forbidden_names(self):
         bad = ["rust/crates/hy-static/tests/fixtures/a.exe", "native/vendor/x/src/tests.rs", "hydralysis/test_x.py", "tests/a.py",
                "rust/crates/hy-views/TESTMAP.md", "x/testdata/a", "hydralysis/__pycache__/a.pyc", "benchmarks/a.py", "hydralysis/bin/hy-recorder-worker.exe"]
-        good = ["hydralysis/scripts/RusticQuery.java", "hydralysis/trace_schema/a.json", "hydralysis/bin/hy_agent_dll.dll",
+        good = ["hydralysis/resources/scripts/RusticQuery.java", "hydralysis/resources/trace_schema/a.json", "hydralysis/bin/hy_agent_dll.dll",
                 "rust/crates/hy-trace/src/latest.rs", "hydralysis/contest.py"]
         self.assertEqual(build_wheel.forbidden(bad + good), sorted(bad))
+
+
+class SingleExecutable(unittest.TestCase):
+    """The product is one file, hydralysis.exe (`cargo xtask dist`): the host crate's binary, both agent libraries embedded, a static C
+    runtime, no Python on any path. tests/test_single_exe.py runs the built file from an empty folder."""
+
+    def cargo(self) -> dict:
+        return tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+
+    def test_the_host_crate_builds_hydralysis_exe(self):
+        host = tomllib.loads((ROOT / "native" / "hydralysis-mcp" / "Cargo.toml").read_text(encoding="utf-8"))
+        self.assertEqual([entry["name"] for entry in host["bin"]], ["hydralysis"])
+        self.assertIn("sha2", host["build-dependencies"])
+        self.assertIn("HYDRALYSIS_EMBED_AGENTS", (ROOT / "native" / "hydralysis-mcp" / "build.rs").read_text(encoding="utf-8"))
+
+    def test_the_c_runtime_is_static_and_no_cpu_is_assumed(self):
+        config = tomllib.loads((ROOT / ".cargo" / "config.toml").read_text(encoding="utf-8"))
+        for target in ("x86_64-pc-windows-msvc", "i686-pc-windows-msvc"):
+            flags = config["target"][target]["rustflags"]
+            self.assertIn("target-feature=+crt-static", flags)
+            self.assertFalse([flag for flag in flags if "target-cpu" in flag], flags)
+        self.assertNotIn("rustflags", config.get("build", {}))
+
+    def test_the_exe_profile(self):
+        profile = self.cargo()["profile"]["exe"]
+        self.assertEqual((profile["inherits"], profile["lto"], profile["codegen-units"], profile["opt-level"]), ("release", "fat", 1, 3))
+        # On MSVC, strip would also drop the PDB; debug info goes to hydralysis.pdb and the image keeps only its name.
+        self.assertEqual(profile["strip"], "none")
+        self.assertNotIn(profile["debug"], (0, False, "none"))
+        self.assertNotIn("panic", profile)
+        host = self.cargo()["profile"]["exe"]["package"]["hydralysis-mcp"]
+        self.assertEqual((host["opt-level"], host["strip"]), (3, "none"))
+
+    def test_xtask_dist_is_the_build(self):
+        self.assertEqual(tomllib.loads((ROOT / ".cargo" / "config.toml").read_text(encoding="utf-8"))["alias"]["xtask"], "run --locked -p xtask --")
+        source = (ROOT / "rust" / "crates" / "xtask" / "src" / "main.rs").read_text(encoding="utf-8")
+        for needed in ("i686-pc-windows-msvc", "HYDRALYSIS_EMBED_AGENTS", "/PDBALTPATH:%_PDB%", "hydralysis.pdb", "hydralysis.exe.sha256"):
+            self.assertIn(needed, source)
+
+    def test_the_product_resources_are_beside_the_host(self):
+        resources = ROOT / "native" / "hydralysis-mcp" / "resources"
+        for name in ("scripts/RusticQuery.java", "scripts/RusticSetup.java", "profiles/baseline_fixtures.toml", "trace_schema/event.schema.json"):
+            self.assertTrue((resources / name).is_file(), name)
+        for name in ("scripts", "trace_schema", "profiles/baseline_fixtures.toml"):
+            self.assertFalse((ROOT / "src" / "hydralysis" / name).exists(), name)
+
+    def test_no_host_source_starts_python(self):
+        offenders = []
+        for path in sorted((ROOT / "native" / "hydralysis-mcp" / "src").rglob("*.rs")):
+            # Code only: a comment may say what is not read.
+            text = "\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("//"))
+            for needle in ("HYDRALYSIS_PYTHON", 'Command::new("python', "Command::new(&python", "hydralysis.cli", "hydralysis.worker"):
+                if needle in text:
+                    offenders.append("%s: %s" % (path.relative_to(ROOT), needle))
+        self.assertEqual(offenders, [])
 
 
 @unittest.skipUnless(os.environ.get("HYDRALYSIS_TEST_DIST"), "HYDRALYSIS_TEST_DIST does not name built files")

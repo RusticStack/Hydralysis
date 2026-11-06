@@ -14,7 +14,7 @@ use std::process::Command;
 use std::time::Duration;
 
 const PYTHON: &str = r"D:\Projects\Hydra\RusticRE\.venv\Scripts\python.exe";
-const BASELINE: &str = include_str!("../../../../src/hydralysis/profiles/baseline_fixtures.toml");
+const BASELINE: &str = include_str!("../../../../native/hydralysis-mcp/resources/profiles/baseline_fixtures.toml");
 const TEXT: &[u8] =
     b"\x55\x8b\xec\x83\xec\x10\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x40\x53\x48\x83\xec\x20\x90\x90\x90\x90\x90\x90\x90\x90\x90\xc3";
 

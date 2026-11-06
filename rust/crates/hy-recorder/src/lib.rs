@@ -18,6 +18,7 @@ pub mod runner;
 pub mod snapshot;
 pub mod source;
 pub mod target;
+pub mod unpack;
 pub mod worker;
 pub mod writers;
 

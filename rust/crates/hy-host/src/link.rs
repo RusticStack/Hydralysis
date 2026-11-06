@@ -28,8 +28,8 @@ pub const NOT_CONNECTED: &str = "_not_connected";
 /// As [`NOT_CONNECTED`], where Python raises `OSError`: the words are the file system's.
 pub const NOT_CONNECTED_OS: &str = "_not_connected_os";
 
-static RUSTIC_QUERY: &[u8] = include_bytes!("../../../../src/hydralysis/scripts/RusticQuery.java");
-static RUSTIC_SETUP: &[u8] = include_bytes!("../../../../src/hydralysis/scripts/RusticSetup.java");
+static RUSTIC_QUERY: &[u8] = include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticQuery.java");
+static RUSTIC_SETUP: &[u8] = include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticSetup.java");
 
 #[derive(Default)]
 struct Shared {

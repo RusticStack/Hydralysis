@@ -3,7 +3,7 @@
     python tools/build_wheel.py [--out dist] [--jobs N] [--no-sdist] [--target-dir DIR] [--offline]
     python tools/build_wheel.py --check dist/hydralysis-*.whl
 
-The wheel carries the package, the extension, and hydralysis/bin/{hy_agent_dll.dll,hy_agent_dll32.dll,hydralysis-mcp.exe}. Neither it nor the sdist
+The wheel carries the package, the extension, and hydralysis/bin/{hy_agent_dll.dll,hy_agent_dll32.dll,hydralysis.exe}, hydralysis/resources (what the Python fallback reads). Neither it nor the sdist
 carries tests, fixtures or test data. Needs Rust and maturin (`pip install "maturin>=1.7,<2"`).
 """
 
@@ -24,11 +24,14 @@ ROOT = Path(__file__).resolve().parent.parent
 WHEEL_NAME = re.compile(r"hydralysis-[^-]+-cp313-abi3-win_amd64\.whl$")
 REQUIRED_IN_WHEEL = ("hydralysis/_native.pyd", "hydralysis/bin/hy_agent_dll.dll", "hydralysis/bin/hy_agent_dll.dll.sha256",
                      "hydralysis/bin/hy_agent_dll32.dll", "hydralysis/bin/hy_agent_dll32.dll.sha256",
-                     "hydralysis/bin/hydralysis-mcp.exe",
-                     "hydralysis/_mode.py", "hydralysis/cli.py", "hydralysis/scripts/RusticQuery.java")
+                     "hydralysis/bin/hydralysis.exe",
+                     "hydralysis/_mode.py", "hydralysis/cli.py", "hydralysis/resources/scripts/RusticQuery.java",
+                     "hydralysis/resources/trace_schema/event.schema.json", "hydralysis/resources/profiles/baseline_fixtures.toml",
+                     "hydralysis/resources/skills/hydralysis/SKILL.md")
 # What hy-trace compiles in from the package tree: a source build fails without them.
-REQUIRED_IN_SDIST = ("src/hydralysis/trace_schema/event.schema.json", "src/hydralysis/profiles/baseline_fixtures.toml")
-# A path part that says test or fixture, a Rust unit-test file, or a test map. `hydralysis/scripts` and the like do not match.
+REQUIRED_IN_SDIST = ("native/hydralysis-mcp/resources/trace_schema/event.schema.json", "native/hydralysis-mcp/resources/profiles/baseline_fixtures.toml",
+                     "native/hydralysis-mcp/resources/scripts/RusticQuery.java", "native/hydralysis-mcp/resources/scripts/RusticSetup.java")
+# A path part that says test or fixture, a Rust unit-test file, or a test map. `hydralysis/resources/scripts` and the like do not match.
 FORBIDDEN = re.compile(r"(^|/)(tests?|test[-_]work|testdata|fixtures?|benchmarks)(/|$)|(^|/)tests?\.rs$|(^|/)test_[^/]*\.py$|(^|/)TESTMAP[^/]*$"
                        r"|(^|/)hy-recorder-worker(\.exe)?$|__pycache__|\.py[co]$", re.I)
 

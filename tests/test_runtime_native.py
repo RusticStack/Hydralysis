@@ -37,7 +37,7 @@ MARKER = b"HYDRALYSIS_FIXTURE_ONLY"
 PYTHON_NAMES = {"python.exe", "pythonw.exe", "py.exe"}
 # The extension is what the Python side runs on; in replay there is no Python side.
 READY = sys.platform == "win32" and Path(BINARY).is_file() and HY_FIXTURE.is_file() and PACKAGED_DLL.is_file() and (replaying() or NATIVE_PYD.is_file())
-WHY = "needs target/release/hydralysis-mcp.exe and hy-fixture.exe and the packaged runtime: python tools/build_native.py --fixtures"
+WHY = "needs target/release/hydralysis.exe and hy-fixture.exe and the packaged runtime: python tools/build_native.py --fixtures"
 
 # A key whose value differs per run, or per process, whatever the implementation.
 MASKED = {"t_ms", "session", "owner", "pid", "target_created_ms", "created_ms", "started_ms", "ended_ms", "at_ms", "since", "log", "worker", "address",
@@ -615,7 +615,7 @@ def python_rust_mode(env: dict, cwd: Path) -> Pipe:
 
 
 def native(env: dict, cwd: Path) -> Pipe:
-    return Pipe([str(BINARY)], env, cwd)
+    return Pipe([str(BINARY), "mcp"], env, cwd)
 
 
 @unittest.skipUnless(READY, WHY)
@@ -932,12 +932,12 @@ class AgentLibrary(unittest.TestCase):
     def test_a_packaged_library_needs_its_record(self):
         package = self.root / "pkg"
         package.mkdir()
-        host = package / "hydralysis-mcp.exe"
+        host = package / "hydralysis.exe"
         shutil.copyfile(BINARY, host)
         shutil.copyfile(PACKAGED_DLL, package / "hy_agent_dll.dll")
 
         def make(env, cwd):
-            return Pipe([str(host)], env, cwd)
+            return Pipe([str(host), "mcp"], env, cwd)
 
         refused, value, processes = self.spawn(make)
         self.assertTrue(refused, value)

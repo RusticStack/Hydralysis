@@ -1,13 +1,13 @@
 [package]
 name = "hydralysis-mcp"
-version = "0.1.0"
+version = "0.8.0"
 edition = "2021"
 license = "MIT"
-description = "Native MCP host for Hydralysis: stdio transport, catalog, lanes and the tools with a Rust body; the rest is delegated to a short-lived Python worker"
+description = "The hydralysis executable: the command line, the stdio MCP server, the job workers and the embedded agents, with no Python"
 publish = false
 
 [[bin]]
-name = "hydralysis-mcp"
+name = "hydralysis"
 path = "src/main.rs"
 
 [dependencies]
@@ -22,6 +22,9 @@ hy-host = { path = "../../rust/crates/hy-host" }
 hy-trace = { path = "../../rust/crates/hy-trace" }
 hy-views = { path = "../../rust/crates/hy-views" }
 hydra-client = { path = "../vendor/hydra-client" }
+
+[build-dependencies]
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 hy-recorder = { path = "../../rust/crates/hy-recorder" }

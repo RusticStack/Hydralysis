@@ -341,8 +341,10 @@ class NoPython(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
 
     def test_the_old_name_with_no_arguments_is_still_the_server(self):
+        renamed = self.folder / "hydralysis-mcp.exe"
+        shutil.copy2(BINARY, renamed)
         request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode() + b"\n"
-        done = subprocess.run([BINARY], input=request, capture_output=True, timeout=60, env=self.env())
+        done = subprocess.run([renamed], input=request, capture_output=True, timeout=60, env=self.env())
         self.assertIn(b'"result"', done.stdout)
 
     def test_hydralysis_mcp_serves_in_this_process_with_no_python(self):
@@ -371,10 +373,13 @@ class NoPython(unittest.TestCase):
         self.assertEqual((process.returncode, err), (0, b""))
         self.assertIn(b"rva:0x1000".replace(b"rva:", b""), out.lower().replace(b"0x", b"0x"))
 
-    def test_python_is_asked_for_and_is_not_there(self):
-        done = subprocess.run([self.named, "tools"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60, env=self.env(HYDRALYSIS_IMPL="python"))
-        self.assertEqual(done.returncode, 2)
-        self.assertIn(b"Python was asked for", done.stderr)
+    def test_asking_for_python_changes_nothing(self):
+        """The executable has one implementation: HYDRALYSIS_IMPL, HYDRALYSIS_MCP and HYDRALYSIS_NATIVE are not read, and nothing starts."""
+        plain = subprocess.run([self.named, "tools"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60, env=self.env())
+        for extra in ({"HYDRALYSIS_IMPL": "python"}, {"HYDRALYSIS_MCP": "python"}, {"HYDRALYSIS_NATIVE": "0"}):
+            asked = subprocess.run([self.named, "tools"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60, env=self.env(**extra))
+            self.assertEqual((asked.returncode, asked.stdout, asked.stderr), (plain.returncode, plain.stdout, plain.stderr), extra)
+        self.assertEqual(plain.returncode, 0)
 
 
 @needs_binary
@@ -392,19 +397,19 @@ class ModeReport(unittest.TestCase):
             self.assertEqual(list(reference), list(reply))
             self.assertEqual((reply["mode"], reply["reason"], reply["extension"], reply["extension_stamp"]), ("rust", None, None, None))
             self.assertEqual(reply["package_version"], reference["package_version"])
-            self.assertEqual(reply["mcp"], "auto")
+            self.assertEqual(reply["mcp"], "native")
             self.assertEqual(Path(reply["mcp_host"]).resolve(), Path(BINARY).resolve())
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
-    @needs_python("`HYDRALYSIS_IMPL=python` runs the Python CLI")
-    def test_python_fallback_runs_the_python_cli(self):
+    def test_asking_for_python_still_reports_the_one_implementation(self):
         folder = Path(tempfile.mkdtemp(prefix="hydralysis-cli-"))
         try:
             workspace = Workspace(folder / "w")
-            env = environment(workspace, HYDRALYSIS_IMPL="python")
+            env = environment(workspace, HYDRALYSIS_IMPL="python", HYDRALYSIS_MCP="python")
             done = subprocess.run([BINARY, "mode"], capture_output=True, timeout=60, env=env)
-            self.assertEqual(json.loads(done.stdout)["mode"], "python")
+            self.assertEqual(done.returncode, 0)
+            self.assertEqual((json.loads(done.stdout)["mode"], json.loads(done.stdout)["mcp"]), ("rust", "native"))
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 

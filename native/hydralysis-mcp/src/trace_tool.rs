@@ -57,12 +57,6 @@ fn pretty(value: &Value) -> String {
     dumps_with(value, Layout::Pretty(2), false, false)
 }
 
-fn python_path() -> PathBuf {
-    std::env::var_os("HYDRALYSIS_PYTHON")
-        .filter(|text| !text.is_empty())
-        .map_or_else(|| PathBuf::from("python"), PathBuf::from)
-}
-
 /// `str(Path(p).resolve())` compared the Windows way: the checks of `_install_ok` that pass silently.
 fn same_path(first: &Path, second: &Path) -> bool {
     let shown = |path: &Path| {
@@ -245,13 +239,13 @@ impl TraceHost {
             host: self,
             settings: &settings,
         };
-        let python = python_path();
+        // No Python: a profile's own query module is refused (`hy_trace::action`).
         let tool = Tool {
             engine: &engine,
             runtime: &runtime,
             state: &self.state,
             settings: &settings,
-            python: &python,
+            python: None,
         };
         let answered = tool.handle(action, session, options);
         if let Some(detail) = engine.failed.borrow_mut().take() {

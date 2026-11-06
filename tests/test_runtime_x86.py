@@ -24,7 +24,7 @@ from test_runtime_native import (BINARY, HY_FIXTURE, PACKAGED_DLL, PYTHON_NAMES,
 HY_FIXTURE32 = HY_FIXTURE.with_name("hy-fixture32.exe")
 PACKAGED_DLL32 = PACKAGED_DLL.with_name("hy_agent_dll32.dll")
 HERE = READY and HY_FIXTURE32.is_file() and PACKAGED_DLL32.is_file()
-WHY = "needs target/release/hydralysis-mcp.exe, hy-fixture32.exe and both agent libraries: python tools/build_native.py --fixtures"
+WHY = "needs target/release/hydralysis.exe, hy-fixture32.exe and both agent libraries: python tools/build_native.py --fixtures"
 
 # Two different builds of one source: code bytes, sizes and hashes differ by nature, so these are compared by the reply having them, not by value.
 BUILD_KEYS = {"bytes", "before", "after", "verified_bytes", "expect", "found", "expected", "rva", "size", "sha256", "exe_sha256", "file_sha256",
@@ -344,12 +344,12 @@ class Library(Base):
         package = self.root / "pkg"
         shutil.rmtree(package, ignore_errors=True)
         package.mkdir()
-        host = package / "hydralysis-mcp.exe"
+        host = package / "hydralysis.exe"
         shutil.copyfile(BINARY, host)
         shutil.copyfile(PACKAGED_DLL, package / "hy_agent_dll.dll")
 
         def make(env, cwd):
-            return Pipe([str(host)], env, cwd)
+            return Pipe([str(host), "mcp"], env, cwd)
 
         refused, value, processes = self.spawn(make)
         self.assertTrue(refused, value)

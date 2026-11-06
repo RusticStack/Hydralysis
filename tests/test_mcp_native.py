@@ -44,8 +44,8 @@ def binary() -> str | None:
 
 BINARY = binary()
 if not BINARY and os.environ.get("HYDRALYSIS_REQUIRE_BINARIES"):
-    raise RuntimeError("hydralysis-mcp is not built and HYDRALYSIS_REQUIRE_BINARIES is set (python tools/build_native.py)")
-needs_binary = unittest.skipUnless(BINARY, "hydralysis-mcp is not built (python tools/build_native.py)")
+    raise RuntimeError("the host is not built and HYDRALYSIS_REQUIRE_BINARIES is set (python tools/build_native.py)")
+needs_binary = unittest.skipUnless(BINARY, "the host is not built (python tools/build_native.py)")
 
 
 # ---- a small PE32+ with code, strings, pdata, imports and (optionally) a version resource -------------------------
@@ -160,7 +160,7 @@ class Host:
         env.update({"HYDRALYSIS_PYTHON": sys.executable, "HYDRALYSIS_MCP_ENV_TTL_S": "0",
                     "PYTHONPATH": python_path or str(SOURCE)})
         env.update(extra_env or {})
-        self.process = subprocess.Popen([BINARY], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        self.process = subprocess.Popen([BINARY, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         self.lines: queue.Queue = queue.Queue()
         self.counter = 0
         threading.Thread(target=self._pump, daemon=True).start()
@@ -315,7 +315,7 @@ class Wire(unittest.TestCase):
 
     def test_framed_input_gets_a_framed_reply(self):
         env = dict(os.environ, HYDRALYSIS_PYTHON=sys.executable, PYTHONPATH=str(SOURCE))
-        process = subprocess.Popen([BINARY], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        process = subprocess.Popen([BINARY, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         try:
             body = b'{"jsonrpc":"2.0","id":3,"method":"ping"}'
             process.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)

@@ -1,6 +1,6 @@
 """The vendored TRACE-1 JSON Schemas and a validator for the subset they use (stdlib only).
 
-The schemas are owned by the engine (`Ghidra/Features/HeadlessSession/trace-schema/`); `hydralysis/trace_schema/` holds
+The schemas are owned by the engine (`Ghidra/Features/HeadlessSession/trace-schema/`); `native/hydralysis-mcp/resources/trace_schema/` holds
 byte-identical copies and `tests/test_trace_schema.py` fails when they differ from the engine's. The validator
 supports exactly the keywords the schemas use: type, enum, const, pattern, minimum, maximum, minLength, maxLength,
 required, properties, additionalProperties, items, minItems, maxItems, oneOf, anyOf. A schema that uses another keyword is
@@ -15,9 +15,9 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from hydralysis import trace_native
+from hydralysis import _resources, trace_native
 
-DIRECTORY = Path(__file__).resolve().parent / "trace_schema"
+DIRECTORY = _resources.TRACE_SCHEMA
 _IGNORED = {"$schema", "$id", "title", "description", "$comment", "examples", "default"}
 _KNOWN = {"type", "enum", "const", "pattern", "minimum", "maximum", "minLength", "maxLength", "required", "properties",
           "additionalProperties", "items", "minItems", "maxItems", "oneOf", "anyOf"}

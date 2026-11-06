@@ -29,8 +29,8 @@ pub const INSTANCE: &str = "rusticre";
 const STALE_S: f64 = 30.0;
 /// `RusticQuery.java` and `RusticSetup.java`, written under the root as `hydra.sync_scripts` copies them.
 const SCRIPTS: [(&str, &[u8]); 2] = [
-    ("RusticQuery.java", include_bytes!("../../../../src/hydralysis/scripts/RusticQuery.java")),
-    ("RusticSetup.java", include_bytes!("../../../../src/hydralysis/scripts/RusticSetup.java")),
+    ("RusticQuery.java", include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticQuery.java")),
+    ("RusticSetup.java", include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticSetup.java")),
 ];
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
