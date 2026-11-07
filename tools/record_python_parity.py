@@ -53,9 +53,12 @@ def _isolate() -> None:
     os.environ.update({"HYDRALYSIS_ROOT": str(root), "HYDRALYSIS_CONFIG": str(config), "HYDRALYSIS_TEST_ROOT": str(WORK / "tests"),
                        "HYDRALYSIS_IMPL": "python", "HYDRALYSIS_NATIVE": "0", "HYDRALYSIS_MCP": "python"})
     (WORK / "tests").mkdir(parents=True, exist_ok=True)
+    # tools/ first even though it is already on the path as the script's folder: tests/python_parity.py must not shadow the
+    # package tools/python_parity.
     for folder in (REPOSITORY / "src", REPOSITORY / "tests", REPOSITORY / "tools"):
-        if str(folder) not in sys.path:
-            sys.path.insert(0, str(folder))
+        while str(folder) in sys.path:
+            sys.path.remove(str(folder))
+        sys.path.insert(0, str(folder))
 
 
 def record(name: str, out: Path) -> Path:
