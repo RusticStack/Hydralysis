@@ -23,40 +23,87 @@ pub fn py_str(value: &Value) -> String {
     }
 }
 
-/// `str(Path(text))` of a UNC path: the share is the anchor, and it keeps its closing separator when nothing follows.
-fn unc_path_str(unified: &str) -> Option<String> {
-    let mut parts = unified[2..].split('\\').filter(|part| !part.is_empty() && *part != ".");
-    let (server, share) = (parts.next()?, parts.next()?);
-    if unified[2..].starts_with(['\\', '.', '?']) || server.contains(':') {
-        return None; // a device path, or one with an empty server
+/// `ntpath.splitroot(text)` on a text whose separators are all `\`: drive, root and the rest (by characters, as Python
+/// slices a `str`).
+fn split_root(chars: &[char]) -> (String, String, String) {
+    let text = |part: &[char]| part.iter().collect::<String>();
+    let find = |from: usize| chars.iter().skip(from).position(|c| *c == '\\').map(|at| at + from);
+    if chars.first() == Some(&'\\') {
+        if chars.get(1) == Some(&'\\') {
+            // UNC drives (\\server\share, \\?\UNC\server\share) and device drives (\\.\device, \\?\device)
+            let prefix: String = chars.iter().take(8).collect::<String>().to_uppercase();
+            let start = if prefix == "\\\\?\\UNC\\" { 8 } else { 2 };
+            let Some(index) = find(start) else { return (text(chars), String::new(), String::new()) };
+            let Some(index2) = find(index + 1) else { return (text(chars), String::new(), String::new()) };
+            return (text(&chars[..index2]), "\\".into(), text(&chars[index2 + 1..]));
+        }
+        return (String::new(), "\\".into(), text(&chars[1..]));
     }
-    let rest: Vec<&str> = parts.collect();
-    Some(format!("\\\\{server}\\{share}\\{}", rest.join("\\")))
+    if chars.get(1) == Some(&':') {
+        if chars.get(2) == Some(&'\\') {
+            return (text(&chars[..2]), "\\".into(), text(&chars[3..]));
+        }
+        return (text(&chars[..2]), String::new(), text(&chars[2..]));
+    }
+    (String::new(), String::new(), text(chars))
 }
 
-/// `str(Path(text))` on Windows. `None` for the forms pathlib reads in its own way (device paths, a UNC path without a share, a NUL or
-/// a further colon), and off Windows.
+/// `PureWindowsPath(text)` as pathlib parses it (`_parse_path`): drive, root and the parts of the tail (no empty part,
+/// no `.`). `/` is a separator too.
+#[must_use]
+pub fn py_windows_parts(text: &str) -> (String, String, Vec<String>) {
+    if text.is_empty() {
+        return (String::new(), String::new(), Vec::new());
+    }
+    let chars: Vec<char> = text.chars().map(|c| if c == '/' { '\\' } else { c }).collect();
+    let (drive, mut root, rest) = split_root(&chars);
+    if root.is_empty() && drive.starts_with('\\') && !drive.ends_with('\\') {
+        let parts: Vec<&str> = drive.split('\\').collect();
+        // `drv_parts[2] not in '?.'` is a substring test: '', '?', '.' and '?.' are in it
+        if (parts.len() == 4 && !matches!(parts[2], "" | "?" | "." | "?.")) || parts.len() == 6 {
+            root = "\\".into();
+        }
+    }
+    let tail = rest.split('\\').filter(|part| !part.is_empty() && *part != ".").map(str::to_owned).collect();
+    (drive, root, tail)
+}
+
+/// `str(PureWindowsPath(text))` (`_format_parsed_parts`, `.` for the empty path).
+#[must_use]
+pub fn py_windows_str(text: &str) -> String {
+    let (drive, root, mut tail) = py_windows_parts(text);
+    if !drive.is_empty() || !root.is_empty() {
+        return format!("{drive}{root}{}", tail.join("\\"));
+    }
+    if tail.first().is_some_and(|first| !split_root(&first.chars().collect::<Vec<_>>()).0.is_empty()) {
+        tail.insert(0, ".".into());
+    }
+    let joined = tail.join("\\");
+    if joined.is_empty() { ".".into() } else { joined }
+}
+
+/// `str(Path(text))` on Windows. `None` for a text with a NUL (Python's `open` refuses it: `ValueError: embedded null
+/// character`), and off Windows.
 pub fn py_path_str(text: &str) -> Option<String> {
     if !cfg!(windows) || text.contains('\0') {
         return None;
     }
-    let unified = text.replace('/', "\\");
-    if unified.starts_with("\\\\") {
-        return unc_path_str(&unified);
-    }
-    let bytes = unified.as_bytes();
-    let (drive, rest) =
-        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' { unified.split_at(2) } else { ("", unified.as_str()) };
-    if rest.contains(':') {
-        return None;
-    }
-    let anchor = if rest.starts_with('\\') { "\\" } else { "" };
-    let parts: Vec<&str> = rest.split('\\').filter(|part| !part.is_empty() && *part != ".").collect();
-    let body = parts.join("\\");
-    if drive.is_empty() && anchor.is_empty() && body.is_empty() {
-        return Some(".".into());
-    }
-    Some(format!("{drive}{anchor}{body}"))
+    Some(py_windows_str(text))
+}
+
+/// `PureWindowsPath(text).is_absolute()`: `ntpath.isabs(str(path))`, a UNC or device path or a drive with a root.
+#[must_use]
+pub fn py_windows_is_absolute(text: &str) -> bool {
+    let shown: Vec<char> = py_windows_str(text).chars().take(3).collect();
+    shown.starts_with(&['\\', '\\']) || shown.get(1..3) == Some(&[':', '\\'][..])
+}
+
+/// `PureWindowsPath(text).suffix`: the last part's last suffix, leading dots ignored.
+#[must_use]
+pub fn py_windows_suffix(text: &str) -> String {
+    let (_, _, tail) = py_windows_parts(text);
+    let name = tail.last().map_or("", |name| name.trim_start_matches('.'));
+    name.rfind('.').map_or_else(String::new, |at| name[at..].to_owned())
 }
 
 /// `repr(value)`.
@@ -508,6 +555,67 @@ pub fn evidence_path(explicit: &str) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+
+    /// `str()`, `is_absolute()` and `suffix` of `PureWindowsPath`, recorded from Python 3.15.
+    #[test]
+    fn windows_paths_as_pathlib_reads_them() {
+        let table: Value = serde_json::from_str(
+            r#"[
+            ["C:\\a\\b.md", "C:\\a\\b.md", true, ".md"],
+            ["C:/a/b.md", "C:\\a\\b.md", true, ".md"],
+            ["C:", "C:", false, ""],
+            ["C:b.md", "C:b.md", false, ".md"],
+            ["C:\\", "C:\\", true, ""],
+            ["\\a\\b.md", "\\a\\b.md", false, ".md"],
+            ["a\\b.md", "a\\b.md", false, ".md"],
+            ["", ".", false, ""],
+            [".", ".", false, ""],
+            ["..\\x", "..\\x", false, ""],
+            ["\\\\srv\\share\\x.md", "\\\\srv\\share\\x.md", true, ".md"],
+            ["//srv/share/x.md", "\\\\srv\\share\\x.md", true, ".md"],
+            ["\\\\srv", "\\\\srv", true, ""],
+            ["\\\\srv\\", "\\\\srv\\", true, ""],
+            ["\\\\srv\\share", "\\\\srv\\share\\", true, ""],
+            ["\\\\?\\C:\\x.md", "\\\\?\\C:\\x.md", true, ".md"],
+            ["\\\\.\\pipe\\x", "\\\\.\\pipe\\x", true, ""],
+            ["\\\\?\\UNC\\srv\\share\\x.md", "\\\\?\\UNC\\srv\\share\\x.md", true, ".md"],
+            ["\\\\?\\UNC\\srv", "\\\\?\\UNC\\srv", true, ""],
+            ["\\\\?\\", "\\\\?\\", true, ""],
+            ["\\\\.\\", "\\\\.\\", true, ""],
+            ["C:\\a:b.md", "C:\\a:b.md", true, ".md"],
+            ["1:\\x.md", "1:\\x.md", true, ".md"],
+            ["x:y", "x:y", false, ""],
+            ["a\\c:d", "a\\c:d", false, ""],
+            ["c:d\\e", "c:d\\e", false, ""],
+            ["C:\\a\\.\\b.md", "C:\\a\\b.md", true, ".md"],
+            ["C:\\a\\..\\b.md", "C:\\a\\..\\b.md", true, ".md"],
+            ["C:\\a\\b.md\\", "C:\\a\\b.md", true, ".md"],
+            ["\u00e9:\\\u00fc.md", "\u00e9:\\\u00fc.md", true, ".md"],
+            ["C:\\a\\b..md", "C:\\a\\b..md", true, ".md"],
+            ["C:\\a\\.hidden.md", "C:\\a\\.hidden.md", true, ".md"],
+            ["C:\\a\\..md", "C:\\a\\..md", true, ""],
+            ["C:\\a\\b.", "C:\\a\\b.", true, "."],
+            ["//?/unc/a/b/c", "\\\\?\\unc\\a\\b\\c", true, ""],
+            ["\\\\a\\b\\c\\d", "\\\\a\\b\\c\\d", true, ""],
+            ["///x", "\\\\\\x", true, ""],
+            ["\\\\\\x\\y", "\\\\\\x\\y", true, ""],
+            ["\\\\?\\unc\\a", "\\\\?\\unc\\a", true, ""],
+            ["\\\\.\\c:\\x.md", "\\\\.\\c:\\x.md", true, ".md"],
+            ["c:x:y", "c:x:y", false, ""],
+            ["\\\\srv\\\\share", "\\\\srv\\\\share", true, ""],
+            ["x:", "x:", false, ""],
+            [":", ":", false, ""],
+            [":\\a", ":\\a", false, ""]
+        ]"#,
+        )
+        .expect("the table is JSON");
+        for row in table.as_array().expect("rows") {
+            let text = row[0].as_str().expect("a path");
+            assert_eq!(py_windows_str(text), row[1].as_str().expect("str"), "str of {text:?}");
+            assert_eq!(py_windows_is_absolute(text), row[2].as_bool().expect("absolute"), "is_absolute of {text:?}");
+            assert_eq!(py_windows_suffix(text), row[3].as_str().expect("suffix"), "suffix of {text:?}");
+        }
+    }
     use super::*;
 
     #[test]

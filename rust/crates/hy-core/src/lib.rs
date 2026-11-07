@@ -5,6 +5,7 @@
 //! * [`sealed`]: sealed JSON records with a `.bak` previous version.
 //! * [`appendlog`]: CRC-framed JSON-line logs with torn-tail repair.
 //! * [`lock`]: cross-process queued file locks.
+//! * [`pyint`]: Python's `int(text)`: the literals it reads (Unicode digits and whitespace too).
 //! * [`pyjson`]: Python's wording of a JSON/UTF-8 decode refusal.
 //! * [`fault`]: the crash-injection test hook.
 //! * [`stat`]: a file's size, write time and kind without opening it.
@@ -17,6 +18,7 @@ pub mod fsio;
 pub mod iotrace;
 pub mod json;
 pub mod lock;
+pub mod pyint;
 pub mod pyjson;
 pub mod sealed;
 pub mod stat;

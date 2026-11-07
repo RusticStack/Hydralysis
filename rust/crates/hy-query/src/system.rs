@@ -123,17 +123,68 @@ pub fn native_compatible(path: &Path) -> bool {
     header.len() >= 20 && header.starts_with(b"\x7fELF\x02")
 }
 
-/// `backends._machine` without the `platform.machine()` fallback (None: Python answers).
+/// `backends._machine`: on Windows PROCESSOR_ARCHITEW6432, else PROCESSOR_ARCHITECTURE, else `platform.machine()`, which
+/// names the native processor architecture (the WMI `Win32_Processor.Architecture` it reads is the code
+/// `GetNativeSystemInfo` gives). None where Python answers an empty name.
 pub fn machine() -> Option<String> {
+    machine_with(|name| std::env::var(name).ok())
+}
+
+/// [`machine`] with the environment read through VARIABLE.
+pub fn machine_with(variable: impl Fn(&str) -> Option<String>) -> Option<String> {
     if cfg!(windows) {
         for name in ["PROCESSOR_ARCHITEW6432", "PROCESSOR_ARCHITECTURE"] {
-            if let Ok(found) = std::env::var(name)
-                && !found.is_empty()
-            {
+            if let Some(found) = variable(name).filter(|found| !found.is_empty()) {
                 return Some(found);
             }
         }
     }
+    native_machine()
+}
+
+/// `platform._get_machine_win32`'s table of WMI architecture codes.
+#[cfg(windows)]
+fn native_machine() -> Option<String> {
+    #[repr(C)]
+    struct SystemInfo {
+        processor_architecture: u16,
+        reserved: u16,
+        page_size: u32,
+        minimum_address: *mut std::ffi::c_void,
+        maximum_address: *mut std::ffi::c_void,
+        active_processor_mask: usize,
+        number_of_processors: u32,
+        processor_type: u32,
+        allocation_granularity: u32,
+        processor_level: u16,
+        processor_revision: u16,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetNativeSystemInfo(info: *mut SystemInfo);
+    }
+    let mut info = std::mem::MaybeUninit::<SystemInfo>::zeroed();
+    // SAFETY: GetNativeSystemInfo fills the SYSTEM_INFO it is given and cannot fail.
+    let info = unsafe {
+        GetNativeSystemInfo(info.as_mut_ptr());
+        info.assume_init()
+    };
+    let name = match info.processor_architecture {
+        0 => "x86",
+        1 => "MIPS",
+        2 => "Alpha",
+        3 => "PowerPC",
+        5 => "ARM",
+        6 => "ia64",
+        9 => "AMD64",
+        12 => "ARM64",
+        _ => return None,
+    };
+    Some(name.to_owned())
+}
+
+#[cfg(not(windows))]
+fn native_machine() -> Option<String> {
     None
 }
 

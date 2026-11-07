@@ -123,12 +123,13 @@ mod tests {
             ("//server/share/a", "\\\\server\\share\\a"),
             ("C:a", "C:a"),
             ("a:b", "a:b"),
+            ("\\\\?\\C:\\a", "\\\\?\\C:\\a"),
+            ("\\\\.\\pipe\\a", "\\\\.\\pipe\\a"),
+            ("a:b:c", "a:b:c"),
         ] {
             assert_eq!(py_path_str(given).as_deref(), Some(shown), "{given}");
         }
-        for odd in ["\\\\?\\C:\\a", "\\\\.\\pipe\\a", "a:b:c", "a\0b"] {
-            assert_eq!(py_path_str(odd), None, "{odd}");
-        }
+        assert_eq!(py_path_str("a\0b"), None, "a NUL is refused");
     }
 
     #[test]

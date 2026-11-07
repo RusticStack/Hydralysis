@@ -247,7 +247,7 @@ pub fn compare(data: &[u8], expect_text: &str) -> Result<String> {
 
 /// `parse_rva`: `rva:` / `va:` prefixed or bare, VAs reduced by the image base.
 pub fn parse_rva(text: &str, image_base: u64) -> Result<i64> {
-    let lower = text.trim().to_lowercase();
+    let lower = hy_core::pyint::strip(text).to_lowercase();
     let (prefix, rest) = match lower.split_once(':') {
         Some((p, r)) => {
             if p != "rva" && p != "va" {

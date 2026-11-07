@@ -104,15 +104,14 @@ fn native_compatible() {
 }
 
 /// `backends._machine`'s rule: on Windows PROCESSOR_ARCHITEW6432, else PROCESSOR_ARCHITECTURE, else platform.machine()
-/// (which Rust does not answer: None makes Python answer). Compared with the live machine, as the Python test did.
+/// (see `machine_without_processor_variables`). Compared with the live machine, as the Python test did.
 #[test]
 fn machine() {
     let got = system::machine();
     let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let python = if cfg!(windows) { env("PROCESSOR_ARCHITEW6432").or_else(|| env("PROCESSOR_ARCHITECTURE")) } else { None };
-    // `native.system_machine_rs() or _python_machine()`: None (or empty) defers to Python, any value must be Python's.
-    if let Some(found) = got.filter(|v| !v.is_empty()) {
-        assert_eq!(Some(found), python);
+    if python.is_some() {
+        assert_eq!(got, python);
     }
 }
 
@@ -146,20 +145,13 @@ fn dir_size_and_count_key() {
     }
 }
 
-/// Port gap (no Python fallback any more): `backends._machine` answers `platform.machine()` ("AMD64" on x64 Windows) when
-/// neither PROCESSOR_ARCHITEW6432 nor PROCESSOR_ARCHITECTURE is set; `system::machine()` answers None, so the exe's
-/// `backend status` (hy-orch `backends.rs`) reports `portable_install_supported: false` where Python said true. Only a
-/// process started with those variables removed sees it. Ignored: it changes the process environment.
+/// `backends._machine` answers `platform.machine()` ("AMD64" on x64 Windows) when neither PROCESSOR_ARCHITEW6432 nor
+/// PROCESSOR_ARCHITECTURE is set, and so does `system::machine()`: the native architecture.
 #[test]
-#[ignore = "port gap: system::machine() is None without PROCESSOR_ARCHITECTURE, Python falls back to platform.machine()"]
 fn machine_without_processor_variables() {
     if !cfg!(all(windows, target_arch = "x86_64")) {
         return;
     }
-    // SAFETY: an ignored test, run on its own; nothing else in this binary reads these variables concurrently.
-    unsafe {
-        std::env::remove_var("PROCESSOR_ARCHITEW6432");
-        std::env::remove_var("PROCESSOR_ARCHITECTURE");
-    }
-    assert_eq!(system::machine().as_deref(), Some("AMD64"), "Python's platform.machine() on x64 Windows");
+    assert_eq!(system::machine_with(|_| None).as_deref(), Some("AMD64"), "Python's platform.machine() on x64 Windows");
+    assert_eq!(system::machine_with(|_| Some(String::new())).as_deref(), Some("AMD64"), "an empty variable is not a name");
 }

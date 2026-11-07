@@ -14,7 +14,9 @@ pub const LIMIT_PAGED: &str = "decompile_paged";
 /// Python `int(text, 0)` on an already-stripped-by-Python string: sign, `0x`/`0o`/`0b`, single underscores between
 /// digits, no leading zeros in decimal unless the value is zero.
 pub fn py_int0(text: &str) -> Option<i128> {
-    let t = text.trim_matches(|c: char| c.is_whitespace());
+    // CPython reads the digits of every script and other whitespace as ASCII first
+    let ascii = hy_core::pyint::to_ascii(text);
+    let t = ascii.trim_matches(hy_core::pyint::ascii_space);
     let (neg, rest) = match t.strip_prefix('-') {
         Some(r) => (true, r),
         None => (false, t.strip_prefix('+').unwrap_or(t)),

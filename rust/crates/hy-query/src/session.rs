@@ -794,18 +794,12 @@ pub fn py_int(v: &Value) -> Result<i64, DecompileError> {
             }
         }
         Value::String(text) => {
-            let t = text.trim();
-            let digits = t.strip_prefix(['+', '-']).unwrap_or(t);
-            let well_formed = !digits.is_empty()
-                && !digits.starts_with('_')
-                && !digits.ends_with('_')
-                && !digits.contains("__")
-                && digits.bytes().all(|b| b.is_ascii_digit() || b == b'_');
-            if well_formed {
-                let clean: String = t.chars().filter(|c| *c != '_').collect();
-                return clean.parse::<i64>().map_err(|_| unsupported("integer past 64 bits"));
+            // Python reads digits of every script, `str.isspace` whitespace around them and single underscores between
+            match hy_core::pyint::parse_i64(text) {
+                Ok(value) => return Ok(value),
+                Err(Some(_)) => return Err(unsupported("integer past 64 bits")),
+                Err(None) => {}
             }
-            // Python also reads digits of other scripts here; this port refuses them as it refuses any other text.
             let shown = hy_store::config::py_repr(&Value::String(text.clone()));
             Err(DecompileError::Value(format!("invalid literal for int() with base 10: {shown}")))
         }
