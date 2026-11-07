@@ -411,6 +411,23 @@ fn state_in(record: &Map<String, Value>, states: &[&str]) -> bool {
 
 const REUSABLE: [&str; 4] = ["queued", "running", "cancelling", "done"];
 
+/// How long a resume waits for the run lock of a job whose record already says how it ended.
+const ENDING_WORKER_S: u64 = 10;
+
+/// The run lock of a job whose record is not active: still held after the wait, a worker runs. The worker writes its last record
+/// (done, paused, failed) and then closes its engine link and releases the lock, so a resume that reads that record at once can
+/// find the lock still held by a worker that has finished: that one is waited for, not taken for a running worker.
+fn ending_worker_holds(lock: &Path) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(ENDING_WORKER_S);
+    while held(lock) {
+        if Instant::now() >= deadline {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
+
 /// `exporting.start`: resume a job, reuse an equal one that is running or done, or start a new one.
 ///
 /// # Errors
@@ -452,7 +469,7 @@ fn start_with(
                 "export resume target differs from the recorded target",
             ));
         }
-        if state_in(&record, &ACTIVE) || held(&folder.join(".run.lock")) {
+        if state_in(&record, &ACTIVE) || ending_worker_holds(&folder.join(".run.lock")) {
             return Err(Fail::value(
                 "export is already running; no duplicate worker was launched",
             ));
@@ -1832,6 +1849,8 @@ pub fn main(path: &Path, generation: &str) -> i32 {
             0
         }
     };
+    // The record says how the job ended and the run lock is still held: what a resume that reads it now meets.
+    let _ = hy_core::fault::fault("export.after_last_record");
     worker.link.reset();
     lease.release();
     code
