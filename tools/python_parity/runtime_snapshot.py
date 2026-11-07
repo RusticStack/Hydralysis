@@ -20,11 +20,24 @@ Sections, with the seeds and generators of the Python test (imported from it):
 
 from __future__ import annotations
 
+import os
 import random
+import shutil
+from pathlib import Path
 
 from python_parity._tagged import answer, tagged, test_module
 
 REPLACES = "tests/test_rust_parity_runtime.py"
+
+
+def _as_tool_json(value):
+    if isinstance(value, dict):
+        if set(value) == {"$tuple"}:
+            return [_as_tool_json(item) for item in value["$tuple"]]
+        return {key: _as_tool_json(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_as_tool_json(item) for item in value]
+    return value
 
 
 def record():
@@ -104,6 +117,34 @@ def record():
     stable_unmodelled = [{"record": tagged(record), "mask": [], "volatile": [], "python": answer(snap._stable_sha256_py, record, ())}
                          for record in ({"hooks": [{"module": "m", "rva": 1.5, "kind": "k"}]}, {"modules": [{"name": 1.5}]})]
 
+    # The exe compares snapshots in hy-recorder `compare_snapshots(root, session, args)`, from the session's stored files, with
+    # the tool's options; Python did the same in `runtime_capture.compare_snapshots`. Every compare case whose a and b can be
+    # stored (objects), with its kwargs as tool options, stored under a fixed session in the driver's work folder.
+    from hydralysis import runtime_capture
+    root = Path(os.environ["HYDRALYSIS_TEST_ROOT"]) / "runtime_snapshot_compare"
+    session = "0" * 32
+    compare_tool = []
+    for name, cases in (("compare_random", compare_random), ("compare_edge", compare_edge)):
+        for index, case in enumerate(cases):
+            a, b = case["a"], case["b"]
+            if not (isinstance(a, dict) and isinstance(b, dict)):
+                continue
+            shutil.rmtree(root, ignore_errors=True)
+            ids = []
+            for record in (a, b):
+                ident = snap._snapshot_id_py(runtime_capture._finite(record))
+                runtime_capture._store(root / session / runtime_capture.SNAPSHOTS / (ident + ".json"), record)
+                ids.append(ident)
+            kwargs = _as_tool_json(case["kwargs"])   # tool options arrive as JSON: a tuple is a list
+            args = {"a": ids[0], "b": ids[1]}
+            for key, option in (("mask", "mask"), ("predicates", "predicates"), ("use_default_mask", "mask_defaults"), ("limit", "limit")):
+                if key in kwargs:
+                    args[option] = kwargs[key]
+            compare_tool.append({"source": name, "index": index, "args": tagged(args),
+                                 "python": answer(runtime_capture.compare_snapshots, root, session, args)})
+    shutil.rmtree(root, ignore_errors=True)
+
     return {"thresholds": {"stable_random_answered": 351, "compare_random_answered": 401, "compare_random_differing": 201},
             "snapshot_id_random": snapshot_id_random, "snapshot_id_edge": snapshot_id_edge, "stable_random": stable_random,
-            "compare_random": compare_random, "compare_edge": compare_edge, "stable_unmodelled": stable_unmodelled}
+            "compare_random": compare_random, "compare_edge": compare_edge, "stable_unmodelled": stable_unmodelled,
+            "compare_tool": compare_tool}

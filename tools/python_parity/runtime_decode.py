@@ -152,7 +152,22 @@ def record():
         [{"name": "x", "offset": 0, "type": "f32", "names": {"1": "x"}}], [{"name": "x", "offset": 0, "type": "bool", "names": {}}],
         [{"name": "x", "offset": 0, "type": "u8", "size": -2}], [1], "x", None, [{"name": "x", "offset": 0, "type": "u8", "size": "2"}])]
 
+    # The exe never calls `decode` by itself: hy-recorder decodes a hit's captures through `decode_event` (hooks.rs), with
+    # the bytes the agent sent as hex. Every `decode` case above, as the event the exe decodes it in.
+    decode_as_event = []
+    for name, cases in (("decode_lengths", decode_lengths), ("decode_text", decode_text), ("negative_offset", negative_offset)):
+        for index, case in enumerate(cases):
+            spec, data = case["args"][0], bytes.fromhex(case["args"][1]["$hex"])
+            captured = [{"pointer": "0x1000", "hex": data.hex()}]
+            decode_as_event.append({"source": name, "index": index, "captured": captured, "python": answer(event, [spec], captured)})
+    for index, case in enumerate(nonfinite):
+        if case["function"] == "decode":
+            spec, data = case["args"][0], bytes.fromhex(case["args"][1]["$hex"])
+            captured = [{"pointer": "0x1000", "hex": data.hex()}]
+            decode_as_event.append({"source": "nonfinite", "index": index, "captured": captured, "python": answer(event, [spec], captured)})
+
     return {"thresholds": {"normalize_random_answered": 601, "normalize_random_refused": 301, "decode_event_random_answered": 3001},
             "normalize_random": normalize_random, "normalize_edge": normalize_edge, "decode_event_random": decode_event_random,
             "decode_lengths": decode_lengths, "decode_text": decode_text, "nonfinite": nonfinite, "negative_offset": negative_offset,
-            "float_repr": float_repr, "decode_event_edge": decode_event_edge, "layout_random": layout_random, "layout_edge": layout_edge}
+            "float_repr": float_repr, "decode_event_edge": decode_event_edge, "layout_random": layout_random, "layout_edge": layout_edge,
+            "decode_as_event": decode_as_event}
