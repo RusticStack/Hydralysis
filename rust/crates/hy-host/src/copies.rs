@@ -76,6 +76,11 @@ pub fn forget(link: &Link) {
     registry().forget(link.key());
 }
 
+/// [`forget`] by the connection's key, for a connection closed without its [`Link`] (`link::close_all`).
+pub(crate) fn forget_key(key: &str) {
+    registry().forget(key);
+}
+
 /// The cached rows of a connection.
 #[must_use]
 pub fn rows_of(link: &Link) -> Vec<Row> {

@@ -97,7 +97,7 @@ impl Rig {
             runtime: &self.runtime,
             state: &self.state,
             settings: &self.settings,
-            python: Path::new("python"),
+            python: Some(Path::new("python")),
         };
         let session = session.map(|name| Value::String(name.into()));
         tool.handle(action, session.as_ref(), opts(options))
@@ -404,4 +404,29 @@ fn a_missing_or_damaged_import_and_a_report_or_a_pairing_are_answered_here() {
     assert!(matches!(refused, Err(Stop::Delegate(_))), "a damaged file's words are not modelled");
     assert!(!matches!(rig.run("query", Some("s1"), json!({"report": "survival"})), Err(Stop::Delegate(_))));
     assert!(!matches!(rig.run("diff", Some("s1"), json!({"against": "s2", "mode": "pair"})), Err(Stop::Delegate(_))));
+}
+
+#[test]
+fn a_profile_python_module_is_refused_with_no_python_and_the_engine_is_not_asked() {
+    let folder = std::env::temp_dir().join(format!("hy-trace-module-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let source = "def query(rows, params):\n    return len(rows)\n";
+    std::fs::write(folder.join("q.py"), source).unwrap();
+    let baseline = include_str!("../../../../native/hydralysis-mcp/resources/profiles/baseline_fixtures.toml");
+    let digest = crate::profile::hex_sha256(source.as_bytes());
+    let text = format!("{baseline}\n[[queries]]\nid = \"app.top\"\nmodule = \"q.py\"\nsha256 = \"{digest}\"\n");
+    std::fs::write(folder.join("profile.toml"), text).unwrap();
+    let rig = plain();
+    let tool = Tool { engine: &rig.engine, runtime: &rig.runtime, state: &rig.state, settings: &rig.settings, python: None };
+    let options = json!({"profile": folder.join("profile.toml").to_string_lossy(), "profile_query": "app.top"});
+    let refused = tool.handle("query", Some(&json!("s1")), opts(options));
+    let _ = std::fs::remove_dir_all(&folder);
+    match refused {
+        Err(Stop::Raise { kind, message }) => {
+            assert_eq!(kind, "QueryModuleError");
+            assert!(message.starts_with("app.top is a Python query module (q.py): hydralysis runs no Python"), "{message}");
+        }
+        other => panic!("not refused: {:?}", other.map_err(|stop| stop.described())),
+    }
+    assert!(rig.engine.commands().is_empty(), "the rows were not asked for");
 }

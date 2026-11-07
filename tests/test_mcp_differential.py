@@ -221,7 +221,7 @@ def python_server(env: dict, cwd: Path) -> Pipe:
 
 
 def native_host(env: dict, cwd: Path) -> Pipe:
-    return Pipe([BINARY], env, cwd)
+    return Pipe([BINARY, "mcp"], env, cwd)
 
 
 def bounds(tool: str, key: str, maximum: int, **base) -> list:

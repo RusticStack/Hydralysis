@@ -3,7 +3,7 @@
 * `fixtures_dir()` builds the trace fixtures once (HYDRA_TRACE_FX names a persistent build directory to reuse).
 * `GateProfile` writes a fixtures-only profile for ANY fixture function: the prologue is read from the built image, so the
   hook verifies by construction, and each hook names the payload fields (corr, key, object, ...) the engine's relation and
-  identity builders consume. Nothing here ships: the shipped fixture baseline is src/hydralysis/profiles/baseline_fixtures.toml.
+  identity builders consume. Nothing here ships: the shipped fixture baseline is native/hydralysis-mcp/resources/profiles/baseline_fixtures.toml.
 * `capture()` runs a fixture under the real Frida recorder and returns its events (TRACE-1 envelopes, ready to import).
 * `Engine` is a private real daemon (own data root) and the `trace` tool in front of it.
 """

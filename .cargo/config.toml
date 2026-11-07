@@ -1,0 +1,11 @@
+# Every Windows build of this workspace links the C runtime statically: `hydralysis.exe` and the agent libraries it injects need no
+# Visual C++ redistributable (vcruntime140.dll, the UCRT DLLs) on the machine. No target-cpu here: the executable runs on any x64 Windows.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.i686-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[alias]
+# `cargo xtask dist`: the single executable, with both agent libraries embedded (rust/crates/xtask).
+xtask = "run --locked -p xtask --"

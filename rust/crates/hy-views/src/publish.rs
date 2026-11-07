@@ -75,8 +75,12 @@ const GATHER_STEP: std::time::Duration = std::time::Duration::from_millis(40);
 const GATHER_STEPS: usize = 4;
 
 /// Group commit. A native worker starts in milliseconds, so without this the first publisher of a burst builds alone and the others wait
-/// for a second build. A publish with nobody behind it pays one step.
+/// for a second build. A lone publish does not wait: one changeset queued and no working copy of the root held by anyone (a seal holds
+/// its view's lock until its changeset is queued, so a publisher sealing right now is seen; one that starts later joins the next build).
 fn gather(settings: &Settings, lineage_id: &str, mut queue: Vec<String>) -> Result<Vec<String>> {
+    if queue.len() == 1 && !any_view_held(settings) {
+        return Ok(queue);
+    }
     for _ in 0..GATHER_STEPS {
         if queue.len() >= batch_max(settings) {
             break;
@@ -90,6 +94,14 @@ fn gather(settings: &Settings, lineage_id: &str, mut queue: Vec<String>) -> Resu
         }
     }
     Ok(queue)
+}
+
+/// Is any `working/<view>/.view.lock` of the root held (an edit, a seal or a settle in progress anywhere)?
+fn any_view_held(settings: &Settings) -> bool {
+    let Ok(entries) = std::fs::read_dir(crate::layout::root_path(settings).join("working")) else {
+        return false;
+    };
+    entries.flatten().any(|entry| hy_core::lock::held(&entry.path().join(".view.lock")))
 }
 
 /// One changeset of a batch, decided against the head.
@@ -133,6 +145,16 @@ pub struct Built {
     pub generation: Option<i64>,
     pub csids: Vec<String>,
     pub manifest_sha256: Option<String>,
+    /// The shared base to warm for the new generation once its changesets are settled ([`Host::warm_base`]).
+    pub warm: Option<Warm>,
+}
+
+/// A new generation whose shared base the leader builds before it lets the engine go.
+#[derive(Debug, Clone)]
+pub struct Warm {
+    pub target: Target,
+    pub gpr: String,
+    pub generation: i64,
 }
 
 /// What a drain did.
@@ -380,6 +402,10 @@ pub fn build(
         }
         Ok(built) => {
             settle_all(host, settings, lineage_id, &settles)?;
+            // After the results and the settles: a publisher has its answer and its view is final before this build runs.
+            if let Some(warm) = &built.warm {
+                host.warm_base(settings, lineage_id, warm);
+            }
             Ok(built)
         }
     }
@@ -557,6 +583,7 @@ fn build_locked(
             generation: None,
             csids: results.iter().map(|d| s_of(&d.cs, "csid").to_string()).collect(),
             manifest_sha256: None,
+            warm: None,
         });
     }
     host.publish_candidate(

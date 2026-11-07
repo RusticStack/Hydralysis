@@ -24,7 +24,7 @@ use crate::host::NativeHost;
 use crate::run::program_for;
 use crate::targets;
 
-static RUSTIC_QUERY: &str = include_str!("../../../../src/hydralysis/scripts/RusticQuery.java");
+static RUSTIC_QUERY: &str = include_str!("../../../../native/hydralysis-mcp/resources/scripts/RusticQuery.java");
 
 /// `crossbuild.CONFIDENCE`.
 fn base_confidence(method: &str) -> f64 {

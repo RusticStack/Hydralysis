@@ -9,7 +9,7 @@ use std::time::Duration;
 
 const TEXT: &[u8] =
     b"\x55\x8b\xec\x83\xec\x10\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x40\x53\x48\x83\xec\x20\x90\x90\x90\x90\x90\x90\x90\x90\x90\xc3";
-const BASELINE_TEXT: &str = include_str!("../../../../../src/hydralysis/profiles/baseline_fixtures.toml");
+const BASELINE_TEXT: &str = include_str!("../../../../../native/hydralysis-mcp/resources/profiles/baseline_fixtures.toml");
 
 fn pe(text: &[u8], exports: &[(&str, u32)]) -> Image {
     Image::from_vec("fixture.exe", pe_bytes(text, exports)).unwrap()

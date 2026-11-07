@@ -12,6 +12,7 @@
   "HYDRALYSIS_ROOT",
   "HYDRALYSIS_TEST_ROOT",
   "JAVA_HOME",
+  "JDK_VERSION",
   "PLAIN_FIXTURE_SHA256",
   "PYTHON",
   "REPO"
@@ -21,7 +22,7 @@
    {
     "$tuple": [
      false,
-     "{\n  \"fingerprint\": {\n    \"exe\": \"fixture.exe\",\n    \"size\": 228887,\n    \"timeDateStamp\": \"0x6aec4b87\",\n    \"sha256\": \"<<FIXTURE_SHA256>>\",\n    \"image_base\": \"<ADDRESS>\",\n    \"machine\": \"0x8664\",\n    \"bits\": 64,\n    \"entry_point_rva\": \"0x27740\",\n    \"entry_point_section\": \".text\",\n    \"analysis_warnings\": [],\n    \"packing_status\": \"no obvious indicators; not proof of unpacked code\"\n  },\n  \"rows\": [\n    {\n      \"name\": \"site\",\n      \"input_address\": \"rva:0x13330\",\n      \"rva\": \"rva:0x13330\",\n      \"va\": \"va:<ADDRESS>\",\n      \"expect\": \"50 48 B8 15 7C 4A 7F B9\",\n      \"actual\": \"50 48 B8 15 7C 4A 7F B9\",\n      \"match\": true,\n      \"live_bytes\": \"50 48 B8 15 7C 4A 7F B9\",\n      \"live_patched\": false\n    }\n  ],\n  \"summary\": {\n    \"checked\": 1,\n    \"matched\": 1,\n    \"failed\": 0,\n    \"live_patched\": 0\n  },\n  \"matched\": true,\n  \"live_provenance\": \"file bytes from the module's file on disk; live bytes read now; detours decoded, not executed\"\n}"
+     "{\n  \"fingerprint\": {\n    \"exe\": \"fixture.exe\",\n    \"size\": 326679,\n    \"timeDateStamp\": \"0x6aee4d4c\",\n    \"sha256\": \"<<FIXTURE_SHA256>>\",\n    \"image_base\": \"<ADDRESS>\",\n    \"machine\": \"0x8664\",\n    \"bits\": 64,\n    \"entry_point_rva\": \"0x27740\",\n    \"entry_point_section\": \".text\",\n    \"analysis_warnings\": [],\n    \"packing_status\": \"no obvious indicators; not proof of unpacked code\"\n  },\n  \"rows\": [\n    {\n      \"name\": \"site\",\n      \"input_address\": \"rva:0x13330\",\n      \"rva\": \"rva:0x13330\",\n      \"va\": \"va:<ADDRESS>\",\n      \"expect\": \"50 48 B8 15 7C 4A 7F B9\",\n      \"actual\": \"50 48 B8 15 7C 4A 7F B9\",\n      \"match\": true,\n      \"live_bytes\": \"50 48 B8 15 7C 4A 7F B9\",\n      \"live_patched\": false\n    }\n  ],\n  \"summary\": {\n    \"checked\": 1,\n    \"matched\": 1,\n    \"failed\": 0,\n    \"live_patched\": 0\n  },\n  \"matched\": true,\n  \"live_provenance\": \"file bytes from the module's file on disk; live bytes read now; detours decoded, not executed\"\n}"
     ]
    },
    {
@@ -33,7 +34,7 @@
    {
     "$tuple": [
      true,
-     "ValueError: PROLOGUE TABLE MISMATCH\n{\n  \"fingerprint\": {\n    \"exe\": \"fixture.exe\",\n    \"size\": 228887,\n    \"timeDateStamp\": \"0x6aec4b87\",\n    \"sha256\": \"<<FIXTURE_SHA256>>\",\n    \"image_base\": \"<ADDRESS>\",\n    \"machine\": \"0x8664\",\n    \"bits\": 64,\n    \"entry_point_rva\": \"0x27740\",\n    \"entry_point_section\": \".text\",\n    \"analysis_warnings\": [],\n    \"packing_status\": \"no obvious indicators; not proof of unpacked code\"\n  },\n  \"rows\": [\n    {\n      \"name\": \"site\",\n      \"input_address\": \"rva:0x13330\",\n      \"rva\": \"rva:0x13330\",\n      \"va\": \"va:<ADDRESS>\",\n      \"expect\": \"00 00\",\n      \"actual\": \"50 48\",\n      \"match\": false,\n      \"live_bytes\": \"50 48\",\n      \"live_patched\": false\n    }\n  ],\n  \"summary\": {\n    \"checked\": 1,\n    \"matched\": 0,\n    \"failed\": 1,\n    \"live_patched\": 0\n  },\n  \"matched\": false,\n  \"live_provenance\": \"file bytes from the module's file on disk; live bytes read now; detours decoded, not executed\"\n}\nnext: do not hook the failed rows: find them in this build with sigscan exe=<ROOT>\\fixture.exe pattern=<stable bytes, ?? for the rest>"
+     "ValueError: PROLOGUE TABLE MISMATCH\n{\n  \"fingerprint\": {\n    \"exe\": \"fixture.exe\",\n    \"size\": 326679,\n    \"timeDateStamp\": \"0x6aee4d4c\",\n    \"sha256\": \"<<FIXTURE_SHA256>>\",\n    \"image_base\": \"<ADDRESS>\",\n    \"machine\": \"0x8664\",\n    \"bits\": 64,\n    \"entry_point_rva\": \"0x27740\",\n    \"entry_point_section\": \".text\",\n    \"analysis_warnings\": [],\n    \"packing_status\": \"no obvious indicators; not proof of unpacked code\"\n  },\n  \"rows\": [\n    {\n      \"name\": \"site\",\n      \"input_address\": \"rva:0x13330\",\n      \"rva\": \"rva:0x13330\",\n      \"va\": \"va:<ADDRESS>\",\n      \"expect\": \"00 00\",\n      \"actual\": \"50 48\",\n      \"match\": false,\n      \"live_bytes\": \"50 48\",\n      \"live_patched\": false\n    }\n  ],\n  \"summary\": {\n    \"checked\": 1,\n    \"matched\": 0,\n    \"failed\": 1,\n    \"live_patched\": 0\n  },\n  \"matched\": false,\n  \"live_provenance\": \"file bytes from the module's file on disk; live bytes read now; detours decoded, not executed\"\n}\nnext: do not hook the failed rows: find them in this build with sigscan exe=<ROOT>\\fixture.exe pattern=<stable bytes, ?? for the rest>"
     ]
    }
   ]

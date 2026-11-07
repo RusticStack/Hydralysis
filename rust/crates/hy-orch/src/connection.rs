@@ -29,8 +29,8 @@ pub const INSTANCE: &str = "rusticre";
 const STALE_S: f64 = 30.0;
 /// `RusticQuery.java` and `RusticSetup.java`, written under the root as `hydra.sync_scripts` copies them.
 const SCRIPTS: [(&str, &[u8]); 2] = [
-    ("RusticQuery.java", include_bytes!("../../../../src/hydralysis/scripts/RusticQuery.java")),
-    ("RusticSetup.java", include_bytes!("../../../../src/hydralysis/scripts/RusticSetup.java")),
+    ("RusticQuery.java", include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticQuery.java")),
+    ("RusticSetup.java", include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticSetup.java")),
 ];
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -340,6 +340,11 @@ impl Engine {
     pub fn stop(&self, force: bool) -> Result<Value, ClientError> {
         const STOP_S: f64 = 30.0;
         self.reset();
+        // `pool.close_all`: every other connection of this process too, or the engine counts them as other clients and refuses
+        let links: Vec<Link> = lock(shared()).links.drain().map(|(_, link)| link).collect();
+        for link in links {
+            link.session.close_ref();
+        }
         let daemon = self.daemon()?;
         let state = state_dir(&self.root);
         std::fs::create_dir_all(&state)?;

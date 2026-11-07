@@ -12,6 +12,7 @@
   "HYDRALYSIS_ROOT",
   "HYDRALYSIS_TEST_ROOT",
   "JAVA_HOME",
+  "JDK_VERSION",
   "PLAIN_FIXTURE_SHA256",
   "PYTHON",
   "REPO"
@@ -95,7 +96,7 @@
         "name": "fixture.exe",
         "path": "<ROOT>\\fixture.exe",
         "base": "<MASKED>",
-        "size": 245760
+        "size": 344064
        }
       ]
      }
@@ -128,14 +129,14 @@
        "name": "fixture.exe",
        "path": "<ROOT>\\fixture.exe",
        "base": "<MASKED>",
-       "size": 245760,
+       "size": 344064,
        "file_sha256": "<<FIXTURE_SHA256>>"
       },
       "rva": "0x13330",
       "address": "<MASKED>",
       "range": {
        "base": "<MASKED>",
-       "size": 94208,
+       "size": 147456,
        "protection": "r-x"
       },
       "target": {
@@ -213,7 +214,7 @@
        "name": "fixture.exe",
        "path": "<ROOT>\\fixture.exe",
        "base": "<MASKED>",
-       "size": 245760,
+       "size": 344064,
        "file_sha256": "<<FIXTURE_SHA256>>"
       },
       "rva": "0x13330",
@@ -238,7 +239,7 @@
       },
       "range": {
        "base": "<MASKED>",
-       "size": 94208,
+       "size": 147456,
        "protection": "r-x"
       },
       "target": {
@@ -267,7 +268,7 @@
        "name": "fixture.exe",
        "path": "<ROOT>\\fixture.exe",
        "base": "<MASKED>",
-       "size": 245760,
+       "size": 344064,
        "file_sha256": "<<FIXTURE_SHA256>>"
       },
       "rva": "0x0",
@@ -292,7 +293,7 @@
        "exe": "<ROOT>\\fixture.exe",
        "exe_sha256": "<<FIXTURE_SHA256>>"
       },
-      "bytes": "4D 5A 90 00 03 00 00 00 04 00 00 00 FF FF 00 00 B8 00 00 00 00 00 00 00 40 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 E8 00 00 00"
+      "bytes": "4D 5A 90 00 03 00 00 00 04 00 00 00 FF FF 00 00 B8 00 00 00 00 00 00 00 40 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F8 00 00 00"
      }
     ]
    },
@@ -461,7 +462,7 @@
        "name": "fixture.exe",
        "path": "<ROOT>\\fixture.exe",
        "base": "<MASKED>",
-       "size": 245760,
+       "size": 344064,
        "file_sha256": "<<FIXTURE_SHA256>>"
       },
       "rva": "0x13330",
@@ -1395,7 +1396,7 @@
         "address": "<MASKED>",
         "size": 8,
         "module": "fixture.exe",
-        "rva": "0x38010",
+        "rva": "0x4d010",
         "sha256": "f606572e3044ccd7853ebc5822929543f783789954f5a8de2e95b9d3b51289be",
         "range": {
          "base": "<MASKED>",
@@ -1455,7 +1456,7 @@
         "address": "<MASKED>",
         "size": 8,
         "module": "fixture.exe",
-        "rva": "0x38010",
+        "rva": "0x4d010",
         "sha256": "f606572e3044ccd7853ebc5822929543f783789954f5a8de2e95b9d3b51289be",
         "range": {
          "base": "<MASKED>",
@@ -1567,7 +1568,7 @@
       ],
       "only_in_b": [],
       "predicates": [],
-      "rows_compared": 67,
+      "rows_compared": 59,
       "a": "<MASKED>",
       "b": "<MASKED>"
      }
@@ -1652,7 +1653,7 @@
         "ok": true
        }
       ],
-      "rows_compared": 67,
+      "rows_compared": 59,
       "a": "<MASKED>",
       "b": "<MASKED>"
      }
@@ -1801,7 +1802,7 @@
       ],
       "only_in_b": [],
       "predicates": [],
-      "rows_compared": 67,
+      "rows_compared": 59,
       "a": "<MASKED>",
       "b": "<MASKED>"
      }

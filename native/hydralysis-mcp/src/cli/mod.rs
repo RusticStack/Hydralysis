@@ -51,61 +51,6 @@ fn texts_of(all: &Value) -> impl Fn(&str) -> (String, String) + '_ {
     }
 }
 
-/// `_mode.requested`: what the environment asks for.
-fn python_requested() -> bool {
-    let read = |key: &str| std::env::var(key).unwrap_or_default();
-    if read("HYDRALYSIS_NATIVE").trim() == "0" {
-        return true;
-    }
-    !matches!(
-        read("HYDRALYSIS_IMPL").trim().to_lowercase().as_str(),
-        "" | "auto" | "rust"
-    )
-}
-
-/// `_mode.mcp_mode`.
-fn mcp_mode() -> String {
-    let read = |key: &str| std::env::var(key).unwrap_or_default();
-    let chosen = [read("HYDRALYSIS_MCP"), read("RUSTICRE_MCP")]
-        .into_iter()
-        .find(|value| !value.is_empty())
-        .unwrap_or_default();
-    let chosen = chosen.trim().to_lowercase();
-    if chosen == "python" || chosen == "native" {
-        return chosen;
-    }
-    if python_requested() {
-        "python".to_string()
-    } else {
-        "auto".to_string()
-    }
-}
-
-/// `HYDRALYSIS_IMPL=python`: the Python command line, in a process of its own, on this process's streams. Goes with the fallback.
-fn run_python(args: &[String]) -> i32 {
-    let python = std::env::var("HYDRALYSIS_PYTHON")
-        .ok()
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "python".to_string());
-    let status = std::process::Command::new(&python)
-        .args([
-            "-P",
-            "-c",
-            "import sys; from hydralysis.cli import main; sys.exit(main(sys.argv[1:]))",
-        ])
-        .args(args)
-        .status();
-    match status {
-        Ok(status) => status.code().unwrap_or(1),
-        Err(failure) => {
-            print_err(&format!(
-                "hydralysis: Python was asked for and {python} does not start: {failure}\n"
-            ));
-            2
-        }
-    }
-}
-
 /// One tool call, on the native route.
 struct Dispatcher {
     trace: TraceHost,
@@ -261,7 +206,7 @@ fn mode_report(catalog: &Catalog) -> Value {
     report.insert("extension".to_string(), Value::Null);
     report.insert("extension_stamp".to_string(), Value::Null);
     report.insert("agent_dll".to_string(), json!(agent));
-    report.insert("mcp".to_string(), json!(mcp_mode()));
+    report.insert("mcp".to_string(), json!("native"));
     report.insert("mcp_host".to_string(), json!(host));
     Value::Object(report)
 }
@@ -278,22 +223,23 @@ fn finish(exit: Exit) -> i32 {
 
 /// The process for `hydralysis ARGS`. SERVE runs the MCP server in this process.
 pub fn main(args: &[String], serve: &dyn Fn() -> i32) -> i32 {
-    // The Python fallback goes first: it decides for itself, including what a bad argument prints.
-    let mcp_asked = args.first().is_some_and(|first| first == "mcp");
-    if if mcp_asked {
-        mcp_mode() == "python"
-    } else {
-        python_requested()
-    } {
-        return run_python(args);
-    }
+    // No variable chooses an implementation (HYDRALYSIS_IMPL, HYDRALYSIS_MCP, HYDRALYSIS_NATIVE are not read): there is only this one.
     tools::plain_refusals();
     let all: Value = serde_json::from_str(HELP_TEXTS).unwrap_or(Value::Null);
     let texts = texts_of(&all);
     if args.first().is_some_and(|first| first == "environment") {
         return match extra::environment_main(&args[1..], &texts) {
             Some(code) => code,
-            None => run_python(args),
+            None => {
+                let why = hy_store::config::load().err().map_or_else(
+                    || "it names an engine or root this executable cannot read".to_string(),
+                    |error| error.to_string(),
+                );
+                print_err(&format!(
+                    "hydralysis environment: the configuration cannot be read: {why}\n"
+                ));
+                2
+            }
         };
     }
     if args.first().is_some_and(|first| first == "evidence-bundle") {
@@ -310,7 +256,11 @@ pub fn main(args: &[String], serve: &dyn Fn() -> i32) -> i32 {
         return 2;
     };
     match command.as_str() {
-        "mcp" => return serve(),
+        // `hydralysis mcp` is the server, whose refusals end with `next:` like those of the bare host.
+        "mcp" => {
+            tools::hinted_refusals();
+            return serve();
+        }
         "tools" => {
             print_out(&format!("{}\n", table::tool_names().join("\n")));
             return 0;

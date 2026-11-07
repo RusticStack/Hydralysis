@@ -36,7 +36,7 @@ import time
 import uuid
 from pathlib import Path
 
-from hydralysis import hydra, targets, viewnative, workcopy
+from hydralysis import _resources, hydra, targets, viewnative, workcopy
 from hydralysis.backends import read_json, write_json
 from hydralysis.paths import root_path
 
@@ -148,7 +148,7 @@ def _unsaved(error: hydra.EngineError) -> bool:
 
 
 def _stage(settings: dict, source: Path) -> str:
-    own = Path(__file__).with_name("scripts")
+    own = _resources.SCRIPTS
     native = viewnative.native_views()
     if native is not None:
         return viewnative.call(native, "userscripts_stage", [{}, str(own), str(hydra.script_dirs(settings)[1]), str(source)])

@@ -51,8 +51,8 @@ pub struct Mark {
 
 /// The [`Mark`] of `path` now. One `stat`; it opens no handle that outlives the call.
 pub fn mark_of(path: &Path) -> Mark {
-    match fs::metadata(path) {
-        Ok(meta) => Mark { len: Some(meta.len()), modified: meta.modified().ok() },
+    match hy_core::stat::stat(path) {
+        Ok(found) => Mark { len: Some(found.len), modified: Some(found.modified) },
         Err(_) => Mark { len: None, modified: None },
     }
 }
@@ -70,8 +70,8 @@ impl Located {
 }
 
 fn stamp_of(path: &Path) -> Result<Stamp> {
-    let meta = fs::metadata(path)?;
-    Ok(Stamp { len: meta.len(), modified: meta.modified().ok() })
+    let found = hy_core::stat::stat(path)?;
+    Ok(Stamp { len: found.len, modified: Some(found.modified) })
 }
 
 /// The `<name>.rep` folder of a project given as the `.gpr` file, the project folder, or the `.rep` folder.

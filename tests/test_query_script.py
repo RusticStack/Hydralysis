@@ -8,7 +8,7 @@ import re
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "src" / "hydralysis" / "scripts" / "RusticQuery.java"
+SCRIPT = Path(__file__).resolve().parents[1] / "native" / "hydralysis-mcp" / "resources" / "scripts" / "RusticQuery.java"
 
 
 class DecompileOptionsSetup(unittest.TestCase):

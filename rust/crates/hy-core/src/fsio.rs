@@ -187,9 +187,10 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
 /// one of two ways: the name is missing (`ERROR_FILE_NOT_FOUND`: the old name went when the rename started, the new
 /// one comes when it completes), or the name led to the old file just as it was unlinked (`ERROR_ACCESS_DENIED` with
 /// `STATUS_FILE_DELETED` or `STATUS_DELETE_PENDING`). The second is looked up again at once. The first is looked up
-/// again while a rename of a sibling [`atomic_write`] temporary is in progress, and stands when the open right after a
-/// check that found none misses it too. Both stop after `RETRY_TOTAL_S`. A file that does not exist costs one more open and one
-/// directory lookup; a genuine denial (`STATUS_ACCESS_DENIED`) is returned at once.
+/// again while one query of the folder finds the name back or a rename of a sibling [`atomic_write`] temporary in progress,
+/// and stands when it finds neither. Both stop after `RETRY_TOTAL_S`. A file that does not exist costs one folder query
+/// more than its open ([`open_shared_once`] skips it for a file that is never replaced); a genuine denial
+/// (`STATUS_ACCESS_DENIED`) is returned at once.
 ///
 /// # Errors
 ///
@@ -197,6 +198,20 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
 pub fn open_shared(path: &Path) -> std::io::Result<File> {
     match replace_window::open(path, "open") {
         Err(refusal) if refusal.may_be_the_window() => replace_window::open_after(path, refusal),
+        other => other.map_err(replace_window::Refusal::into_error),
+    }
+}
+
+/// [`open_shared`] for a file that is created once by an atomic rename and never replaced (a sealed changeset, its result): a name
+/// that no replace can take away is missing when the first open misses it, so that costs one open. A name that led to a deleted
+/// file is still looked up again.
+///
+/// # Errors
+///
+/// What `File::open` returns.
+pub fn open_shared_once(path: &Path) -> std::io::Result<File> {
+    match replace_window::open(path, "open") {
+        Err(refusal) if refusal.may_be_the_window() && !refusal.is_missing() => replace_window::open_after(path, refusal),
         other => other.map_err(replace_window::Refusal::into_error),
     }
 }
@@ -244,6 +259,10 @@ mod replace_window {
             self.error.raw_os_error() == Some(ERROR_FILE_NOT_FOUND)
         }
 
+        pub(super) fn is_missing(&self) -> bool {
+            self.missing()
+        }
+
         /// The name led to a file that is being or has been deleted: the old version, unlinked by a replace.
         fn deleted(&self) -> bool {
             self.error.raw_os_error() == Some(ERROR_ACCESS_DENIED) && matches!(self.status, STATUS_FILE_DELETED | STATUS_DELETE_PENDING)
@@ -265,32 +284,26 @@ mod replace_window {
     }
 
     /// Open again while the refusal can be the replace window. A name that led to a deleted file is looked up again (the
-    /// next lookup finds the new version, or nothing). A missing name is looked up again while a rename is in progress,
-    /// and is final when it is still missing at the open right after a check that found none: a rename that ended
-    /// between the failed open and the check left the new name, which that open finds.
+    /// next lookup finds the new version, or nothing). A missing name costs one look at its folder ([`look`]): the name is
+    /// there again (a replace ended since the open: open it), a temporary of [`atomic_write`](super::atomic_write) is being
+    /// renamed onto it (wait, then look again), or neither, which is final. A folder query sees a rename whole, so a look that
+    /// finds neither is a moment at which the file did not exist.
     pub(super) fn open_after(path: &Path, mut refusal: Refusal) -> std::io::Result<File> {
         let deadline = Instant::now() + Duration::from_secs_f64(RETRY_TOTAL_S);
         let mut pause = Duration::ZERO;
-        // A check found no rename in progress since the last open: if the next open still misses the name, it is missing.
-        let mut quiet = false;
         loop {
             if refusal.missing() {
-                if quiet {
+                if look(path) == Look::Absent {
                     return Err(refusal.error);
                 }
-                quiet = !rename_in_progress(path);
-            } else if refusal.deleted() {
-                quiet = false;
-            } else {
+            } else if !refusal.deleted() {
                 return Err(refusal.error);
             }
             if Instant::now() >= deadline {
                 return Err(refusal.error);
             }
-            if !quiet {
-                std::thread::sleep(pause);
-                pause = (pause * 2).clamp(FIRST_PAUSE, MAX_PAUSE);
-            }
+            std::thread::sleep(pause);
+            pause = (pause * 2).clamp(FIRST_PAUSE, MAX_PAUSE);
             match open(path, "open-again") {
                 Ok(file) => return Ok(file),
                 Err(again) => refusal = again,
@@ -298,20 +311,45 @@ mod replace_window {
         }
     }
 
-    /// True while a sibling `<name>.<32 hex>.tmp` (the temporary of `atomic_write`, Rust or Python) is being renamed: a
-    /// rename holds its source open with DELETE access, so an open that does not share delete is refused with a sharing
-    /// violation. A temporary that vanishes meanwhile has just been renamed, which also counts. One left behind by a
-    /// killed writer is not open and does not count, so it never delays a reader.
-    fn rename_in_progress(path: &Path) -> bool {
-        let Some(parent) = path.parent() else { return false };
+    /// What one look at a missing file's folder found.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Look {
+        /// The name is listed again.
+        Present,
+        /// A temporary of the name is being renamed (or has just been).
+        Renaming,
+        /// Neither: the file does not exist.
+        Absent,
+    }
+
+    /// One `NAME*` query of the folder: the name, and its `NAME.<32 hex>.tmp` temporaries. A rename holds its source open with DELETE
+    /// access, so an open of a temporary that does not share delete is refused with a sharing violation while it runs; a temporary
+    /// that vanishes meanwhile has just been renamed, which also counts. One left behind by a killed writer is not open and does not
+    /// count, so it never delays a reader.
+    fn look(path: &Path) -> Look {
+        let Some(parent) = path.parent() else { return Look::Absent };
         let name = name_of(path);
-        temporaries(&abspath(parent), &name).iter().any(|temporary| {
+        let directory = abspath(parent);
+        let mut temporaries = Vec::new();
+        let mut present = false;
+        for_each_match(&directory.join(format!("{name}*")), |candidate| {
+            if candidate.eq_ignore_ascii_case(&name) {
+                present = true;
+            } else if is_temporary_of(candidate, &name) {
+                temporaries.push(directory.join(candidate));
+            }
+        });
+        if present {
+            return Look::Present;
+        }
+        let renaming = temporaries.iter().any(|temporary| {
             match OpenOptions::new().read(true).share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE).open(temporary) {
                 // Closed at once: a writer about to rename this temporary sees a sharing violation and retries.
                 Ok(_) => false,
                 Err(error) => matches!(error.raw_os_error(), Some(ERROR_SHARING_VIOLATION | ERROR_FILE_NOT_FOUND)),
             }
-        })
+        });
+        if renaming { Look::Renaming } else { Look::Absent }
     }
 
     fn is_temporary_of(candidate: &str, name: &str) -> bool {
@@ -322,24 +360,24 @@ mod replace_window {
             .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
     }
 
-    /// The temporaries of NAME in DIRECTORY, found by the file system with a `NAME.*.tmp` pattern.
-    fn temporaries(directory: &Path, name: &str) -> Vec<std::path::PathBuf> {
-        let pattern = extended(&directory.join(format!("{name}.*.tmp")));
+    /// Each name the file system matches to PATTERN (one folder query, no allocation per name that is not kept).
+    fn for_each_match(pattern: &Path, mut found: impl FnMut(&str)) {
+        let pattern = extended(pattern);
+        // SAFETY: an all-zero WIN32_FIND_DATAW is a valid value of this plain C structure.
         let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
         // SAFETY: pattern is NUL-terminated and outlives the call; data is a valid out-structure; no filter pointer.
         let find = unsafe {
             FindFirstFileExW(pattern.as_ptr(), FindExInfoBasic, (&raw mut data).cast(), FindExSearchNameMatch, std::ptr::null(), 0)
         };
         if find == INVALID_HANDLE_VALUE {
-            return Vec::new();
+            return;
         }
-        let mut found = Vec::new();
+        let mut name = String::new();
         loop {
             let length = data.cFileName.iter().position(|&c| c == 0).unwrap_or(data.cFileName.len());
-            let candidate = String::from_utf16_lossy(&data.cFileName[..length]);
-            if is_temporary_of(&candidate, name) {
-                found.push(directory.join(candidate));
-            }
+            name.clear();
+            name.extend(char::decode_utf16(data.cFileName[..length].iter().copied()).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)));
+            found(&name);
             // SAFETY: find is a live search handle and data a valid out-structure.
             if unsafe { FindNextFileW(find, &mut data) } == 0 {
                 break;
@@ -347,7 +385,6 @@ mod replace_window {
         }
         // SAFETY: find is a live search handle, closed once.
         unsafe { FindClose(find) };
-        found
     }
 
     /// The pattern as a NUL-terminated wide string, with the `\\?\` prefix a long path needs (std adds it for opens).
@@ -444,6 +481,10 @@ mod replace_window {
         pub(super) fn may_be_the_window(&self) -> bool {
             false
         }
+
+        pub(super) fn is_missing(&self) -> bool {
+            self.0.kind() == std::io::ErrorKind::NotFound
+        }
     }
 
     pub(super) fn open(path: &Path, _kind: &str) -> Result<File, Refusal> {
@@ -457,10 +498,14 @@ mod replace_window {
 
 /// `localio.read_bytes`: a shared read within a budget, through [`open_shared`].
 pub fn read_bytes_max(path: &Path, max_bytes: u64) -> Result<Vec<u8>> {
+    read_within(path, max_bytes, false)
+}
+
+fn read_within(path: &Path, max_bytes: u64, once: bool) -> Result<Vec<u8>> {
     if max_bytes == 0 || max_bytes > DEFAULT_MAX_BYTES {
         return Err(Error::value(format!("metadata read budget must be 1..{DEFAULT_MAX_BYTES} bytes")));
     }
-    let mut handle = open_shared(path)?;
+    let mut handle = if once { open_shared_once(path)? } else { open_shared(path)? };
     let size = handle.metadata().map(|m| m.len()).unwrap_or(0);
     let over = || Error::value(format!("metadata exceeds {max_bytes}-byte read budget: {}", path.display()));
     if size > max_bytes {
@@ -480,7 +525,16 @@ pub fn read_bytes(path: &Path) -> Result<Vec<u8>> {
 
 /// `Ok(None)` when the file does not exist.
 pub fn read_optional(path: &Path, max_bytes: Option<u64>) -> Result<Option<Vec<u8>>> {
-    match read_bytes_max(path, max_bytes.unwrap_or(DEFAULT_MAX_BYTES)) {
+    optional(read_within(path, max_bytes.unwrap_or(DEFAULT_MAX_BYTES), false))
+}
+
+/// [`read_optional`] of a file that is created once by an atomic rename and never replaced ([`open_shared_once`]).
+pub fn read_optional_once(path: &Path, max_bytes: Option<u64>) -> Result<Option<Vec<u8>>> {
+    optional(read_within(path, max_bytes.unwrap_or(DEFAULT_MAX_BYTES), true))
+}
+
+fn optional(read: Result<Vec<u8>>) -> Result<Option<Vec<u8>>> {
+    match read {
         Ok(data) => Ok(Some(data)),
         Err(error) if error.is_not_found() => Ok(None),
         Err(error) => Err(error),

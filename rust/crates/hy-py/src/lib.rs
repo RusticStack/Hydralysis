@@ -154,7 +154,7 @@ fn read_sealed_info(
     require_seal: bool,
 ) -> PyResult<(String, String)> {
     let default = default_json.as_deref().map(parse).transpose()?;
-    let options = sealed::ReadOptions { max_bytes, require_seal };
+    let options = sealed::ReadOptions { max_bytes, require_seal, ..Default::default() };
     let (value, source) = py.detach(|| sealed::read_sealed_info(&path, &options, default)).py(py)?;
     let source = match source {
         sealed::Source::File => "file",

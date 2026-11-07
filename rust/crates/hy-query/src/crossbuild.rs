@@ -10,18 +10,65 @@ use serde_json::Value;
 
 pub const FINGERPRINT_INSTRUCTION_LIMIT: i64 = 20000;
 
+/// A field value of a row: text and integers (what the fingerprints hold) inline, anything else boxed. A program has tens of
+/// thousands of rows, and a JSON value is 80 bytes before its contents. Equal exactly when the JSON values are equal, and it
+/// serializes as the value does.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Atom {
+    Str(Box<str>),
+    Int(i64),
+    Other(Box<Value>),
+}
+
+impl Atom {
+    pub fn of(value: Value) -> Atom {
+        match value {
+            Value::String(text) => Atom::Str(text.into_boxed_str()),
+            Value::Number(n) if n.is_i64() => n.as_i64().map_or_else(|| Atom::Other(Box::new(Value::Number(n))), Atom::Int),
+            other => Atom::Other(Box::new(other)),
+        }
+    }
+
+    fn truthy(&self) -> bool {
+        match self {
+            Atom::Str(text) => !text.is_empty(),
+            Atom::Int(v) => *v != 0,
+            Atom::Other(v) => truthy(v),
+        }
+    }
+
+    /// The JSON text of the value.
+    fn json(&self) -> String {
+        serde_json::to_string(self).expect("JSON values serialize")
+    }
+}
+
+impl serde::Serialize for Atom {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Atom::Str(text) => serializer.serialize_str(text),
+            Atom::Int(v) => serializer.serialize_i64(*v),
+            Atom::Other(value) => value.serialize(serializer),
+        }
+    }
+}
+
+fn atoms(items: Vec<Value>) -> Box<[Atom]> {
+    items.into_iter().map(Atom::of).collect()
+}
+
 /// One function fingerprint row. Fields are the ones `match` reads.
 #[derive(Debug, Clone)]
 pub struct Row {
-    pub bytes: Value,
-    pub shape: Value,
+    pub bytes: Atom,
+    pub shape: Atom,
     pub size: i64,
     pub instructions: i64,
-    pub strings: Vec<Value>,
-    pub imports: Vec<Value>,
-    pub constants: Vec<Value>,
-    pub callees: Vec<String>,
-    pub heads: Vec<Value>,
+    pub strings: Box<[Atom]>,
+    pub imports: Box<[Atom]>,
+    pub constants: Box<[Atom]>,
+    pub callees: Box<[Box<str>]>,
+    pub heads: Box<[Atom]>,
 }
 
 fn truthy(v: &Value) -> bool {
@@ -50,20 +97,30 @@ impl Row {
             Value::Array(items) => Some(items),
             _ => None,
         };
-        let (strings, imports, constants) = (list("strings")?, list("imports")?, list("constants")?);
+        let (strings, imports, constants) = (atoms(list("strings")?), atoms(list("imports")?), atoms(list("constants")?));
         let callees = list("callees")?
             .into_iter()
             .map(|callee| match callee {
-                Value::String(text) => Some(text),
+                Value::String(text) => Some(text.into_boxed_str()),
                 _ => None,
             })
-            .collect::<Option<Vec<_>>>()?;
+            .collect::<Option<Box<[_]>>>()?;
         let heads = match field("heads") {
-            None | Some(Value::Null) => Vec::new(),
-            Some(Value::Array(items)) => items,
+            None | Some(Value::Null) => Box::default(),
+            Some(Value::Array(items)) => atoms(items),
             Some(_) => return None,
         };
-        Some(Row { bytes: field("bytes")?, shape: field("shape")?, size, instructions, strings, imports, constants, callees, heads })
+        Some(Row {
+            bytes: Atom::of(field("bytes")?),
+            shape: Atom::of(field("shape")?),
+            size,
+            instructions,
+            strings,
+            imports,
+            constants,
+            callees,
+            heads,
+        })
     }
 
     fn complete(&self) -> bool {
@@ -146,14 +203,14 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
         }
     }
 
-    let k_exact1 = |r: &Row, _: &Pairs| (r.size >= 24 && r.complete() && truthy(&r.bytes)).then(|| r.bytes.to_string());
+    let k_exact1 = |r: &Row, _: &Pairs| (r.size >= 24 && r.complete() && r.bytes.truthy()).then(|| r.bytes.json());
     let k_exact2 = |r: &Row, _: &Pairs| {
         (r.size >= 8 && r.complete() && (!r.strings.is_empty() || !r.imports.is_empty())).then(|| tup((&r.bytes, &r.strings, &r.imports)))
     };
     let k_shape1 = |r: &Row, _: &Pairs| (r.instructions >= 6 && r.complete()).then(|| tup((&r.shape, r.size)));
     let k_anchor1 = |r: &Row, _: &Pairs| (!r.strings.is_empty() || r.imports.len() >= 2).then(|| tup((&r.strings, &r.imports)));
     let k_anchor2 = |r: &Row, _: &Pairs| (r.constants.len() >= 2).then(|| tup((&r.constants, floor_div(r.instructions, 4))));
-    let k_shape2 = |r: &Row, _: &Pairs| (r.instructions >= 12 && r.complete() && truthy(&r.shape)).then(|| r.shape.to_string());
+    let k_shape2 = |r: &Row, _: &Pairs| (r.instructions >= 12 && r.complete() && r.shape.truthy()).then(|| r.shape.json());
     let k_heads = |r: &Row, _: &Pairs| (!r.heads.is_empty()).then(|| tup(&r.heads));
     let sim = |a: &Row, b: &Row| similar(a, b, 0.3);
     let sim9 = |a: &Row, b: &Row| similar(a, b, 0.9);
@@ -176,6 +233,7 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
                 continue;
             }
             for (callee, counterpart) in left.iter().zip(right) {
+                let (callee, counterpart) = (&**callee, &**counterpart);
                 if pairs.contains_key(callee)
                     || taken.contains(counterpart)
                     || !source.contains_key(callee)
@@ -184,8 +242,8 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
                     continue;
                 }
                 if similar(&source[callee], &destination[counterpart], 0.25) {
-                    pairs.insert(callee.clone(), (counterpart.clone(), "callgraph"));
-                    taken.insert(counterpart.clone());
+                    pairs.insert(callee.to_owned(), (counterpart.to_owned(), "callgraph"));
+                    taken.insert(counterpart.to_owned());
                     added += 1;
                 }
             }
@@ -199,8 +257,8 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
     for _ in 0..4 {
         let before = pairs.len();
         let translated = |r: &Row, p: &Pairs| {
-            let set: HashSet<&String> = r.callees.iter().collect();
-            if set.len() >= 2 && r.callees.iter().all(|c| p.contains_key(c)) {
+            let set: HashSet<&str> = r.callees.iter().map(|c| &**c).collect();
+            if set.len() >= 2 && r.callees.iter().all(|c| p.contains_key(&**c)) {
                 let mut v: Vec<&String> = set.iter().map(|c| &p[*c].0).collect();
                 v.sort();
                 Some(serde_json::to_string(&v).unwrap())
@@ -209,9 +267,9 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
             }
         };
         let own = |r: &Row, _: &Pairs| {
-            let set: HashSet<&String> = r.callees.iter().collect();
+            let set: HashSet<&str> = r.callees.iter().map(|c| &**c).collect();
             (set.len() >= 2).then(|| {
-                let mut v: Vec<&String> = set.into_iter().collect();
+                let mut v: Vec<&str> = set.into_iter().collect();
                 v.sort();
                 serde_json::to_string(&v).unwrap()
             })
@@ -224,10 +282,10 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
     }
 
     // Callers: a function's matched callers narrow its candidates to their unmatched callees; exactly one alike candidate wins.
-    let mut callers_of: HashMap<&String, HashSet<&String>> = HashMap::new();
+    let mut callers_of: HashMap<&str, HashSet<&String>> = HashMap::new();
     for (rva, row) in source {
         for callee in &row.callees {
-            callers_of.entry(callee).or_default().insert(rva);
+            callers_of.entry(&**callee).or_default().insert(rva);
         }
     }
     for _ in 0..4 {
@@ -237,17 +295,18 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
                 continue;
             }
             let known: Vec<&String> = callers_of
-                .get(rva)
+                .get(rva.as_str())
                 .map(|set| set.iter().filter(|c| pairs.contains_key(**c)).map(|c| &pairs[*c].0).collect())
                 .unwrap_or_default();
             if known.is_empty() {
                 continue;
             }
-            let mut candidates: Option<HashSet<&String>> = None;
+            let mut candidates: Option<HashSet<&str>> = None;
             for caller in known {
-                let options: HashSet<&String> = destination[caller]
+                let options: HashSet<&str> = destination[caller]
                     .callees
                     .iter()
+                    .map(|c| &**c)
                     .filter(|c| destination.contains_key(*c) && !taken.contains(*c) && similar(row, &destination[*c], 0.35))
                     .collect();
                 candidates = Some(match candidates {
@@ -258,7 +317,7 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
             if let Some(c) = candidates
                 && c.len() == 1
             {
-                let only = c.into_iter().next().unwrap().clone();
+                let only = c.into_iter().next().unwrap().to_owned();
                 proposals.entry(only).or_default().push(rva.clone());
             }
         }

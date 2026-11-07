@@ -12,6 +12,7 @@
   "HYDRALYSIS_ROOT",
   "HYDRALYSIS_TEST_ROOT",
   "JAVA_HOME",
+  "JDK_VERSION",
   "PLAIN_FIXTURE_SHA256",
   "PYTHON",
   "REPO"
@@ -44,7 +45,7 @@
       "name": "fixture.exe",
       "path": "<ROOT>\\fixture.exe",
       "base": "<MASKED>",
-      "size": 245760,
+      "size": 344064,
       "file_sha256": "<<FIXTURE_SHA256>>"
      },
      "rva": "0x13330",
@@ -71,7 +72,7 @@
      },
      "range": {
       "base": "<MASKED>",
-      "size": 94208,
+      "size": 147456,
       "protection": "r-x"
      },
      "target": {
@@ -91,7 +92,7 @@
       "name": "fixture.exe",
       "path": "<ROOT>\\fixture.exe",
       "base": "<MASKED>",
-      "size": 245760,
+      "size": 344064,
       "file_sha256": "<<FIXTURE_SHA256>>"
      },
      "rva": "0x13330",
@@ -118,7 +119,7 @@
      },
      "range": {
       "base": "<MASKED>",
-      "size": 94208,
+      "size": 147456,
       "protection": "r-x"
      },
      "target": {
@@ -138,7 +139,7 @@
       "name": "fixture.exe",
       "path": "<ROOT>\\fixture.exe",
       "base": "<MASKED>",
-      "size": 245760,
+      "size": 344064,
       "file_sha256": "<<FIXTURE_SHA256>>"
      },
      "rva": "0x13330",
@@ -165,7 +166,7 @@
      },
      "range": {
       "base": "<MASKED>",
-      "size": 94208,
+      "size": 147456,
       "protection": "r-x"
      },
      "target": {
@@ -220,7 +221,7 @@
        "name": "fixture.exe",
        "path": "<ROOT>\\fixture.exe",
        "base": "<MASKED>",
-       "size": 245760,
+       "size": 344064,
        "file_sha256": "<<FIXTURE_SHA256>>"
       },
       {
@@ -242,22 +243,10 @@
        "size": 4231168
       },
       {
-       "name": "ucrtbase.dll",
-       "path": "C:\\WINDOWS\\System32\\ucrtbase.dll",
-       "base": "<MASKED>",
-       "size": 1359872
-      },
-      {
-       "name": "VCRUNTIME140.dll",
-       "path": "C:\\WINDOWS\\SYSTEM32\\VCRUNTIME140.dll",
-       "base": "<MASKED>",
-       "size": 180224
-      },
-      {
        "name": "hy_agent_dll.dll",
        "path": "<<REPO>>\\src\\hydralysis\\bin\\hy_agent_dll.dll",
        "base": "<MASKED>",
-       "size": 524288
+       "size": 622592
       }
      ],
      "modules_complete": true,
@@ -271,7 +260,7 @@
        "address": "<MASKED>",
        "size": 8,
        "module": "fixture.exe",
-       "rva": "0x38010",
+       "rva": "0x4d010",
        "sha256": "f606572e3044ccd7853ebc5822929543f783789954f5a8de2e95b9d3b51289be",
        "range": {
         "base": "<MASKED>",
@@ -336,7 +325,7 @@
        "name": "fixture.exe",
        "path": "<ROOT>\\fixture.exe",
        "base": "<MASKED>",
-       "size": 245760,
+       "size": 344064,
        "file_sha256": "<<FIXTURE_SHA256>>"
       },
       {
@@ -358,22 +347,10 @@
        "size": 4231168
       },
       {
-       "name": "ucrtbase.dll",
-       "path": "C:\\WINDOWS\\System32\\ucrtbase.dll",
-       "base": "<MASKED>",
-       "size": 1359872
-      },
-      {
-       "name": "VCRUNTIME140.dll",
-       "path": "C:\\WINDOWS\\SYSTEM32\\VCRUNTIME140.dll",
-       "base": "<MASKED>",
-       "size": 180224
-      },
-      {
        "name": "hy_agent_dll.dll",
        "path": "<<REPO>>\\src\\hydralysis\\bin\\hy_agent_dll.dll",
        "base": "<MASKED>",
-       "size": 524288
+       "size": 622592
       }
      ],
      "modules_complete": true,
@@ -387,7 +364,7 @@
        "address": "<MASKED>",
        "size": 4,
        "module": "fixture.exe",
-       "rva": "0x38010",
+       "rva": "0x4d010",
        "sha256": "bef7a913e4007ebdcac3c20bc545a8f4e659bf7196963596fa4f66b42d0bd10f",
        "range": {
         "base": "<MASKED>",
@@ -598,7 +575,7 @@
      "sites": [
       {
        "site": "<ADDRESS>",
-       "rva": "0x38010",
+       "rva": "0x4d010",
        "instruction": "MOV dword ptr [RCX + 0x8],EAX",
        "probed": true,
        "via": "site",

@@ -28,8 +28,8 @@ pub const NOT_CONNECTED: &str = "_not_connected";
 /// As [`NOT_CONNECTED`], where Python raises `OSError`: the words are the file system's.
 pub const NOT_CONNECTED_OS: &str = "_not_connected_os";
 
-static RUSTIC_QUERY: &[u8] = include_bytes!("../../../../src/hydralysis/scripts/RusticQuery.java");
-static RUSTIC_SETUP: &[u8] = include_bytes!("../../../../src/hydralysis/scripts/RusticSetup.java");
+static RUSTIC_QUERY: &[u8] = include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticQuery.java");
+static RUSTIC_SETUP: &[u8] = include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticSetup.java");
 
 #[derive(Default)]
 struct Shared {
@@ -51,6 +51,20 @@ type Gates = Mutex<HashMap<String, Arc<Mutex<()>>>>;
 fn gates() -> &'static Gates {
     static GATES: OnceLock<Gates> = OnceLock::new();
     GATES.get_or_init(Mutex::default)
+}
+
+/// `Engine.stop`'s `pool.close_all` and `reset`: close every connection this process holds, so that a `backend stop` is
+/// not refused because of this host's own clients ("N other client(s) are connected"). The next call connects again.
+pub fn close_all() {
+    let sessions: Vec<(String, Arc<Session>)> = {
+        let mut state = guard(shared());
+        state.used.clear();
+        state.sessions.drain().collect()
+    };
+    for (key, session) in sessions {
+        session.close_ref();
+        crate::copies::forget_key(&key);
+    }
 }
 
 /// `hydra.state_dir`.
@@ -452,27 +466,55 @@ impl Link {
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let rid = session.send(command, fields)?;
-        let (sent, arrived) = std::sync::mpsc::channel();
-        let waiter = Arc::clone(session);
-        std::thread::spawn(move || {
-            let _ = sent.send(waiter.wait(rid, deadline));
-        });
+        // The flag is looked at every 50 ms while the answer has not come; the first time it is set, the engine is told to cancel
+        // the request, and the wait goes on for its answer (the engine's refusal, or the result if it finished first).
         let mut told = false;
-        loop {
-            if let Ok(answer) = arrived.recv_timeout(Duration::from_millis(50)) {
-                let response = answer?;
-                if response.get("ok") == Some(&Value::Bool(true)) {
-                    return Ok(response.get("result").cloned().unwrap_or(Value::Null));
-                }
-                let error = response.get("error").cloned().unwrap_or(Value::Null);
-                return Err(hydra_client::SessionError::from_error_object(&error).into());
-            }
+        let mut watch = || {
             if !told && flag() {
                 told = true;
                 let mut cancel = labels.clone();
                 cancel.insert("target".into(), json!(rid));
                 let _ = session.send("cancel", cancel);
             }
+        };
+        let response = session.wait_watching(rid, deadline, Duration::from_millis(50), &mut watch)?;
+        if response.get("ok") == Some(&Value::Bool(true)) {
+            return Ok(hydra_client::session::take_result(response).unwrap_or(Value::Null));
+        }
+        let error = response.get("error").cloned().unwrap_or(Value::Null);
+        Err(hydra_client::SessionError::from_error_object(&error).into())
+    }
+
+    /// [`Self::request`], sent again while the engine answers `busy` with `reason:"lock_queue_full"`. That answer comes at once,
+    /// before the request runs (too many requests already wait for the lock it needs), so sending it again is safe for any
+    /// command. Bounded: up to `QUEUED_TRIES` sends, a jittered wait doubling from 250 ms to 2 s, never past the request's own
+    /// deadline or a cancel; the last `busy` is the answer.
+    fn queued(
+        &self,
+        session: &Arc<Session>,
+        command: &str,
+        request: &Map<String, Value>,
+        deadline: Option<f64>,
+    ) -> Result<Value, ClientError> {
+        const QUEUED_TRIES: u32 = 8;
+        let started = Instant::now();
+        let mut attempt = 0;
+        loop {
+            let answer = self.request(session, command, request.clone(), deadline.map(|d| d - started.elapsed().as_secs_f64()));
+            let queue_full = matches!(&answer, Err(e) if e.code() == "busy"
+                && e.details().get("reason").and_then(Value::as_str) == Some("lock_queue_full"));
+            attempt += 1;
+            if !queue_full || attempt >= QUEUED_TRIES || self.cancel.as_ref().is_some_and(|flag| flag()) {
+                return answer;
+            }
+            let ceiling = 250u64 << (attempt - 1).min(3);
+            let mut noise = [0u8; 2];
+            let _ = getrandom::fill(&mut noise);
+            let wait = Duration::from_millis(ceiling / 2 + u64::from(u16::from_le_bytes(noise)) % (ceiling / 2));
+            if deadline.is_some_and(|d| started.elapsed().as_secs_f64() + wait.as_secs_f64() >= d) {
+                return answer;
+            }
+            std::thread::sleep(wait);
         }
     }
 
@@ -536,7 +578,7 @@ impl Engine for Link {
                 }
             }
             let deadline = fields.get("deadline").and_then(Value::as_f64);
-            match hy_core::iotrace::timed("engine", command, || self.request(&session, command, request, deadline)) {
+            match hy_core::iotrace::timed("engine", command, || self.queued(&session, command, &request, deadline)) {
                 Ok(value) => return Ok(value),
                 Err(ClientError::Io(error)) => {
                     self.reset();
@@ -569,6 +611,15 @@ impl Engine for Link {
     }
 
     fn supports(&self, name: &str) -> bool {
-        self.capabilities().contains_key(name)
+        // What `capabilities().contains_key(name)` says, read in place: that copied the whole hello and every capability
+        // on each request.
+        let Ok(session) = self.session("hello") else {
+            return false;
+        };
+        let info = session.hello();
+        if info.get("protocol").and_then(Value::as_i64).is_some_and(|p| p < 3) {
+            return false;
+        }
+        info.get("capabilities").and_then(Value::as_object).and_then(|found| found.get(name)).is_some_and(|value| value.as_i64().is_some())
     }
 }

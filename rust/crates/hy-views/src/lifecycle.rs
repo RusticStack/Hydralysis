@@ -386,7 +386,7 @@ fn rehydrate_archived(settings: &Settings, selected: &Target, store: &mut Store,
     let path = archive_path(settings, selected, cid);
     let record = match hy_core::sealed::read_sealed_info(
         &path,
-        &hy_core::sealed::ReadOptions { max_bytes: Some(MAX_HISTORY_BYTES + 4096), require_seal: false },
+        &hy_core::sealed::ReadOptions { max_bytes: Some(MAX_HISTORY_BYTES + 4096), ..hy_core::sealed::ReadOptions::default() },
         Some(Value::Null),
     ) {
         Ok((record, _)) => record,

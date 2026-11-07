@@ -6,7 +6,7 @@ says what to hook, what the events mean and how two runs are compared. Hydralysi
 content hash of the profile in the session.
 
 No target-specific profile ships with Hydralysis. A profile lives with the project it describes. The one file shipped here,
-`src/hydralysis/profiles/baseline_fixtures.toml`, is for the test fixtures only and says so (`fixtures_only = true`).
+`native/hydralysis-mcp/resources/profiles/baseline_fixtures.toml`, is for the test fixtures only and says so (`fixtures_only = true`).
 
 ## What a profile contains
 

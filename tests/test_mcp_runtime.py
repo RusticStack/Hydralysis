@@ -43,6 +43,10 @@ class Server:
     def __init__(self, root: Path, **extra):
         env = dict(os.environ)
         env.pop("HYDRALYSIS_CONFIG", None)
+        # V1.0 has one runtime, the native agent behind the host. The Python server's runtime was the Frida backend, which V1.0
+        # removed, so the switches that would pick that server (`run_tests.py --mode python` sets HYDRALYSIS_IMPL) are not passed on.
+        for name in ("HYDRALYSIS_IMPL", "HYDRALYSIS_MCP", "HYDRALYSIS_NATIVE"):
+            env.pop(name, None)
         if "HYDRALYSIS_CONFIG" not in extra:
             config = root / "hydralysis.test-config.json"
             if not config.is_file():

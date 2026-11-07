@@ -15,7 +15,7 @@ def _host() -> str | None:
     from hydralysis import _mode
     if _mode.requested() == "python":
         return None
-    candidate = _mode.BIN / ("hydralysis-mcp.exe" if os.name == "nt" else "hydralysis-mcp")
+    candidate = _mode.BIN / ("hydralysis.exe" if os.name == "nt" else "hydralysis")
     return str(candidate) if candidate.is_file() else None
 
 

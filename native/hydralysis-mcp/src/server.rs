@@ -3,6 +3,7 @@
 
 use crate::catalog::{granted_cpus, lane_sizes, Catalog, Lane, LaneSize};
 use crate::env::{self, EnvSlot};
+use crate::pool::Pool;
 use crate::tools::{self, Outcome};
 use crate::trace_tool::TraceHost;
 use crate::{pyjson, wire};
@@ -46,12 +47,22 @@ pub struct Server {
     environment: Arc<EnvSlot>,
     harness: Mutex<Option<String>>,
     trace: TraceHost,
+    /// The threads tool calls run on, kept between calls.
+    pool: Pool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// `backend action=stop`: the call that closes this host's own engine connections before it asks the engine to stop.
+fn is_stop(arguments: Option<&Value>) -> bool {
+    arguments
+        .and_then(|args| args.get("action"))
+        .and_then(Value::as_str)
+        == Some("stop")
 }
 
 fn ok(id: &Value, result: Value) -> String {
@@ -135,6 +146,7 @@ impl Server {
             accepted: (Mutex::new(0), Condvar::new()),
             environment,
             harness: Mutex::new(None),
+            pool: Pool::default(),
         })
     }
 
@@ -247,6 +259,17 @@ impl Server {
                 "prologue" => self
                     .trace
                     .prologue_call(params.get("arguments"), harness.as_deref()),
+                "backend" if is_stop(params.get("arguments")) => {
+                    // as Python's `Engine.stop` closes its pool: this host's own connections are not "other clients"
+                    self.trace.reset();
+                    hy_host::link::close_all();
+                    tools::native_call(
+                        name,
+                        params.get("arguments"),
+                        harness.as_deref(),
+                        Some(cancelled),
+                    )
+                }
                 _ => tools::native_call(
                     name,
                     params.get("arguments"),
@@ -428,9 +451,9 @@ impl Server {
             }
             *lock(&self.accepted.0) += 1;
             let server = Arc::clone(self);
-            let spawned = std::thread::Builder::new()
-                .name(format!("call-{}", lane.name()))
-                .spawn(move || server.run_call(message, framed, lane, state, key));
+            let spawned = self.pool.run("call", move || {
+                server.run_call(message, framed, lane, state, key);
+            });
             if spawned.is_err() {
                 // Out of threads: undo the admission and say so.
                 self.admitted[lane.index()].fetch_sub(1, Ordering::SeqCst);

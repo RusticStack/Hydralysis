@@ -13,6 +13,7 @@ use crate::py;
 use crate::recorder::{Recorder, RecorderParams};
 use crate::source::{SourceOptions, TraceSource, qpc_frequency};
 use crate::target::{self, Control};
+use crate::unpack;
 use hy_runtime::session::{Session, SpawnOpts};
 use hy_store::config::{py_repr, py_str, py_truthy};
 use hy_store::events::EventLog;
@@ -62,8 +63,9 @@ pub fn agent_dll() -> Result<PathBuf> {
     library_of(AgentLibrary::X64)
 }
 
-/// An injected agent library: its variable (`HYDRALYSIS_AGENT_DLL`, `HYDRALYSIS_AGENT_DLL32`), else beside the running executable (the
-/// package's `bin/` holds the host and both libraries), else in a `bin/` folder beside it.
+/// An injected agent library: its variable (`HYDRALYSIS_AGENT_DLL`, `HYDRALYSIS_AGENT_DLL32`), else the copy this executable carries
+/// (`unpack`, unpacked under the data root on first use), else beside the running executable (a development build's `bin/` holds the
+/// host and both libraries), else in a `bin/` folder beside it.
 fn library_of(kind: AgentLibrary) -> Result<PathBuf> {
     let (file_name, variable) = (kind.file_name(), kind.variable());
     if let Some(path) = std::env::var_os(variable).filter(|p| !p.is_empty()) {
@@ -71,6 +73,8 @@ fn library_of(kind: AgentLibrary) -> Result<PathBuf> {
         if path.is_file() {
             return Ok(path);
         }
+    } else if let Some(library) = unpack::embedded(kind == AgentLibrary::X86) {
+        return unpack::unpacked(library, file_name);
     } else if let Some(folder) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
         for candidate in [folder.join(file_name), folder.join("bin").join(file_name)] {
             if candidate.is_file() {
@@ -81,6 +85,14 @@ fn library_of(kind: AgentLibrary) -> Result<PathBuf> {
     Err(RunnerError::runtime(format!(
         "the agent library {file_name} is missing from the package; python tools/build_native.py builds it, or set {variable}"
     )))
+}
+
+/// The library this executable carries for KIND, when that is the one [`library_of`] chose (no variable names another).
+fn carried(kind: AgentLibrary) -> Option<unpack::Embedded> {
+    if std::env::var_os(kind.variable()).is_some_and(|p| !p.is_empty()) {
+        return None;
+    }
+    unpack::embedded(kind == AgentLibrary::X86)
 }
 
 /// How a library's hash record is expected: a packaged library must have one; a library the caller named or a build tree's may lack it.
@@ -94,15 +106,28 @@ fn record_required(kind: AgentLibrary, library: &Path) -> bool {
 /// This catches a damaged, stale or swapped library; it does not stop someone who can also write the record. The file is held
 /// open with only shared reads allowed from before the check until the caller drops it, so what was checked is what gets injected.
 pub fn verified_agent_dll(kind: AgentLibrary) -> Result<(PathBuf, std::fs::File)> {
-    use std::io::Read;
-    use std::os::windows::fs::OpenOptionsExt;
-    const FILE_SHARE_READ: u32 = 1;
     let library = library_of(kind)?;
+    if let Some(carried) = carried(kind) {
+        // The unpacked copy must hash to what the build computed; a damaged one is written again, once.
+        let (held, digest) = hold(&library)?;
+        if digest == carried.sha256 {
+            return Ok((library, held));
+        }
+        drop(held);
+        unpack::repair(carried, &library)?;
+        let (held, digest) = hold(&library)?;
+        if digest == carried.sha256 {
+            return Ok((library, held));
+        }
+        return Err(RunnerError::runtime(format!(
+            "the agent library {} does not match the copy this executable carries (carried {}, found {digest}) even after it was written again; \
+             nothing was injected",
+            library.display(),
+            carried.sha256
+        )));
+    }
+    let (held, digest) = hold(&library)?;
     let shown = library.display();
-    let mut held = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&library).map_err(|e| RunnerError::os(&e))?;
-    let mut data = Vec::new();
-    held.read_to_end(&mut data).map_err(|e| RunnerError::os(&e))?;
-    let digest = hy_trace::wire::hex(&Sha256::digest(&data));
     let mut record_path = library.clone().into_os_string();
     record_path.push(RECORD_SUFFIX);
     let record = std::fs::read_to_string(PathBuf::from(record_path));
@@ -119,6 +144,17 @@ pub fn verified_agent_dll(kind: AgentLibrary) -> Result<(PathBuf, std::fs::File)
         ))),
         Err(_) => Ok((library, held)),
     }
+}
+
+/// LIBRARY opened with only shared reads allowed, and the SHA-256 of what it holds.
+fn hold(library: &Path) -> Result<(std::fs::File, String)> {
+    use std::io::Read;
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 1;
+    let mut held = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(library).map_err(|e| RunnerError::os(&e))?;
+    let mut data = Vec::new();
+    held.read_to_end(&mut data).map_err(|e| RunnerError::os(&e))?;
+    Ok((held, hy_trace::wire::hex(&Sha256::digest(&data))))
 }
 
 pub(crate) fn sha256_file(path: &Path) -> Result<String> {

@@ -1,6 +1,6 @@
 """Start and memory of the native command line against the Python one, in the same window.
 
-    python benchmarks/bench_cli.py --host src/hydralysis/bin/hydralysis-mcp.exe --python <base python.exe> --site <venv>/Lib/site-packages
+    python benchmarks/bench_cli.py --host src/hydralysis/bin/hydralysis.exe --python <base python.exe> --site <venv>/Lib/site-packages
         [--rounds 5] [--per-round 5] [--out result.json]
 
 Variants, rotated within each round so that drift hits them evenly:

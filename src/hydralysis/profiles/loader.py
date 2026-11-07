@@ -13,6 +13,8 @@ import re
 import tomllib
 from pathlib import Path
 
+from hydralysis import _resources
+
 CORE_KINDS = (
     "core.session.start", "core.session.end", "core.process.start", "core.process.exit", "core.module.load",
     "core.module.unload", "core.thread.start", "core.thread.exit", "core.function.enter", "core.function.exit",
@@ -32,7 +34,7 @@ GROUP_KEYS = ("kind", "resource.key", "function", "state.key", "process_id", "pr
 ALIGN_KEYS = ("phase", "frame_offset", "operation", "role", "resource.key", "function")
 MAX_HOOKS, MAX_KINDS, MAX_PROLOGUE = 512, 256, 64
 
-BASELINE = Path(__file__).with_name("baseline_fixtures.toml")
+BASELINE = _resources.BASELINE
 
 _ID = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 _PROFILE_ID = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}/[0-9]{1,6}$")

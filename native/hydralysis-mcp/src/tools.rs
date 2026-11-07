@@ -165,6 +165,11 @@ pub fn plain_refusals() {
     PLAIN_REFUSALS.store(true, Ordering::SeqCst);
 }
 
+/// This process answers as the MCP server does: a refusal ends with `next:` and the call to make (the default).
+pub fn hinted_refusals() {
+    PLAIN_REFUSALS.store(false, Ordering::SeqCst);
+}
+
 /// `api.refusal_text`: the refusal DETAIL (`Type: message`), then `next: ` and the call to make when one is known.
 pub fn refusal_text(tool: &str, detail: &str, arguments: Option<&Value>) -> String {
     if PLAIN_REFUSALS.load(Ordering::SeqCst) {
