@@ -1924,6 +1924,74 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
     }
 
+    /// `export_worker.replay` when the output file is not there: a job that recorded completed rows refuses (its work
+    /// would be lost or redone), one that did not starts from nothing once its imports metadata checks out.
+    #[test]
+    fn a_replay_without_its_output_file_is_pythons() {
+        let folder = std::env::temp_dir().join(format!("hy-export-replay-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("folder");
+        let path = folder.join("export-0123456789ab.json");
+        let output = folder.join("decompile.jsonl");
+        let record = |completed: Value| {
+            options(
+                json!({"id": "export-0123456789ab", "options": {"mode": "decompile"}, "output_path": output.to_string_lossy(),
+                           "completed": completed, "provenance": {"sha256": "ab".repeat(32)}}),
+            )
+        };
+        let missing = "ValueError: recorded export output is missing; refusing to overwrite or skip completed work";
+        for completed in [json!(3), json!("0"), json!([0])] {
+            assert_eq!(
+                replay(&path, &record(completed.clone()))
+                    .err()
+                    .map(|fail| fail.to_string())
+                    .as_deref(),
+                Some(missing),
+                "{completed}"
+            );
+        }
+        for completed in [json!(0), json!(null), json!(""), json!(false)] {
+            let progress = replay(&path, &record(completed.clone()))
+                .unwrap_or_else(|fail| panic!("{completed}: {fail}"));
+            assert_eq!(
+                (progress.keys.len(), progress.fields()),
+                (0, Progress::default().fields()),
+                "{completed}"
+            );
+        }
+        let mut odd = record(json!(0));
+        odd.remove("completed");
+        assert!(replay(&path, &odd).is_ok(), "no completed count is none");
+        // the imports metadata is still checked: another build's is refused, the file kept
+        std::fs::write(
+            folder.join("imports.json"),
+            r#"{"build_sha256": "cd", "state": "done", "imports": []}"#,
+        )
+        .expect("imports");
+        assert_eq!(
+            replay(&path, &record(json!(0)))
+                .err()
+                .map(|fail| fail.to_string())
+                .as_deref(),
+            Some("ValueError: export imports metadata is from another build; file preserved")
+        );
+        let elsewhere = {
+            let mut moved = record(json!(0));
+            moved.insert(
+                "imports_path".into(),
+                json!(folder.join("other").join("imports.json").to_string_lossy()),
+            );
+            moved
+        };
+        assert_eq!(
+            replay(&path, &elsewhere)
+                .err()
+                .map(|fail| fail.to_string())
+                .as_deref(),
+            Some("ValueError: export imports path differs from the owned job path")
+        );
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
     #[test]
     fn a_job_id_is_checked() {
         let settings = options(json!({"root": "C:/r"}));

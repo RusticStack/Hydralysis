@@ -59,13 +59,13 @@ fn a_dict_with_int_none_bool_and_float_keys_is_written_with_the_keys_json_dumps_
 }
 
 #[test]
-#[ignore = "mismatch: 2**70 is not an integer the crate can hold (serde_json without arbitrary_precision): it is sent as 1.1805916207174113e21"]
+#[ignore = "decision (rust/tests-data/python-parity/DECISIONS.md, integers past 64 bits): 2**70 is sent as 1.1805916207174113e21"]
 fn a_request_with_an_integer_beyond_u64_is_the_document_json_dumps_writes() {
     same_document("as_in_the_test");
 }
 
 #[test]
-#[ignore = "mismatch: the crate writes compact serde_json (no spaces after , and :, non-ASCII as UTF-8), not json.dumps text"]
+#[ignore = "decision (rust/tests-data/python-parity/DECISIONS.md, request bytes): the same document in compact serde_json, not json.dumps text"]
 fn a_request_is_written_byte_for_byte_as_json_dumps_writes_it() {
     let value = fixture("engine_client");
     let case = case(&value["requests"], "without_the_big_int");
@@ -210,13 +210,13 @@ fn the_crates_call_agrees_with_the_library_on_values_and_engine_errors() {
 }
 
 #[test]
-#[ignore = "mismatch: an ok:false answer with an empty error object: the library gives code None, message None, str 'None: None'; Session::call gives 'failed', '', 'failed: '"]
+#[ignore = "decision (rust/tests-data/python-parity/DECISIONS.md, an empty engine error): Session::call gives 'failed', '', not None, None"]
 fn the_crates_call_agrees_with_the_library_on_an_empty_error() {
     values_errors_and_hello_agree("without_big", crate_outcome, &["get", "fail"]);
 }
 
 #[test]
-#[ignore = "mismatch: the result's 2**70 is read as the float 1.1805916207174113e+21 (serde_json without arbitrary_precision); the library keeps the int"]
+#[ignore = "decision (rust/tests-data/python-parity/DECISIONS.md, integers past 64 bits): a 2**70 result is read as a float"]
 fn values_errors_and_the_hello_agree_with_the_library_as_in_the_test() {
     values_errors_and_hello_agree("with_big", binding_outcome, &[]);
 }
