@@ -6,10 +6,13 @@ implementations line by line on real PEs, and tests/test_mcp_native.py compares 
 import json
 import os
 import re
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import fakewire
 from hydralysis import api, pe
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -154,6 +157,25 @@ class Listings(unittest.TestCase):
 @unittest.skipUnless(KERNEL32.is_file(), "no system image with exports")
 class Exports(unittest.TestCase):
     exe = str(KERNEL32)
+
+    @classmethod
+    def setUpClass(cls):
+        """Its own configuration with an engine in it (the suite's fake install): a name that is not an export is looked up in the
+        address maps of the data root, which needs a configured engine, whatever the machine's own configuration holds."""
+        cls.temp = Path(tempfile.mkdtemp(prefix="hydralysis-exports-", dir=os.environ.get("HYDRALYSIS_TEST_DIR")))
+        settings = {"root": str(cls.temp / "root"), "hydra_dir": str(fakewire.fake_install(cls.temp / "install")),
+                    **fakewire.fake_runtime(cls.temp / "runtime")}
+        (cls.temp / "config.json").write_text(json.dumps(settings), encoding="utf-8")
+        cls.environment = {"HYDRALYSIS_CONFIG": str(cls.temp / "config.json"), "HYDRALYSIS_ROOT": settings["root"]}
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.temp, ignore_errors=True)
+
+    def setUp(self):
+        isolated = patch.dict(os.environ, self.environment)
+        isolated.start()
+        self.addCleanup(isolated.stop)
 
     def test_exports_page_past_any_cap_and_filter(self):
         first = api.call("fingerprint", {"exe": self.exe, "detail": "exports", "limit": 2})
