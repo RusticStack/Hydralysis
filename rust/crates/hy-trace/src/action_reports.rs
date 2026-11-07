@@ -7,7 +7,7 @@
 
 use super::{Step, Stop, Tool, fields, get, object, present, strings_or_null, text_of};
 use crate::Error;
-use crate::bindings::{BindingTable, Link, LinkEvent, NO_SCRIPT, UNBOUND, link_events};
+use crate::bindings::{BindingTable, Link, LinkEvent, NO_SCRIPT, UNBOUND, link_events_within};
 use crate::footprint::footprint_report;
 use crate::hashes::{Dictionary, Registry, format_hash, parse_hash};
 use crate::pairing::{self, PairEvent};
@@ -143,14 +143,20 @@ fn event_of_row(row: &Row, names: &Names, symbols: &HashMap<i64, Row>) -> Step<R
     }
     let thread = row.get("thread_gen").filter(|thread| !thread.is_null());
     let thread_gen = thread.map_or(Value::Null, |thread| json!([get(row, "process_gen"), thread]));
+    // `int(str(payload["rva"]), 0)`: an RVA past 64 bits is not modelled (no module is that large)
     let rva = match payload.get("rva").filter(|rva| !rva.is_null()) {
         None => Value::Null,
         Some(Value::Number(number)) if number.is_i64() => Value::Number(number.clone()),
-        Some(Value::String(text)) => match parse_int_base0(text) {
-            IntParse::Value(rva) => json!(i64::try_from(rva).map_err(|_| UNMODELLED)?),
-            IntParse::Invalid | IntParse::NotAscii => return Err(UNMODELLED),
-        },
-        Some(_) => return Err(UNMODELLED),
+        Some(value) => {
+            let text = crate::pyvalue::str_of(value);
+            match parse_int_base0(&text) {
+                IntParse::Value(rva) => json!(i64::try_from(rva).map_err(|_| UNMODELLED)?),
+                IntParse::Invalid | IntParse::NotAscii => {
+                    let shown = crate::pyvalue::repr_str(&text);
+                    return Err(raise("ValueError", format!("invalid literal for int() with base 0: {shown}")));
+                }
+            }
+        }
     };
     Ok(fields([
         ("event_id", get(row, "event_id")),
@@ -220,9 +226,6 @@ fn typed(event: &Row, wanted: &[&'static str], of_field: bool) -> Step<Event> {
         }
     }
     let frame = key_of(event.get("frame").unwrap_or(&Value::Null))?;
-    if matches!(frame, Key::Tuple(_)) {
-        return Err(UNMODELLED);
-    }
     let stack = text_list(event.get("stack"))?;
     Ok(Event {
         event_id: get(event, "event_id"),
@@ -281,6 +284,11 @@ fn survival(events: &[Row], params: &Row, gaps: &[Value]) -> Step<Value> {
     let phases = text_list(params.get("phases"))?;
     let gaps = gaps_of(gaps)?;
     let typed = typed_events(events, &["value"], &Rows::StateOf(field))?;
+    // the tree groups the writes, and the consumer's reads, by frame: a dict key, which a list cannot be
+    let keyed = |event: &&Event| event.kind.as_deref() == Some("core.state.write") || event.function.as_deref() == Some(consumer);
+    if typed.iter().filter(keyed).any(|event| matches!(event.frame, Key::Tuple(_))) {
+        return Err(raise("TypeError", "cannot use 'list' as a dict key (unhashable type: 'list')"));
+    }
     Ok(unmodelled(reports::write_survival_tree(&typed, field, consumer, &phases, &gaps, 3))?.to_value())
 }
 
@@ -391,27 +399,96 @@ fn name_script_calls(events: &mut [Row], field: &str) {
     }
 }
 
-/// `int(text[4:], 16)` of an RVA in a binding table.
-fn table_rva(value: &Value) -> Step<i64> {
-    let digits: String = value.as_str().ok_or(UNMODELLED)?.chars().skip(4).collect();
-    match parse_int_radix(&digits, 16) {
-        IntParse::Value(rva) => i64::try_from(rva).map_err(|_| UNMODELLED),
-        IntParse::Invalid | IntParse::NotAscii => Err(UNMODELLED),
+/// A Python exception of KIND.
+fn raise(kind: &str, message: impl Into<String>) -> Stop {
+    Stop::Raise { kind: kind.into(), message: message.into() }
+}
+
+/// Python's name of a JSON value's type.
+fn type_name(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "NoneType",
+        Value::Bool(_) => "bool",
+        Value::Number(number) if number.is_f64() => "float",
+        Value::Number(_) => "int",
+        Value::String(_) => "str",
+        Value::Array(_) => "list",
+        Value::Object(_) => "dict",
     }
 }
 
+/// `value[key]` in Python: the item, or the `KeyError` / `TypeError` it raises.
+fn py_item<'v>(value: &'v Value, key: &str) -> Step<&'v Value> {
+    match value {
+        Value::Object(map) => map.get(key).ok_or_else(|| raise("KeyError", format!("'{key}'"))),
+        Value::String(_) => Err(raise("TypeError", "string indices must be integers, not 'str'")),
+        Value::Array(_) => Err(raise("TypeError", "list indices must be integers or slices, not str")),
+        other => Err(raise("TypeError", format!("'{}' object is not subscriptable", type_name(other)))),
+    }
+}
+
+/// `for item in value` in Python: a list's items, an object's keys, a text's characters.
+fn py_iter(value: &Value) -> Step<Vec<Value>> {
+    match value {
+        Value::Array(items) => Ok(items.clone()),
+        Value::Object(map) => Ok(map.keys().map(|key| Value::String(key.clone())).collect()),
+        Value::String(text) => Ok(text.chars().map(|c| Value::String(c.into())).collect()),
+        other => Err(raise("TypeError", format!("'{}' object is not iterable", type_name(other)))),
+    }
+}
+
+/// The key a value is in a Python dict: equal keys (`1`, `1.0`, `True`) are one key, and a text is never equal to a
+/// number. A list or an object is the `TypeError` of an unhashable key. A text is itself (the table's own spelling);
+/// any other key starts with a NUL, which no script name in a binding table holds.
+fn dict_key(value: &Value) -> Step<String> {
+    match value {
+        Value::String(text) => Ok(text.clone()),
+        Value::Null => Ok("\0None".into()),
+        Value::Bool(flag) => Ok(format!("\0n{}", i64::from(*flag))),
+        Value::Number(number) => Ok(match (number.as_i64(), number.as_u64(), number.as_f64()) {
+            (Some(whole), _, _) => format!("\0n{whole}"),
+            (None, Some(whole), _) => format!("\0n{whole}"),
+            #[allow(clippy::cast_possible_truncation)]
+            (None, None, Some(float)) if float.fract() == 0.0 && float.abs() < 9e15 => format!("\0n{}", float as i64),
+            (None, None, float) => format!("\0f{}", float.unwrap_or_default()),
+        }),
+        Value::Array(_) | Value::Object(_) => {
+            let kind = type_name(value);
+            Err(raise("TypeError", format!("cannot use '{kind}' as a dict key (unhashable type: '{kind}')")))
+        }
+    }
+}
+
+/// `int(value[4:], 16)` of a table's RVA: `None` for a value past 64 bits (no event's RVA is that large).
+fn table_rva(value: &Value) -> Step<Option<i64>> {
+    let digits: String = match value {
+        Value::String(text) => text.chars().skip(4).collect(),
+        Value::Array(_) => return Err(raise("TypeError", "int() can't convert non-string with explicit base")),
+        Value::Object(_) => return Err(raise("KeyError", "slice(4, None, None)")),
+        other => return Err(raise("TypeError", format!("'{}' object is not subscriptable", type_name(other)))),
+    };
+    match parse_int_radix(&digits, 16) {
+        IntParse::Value(rva) => Ok(i64::try_from(rva).ok()),
+        IntParse::Invalid | IntParse::NotAscii => {
+            Err(raise("ValueError", format!("invalid literal for int() with base 16: {}", crate::pyvalue::repr_str(&digits))))
+        }
+    }
+}
+
+/// `by_name` of `link_events`: for each resolved row, its script name (a dict key) and its two RVAs, with the errors
+/// Python raises on a table of another shape.
 fn binding_table(table: &Value) -> Step<BindingTable> {
-    let rows = table.get("rows").and_then(Value::as_array).ok_or(UNMODELLED)?;
     let mut out = BindingTable::default();
-    for row in rows {
-        let row = row.as_object().ok_or(UNMODELLED)?;
-        if row.get("status").ok_or(UNMODELLED)? != "resolved" {
+    for row in py_iter(py_item(table, "rows")?)? {
+        if py_item(&row, "status")? != "resolved" {
             continue;
         }
-        let name = row.get("script_name").and_then(Value::as_str).ok_or(UNMODELLED)?;
-        let native = row.get("native_rva").ok_or(UNMODELLED)?;
+        let name = dict_key(py_item(&row, "script_name")?)?;
+        let native = py_item(&row, "native_rva")?;
+        let native_rva = table_rva(native)?;
         let implementation = row.get("implementation_rva").filter(|rva| truthy(rva)).unwrap_or(native);
-        out.insert(name, table_rva(native)?, table_rva(implementation)?);
+        let implementation_rva = table_rva(implementation)?;
+        out.insert_rvas(&name, [native_rva, implementation_rva].into_iter().flatten());
     }
     Ok(out)
 }
@@ -434,8 +511,10 @@ fn links(events: &mut [Row], params: &Row) -> Step<Value> {
     if let Some(field) = params.get("script_field").filter(|field| truthy(field)) {
         name_script_calls(events, field.as_str().ok_or(UNMODELLED)?);
     }
-    let table = binding_table(required(params, "table")?)?;
-    let window = usize::try_from(int_of(params.get("window").unwrap_or(&json!(8)))?).map_err(|_| UNMODELLED)?;
+    // `link_events(events, params["table"], window=int(params.get("window", 8)))`: both arguments before the table is read
+    let table = required(params, "table")?;
+    let window = int_of(params.get("window").unwrap_or(&json!(8)))?;
+    let table = binding_table(table)?;
     let mut spelled: BTreeSet<String> = BTreeSet::new();
     let mut linkable = Vec::new();
     for (index, event) in events.iter().enumerate() {
@@ -445,7 +524,8 @@ fn links(events: &mut [Row], params: &Row) -> Step<Value> {
         let thread = thread_text(event.get("thread_gen").unwrap_or(&Value::Null))?;
         spelled.insert(thread.clone());
         let script = match event.get("payload").and_then(|payload| payload.get("script_function")).filter(|name| truthy(name)) {
-            Some(name) => table.slot(name.as_str().ok_or(UNMODELLED)?).unwrap_or(UNBOUND),
+            // `by_name.get(name)`: any hashable name (a number too) is looked up, a list or an object raises
+            Some(name) => table.slot(&dict_key(name)?).unwrap_or(UNBOUND),
             None => NO_SCRIPT,
         };
         let entry = event.get("kind").and_then(Value::as_str) == Some("core.function.enter");
@@ -470,7 +550,7 @@ fn links(events: &mut [Row], params: &Row) -> Step<Value> {
     let name_of = |index: u32| events[index as usize]["payload"]["script_function"].clone();
     let (mut linked, mut unlinked) = (Vec::new(), Vec::new());
     let unseen = format!("no matching native entry within {window} events on the same thread (not observed, or not instrumented)");
-    for link in link_events(linkable, &table, window) {
+    for link in link_events_within(linkable, &table, window) {
         match link {
             Link::Linked { from, to } => linked.push(json!({
                 "relation": "observed-call",

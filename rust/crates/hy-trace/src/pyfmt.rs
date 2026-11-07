@@ -46,7 +46,7 @@ pub enum IntParse {
     Value(i128),
     /// Python raises `ValueError`.
     Invalid,
-    /// Not ASCII: Python accepts other Unicode digits, which this port does not model.
+    /// Not given any more (the digits of every script are read as Python reads them); kept for the callers that name it.
     NotAscii,
 }
 
@@ -61,11 +61,9 @@ pub fn parse_int_radix(text: &str, radix: u32) -> IntParse {
 }
 
 fn parse_with(text: &str, fixed: Option<u32>) -> IntParse {
-    let text = text.trim_matches(is_py_space);
-    if !text.is_ascii() {
-        return IntParse::NotAscii;
-    }
-    parse_ascii(text, fixed).map_or(IntParse::Invalid, IntParse::Value)
+    // CPython reads the digits of every script (and other whitespace) as ASCII first, then skips ASCII whitespace only
+    let ascii = hy_core::pyint::to_ascii(text);
+    parse_ascii(ascii.trim_matches(hy_core::pyint::ascii_space), fixed).map_or(IntParse::Invalid, IntParse::Value)
 }
 
 fn parse_ascii(text: &str, fixed: Option<u32>) -> Option<i128> {
@@ -205,7 +203,8 @@ mod tests {
         assert_eq!(parse_int_base0("0x_f"), IntParse::Value(15));
         assert_eq!(parse_int_base0("1.5"), IntParse::Invalid);
         assert_eq!(parse_int_base0(""), IntParse::Invalid);
-        assert_eq!(parse_int_base0("\u{0661}"), IntParse::NotAscii);
+        assert_eq!(parse_int_base0("\u{0661}"), IntParse::Value(1));
+        assert_eq!(parse_int_base0("\u{1C}1"), IntParse::Invalid);
         assert_eq!(parse_int_radix("0x2000", 16), IntParse::Value(0x2000));
         assert_eq!(parse_int_radix("0b1", 16), IntParse::Value(0xb1));
         assert_eq!(parse_int_radix(" -1F ", 16), IntParse::Value(-31));

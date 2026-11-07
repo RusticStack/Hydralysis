@@ -8,9 +8,10 @@
 //! must equal Python's `json.dumps` text byte for byte (key order, int versus float, float digits).
 
 use hy_core::json::{self, Layout, Options};
-use hy_trace::pairing::{Key, PairEvent, Reading, Time, pair_report};
+use hy_trace::pairing::{EventId, Key, PairEvent, Reading, Time, pair_report};
 use serde_json::{Value, json};
 use std::path::Path;
+use std::sync::Arc;
 
 /// `json.dumps(value)` with Python's defaults.
 const DUMPS: Options = Options { layout: Layout::Spaced, sort_keys: false, ensure_ascii: true };
@@ -86,8 +87,8 @@ fn read_event(event: &Value, keys: &[String]) -> Read<PairEvent> {
         },
     };
     Ok(PairEvent {
-        kind: event.get("kind").and_then(Value::as_str).map(str::to_owned),
-        event_id: event.get("event_id").map(exact).transpose()?,
+        kind: event.get("kind").and_then(Value::as_str).map(Arc::from),
+        event_id: EventId::of(event.get("event_id").map(exact).transpose()?),
         t_mono_ns,
         sync_key: key_at(payload, &keys[0])?,
         object: key_at(payload, &keys[1])?,

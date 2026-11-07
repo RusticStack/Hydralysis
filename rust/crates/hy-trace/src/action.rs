@@ -4,7 +4,7 @@
 //! [`Stop::Delegate`] is the way out for what the Python tool still answers: this module never guesses at a text Python
 //! words from something it does not model.
 
-use crate::jsonl::read_clean;
+use crate::jsonl::read_jsonl;
 use crate::profile::{self, Profile};
 use crate::reports::{py_str, truthy};
 use crate::schema::Schema;
@@ -523,10 +523,10 @@ impl Tool<'_> {
         }
     }
 
-    /// `_import`: a missing, too large, empty or clean file. A damaged one (or one over the event bound) is not modelled: its
-    /// `damage` needs `json`'s and the schema validator's words.
+    /// `_import`: a missing, too large or empty file, or the valid prefix of the file's events with the damage that ended it
+    /// (worded as `json`, the schema validator and `trace_canon` word it).
     fn import(&self, session: Option<&str>, options: &Map<String, Value>) -> Step<Value> {
-        const NOT_PLAIN: Stop = Stop::Delegate("an import file that is not clean");
+        const NOT_PLAIN: Stop = Stop::Delegate("an import line nested deeper than Python reads, or a schema it cannot judge");
         let text = match present(options, "input").or_else(|| present(options, "file")) {
             None => "",
             Some(Value::String(text)) => text.as_str(),
@@ -554,8 +554,13 @@ impl Tool<'_> {
         if data.iter().all(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)) {
             return early(json!({"outcome": "empty", "lines": 0}));
         }
-        let clean = read_clean(&data, MAX_IMPORT_EVENTS, event_schema()?).map_err(|_| NOT_PLAIN)?.ok_or(NOT_PLAIN)?;
-        let lost = lost_producers(&clean.events).ok_or(NOT_PLAIN)?;
+        let read = read_jsonl(&data, MAX_IMPORT_EVENTS, event_schema()?).map_err(|_| NOT_PLAIN)?;
+        let lost = lost_producers(&read.events).ok_or(NOT_PLAIN)?;
+        let damage = read.damage.clone().unwrap_or(Value::Null);
+        let outcome = damage.get("kind").cloned().unwrap_or_else(|| json!("clean"));
+        if read.events.is_empty() {
+            return early(json!({"outcome": outcome, "lines": read.lines, "damage": damage, "lost_producers": lost}));
+        }
         let opened = self.client(
             "trace_open",
             fields([("session", session.map_or(Value::Null, |name| json!(name))), ("create", json!(true)), ("mode", json!("write"))]),
@@ -567,7 +572,7 @@ impl Tool<'_> {
         let cap = opened.get("lease").and_then(|lease| lease.get("cap")).cloned().unwrap_or(Value::Null);
         let mut appended: i64 = 0;
         let mut last = Map::new();
-        for batch in clean.events.chunks(BATCH_EVENTS) {
+        for batch in read.events.chunks(BATCH_EVENTS) {
             last = self.client(
                 "trace_append",
                 fields([("session", json!(name)), ("events", Value::Array(batch.to_vec())), ("cap", cap.clone())]),
@@ -584,7 +589,7 @@ impl Tool<'_> {
             locked(&self.state.tokens).insert(name.clone(), text_of(&cap)?);
         }
         Ok(json!({
-            "session": name, "imported": appended, "damaged_input_ignored_after": null, "outcome": "clean", "lines": clean.lines, "damage": null,
+            "session": name, "imported": appended, "damaged_input_ignored_after": damage, "outcome": outcome, "lines": read.lines, "damage": damage,
             "lost_producers": lost, "last_append": last, "closed": closed,
         }))
     }

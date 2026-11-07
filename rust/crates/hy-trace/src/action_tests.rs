@@ -399,9 +399,12 @@ fn a_missing_or_damaged_import_and_a_report_or_a_pairing_are_answered_here() {
     assert_eq!(missing["outcome"], json!("missing"));
     let damaged = std::env::temp_dir().join(format!("hy-trace-damaged-{}.jsonl", std::process::id()));
     std::fs::write(&damaged, b"{nope\n{}\n").expect("write the damaged file");
-    let refused = rig.run("import", Some("s1"), json!({"input": damaged.to_string_lossy()}));
+    let read = rig.run("import", Some("s1"), json!({"input": damaged.to_string_lossy()}));
     let _ = std::fs::remove_file(&damaged);
-    assert!(matches!(refused, Err(Stop::Delegate(_))), "a damaged file's words are not modelled");
+    let Ok(read) = read else { panic!("a damaged file is answered: {read:?}") };
+    let reason = "not JSON: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)";
+    assert_eq!(read["damage"], json!({"kind": "corrupt", "line": 1, "reason": reason}), "{read}");
+    assert_eq!(read["imported"], json!(0));
     assert!(!matches!(rig.run("query", Some("s1"), json!({"report": "survival"})), Err(Stop::Delegate(_))));
     assert!(!matches!(rig.run("diff", Some("s1"), json!({"against": "s2", "mode": "pair"})), Err(Stop::Delegate(_))));
 }

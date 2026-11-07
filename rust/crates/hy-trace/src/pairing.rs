@@ -163,32 +163,77 @@ fn py_floordiv(a: f64, b: f64) -> f64 {
 
 /// A hashable correlation key or sequence number the producers emit.
 ///
-/// Each integer has one form (`Int` whenever it fits an `i64`), so the derived equality is Python's.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+/// Equality and hashing are Python's: `1`, `1.0` and `True` are one key (a dict would hold one of them), each keeping its
+/// own `str()`.
+#[derive(Debug, Clone)]
 pub enum Key {
     Null,
     Int(i64),
     /// An integer above `i64::MAX`.
     Big(u64),
+    Bool(bool),
+    Float(f64),
     Str(Box<str>),
 }
 
+/// What a [`Key`] equals in Python.
+#[derive(PartialEq, Eq, Hash)]
+enum Class<'k> {
+    Null,
+    Int(i128),
+    Float(u64),
+    Str(&'k str),
+}
+
 impl Key {
-    /// The key of a JSON scalar (`null`, an integer or text).
+    fn class(&self) -> Class<'_> {
+        match self {
+            Key::Null => Class::Null,
+            Key::Int(v) => Class::Int(i128::from(*v)),
+            Key::Big(v) => Class::Int(i128::from(*v)),
+            Key::Bool(flag) => Class::Int(i128::from(*flag)),
+            // an integral float equals the integer (no float the producers emit is past 2^127)
+            #[allow(clippy::cast_possible_truncation)]
+            Key::Float(v) if v.fract() == 0.0 && v.abs() < 1.7e38 => Class::Int(*v as i128),
+            // 0.0 and -0.0 are integral, so every float here has one bit pattern per value
+            Key::Float(v) => Class::Float(v.to_bits()),
+            Key::Str(text) => Class::Str(text),
+        }
+    }
+}
+
+impl PartialEq for Key {
+    fn eq(&self, other: &Self) -> bool {
+        self.class() == other.class()
+    }
+}
+
+impl Eq for Key {}
+
+impl std::hash::Hash for Key {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.class().hash(state);
+    }
+}
+
+impl Key {
+    /// The key of a JSON scalar (`null`, a number, a boolean or text).
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for a float, a boolean, a list or an object.
+    /// [`Error::Unsupported`] for a list or an object (Python: unhashable).
     pub fn from_value(value: &Value) -> Result<Key> {
         match value {
             Value::Null => Ok(Key::Null),
             Value::String(text) => Ok(Key::Str(text.as_str().into())),
-            Value::Number(n) => match (n.as_i64(), n.as_u64()) {
-                (Some(v), _) => Ok(Key::Int(v)),
-                (None, Some(v)) => Ok(Key::Big(v)),
-                (None, None) => unsupported("a key that is not None, an integer or text"),
+            Value::Bool(flag) => Ok(Key::Bool(*flag)),
+            Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
+                (Some(v), _, _) => Ok(Key::Int(v)),
+                (None, Some(v), _) => Ok(Key::Big(v)),
+                (None, None, Some(v)) => Ok(Key::Float(v)),
+                (None, None, None) => unsupported("a number serde cannot read"),
             },
-            _ => unsupported("a key that is not None, an integer or text"),
+            _ => unsupported("a key that is a list or an object"),
         }
     }
 
@@ -198,6 +243,8 @@ impl Key {
             Key::Null => "None".into(),
             Key::Int(v) => v.to_string(),
             Key::Big(v) => v.to_string(),
+            Key::Bool(flag) => if *flag { "True" } else { "False" }.into(),
+            Key::Float(v) => crate::pyfmt::float_repr(*v),
             Key::Str(text) => text.to_string(),
         }
     }
@@ -284,7 +331,8 @@ impl PairEvent {
                 Ok(Num::Float(v)) => Reading::Number(v, false),
                 Err(_) => Reading::Unmodelled,
             },
-            Value::Bool(_) => Reading::Unmodelled,
+            // `isinstance(True, (int, float))`: a boolean is the integer 1 or 0 in the arithmetic
+            Value::Bool(flag) => Reading::Number(f64::from(u8::from(*flag)), true),
             _ => Reading::Skipped,
         };
         Ok(PairEvent {
@@ -879,7 +927,8 @@ mod tests {
 
     #[test]
     fn events_of_an_unmodelled_shape_are_unsupported() {
-        let bad = json!({"kind": "s", "payload": {"n": 1.5}, "t_mono_ns": 1});
+        // a float or a boolean is a key Python's dict holds; a list is not (unhashable)
+        let bad = json!({"kind": "s", "payload": {"n": [1]}, "t_mono_ns": 1});
         assert!(matches!(PairEvent::from_value(&bad, "n", "obj", "seq", "value"), Err(Error::Unsupported(_))));
         let not_object = json!([1]);
         assert!(matches!(PairEvent::from_value(&not_object, "n", "obj", "seq", "value"), Err(Error::Unsupported(_))));

@@ -71,7 +71,7 @@ fn exe(action: &str, session: &str, options: &Value, sessions: Map<String, Value
     let engine = FakeEngine { sessions };
     let state = State::default();
     let settings = json!({});
-    let tool = Tool { engine: &engine, runtime: &NoRuntime, state: &state, settings: &settings, python: Path::new("python") };
+    let tool = Tool { engine: &engine, runtime: &NoRuntime, state: &state, settings: &settings, python: None };
     match tool.handle(action, Some(&json!(session)), options.as_object().expect("options").clone()) {
         Ok(reply) => json!({"ok": String::from_utf8(json::dumps(&reply, DUMPS)).expect("UTF-8")}),
         Err(Stop::Raise { kind, message }) => json!({"error": [kind, message]}),
@@ -110,17 +110,6 @@ fn all_equal(value: &Value, name: &str, count: usize, run: fn(&Value) -> Value) 
     assert!(found.is_empty(), "{name}: the exe differs from Python in {} of {count} cases: {found:#?}", found.len());
 }
 
-/// The section matches Python except in exactly the known port gaps, where the exe refuses (`Stop::Delegate`). A new
-/// difference fails, and so does a closed gap (then move the case out of the list).
-fn equal_but_gaps(value: &Value, name: &str, count: usize, run: fn(&Value) -> Value, gaps: &[usize]) {
-    let found = differences(value, name, count, run);
-    let indexes: Vec<usize> = found.iter().map(|(index, _, _)| *index).collect();
-    assert_eq!(indexes, gaps, "{name}: the exe differs from Python in other cases than the known gaps: {found:#?}");
-    for (index, _, got) in &found {
-        assert!(got.get("refused").is_some(), "{name} case {index}: a known gap is a refusal, not {got}");
-    }
-}
-
 #[test]
 fn links_reports_over_engine_rows_match_python() {
     let value = fixture();
@@ -128,42 +117,22 @@ fn links_reports_over_engine_rows_match_python() {
     all_equal(&value, "links_threads", 60, links);
 }
 
-/// Port gap: `options.params.window = -1`. Python answers (`events[i + 1:i]` is empty: every call is unlinked); the exe
-/// refuses the window as unmodelled.
+/// `options.params.window = -1`: Python answers (`events[i + 1:i]` is empty, so every call is unlinked), and so does the exe.
 #[test]
-fn links_reports_with_odd_windows_match_python_but_a_negative_window() {
-    equal_but_gaps(&fixture(), "links_windows", 5, links, &[1]);
-}
-
-#[test]
-#[ignore = "port gap: a negative links window is refused by the exe, Python answers"]
-fn links_reports_with_a_negative_window_match_python() {
+fn links_reports_with_odd_windows_match_python() {
     all_equal(&fixture(), "links_windows", 5, links);
 }
 
-/// Port gaps: a producer payload whose `script_function` is a list (Python raises `TypeError: cannot use 'list' as a dict
-/// key ...`) or an integer (Python answers the report); the exe refuses both.
+/// A producer payload whose `script_function` is a list (Python raises `TypeError: cannot use 'list' as a dict key ...`)
+/// or an integer (Python answers the report).
 #[test]
-fn links_reports_with_producer_payload_shapes_match_python_but_non_text_names() {
-    equal_but_gaps(&fixture(), "links_payloads", 4, links, &[0, 1]);
-}
-
-#[test]
-#[ignore = "port gap: a non-text script_function in a payload is refused by the exe; Python answers (int) or raises TypeError (list)"]
 fn links_reports_with_non_text_script_names_match_python() {
     all_equal(&fixture(), "links_payloads", 4, links);
 }
 
-/// Port gaps: malformed `options.params.table` rows (`script_name` a list, `native_rva` "rva:zz", "r" or 5, `rows` not a
-/// list, no `rows`): Python raises TypeError / ValueError / KeyError with its own text; the exe refuses as unmodelled. Both
-/// fail the call; the error differs.
+/// Malformed `options.params.table` rows (`script_name` a list, `native_rva` "rva:zz", "r" or 5, `rows` not a list, no
+/// `rows`): the exe raises the TypeError / ValueError / KeyError Python raises, with its text.
 #[test]
-fn links_reports_with_malformed_tables_fail_like_python_but_with_other_errors() {
-    equal_but_gaps(&fixture(), "links_tables", 8, links, &[1, 2, 3, 4, 5, 6]);
-}
-
-#[test]
-#[ignore = "port gap: a malformed binding table is refused as unmodelled by the exe; Python raises TypeError/ValueError/KeyError"]
 fn links_reports_with_malformed_tables_raise_like_python() {
     all_equal(&fixture(), "links_tables", 8, links);
 }
@@ -176,15 +145,9 @@ fn pair_reports_over_engine_rows_match_python() {
     all_equal(&value, "pair_missing_id", count, pair);
 }
 
-/// Port gaps: producer payloads with `value` true, `seq` 1.5 or `obj` 2.5 on every third truth or mirror event (owner side
-/// and replica side): Python answers the report; the exe refuses.
+/// Producer payloads with `value` true, `seq` 1.5 or `obj` 2.5 on every third truth or mirror event (owner side and
+/// replica side): Python answers the report, and so does the exe.
 #[test]
-fn pair_reports_with_exotic_payload_values_match_python_but_bool_values_and_float_keys() {
-    equal_but_gaps(&fixture(), "pair_values", 20, pair, &[0, 1, 6, 7, 10, 11]);
-}
-
-#[test]
-#[ignore = "port gap: pair reports over payloads with a bool value or a float seq/obj are refused by the exe; Python answers"]
 fn pair_reports_with_exotic_payload_values_match_python() {
     all_equal(&fixture(), "pair_values", 20, pair);
 }

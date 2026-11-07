@@ -26,13 +26,18 @@ pub struct BindingTable {
 impl BindingTable {
     /// Add a resolved row; rows with the same name share one set of RVAs.
     pub fn insert(&mut self, script_name: &str, native_rva: i64, implementation_rva: i64) {
+        self.insert_rvas(script_name, [native_rva, implementation_rva]);
+    }
+
+    /// Add a resolved row with any number of RVAs (none: the name is bound, nothing can match it).
+    pub fn insert_rvas(&mut self, script_name: &str, rvas: impl IntoIterator<Item = i64>) {
         let next = u32::try_from(self.wanted.len()).expect("fewer than 2^32 binding names");
         let slot = *self.slots.entry(script_name.to_owned()).or_insert(next);
         if slot == next {
             self.wanted.push(Vec::new());
         }
         let set = &mut self.wanted[slot as usize];
-        for rva in [native_rva, implementation_rva] {
+        for rva in rvas {
             if !set.contains(&rva) {
                 set.push(rva);
             }
@@ -79,7 +84,14 @@ pub enum Link {
 /// Events are ordered by `(str(thread_gen), seq)` (stable, as Python's sort is) and each script call looks at the next
 /// `window` events of that order for its native entry.
 #[must_use]
-pub fn link_events(mut events: Vec<LinkEvent>, table: &BindingTable, window: usize) -> Vec<Link> {
+pub fn link_events(events: Vec<LinkEvent>, table: &BindingTable, window: usize) -> Vec<Link> {
+    link_events_within(events, table, i64::try_from(window).unwrap_or(i64::MAX))
+}
+
+/// [`link_events`] with any integer WINDOW, as Python slices `ordered[position + 1: position + 1 + window]`: a negative
+/// end counts from the end of the events (so a negative window can still look at some of them).
+#[must_use]
+pub fn link_events_within(mut events: Vec<LinkEvent>, table: &BindingTable, window: i64) -> Vec<Link> {
     if !events.is_sorted_by_key(|e| (e.rank, e.seq)) {
         events.sort_by_key(|e| (e.rank, e.seq));
     }
@@ -93,9 +105,13 @@ pub fn link_events(mut events: Vec<LinkEvent>, table: &BindingTable, window: usi
             }
             slot => &table.wanted[slot as usize],
         };
-        let end = position.saturating_add(1).saturating_add(window).min(events.len());
-        let found =
-            events[position + 1..end].iter().find(|f| f.thread == event.thread && f.entry_rva.is_some_and(|rva| wanted.contains(&rva)));
+        let count = i128::try_from(events.len()).unwrap_or(i128::MAX);
+        let start = i128::try_from(position).unwrap_or(i128::MAX) + 1;
+        let stop = start + i128::from(window);
+        let stop = if stop < 0 { (stop + count).max(0) } else { stop.min(count) };
+        let (start, stop) = (usize::try_from(start).unwrap_or(usize::MAX), usize::try_from(stop).unwrap_or(0));
+        let followers = if stop > start { &events[start..stop] } else { &[][..] };
+        let found = followers.iter().find(|f| f.thread == event.thread && f.entry_rva.is_some_and(|rva| wanted.contains(&rva)));
         links.push(match found {
             Some(found) => Link::Linked { from: event.index, to: found.index },
             None => Link::NotSeen { from: event.index },

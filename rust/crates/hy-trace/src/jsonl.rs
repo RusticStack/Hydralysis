@@ -7,8 +7,10 @@
 
 use crate::Result;
 use crate::canon::check;
+use crate::pyload::{self, Py};
 use crate::schema::Schema;
-use serde_json::Value;
+use hy_core::pyjson;
+use serde_json::{Value, json};
 
 /// The events of a clean file and the number of lines the Python reports (`len(lines)`).
 #[derive(Debug, Clone, PartialEq)]
@@ -74,10 +76,82 @@ pub fn read_clean(data: &[u8], max_events: usize, schema: &Schema) -> Result<Opt
     }
 }
 
+/// What `read_jsonl` reads from a file: the valid prefix of its events, the damage that ended it, and `len(lines)`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Read {
+    pub events: Vec<Value>,
+    /// `{"kind": "torn_tail" | "corrupt" | "over_bound", "line": n, "reason": text}`, in Python's words.
+    pub damage: Option<Value>,
+    pub lines: usize,
+}
+
+/// `read_jsonl`'s events of DATA (not blank): a clean file is read whole; any other is scanned line by line as
+/// `_scan_lines` scans it, up to the first damaged line or past MAX_EVENTS events.
+///
+/// # Errors
+///
+/// [`crate::Error::Unsupported`] when the schema cannot be judged, or a line is nested deeper than Python reads (it raises
+/// `RecursionError` there, and the import fails).
+pub fn read_jsonl(data: &[u8], max_events: usize, schema: &Schema) -> Result<Read> {
+    if let Some(clean) = read_clean(data, max_events, schema)? {
+        return Ok(Read { events: clean.events, damage: None, lines: clean.lines });
+    }
+    let ends_clean = data.ends_with(b"\n");
+    let mut lines: Vec<&[u8]> = data.split(|&b| b == b'\n').collect();
+    if ends_clean {
+        lines.pop();
+    }
+    let count = lines.len();
+    let mut events = Vec::new();
+    let mut damage = None;
+    for (index, raw) in lines.into_iter().enumerate() {
+        let number = index + 1;
+        if blank(raw) {
+            continue;
+        }
+        let (event, problem) = judge(raw, schema)?;
+        if let Some(problem) = problem {
+            let kind = if number == count && !ends_clean { "torn_tail" } else { "corrupt" };
+            damage = Some(json!({"kind": kind, "line": number, "reason": problem}));
+            break;
+        }
+        if events.len() >= max_events {
+            damage = Some(json!({"kind": "over_bound", "line": number, "reason": format!("more than {max_events} events")}));
+            break;
+        }
+        events.push(event);
+    }
+    Ok(Read { events, damage, lines: count })
+}
+
+/// One line of `_scan_lines`: the event, or why it is not one (`None` and the reason).
+fn judge(raw: &[u8], schema: &Schema) -> Result<(Value, Option<String>)> {
+    let refused = |reason: String| Ok((Value::Null, Some(reason)));
+    let text = match std::str::from_utf8(raw) {
+        Ok(text) => text,
+        Err(_) => return refused(format!("not JSON: {}", pyjson::utf8_error(raw).unwrap_or_default())),
+    };
+    if let Some(error) = pyjson::decode_error(text) {
+        return refused(format!("not JSON: {error}"));
+    }
+    let loaded = match pyload::load(text) {
+        None => return Err(crate::Error::Unsupported("a line nested deeper than Python reads (RecursionError)".into())),
+        Some(Err(too_long)) => return refused(format!("not JSON: {too_long}")),
+        Some(Ok(loaded)) => loaded,
+    };
+    let reasons = if matches!(loaded, Py::Dict(_)) { schema.errors(&loaded)? } else { vec!["not an object".to_owned()] };
+    if !reasons.is_empty() {
+        return refused(reasons.into_iter().take(3).collect::<Vec<_>>().join("; "));
+    }
+    if let Some(problem) = pyload::canonical(&loaded) {
+        return refused(format!("not canonical: {problem}"));
+    }
+    Ok((loaded.into_value(), None))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn schema() -> Schema {
         let text = include_str!("../../../../native/hydralysis-mcp/resources/trace_schema/event.schema.json");

@@ -22,11 +22,13 @@ pub const READ_BEFORE_WRITE: &str = "consumer read before write";
 pub const UNKNOWN: &str = "unknown";
 const NO_PHASE: i64 = 1_000_000;
 
-/// A hashable scalar of an event: a frame, a thread generation (possibly a pair), a site. Integers sort before text, as
-/// `(str(type(x)), x)` sorts them in Python.
+/// A hashable scalar of an event: a frame, a thread generation (possibly a pair), a site. Booleans sort before integers and
+/// integers before text, as `(str(type(x)), x)` sorts them in Python. The derived equality is structural; Python's (where
+/// `True == 1`) is [`Key::py_eq`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Key {
     Null,
+    Bool(bool),
     Int(i64),
     Str(String),
     Tuple(Vec<Key>),
@@ -37,6 +39,7 @@ impl Key {
     pub fn py_str(&self) -> Option<String> {
         match self {
             Key::Null => Some("None".into()),
+            Key::Bool(flag) => Some(if *flag { "True" } else { "False" }.into()),
             Key::Int(n) => Some(n.to_string()),
             Key::Str(s) => Some(s.clone()),
             Key::Tuple(_) => None,
@@ -46,16 +49,28 @@ impl Key {
     pub fn to_value(&self) -> Value {
         match self {
             Key::Null => Value::Null,
+            Key::Bool(flag) => json!(flag),
             Key::Int(n) => json!(n),
             Key::Str(s) => json!(s),
             Key::Tuple(items) => Value::Array(items.iter().map(Key::to_value).collect()),
         }
     }
 
-    /// The key of a JSON scalar (`null`, an integer or text).
+    /// `self == other` in Python: a boolean equals the integer 1 or 0, a pair compares item by item.
+    #[must_use]
+    pub fn py_eq(&self, other: &Key) -> bool {
+        match (self, other) {
+            (Key::Bool(flag), Key::Int(n)) | (Key::Int(n), Key::Bool(flag)) => *n == i64::from(*flag),
+            (Key::Tuple(a), Key::Tuple(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.py_eq(b)),
+            _ => self == other,
+        }
+    }
+
+    /// The key of a JSON scalar (`null`, a boolean, an integer or text).
     pub fn of(value: &Value) -> Result<Key> {
         match value {
             Value::Null => Ok(Key::Null),
+            Value::Bool(flag) => Ok(Key::Bool(*flag)),
             Value::String(s) => Ok(Key::Str(s.clone())),
             Value::Number(n) => n.as_i64().map(Key::Int).ok_or_else(|| Error::unsupported("a number that is not an i64")),
             _ => Err(Error::unsupported("a key that is not null, an integer or text")),
@@ -260,19 +275,40 @@ pub fn write_survival_tree<'e>(
     let gap_frames: Vec<&Key> = gaps.iter().filter_map(|g| if let Gap::Frame(k) = g { Some(k) } else { None }).collect();
     let gap_ranges: Vec<(i64, i64)> = gaps.iter().filter_map(|g| if let Gap::Range(a, b) = g { Some((*a, *b)) } else { None }).collect();
     let gapped = |frame: &Key| {
-        gap_frames.contains(&frame) || matches!(frame, Key::Int(n) if gap_ranges.iter().any(|&(lo, hi)| lo <= *n && *n <= hi))
+        let number = match frame {
+            Key::Int(n) => Some(*n),
+            Key::Bool(flag) => Some(i64::from(*flag)),
+            _ => None,
+        };
+        gap_frames.iter().any(|gap| gap.py_eq(frame)) || number.is_some_and(|n| gap_ranges.iter().any(|&(lo, hi)| lo <= n && n <= hi))
     };
 
+    // A frame is a dict key: `True` and `1` are one frame, spelled as the writes first saw it, else as the reads did.
+    let grouped = |event: &Event, kind: &str| {
+        event.is_field(field)
+            && event.frame != Key::Null
+            && event.kind.as_deref() == Some(kind)
+            && (kind == "core.state.write" || event.function_is(consumer))
+    };
+    let mut spellings: Vec<&'e Key> = Vec::new();
+    for kind in ["core.state.write", "core.state.read"] {
+        for event in events.iter().filter(|event| grouped(event, kind)) {
+            if matches!(event.frame, Key::Tuple(_)) {
+                return Err(Error::unsupported("a frame that is a list (Python: unhashable)"));
+            }
+            if !spellings.iter().any(|known| known.py_eq(&event.frame)) {
+                spellings.push(&event.frame);
+            }
+        }
+    }
+    let spelled = |frame: &Key| *spellings.iter().find(|known| known.py_eq(frame)).expect("every grouped frame is spelled");
     let mut writes: BTreeMap<&'e Key, Vec<&'e Event>> = BTreeMap::new();
     let mut reads: BTreeMap<&'e Key, Vec<&'e Event>> = BTreeMap::new();
     for event in events {
-        if !event.is_field(field) || event.frame == Key::Null {
-            continue;
-        }
-        match event.kind.as_deref() {
-            Some("core.state.write") => writes.entry(&event.frame).or_default().push(event),
-            Some("core.state.read") if event.function_is(consumer) => reads.entry(&event.frame).or_default().push(event),
-            _ => {}
+        if grouped(event, "core.state.write") {
+            writes.entry(spelled(&event.frame)).or_default().push(event);
+        } else if grouped(event, "core.state.read") {
+            reads.entry(spelled(&event.frame)).or_default().push(event);
         }
     }
     let mut frame_keys: BTreeSet<&Key> = writes.keys().copied().collect();
@@ -471,7 +507,7 @@ pub fn observed_edges_each<E: Borrow<Event>>(
         });
         let edge = &mut edges[at];
         edge.count += 1;
-        if event.frame != Key::Null && !edge.frames.contains(&event.frame) && edge.frames.len() < frames_per_edge {
+        if event.frame != Key::Null && !edge.frames.iter().any(|seen| seen.py_eq(&event.frame)) && edge.frames.len() < frames_per_edge {
             edge.frames.push(event.frame.clone());
         }
         if truthy(&event.event_id) && edge.events.len() < 3 {
@@ -738,7 +774,10 @@ pub fn field_writers_each<E: Borrow<Event>>(
                 });
                 entry.count += 1;
                 entry.objects.insert(base);
-                if event.frame != Key::Null && entry.frames.len() < options.per_site * 2 && !entry.frames.contains(&event.frame) {
+                if event.frame != Key::Null
+                    && entry.frames.len() < options.per_site * 2
+                    && !entry.frames.iter().any(|seen| seen.py_eq(&event.frame))
+                {
                     entry.frames.push(event.frame.clone());
                 }
                 if truthy(&event.event_id) && entry.events.len() < options.per_site {

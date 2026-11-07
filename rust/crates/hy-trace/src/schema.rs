@@ -9,6 +9,8 @@
 //!
 //! Python's equality is kept where the validator uses it: `const` and `enum` compare `1 == 1.0 == True`.
 
+use crate::pyload::{Py, PyStr};
+use crate::pyvalue::{repr, str_of};
 use crate::{Error, Result};
 use fancy_regex::Regex;
 use serde_json::{Map, Number, Value};
@@ -39,6 +41,10 @@ enum Additional {
 #[derive(Debug)]
 struct Node {
     kinds: Option<Vec<Kind>>,
+    /// The type names as the schema spells them (the reason of a type mismatch).
+    kind_names: Vec<String>,
+    /// The pattern as the schema spells it.
+    pattern_text: Option<String>,
     constant: Option<Value>,
     enumeration: Option<Vec<Value>>,
     pattern: Option<Regex>,
@@ -272,8 +278,15 @@ fn compile_node(schema: &Value) -> Result<Node> {
             Some(_) => unsupported(format!("{key} is not a list")),
         }
     };
+    let kind_names = match map.get("type") {
+        Some(Value::String(name)) => vec![name.clone()],
+        Some(Value::Array(names)) => names.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+        _ => Vec::new(),
+    };
     Ok(Node {
         kinds,
+        kind_names,
+        pattern_text: map.get("pattern").and_then(Value::as_str).map(str::to_owned),
         constant: map.get("const").cloned(),
         enumeration,
         pattern,
@@ -465,6 +478,180 @@ impl Node {
     }
 }
 
+/// `_is(kind, value)` of the Python validator, over a value `json.loads` read.
+fn is_kind_py(kind: Kind, value: &Py) -> bool {
+    match kind {
+        Kind::Object => matches!(value, Py::Dict(_)),
+        Kind::Array => matches!(value, Py::List(_)),
+        Kind::String => matches!(value, Py::Str(_)),
+        Kind::Null => matches!(value, Py::Null),
+        Kind::Boolean => matches!(value, Py::Bool(_)),
+        Kind::Integer => matches!(value, Py::Int(_) | Py::Big(_)),
+        Kind::Number => matches!(value, Py::Int(_) | Py::Big(_) | Py::Float(_)),
+    }
+}
+
+/// The schema's own name for a member: text without a surrogate (a key with one is no schema's property).
+fn plain_key(key: &PyStr) -> Option<&str> {
+    (!key.has_surrogate()).then_some(key.text.as_str())
+}
+
+/// `value == schema_value` in Python, for a value `json.loads` read.
+fn py_eq_loaded(value: &Py, other: &Value) -> bool {
+    match (value, other) {
+        (Py::Null, Value::Null) => true,
+        (Py::Str(text), Value::String(other)) => plain_key(text) == Some(other.as_str()),
+        (Py::List(items), Value::Array(others)) => items.len() == others.len() && items.iter().zip(others).all(|(a, b)| py_eq_loaded(a, b)),
+        (Py::Dict(members), Value::Object(others)) => {
+            members.len() == others.len()
+                && members
+                    .iter()
+                    .all(|(key, item)| plain_key(key).and_then(|key| others.get(key)).is_some_and(|other| py_eq_loaded(item, other)))
+        }
+        (Py::Bool(_) | Py::Int(_) | Py::Big(_) | Py::Float(_), Value::Bool(_) | Value::Number(_)) => {
+            let number = match other {
+                Value::Bool(flag) => Number::from(u8::from(*flag)),
+                Value::Number(number) => number.clone(),
+                _ => return false,
+            };
+            compare_loaded(value, &number) == Some(Ordering::Equal)
+        }
+        _ => false,
+    }
+}
+
+/// `value <=> number` in Python, for a number (or a boolean) `json.loads` read; `None` for NaN.
+fn compare_loaded(value: &Py, number: &Number) -> Option<Ordering> {
+    let whole = number.as_i64().map(i128::from).or_else(|| number.as_u64().map(i128::from));
+    let int = match value {
+        Py::Bool(flag) => i128::from(*flag),
+        Py::Int(n) => *n,
+        Py::Big(negative) => return Some(if *negative { Ordering::Less } else { Ordering::Greater }),
+        Py::Float(float) => {
+            return match whole {
+                Some(int) => compare_int_float(int, *float).map(Ordering::reverse),
+                None => float.partial_cmp(&number.as_f64()?),
+            };
+        }
+        _ => return None,
+    };
+    match whole {
+        Some(other) => Some(int.cmp(&other)),
+        None => compare_int_float(int, number.as_f64()?),
+    }
+}
+
+impl Node {
+    /// `trace_schema.errors(value, schema, path)`.
+    fn errors(&self, value: &Py, path: &str) -> Result<Vec<String>> {
+        if let Some(kinds) = &self.kinds
+            && !kinds.iter().any(|kind| is_kind_py(*kind, value))
+        {
+            return Ok(vec![format!("{path}: expected {}", self.kind_names.join("/"))]);
+        }
+        let mut found = Vec::new();
+        if let Some(constant) = &self.constant
+            && !py_eq_loaded(value, constant)
+        {
+            found.push(format!("{path}: must be {}", repr(constant)));
+        }
+        if let Some(options) = &self.enumeration
+            && !options.iter().any(|option| py_eq_loaded(value, option))
+        {
+            found.push(format!("{path}: must be one of {}", options.iter().map(repr).collect::<Vec<_>>().join(", ")));
+        }
+        match value {
+            Py::Str(text) => {
+                if let (Some(pattern), Some(spelled)) = (&self.pattern, &self.pattern_text)
+                    && !pattern.is_match(&text.text).map_err(|error| Error::Unsupported(format!("pattern match: {error}")))?
+                {
+                    found.push(format!("{path}: does not match {spelled}"));
+                }
+                let length = text.len() as u64;
+                if length < self.min_length {
+                    found.push(format!("{path}: shorter than {}", self.min_length));
+                }
+                if let Some(max) = self.max_length
+                    && length > max
+                {
+                    found.push(format!("{path}: longer than {max}"));
+                }
+            }
+            Py::Int(_) | Py::Big(_) | Py::Float(_) => {
+                if let Some(min) = &self.minimum
+                    && compare_loaded(value, min) == Some(Ordering::Less)
+                {
+                    found.push(format!("{path}: below {}", str_of(&Value::Number(min.clone()))));
+                }
+                if let Some(max) = &self.maximum
+                    && compare_loaded(value, max) == Some(Ordering::Greater)
+                {
+                    found.push(format!("{path}: above {}", str_of(&Value::Number(max.clone()))));
+                }
+            }
+            Py::Dict(members) => {
+                for key in &self.required {
+                    if !members.iter().any(|(known, _)| plain_key(known) == Some(key.as_str())) {
+                        found.push(format!("{path}: missing {key}"));
+                    }
+                }
+                for (key, item) in members {
+                    let inner = format!("{path}.{}", key.text);
+                    match plain_key(key).and_then(|key| self.properties.get(key)) {
+                        Some(schema) => found.extend(schema.errors(item, &inner)?),
+                        None => match &self.additional {
+                            Additional::Forbidden => found.push(format!("{path}: unknown field {}", key.text)),
+                            Additional::Schema(schema) => found.extend(schema.errors(item, &inner)?),
+                            Additional::Allowed => {}
+                        },
+                    }
+                }
+            }
+            Py::List(items) => {
+                let length = items.len() as u64;
+                if length < self.min_items {
+                    found.push(format!("{path}: fewer than {} items", self.min_items));
+                }
+                if let Some(max) = self.max_items
+                    && length > max
+                {
+                    found.push(format!("{path}: more than {max} items"));
+                }
+                if let Some(schema) = &self.items {
+                    for (index, item) in items.iter().enumerate() {
+                        found.extend(schema.errors(item, &format!("{path}[{index}]"))?);
+                    }
+                }
+            }
+            Py::Null | Py::Bool(_) => {}
+        }
+        if let Some(options) = &self.any_of {
+            let mut any = false;
+            for option in options {
+                if option.errors(value, path)?.is_empty() {
+                    any = true;
+                    break;
+                }
+            }
+            if !any {
+                found.push(format!("{path}: matches none of the alternatives"));
+            }
+        }
+        if let Some(options) = &self.one_of {
+            let mut matched = 0usize;
+            for option in options {
+                if option.errors(value, path)?.is_empty() {
+                    matched += 1;
+                }
+            }
+            if matched != 1 {
+                found.push(format!("{path}: must match exactly one alternative"));
+            }
+        }
+        Ok(found)
+    }
+}
+
 impl Schema {
     /// Compile SCHEMA (the parsed schema file).
     pub fn compile(schema: &Value) -> Result<Self> {
@@ -474,6 +661,15 @@ impl Schema {
     /// Whether `trace_schema.errors(instance, schema)` would be empty.
     pub fn accepts(&self, instance: &Value) -> Result<bool> {
         self.root.accepts(instance)
+    }
+
+    /// `trace_schema.errors(instance, schema)`: the reasons, in Python's order and words.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] when a pattern cannot be matched.
+    pub fn errors(&self, instance: &Py) -> Result<Vec<String>> {
+        self.root.errors(instance, "$")
     }
 }
 

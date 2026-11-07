@@ -8,7 +8,7 @@ use super::{
     text_of,
 };
 use crate::canon::canonical_bytes;
-use crate::jsonl::read_clean;
+use crate::jsonl::read_jsonl;
 use crate::reports::truthy;
 use crate::wire::{genesis_hash, hex};
 use serde_json::{Map, Value, json};
@@ -389,28 +389,30 @@ fn import(options: &Map<String, Value>, tool: &TraceTool, store: &Path, name: &s
     if data.iter().all(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)) {
         return Ok(with_head("import", as_map(json!({"imported": 0, "outcome": "empty", "lines": 0}))));
     }
-    const NOT_CLEAN: Stop = Stop::Delegate("an import file that is not clean");
-    let clean = read_clean(&data, MAX_IMPORT_EVENTS, event_schema()?).map_err(|_| NOT_CLEAN)?.ok_or(NOT_CLEAN)?;
-    let lost = lost_producers(&clean.events).ok_or(NOT_CLEAN)?;
-    if clean.events.is_empty() {
+    const NOT_CLEAN: Stop = Stop::Delegate("an import line nested deeper than Python reads, or a schema it cannot judge");
+    let read = read_jsonl(&data, MAX_IMPORT_EVENTS, event_schema()?).map_err(|_| NOT_CLEAN)?;
+    let lost = lost_producers(&read.events).ok_or(NOT_CLEAN)?;
+    let damage = read.damage.clone().unwrap_or(Value::Null);
+    let outcome = damage.get("kind").cloned().unwrap_or_else(|| json!("clean"));
+    if read.events.is_empty() {
         return Ok(with_head(
             "import",
-            as_map(json!({"imported": 0, "outcome": "clean", "lines": clean.lines, "damage": null, "lost_producers": lost})),
+            as_map(json!({"imported": 0, "outcome": outcome, "lines": read.lines, "damage": damage, "lost_producers": lost})),
         ));
     }
     let scratch = Scratch::new()?;
     let file = scratch.0.join("events.jsonl");
     let mut body = Vec::with_capacity(data.len());
-    for event in &clean.events {
+    for event in &read.events {
         body.extend(canonical_bytes(event).map_err(|_| NOT_CLEAN)?);
         body.push(b'\n');
     }
     std::fs::write(&file, body).map_err(|_| Stop::Delegate("a scratch file that cannot be written"))?;
     let ran = run_tool(tool, "import", &tool_args(&file), DEFAULT_TIMEOUT_S)?;
-    let imported = if ran.ok() { clean.events.len() } else { 0 };
+    let imported = if ran.ok() { read.events.len() } else { 0 };
     let report = ran.report();
     let mut out = as_map(
-        json!({"imported": imported, "report": report, "outcome": "clean", "lines": clean.lines, "damage": null, "lost_producers": lost}),
+        json!({"imported": imported, "report": report, "outcome": outcome, "lines": read.lines, "damage": damage, "lost_producers": lost}),
     );
     ran.outcome_into(&mut out);
     Ok(with_head("import", out))

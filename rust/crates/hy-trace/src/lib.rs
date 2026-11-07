@@ -18,6 +18,7 @@ pub mod jsonl;
 pub mod pairing;
 pub mod profile;
 pub mod pyfmt;
+pub mod pyload;
 pub mod pyvalue;
 pub mod reports;
 pub mod schema;

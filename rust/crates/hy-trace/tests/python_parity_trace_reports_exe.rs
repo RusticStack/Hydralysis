@@ -6,8 +6,7 @@
 //! engine can hold. A stand-in engine answers `trace_info` and one `trace_query` page from the recorded rows. The exe's answer
 //! is the reply (compared as Python's `json.dumps` text), an exception (`Stop::Raise`: type and text) or, for an input the
 //! port does not model, a refusal: `Stop::Delegate`, which the exe answers as `NotImplementedError: the native host has no
-//! exact answer for ...`. A refusal where Python answered (or raised something else) is a port gap; those tests are ignored
-//! with the gap named, and assert Python's answer.
+//! exact answer for ...`. Every case must give Python's answer.
 
 use hy_core::json::{self, Layout, Options};
 use hy_trace::action::{Engine, EngineFailure, Runtime, State, Stop, Tool};
@@ -66,7 +65,7 @@ fn exe(name: &str) -> (Value, &'static Value) {
     let engine = Recorded { case };
     let state = State::default();
     let settings = json!({});
-    let tool = Tool { engine: &engine, runtime: &NoRuntime, state: &state, settings: &settings, python: Path::new("python") };
+    let tool = Tool { engine: &engine, runtime: &NoRuntime, state: &state, settings: &settings, python: None };
     let session = &fixture()["session"];
     let options = case["options"].as_object().unwrap().clone();
     let answer = match tool.handle("query", Some(session), options) {
@@ -89,38 +88,32 @@ fn the_chain_rows_answer_as_python() {
     same("chain_bypass");
 }
 
-/// Port gap: a payload frame that is `true` (or a list) anywhere in the session makes the exe refuse the whole bypass report
-/// (`action_reports::typed` reads every row's frame with `key_of`, which declines a bool or a list), while Python's
-/// `edges_from_dispatch` / `hook_bypass` only carry the frame through and answer. Rows: `generated(1, weird=True)`.
+/// A payload frame that is `true` (or a list) anywhere in the session: Python's `edges_from_dispatch` / `hook_bypass` only
+/// carry the frame through and answer, and so does the exe. Rows: `generated(1, weird=True)`.
 #[test]
-#[ignore = "port gap: bypass report refuses a session with a bool or list payload frame; Python answers"]
-fn gap_the_weird_rows_bypass() {
+fn the_weird_rows_bypass_answers_as_python() {
     same("weird_bypass");
 }
 
-/// Port gap: a payload frame `true` is the frame `1` to Python (`True == 1` as a dict key), so the survival report answers
-/// (one frame); the exe refuses (`key_of` declines a bool).
+/// A payload frame `true` is the frame `1` to Python (`True == 1` as a dict key), so the survival report answers with one
+/// frame, spelled as it was first seen.
 #[test]
-#[ignore = "port gap: survival report refuses a bool payload frame; Python answers (True is frame 1)"]
-fn gap_a_bool_frame_survival() {
+fn a_bool_frame_survival_answers_as_python() {
     same("frame_bool");
 }
 
-/// Port gap (error kind only): a list payload frame makes Python raise `TypeError` (a list is not hashable); the exe refuses
-/// with `NotImplementedError`. Both decline; the error the caller sees differs.
+/// A list payload frame makes Python raise `TypeError` (a list is not hashable), and the exe raises the same.
 #[test]
-#[ignore = "port gap: list payload frame is TypeError in Python, NotImplementedError refusal in the exe"]
-fn gap_a_list_frame_survival() {
+fn a_list_frame_survival_raises_as_python() {
     same("frame_list");
     same("frame_list_one");
     same("weird_survival");
 }
 
-/// Port gap (error kind only): a payload `rva` that is not an integer literal makes Python's `from_engine_rows` raise
-/// `ValueError: invalid literal for int() with base 0: 'zz'`; the exe's `event_of_row` refuses with `NotImplementedError`.
+/// A payload `rva` that is not an integer literal makes Python's `from_engine_rows` raise
+/// `ValueError: invalid literal for int() with base 0: 'zz'`, and the exe's `event_of_row` raises the same.
 #[test]
-#[ignore = "port gap: bad payload rva is ValueError in Python, NotImplementedError refusal in the exe"]
-fn gap_a_bad_rva() {
+fn a_bad_rva_raises_as_python() {
     same("rva_bad");
 }
 
