@@ -181,7 +181,19 @@ pub fn compare_snapshots(root: &Path, session: &str, args: &Map<String, Value>) 
     let limit = py::int_or(args, "limit", 200)?;
     let defaults = args.get("mask_defaults") != Some(&json!(false));
     let patterns: Vec<String> = if defaults { volatile_with(&mask) } else { mask.clone() };
-    snapshot::compare(&a, &b, &patterns, &volatile_with(&mask), &predicates, limit.max(0) as usize).map_err(unmodelled)
+    let Ok(shown) = usize::try_from(limit) else {
+        // `differences[:limit]` with a negative limit: all but the last -limit rows (and `truncated` is always true).
+        let mut answer = snapshot::compare(&a, &b, &patterns, &volatile_with(&mask), &predicates, usize::MAX).map_err(unmodelled)?;
+        if let Some(rows) = answer.get_mut("differences").and_then(Value::as_array_mut) {
+            let kept = usize::try_from(i64::try_from(rows.len()).unwrap_or(i64::MAX).saturating_add(limit)).unwrap_or(0);
+            rows.truncate(kept);
+        }
+        if let Some(truncated) = answer.get_mut("truncated") {
+            *truncated = Value::Bool(true);
+        }
+        return Ok(answer);
+    };
+    snapshot::compare(&a, &b, &patterns, &volatile_with(&mask), &predicates, shown).map_err(unmodelled)
 }
 
 /// Write a snapshot record to its session's folder; the id names the finite form, which is what is stored.

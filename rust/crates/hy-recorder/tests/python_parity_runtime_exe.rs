@@ -5,7 +5,9 @@
 //! The pyo3 bindings of `tests/test_rust_parity_runtime.py` could decline an input (`Unmodelled`) and let Python answer. The
 //! exe has no Python: it decodes and compares with `hy-recorder`, called as the worker calls it (hooks.rs, agent.rs,
 //! runner.rs). Each case is run that way and must equal Python's `json.dumps` text, or Python's exception type and text.
-//! Known port gaps are listed by case and asserted to stay exactly those; a strict `#[ignore]`d twin shows each gap.
+//! The few cases that may differ are listed by case and asserted to stay exactly those; each is a recorded decision
+//! (`rust/tests-data/python-parity/DECISIONS.md`): Python's answer there was a failure no caller could rely on, or the
+//! input cannot reach the exe.
 
 use hy_core::json::{self, Layout, Options};
 use hy_recorder::decode::{decode_event, layout_values, normalize};
@@ -118,7 +120,7 @@ fn args_of(case: &Value) -> &[Value] {
     case["args"].as_array().expect("arguments")
 }
 
-/// Exactly the listed cases differ (the known port gaps); an empty list asserts no difference at all.
+/// Exactly the listed cases differ (the recorded decisions); an empty list asserts no difference at all.
 fn expect(name: &str, found: &[(usize, Value, Value)], gaps: &[usize]) {
     let indexes: Vec<usize> = found.iter().map(|(index, _, _)| *index).collect();
     assert_eq!(indexes, gaps, "{name}: the exe differs from Python in other cases than the known gaps: {found:#?}");
@@ -126,26 +128,22 @@ fn expect(name: &str, found: &[(usize, Value, Value)], gaps: &[usize]) {
 
 // ---- decode ------------------------------------------------------------------------------------------------------------
 
-/// Port gaps of `normalize`: an integer beyond 64 bits in a capture spec (the exe reads the JSON number as a float, so a
-/// message quotes `1.1805916207174113e+21` where Python quotes `1180591620717411303424`), and case 915, `fields` a truthy
-/// non-list (`{"1": 2}`): Python iterates it and refuses "struct fields need name, offset and a scalar type", the exe
-/// treats it as no fields and refuses "struct needs fields". Both refuse; the text differs.
-const NORMALIZE_GAPS: [usize; 12] = [336, 459, 600, 915, 981, 1313, 1326, 1351, 1833, 2621, 2868, 2878];
+/// `normalize` refuses with Python's words, but for an integer beyond 64 bits in a capture spec: the exe reads its MCP
+/// arguments with serde_json, which holds such a number as a float, so a message quotes `1.1805916207174113e+21` where
+/// Python quotes `1180591620717411303424`. Both refuse (DECISIONS.md, "integers past 64 bits in MCP arguments").
+const NORMALIZE_BIG_INTEGERS: [usize; 11] = [336, 459, 600, 981, 1313, 1326, 1351, 1833, 2621, 2868, 2878];
 
 #[test]
-fn normalize_matches_python_but_bigint_and_non_list_field_messages() {
-    let value = fixture("runtime_decode");
-    let run = |case: &Value| exe_normalize(args_of(case));
-    expect("normalize_random", &differences(section(&value, "normalize_random", 3000), python_as_is, run), &NORMALIZE_GAPS);
-    expect("normalize_edge", &differences(section(&value, "normalize_edge", 33), python_as_is, run), &[]);
-}
-
-#[test]
-#[ignore = "port gap: normalize words two refusals differently (an integer beyond 64 bits; struct fields that are not a list)"]
 fn normalize_refuses_with_python_words() {
     let value = fixture("runtime_decode");
     let run = |case: &Value| exe_normalize(args_of(case));
-    expect("normalize_random", &differences(section(&value, "normalize_random", 3000), python_as_is, run), &[]);
+    let random = section(&value, "normalize_random", 3000);
+    expect("normalize_random", &differences(random, python_as_is, run), &NORMALIZE_BIG_INTEGERS);
+    for index in NORMALIZE_BIG_INTEGERS {
+        assert!(random[index].to_string().contains("$bigint"), "case {index} holds an integer beyond 64 bits");
+        assert_eq!(run(&random[index])["error"][0], random[index]["python"]["error"][0], "case {index} refuses as Python does");
+    }
+    expect("normalize_edge", &differences(section(&value, "normalize_edge", 33), python_as_is, run), &[]);
 }
 
 /// Whether a hit's `captures` has a shape the exe's agent can send: a list of rows, each `null` (not captured), an object with
@@ -187,11 +185,10 @@ fn decode_event_matches_python_on_the_agents_shapes() {
     assert!(random < 400 && edge < 29, "most cases are of the agent's shape: {random}, {edge}");
 }
 
-/// Port gap: case 1141, a struct field at a negative offset (`normalize` accepts `{"name": "a", "offset": -4, "type": "u32"}`
-/// with size 8, in Python and in the exe). Python's `struct.unpack_from` reads it from the end of the buffer
-/// (`{"a": 134678021}` for bytes 01..08); the exe leaves the field out (`{}`).
+/// `decode` through `decode_event`, case by case; case 1141 is a struct field at a negative offset, which Python's
+/// `struct.unpack_from` (and the exe) read from the end of the buffer (`{"a": 134678021}` for bytes 01..08).
 #[test]
-fn decode_through_decode_event_matches_python_but_negative_struct_offsets() {
+fn decode_through_decode_event_matches_python() {
     let value = fixture("runtime_decode");
     let cases = value["decode_as_event"].as_array().expect("decode_as_event");
     assert_eq!(cases.len(), 1149);
@@ -199,44 +196,24 @@ fn decode_through_decode_event_matches_python_but_negative_struct_offsets() {
         let source = &value[case["source"].as_str().unwrap()][case["index"].as_u64().unwrap() as usize];
         exe_decode_event(&[json!([source["args"][0].clone()]), case["captured"].clone()])
     };
-    expect("decode_as_event", &differences(cases, python_finite, run), &[1141]);
+    expect("decode_as_event", &differences(cases, python_finite, run), &[]);
 }
 
-#[test]
-#[ignore = "port gap: a struct field at a negative offset is left out by the exe; Python reads it from the end of the buffer"]
-fn decode_reads_negative_struct_offsets_like_python() {
-    let value = fixture("runtime_decode");
-    let case = &value["decode_as_event"][1141];
-    let source = &value[case["source"].as_str().unwrap()][case["index"].as_u64().unwrap() as usize];
-    assert_eq!(exe_decode_event(&[json!([source["args"][0].clone()]), case["captured"].clone()]), finite(&case["python"]));
-}
-
-/// Port gaps of `layout_values` (the `read` action's `layout`):
+/// `layout_values` (the `read` action's `layout`) answers as Python does, but:
 /// * a non-finite float field (layout_random 298 and 1034, nonfinite 0..7): Python answers the float, and its worker then
-///   fails the reply (`runtime_ipc.send` uses `allow_nan=False`); the exe answers its repr text ("nan", "inf").
-/// * layout_edge 10, a field that is not an object (`[1]`): Python raises `AttributeError: 'int' object has no attribute
-///   'get'`, the exe `KeyError: 'offset'`.
-///
-/// layout_edge 11 and 12 (`"x"`, `None`) never reach the function in either product: the `read` action refuses a layout
-/// that is not a list with "layout is a list of at most 512 ..." (runtime_actions.py and agent.rs alike) and skips `None`.
+///   fails the whole reply (`runtime_ipc.send` uses `allow_nan=False`); the exe answers its repr text ("nan", "inf"), as
+///   the hit log has always written it (DECISIONS.md, "a non-finite float in a live read").
+/// * layout_edge 11 and 12 (`"x"`, `None`) never reach the function in either product: the `read` action refuses a layout
+///   that is not a list with "layout is a list of at most 512 ..." (runtime_actions.py and agent.rs alike) and skips `None`.
 #[test]
-fn layout_values_match_python_but_nonfinite_floats_and_non_object_fields() {
+fn layout_values_match_python() {
     let value = fixture("runtime_decode");
     let run = |case: &Value| exe_layout(args_of(case));
     expect("layout_random", &differences(section(&value, "layout_random", 1500), python_as_is, run), &[298, 1034]);
-    expect("layout_edge", &differences(section(&value, "layout_edge", 14), python_as_is, run), &[10, 11, 12]);
+    expect("layout_edge", &differences(section(&value, "layout_edge", 14), python_as_is, run), &[11, 12]);
     expect("float_repr", &differences(section(&value, "float_repr", 3000), python_as_is, run), &[]);
     let cases: Vec<Value> = section(&value, "nonfinite", 21).iter().filter(|case| case["function"] == "layout_values").cloned().collect();
     expect("nonfinite layout_values", &differences(&cases, python_as_is, run), &[0, 1, 2, 3, 4, 5, 6, 7]);
-}
-
-#[test]
-#[ignore = "port gap: layout_values answers a non-finite float as text (Python's read then fails); a non-object field raises KeyError, not AttributeError"]
-fn layout_values_match_python_exactly() {
-    let value = fixture("runtime_decode");
-    let run = |case: &Value| exe_layout(args_of(case));
-    expect("layout_random", &differences(section(&value, "layout_random", 1500), python_as_is, run), &[]);
-    expect("layout_edge", &differences(&section(&value, "layout_edge", 14)[..11], python_as_is, run), &[]);
 }
 
 // ---- snapshots ---------------------------------------------------------------------------------------------------------
@@ -295,15 +272,8 @@ fn compare_differences(tag: &str) -> Vec<(usize, Value, Value)> {
     differences(cases, python_as_is, |case| exe_compare(&value, case, &scratch.0))
 }
 
-/// Port gap: case 607 (compare_edge 7), `limit: -1`. Python's `compare` slices the differences with `[:-1]` and shows all
-/// but the last; the exe clamps the limit to 0 and shows none.
+/// Every compare case, `limit: -1` (case 607) included: Python's `differences[:-1]` shows all but the last difference.
 #[test]
-fn compare_matches_python_but_a_negative_limit() {
-    expect("compare_tool", &compare_differences("gaps"), &[607]);
-}
-
-#[test]
-#[ignore = "port gap: compare with a negative limit shows no differences in the exe; Python shows all but the last"]
-fn compare_with_a_negative_limit_matches_python() {
-    expect("compare_tool", &compare_differences("strict"), &[]);
+fn compare_matches_python() {
+    expect("compare_tool", &compare_differences("all"), &[]);
 }

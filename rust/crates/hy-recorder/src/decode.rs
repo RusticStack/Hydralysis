@@ -16,6 +16,19 @@ fn is_plain_int(value: &Value) -> bool {
     value.is_i64() || value.is_u64()
 }
 
+/// Python's name of a JSON value's type.
+fn type_name(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "NoneType",
+        Value::Bool(_) => "bool",
+        Value::Number(number) if number.is_f64() => "float",
+        Value::Number(_) => "int",
+        Value::String(_) => "str",
+        Value::Array(_) => "list",
+        Value::Object(_) => "dict",
+    }
+}
+
 /// `normalize`: the checked capture list of a probe.
 pub fn normalize(captures: Option<&Value>) -> Result<Vec<Value>> {
     let Some(captures) = captures.filter(|c| !c.is_null()) else {
@@ -29,7 +42,15 @@ pub fn normalize(captures: Option<&Value>) -> Result<Vec<Value>> {
 
 /// A struct capture's fields, and how many bytes they need.
 fn struct_fields(index: usize, item: &Map<String, Value>) -> Result<(Vec<Value>, i64)> {
-    let listed = item.get("fields").filter(|f| py_truthy(f)).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    // `for field in item.get("fields") or []`: a text or an object is iterated (its characters or keys, none a field)
+    let listed = match item.get("fields").filter(|f| py_truthy(f)) {
+        None => &[][..],
+        Some(Value::Array(items)) => items.as_slice(),
+        Some(Value::String(_) | Value::Object(_)) => {
+            return Err(RunnerError::value(format!("capture {index} struct fields need name, offset and a scalar type")));
+        }
+        Some(other) => return Err(RunnerError::new("TypeError", format!("'{}' object is not iterable", type_name(other)))),
+    };
     let mut fields = Vec::with_capacity(listed.len());
     let mut needed = 0;
     for field in listed {
@@ -135,12 +156,21 @@ fn decode(spec: &Value, data: &[u8]) -> std::result::Result<Value, String> {
             for field in spec.get("fields").and_then(Value::as_array).into_iter().flatten() {
                 let typed = field.get("type").and_then(Value::as_str).and_then(Scalar::from_canonical);
                 let offset = field.get("offset").and_then(Value::as_i64).unwrap_or(0);
-                let (Some(typed), Ok(at)) = (typed, usize::try_from(offset)) else {
+                let Some(typed) = typed else {
                     continue;
                 };
-                if at + typed.size() <= data.len() {
-                    out.insert(field.get("name").map_or_else(String::new, py_str), unpacked(typed, data, at)?);
+                let (size, length) = (typed.size() as i64, data.len() as i64);
+                if offset.saturating_add(size) > length {
+                    continue;
                 }
+                // `struct.unpack_from(form, data, offset)`: a negative offset counts from the end of the buffer
+                let at = match usize::try_from(offset) {
+                    Ok(at) => at,
+                    Err(_) if offset + length < 0 => return Err(format!("offset {offset} out of range for {length}-byte buffer")),
+                    Err(_) if -offset < size => return Err(format!("not enough data to unpack {size} bytes at offset {offset}")),
+                    Err(_) => (offset + length) as usize,
+                };
+                out.insert(field.get("name").map_or_else(String::new, py_str), unpacked(typed, data, at)?);
             }
             return Ok(Value::Object(out));
         }
@@ -205,9 +235,10 @@ fn py_slice(data: &[u8], offset: i64, size: i64) -> &[u8] {
 /// `layout_values`: each field of a layout from the bytes read at its object.
 pub fn layout_values(fields: &[Value], data: &[u8]) -> Result<Vec<Value>> {
     let mut rows = Vec::with_capacity(fields.len());
-    let empty = Map::new();
     for field in fields {
-        let map = field.as_object().unwrap_or(&empty);
+        let map = field
+            .as_object()
+            .ok_or_else(|| RunnerError::new("AttributeError", format!("'{}' object has no attribute 'get'", type_name(field))))?;
         let kind = scalar(&map.get("type").map_or_else(String::new, py_str));
         let offset = map.get("offset").ok_or_else(|| RunnerError::new("KeyError", "'offset'")).and_then(py::int)?;
         let size = match map.get("size").filter(|s| py_truthy(s)) {
