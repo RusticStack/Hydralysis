@@ -1,5 +1,8 @@
 """Python vs Rust on the export worker's pure parts and crossbuild.match (HYDRALYSIS_IMPL switch, same inputs)."""
 
+from python_parity import replaced_by
+replaced_by("cargo test -p hy-query --test python_parity_export_worker")
+
 import hashlib
 import json
 import os

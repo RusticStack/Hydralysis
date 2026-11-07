@@ -4,6 +4,9 @@ Both the answers (or exception type, message, structured result and __cause__ te
 saw (tool, argument order, dropped None arguments) must agree.
 """
 
+from python_parity import replaced_by
+replaced_by("cargo test -p hy-query --test python_parity_client_facade")
+
 import json
 import os
 import unittest

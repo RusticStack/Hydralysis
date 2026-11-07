@@ -2,6 +2,9 @@
 decompile_job.job_path: Python vs hy-query (`hydralysis._native`). The comparison is the value, or the exception type and
 message. Skipped when hydralysis._native lacks the functions."""
 
+from python_parity import replaced_by
+replaced_by("cargo test -p hy-query --test python_parity_query_session")
+
 import copy
 import json
 import os

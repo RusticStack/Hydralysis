@@ -4,6 +4,9 @@ Hand-written cases for the documented behaviours plus seeded random mutation of 
 value, or the exception type and message. Skipped when hydralysis._native lacks the functions.
 """
 
+from python_parity import replaced_by
+replaced_by("cargo test -p hy-query --test python_parity_decompile_logic")
+
 import copy
 import os
 import random
