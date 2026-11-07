@@ -454,6 +454,31 @@ impl Session {
     /// # Errors
     /// As [`Session::wait`].
     pub fn wait_line(&self, rid: u64, deadline: Option<f64>) -> Result<String> {
+        self.wait_line_watching(rid, deadline, None)
+    }
+
+    /// [`Session::wait`] that calls `tick` every `every` while the answer has not come, on the calling thread: what a
+    /// caller that must notice a cancel flag needs, without a second thread to wait for it.
+    ///
+    /// # Errors
+    /// As [`Session::wait`].
+    pub fn wait_watching(
+        &self,
+        rid: u64,
+        deadline: Option<f64>,
+        every: Duration,
+        tick: &mut dyn FnMut(),
+    ) -> Result<Value> {
+        let raw = self.wait_line_watching(rid, deadline, Some((every, tick)))?;
+        Ok(serde_json::from_str(&raw)?)
+    }
+
+    fn wait_line_watching(
+        &self,
+        rid: u64,
+        deadline: Option<f64>,
+        mut watch: Option<(Duration, &mut dyn FnMut())>,
+    ) -> Result<String> {
         let end = match deadline {
             Some(seconds) if seconds.is_finite() && seconds > 0.0 => {
                 Some(Instant::now() + Duration::from_secs_f64(seconds))
@@ -484,15 +509,22 @@ impl Session {
         // One wait: the channel wakes on an answer, on close (the sender is dropped) and on the
         // deadline. A registered waiter is removed under the state lock before a cancel, which
         // is what keeps a late answer from being delivered after the deadline error.
-        let received = match end {
-            None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
-            Some(end) => {
-                let left = end.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    Err(RecvTimeoutError::Timeout)
-                } else {
-                    rx.recv_timeout(left)
+        let received = loop {
+            let left = end.map(|end| end.saturating_duration_since(Instant::now()));
+            let slice = match (left, watch.as_ref()) {
+                (Some(left), _) if left.is_zero() => break Err(RecvTimeoutError::Timeout),
+                (None, None) => break rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                (Some(left), None) => break rx.recv_timeout(left),
+                (Some(left), Some((every, _))) => left.min(*every),
+                (None, Some((every, _))) => *every,
+            };
+            match rx.recv_timeout(slice) {
+                Err(RecvTimeoutError::Timeout) => {
+                    if let Some((_, tick)) = watch.as_mut() {
+                        tick();
+                    }
                 }
+                other => break other,
             }
         };
         match received {
@@ -554,7 +586,7 @@ impl Session {
         let rid = self.send(cmd, fields)?;
         let response = self.wait(rid, deadline)?;
         if response.get("ok") == Some(&Value::Bool(true)) {
-            response.get("result").cloned().ok_or_else(|| {
+            take_result(response).ok_or_else(|| {
                 Error::BadReply(format!("the answer to request {rid} has no result"))
             })
         } else {
@@ -641,6 +673,15 @@ pub fn fields(pairs: impl IntoIterator<Item = (&'static str, Value)>) -> Map<Str
         .into_iter()
         .map(|(key, value)| (key.to_owned(), value))
         .collect()
+}
+
+/// The `result` member of a response, moved out of it rather than copied.
+#[must_use]
+pub fn take_result(response: Value) -> Option<Value> {
+    match response {
+        Value::Object(mut members) => members.remove("result"),
+        _ => None,
+    }
 }
 
 pub(crate) fn answer_error(response: &Value) -> Error {
@@ -895,6 +936,67 @@ mod tests {
                 && scan_top("{").is_none()
         );
         assert!(scan_top("{}").is_some());
+    }
+
+    /// A one-connection engine: answers `hello`, then each request after `delay` with `{"ok": true, "result": {"n": <id>}}`.
+    fn fake_engine(delay: Duration) -> Endpoint {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a local port");
+        let port = listener.local_addr().expect("its address").port();
+        thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("the client");
+            let mut writer = stream.try_clone().expect("a second handle");
+            let mut lines = BufReader::new(stream);
+            let mut line = String::new();
+            while lines.read_line(&mut line).is_ok_and(|n| n > 0) {
+                let request: Value = serde_json::from_str(&line).expect("a request line");
+                let id = request["id"].as_u64().expect("an id");
+                if request["cmd"] != "hello" {
+                    thread::sleep(delay);
+                }
+                let reply = json!({"id": id, "ok": true, "result": {"n": id, "protocol": 3}});
+                writer
+                    .write_all(format!("{reply}\n").as_bytes())
+                    .expect("the reply");
+                line.clear();
+            }
+        });
+        Endpoint::from_value(json!({"host": "127.0.0.1", "port": port, "token": "t"}))
+            .expect("an endpoint")
+    }
+
+    #[test]
+    fn a_watched_wait_ticks_until_the_answer_and_returns_it() {
+        let options = ConnectOptions {
+            check: false,
+            ..ConnectOptions::new("c", "h")
+        };
+        let session =
+            Session::connect(fake_engine(Duration::from_millis(120)), &options).expect("connected");
+        let rid = session.send("ping", Map::new()).expect("sent");
+        let mut ticks = 0;
+        let answer = session
+            .wait_watching(rid, Some(30.0), Duration::from_millis(10), &mut || {
+                ticks += 1
+            })
+            .expect("answered");
+        assert_eq!(answer["result"]["n"], json!(rid));
+        assert!(ticks >= 3, "{ticks} ticks in 120 ms of 10 ms slices");
+        assert_eq!(take_result(answer), Some(json!({"n": rid, "protocol": 3})));
+    }
+
+    #[test]
+    fn a_watched_wait_still_ends_at_its_deadline() {
+        let options = ConnectOptions {
+            check: false,
+            ..ConnectOptions::new("c", "h")
+        };
+        let session =
+            Session::connect(fake_engine(Duration::from_millis(400)), &options).expect("connected");
+        let rid = session.send("ping", Map::new()).expect("sent");
+        let failed = session
+            .wait_watching(rid, Some(0.1), Duration::from_millis(30), &mut || {})
+            .expect_err("past its deadline");
+        assert_eq!(failed.code(), crate::error::code::DEADLINE_EXCEEDED);
     }
 
     #[test]

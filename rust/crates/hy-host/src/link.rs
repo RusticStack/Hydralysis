@@ -466,28 +466,23 @@ impl Link {
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let rid = session.send(command, fields)?;
-        let (sent, arrived) = std::sync::mpsc::channel();
-        let waiter = Arc::clone(session);
-        std::thread::spawn(move || {
-            let _ = sent.send(waiter.wait(rid, deadline));
-        });
+        // The flag is looked at every 50 ms while the answer has not come; the first time it is set, the engine is told to cancel
+        // the request, and the wait goes on for its answer (the engine's refusal, or the result if it finished first).
         let mut told = false;
-        loop {
-            if let Ok(answer) = arrived.recv_timeout(Duration::from_millis(50)) {
-                let response = answer?;
-                if response.get("ok") == Some(&Value::Bool(true)) {
-                    return Ok(response.get("result").cloned().unwrap_or(Value::Null));
-                }
-                let error = response.get("error").cloned().unwrap_or(Value::Null);
-                return Err(hydra_client::SessionError::from_error_object(&error).into());
-            }
+        let mut watch = || {
             if !told && flag() {
                 told = true;
                 let mut cancel = labels.clone();
                 cancel.insert("target".into(), json!(rid));
                 let _ = session.send("cancel", cancel);
             }
+        };
+        let response = session.wait_watching(rid, deadline, Duration::from_millis(50), &mut watch)?;
+        if response.get("ok") == Some(&Value::Bool(true)) {
+            return Ok(hydra_client::session::take_result(response).unwrap_or(Value::Null));
         }
+        let error = response.get("error").cloned().unwrap_or(Value::Null);
+        Err(hydra_client::SessionError::from_error_object(&error).into())
     }
 
     fn error_of(error: &ClientError, command: &str, ambiguous: bool) -> EngineError {
@@ -583,6 +578,15 @@ impl Engine for Link {
     }
 
     fn supports(&self, name: &str) -> bool {
-        self.capabilities().contains_key(name)
+        // What `capabilities().contains_key(name)` says, read in place: that copied the whole hello and every capability
+        // on each request.
+        let Ok(session) = self.session("hello") else {
+            return false;
+        };
+        let info = session.hello();
+        if info.get("protocol").and_then(Value::as_i64).is_some_and(|p| p < 3) {
+            return false;
+        }
+        info.get("capabilities").and_then(Value::as_object).and_then(|found| found.get(name)).is_some_and(|value| value.as_i64().is_some())
     }
 }

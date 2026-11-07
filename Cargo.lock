@@ -609,6 +609,7 @@ dependencies = [
  "ghidra-fmt-field",
  "ghidra-fmt-gbf",
  "ghidra-progdb",
+ "hy-core",
  "serde_json",
 ]
 

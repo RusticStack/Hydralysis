@@ -6,9 +6,10 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use hy_core::watch::Watch;
 use hy_engine::hydra as pure;
 use hy_engine::pytext::{self, Dumps};
 use hy_query::system;
@@ -305,6 +306,21 @@ struct Known {
     stamp: Stamp,
     report: Value,
     answer: Map<String, Value>,
+    /// The paths the stamp was taken of.
+    paths: Vec<PathBuf>,
+    /// The folders of `paths`, watched since before the stamp was last found equal, and when that was.
+    watch: Option<(Arc<Watch>, Instant)>,
+}
+
+/// How long a quiet [`Watch`] is trusted before the stamp is compared again in full. Within it, a change the watched
+/// folders do not report (a junction above them retargeted) is seen at the next full comparison.
+const WATCH_TRUST: Duration = Duration::from_secs(2);
+
+/// The variables the stamp reads.
+const STAMPED_ENVIRONMENT: [&str; 5] = ["HYDRALYSIS_HYDRA_DIR", "RUSTICRE_HYDRA_DIR", "JAVA_HOME", "PATH", "ProgramFiles"];
+
+fn environment() -> Vec<Option<String>> {
+    STAMPED_ENVIRONMENT.iter().map(|name| std::env::var(name).ok()).collect()
 }
 
 fn memo() -> &'static Mutex<HashMap<String, Known>> {
@@ -321,10 +337,6 @@ pub(crate) fn mtime_ns(metadata: &fs::Metadata) -> i128 {
         .map_or(0, |since| i128::try_from(since.as_nanos()).unwrap_or(i128::MAX))
 }
 
-fn stat_of(path: &Path) -> Stat {
-    fs::metadata(path).ok().map(|found| (mtime_ns(&found), found.len()))
-}
-
 /// `backends._STAMPED`: what a candidate is judged by.
 fn stamped_parts() -> Vec<PathBuf> {
     vec![
@@ -338,8 +350,9 @@ fn stamped_parts() -> Vec<PathBuf> {
     ]
 }
 
-/// `backends._stamp`: `None` when the report left failures out, so it cannot be told what to watch.
-fn stamp(settings: &Value, report: Option<&Value>) -> Res<Option<Stamp>> {
+/// `backends._stamp`: `None` when the report left failures out, so it cannot be told what to watch. With it, the paths
+/// it was taken of.
+fn stamp(settings: &Value, report: Option<&Value>) -> Res<Option<(Stamp, Vec<PathBuf>)>> {
     let root = root_path(settings)?;
     let mut paths =
         vec![root.join("backend.json"), root.join("backend.json.bak"), root.join("backends"), program_files().join("Eclipse Adoptium")];
@@ -371,11 +384,29 @@ fn stamp(settings: &Value, report: Option<&Value>) -> Res<Option<Stamp>> {
             paths.extend(decompilers);
         }
     }
-    let environment = ["HYDRALYSIS_HYDRA_DIR", "RUSTICRE_HYDRA_DIR", "JAVA_HOME", "PATH", "ProgramFiles"]
+    Ok(Some((Stamp { stats: stats_of(&paths), environment: environment() }, paths)))
+}
+
+/// The write time and size of every path (`None` when it cannot be read), in order. A path under one already found missing (not found), or found to be a file, is missing
+/// without asking the file system: nothing can be found below either (a candidate client is a file, a failed candidate
+/// is often absent, and each comes with six paths below it).
+fn stats_of(paths: &[PathBuf]) -> Vec<Stat> {
+    let mut leaves: Vec<&Path> = Vec::new();
+    paths
         .iter()
-        .map(|name| std::env::var(name).ok())
-        .collect();
-    Ok(Some(Stamp { stats: paths.iter().map(|path| stat_of(path)).collect(), environment }))
+        .map(|path| {
+            if leaves.iter().any(|leaf| path != leaf && path.starts_with(leaf)) {
+                return None;
+            }
+            let found = hy_core::stat::stat(path);
+            match &found {
+                Ok(found) if found.is_file() => leaves.push(path),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => leaves.push(path),
+                _ => {}
+            }
+            found.ok().map(|found| (found.mtime_ns(), found.len))
+        })
+        .collect()
 }
 
 fn resolved_answer(settings: &Value, report: &Value) -> Map<String, Value> {
@@ -396,10 +427,25 @@ fn resolved_answer(settings: &Value, report: &Value) -> Map<String, Value> {
 pub fn resolved(settings: &Value) -> Res<Value> {
     let key = config::dumps_sorted(settings);
     let known = memo().lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned();
-    if let Some(known) = known
-        && stamp(settings, Some(&known.report))?.as_ref() == Some(&known.stamp)
-    {
-        return Ok(Value::Object(known.answer));
+    if let Some(known) = known {
+        // Nothing the stamp looks at can have changed: no watched folder saw a change since it was last found equal.
+        if known.watch.as_ref().is_some_and(|(watch, since)| since.elapsed() < WATCH_TRUST && watch.quiet())
+            && environment() == known.stamp.environment
+        {
+            return Ok(Value::Object(known.answer));
+        }
+        // Armed before the comparison, so a change after it is reported, and one before it is in the comparison.
+        let watch = Watch::arm(&known.paths).map(Arc::new);
+        let now = Instant::now();
+        if let Some((stamp, paths)) = stamp(settings, Some(&known.report))?
+            && stamp == known.stamp
+        {
+            let watch = watch.filter(|_| paths == known.paths).map(|watch| (watch, now));
+            if let Some(entry) = memo().lock().unwrap_or_else(PoisonError::into_inner).get_mut(&key) {
+                entry.watch = watch;
+            }
+            return Ok(Value::Object(known.answer));
+        }
     }
     let started = i128::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos()))
         .unwrap_or(i128::MAX);
@@ -413,10 +459,11 @@ pub fn resolved(settings: &Value) -> Res<Value> {
         )));
     }
     let answer = resolved_answer(settings, &report);
-    if let Some(stamp) = stamp(settings, Some(&report))? {
+    if let Some((stamp, paths)) = stamp(settings, Some(&report))? {
         let settled = stamp.stats.iter().flatten().all(|(mtime, _)| *mtime < started - RACY_NS);
         if settled {
-            memo().lock().unwrap_or_else(PoisonError::into_inner).insert(key, Known { stamp, report, answer: answer.clone() });
+            let known = Known { stamp, report, answer: answer.clone(), paths, watch: None };
+            memo().lock().unwrap_or_else(PoisonError::into_inner).insert(key, known);
         }
     }
     Ok(Value::Object(answer))
@@ -701,12 +748,73 @@ pub fn require_native_client(settings: &Value) -> Res<()> {
     let Some(path) = settings.get("hydra_client").and_then(Value::as_str) else {
         return Err(Fail::delegate("no client library named"));
     };
-    check_client(Path::new(path), settings.get("hydra_allow_unpinned").is_some_and(py_truthy))?;
+    let allow = settings.get("hydra_allow_unpinned").is_some_and(py_truthy);
+    // The check reads and scans the whole library (about 150 KB) on every call; a file that passed and has not changed since
+    // (same size and write time) passes again. A failure is never kept: it is checked again, and words its own error.
+    let key = (path.to_owned(), allow);
+    let mark = hy_core::stat::stat(Path::new(path)).ok().filter(hy_core::stat::Stat::is_file).map(|found| (found.mtime_ns(), found.len));
+    let passed = || clients_passed().lock().unwrap_or_else(PoisonError::into_inner);
+    if mark.is_some() && passed().get(&key) == mark.as_ref() {
+        return Ok(());
+    }
+    let started = now_ns();
+    check_client(Path::new(path), allow)?;
+    // A write in the same instant as the read may not show in the write time (racy git): such a pass is not kept.
+    if let Some(mark) = mark.filter(|(mtime, _)| *mtime < started - RACY_NS) {
+        passed().insert(key, mark);
+    }
     Ok(())
+}
+
+/// A client library's path and whether an unpinned one is allowed.
+type ClientKey = (String, bool);
+/// A file's write time (ns) and size.
+type FileMark = (i128, u64);
+
+/// Client libraries that passed [`require_native_client`], with the write time and size they had.
+fn clients_passed() -> &'static Mutex<HashMap<ClientKey, FileMark>> {
+    static PASSED: OnceLock<Mutex<HashMap<ClientKey, FileMark>>> = OnceLock::new();
+    PASSED.get_or_init(Mutex::default)
+}
+
+fn now_ns() -> i128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| i128::try_from(since.as_nanos()).unwrap_or(i128::MAX))
 }
 
 /// `Path(text).resolve()` for a job path given on a command line.
 #[must_use]
 pub fn absolute(path: &Path) -> PathBuf {
     resolve_path(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stats_below_a_file_or_a_missing_path_equal_asking_each() {
+        let folder = std::env::temp_dir().join(format!("hy-orch-stats-of-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("dir")).expect("a folder");
+        std::fs::write(folder.join("file.py"), "x").expect("a file");
+        std::fs::write(folder.join("dir").join("inner.txt"), "yy").expect("a file");
+        let paths: Vec<PathBuf> = [
+            "file.py",
+            "file.py/Ghidra/application.properties",
+            "missing",
+            "missing/bin/java.exe",
+            "dir",
+            "dir/inner.txt",
+            "dir/absent/release",
+            "file.py",
+        ]
+        .iter()
+        .map(|part| folder.join(part))
+        .collect();
+        let each: Vec<Stat> = paths.iter().map(|path| hy_core::stat::stat(path).ok().map(|found| (found.mtime_ns(), found.len))).collect();
+        assert_eq!(stats_of(&paths), each);
+        assert!(each[0].is_some() && each[1].is_none() && each[5].is_some());
+        std::fs::remove_dir_all(&folder).expect("cleaned");
+    }
 }
