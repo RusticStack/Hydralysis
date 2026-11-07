@@ -534,19 +534,21 @@ fn a_target_that_ends_during_a_control_wait_ends_the_wait() {
     let mut s = idle_target("mid-wait");
     let pid = s.pid;
     freeze_threads(pid);
+    // The verb's end is taken in the thread, the exit's moment here: the wait was still on when the target went, and it ended
+    // after (not before) that moment. A start taken inside the thread would begin after this thread's sleep began, so a duration
+    // measured there could come out under the sleep on a busy machine though the wait lasted until the exit (498.7 ms, once).
     let waiting = std::thread::spawn(move || {
-        let started = Instant::now();
         let answer = s.detach_sites();
-        (answer, started.elapsed(), s)
+        (answer, Instant::now(), s)
     });
     std::thread::sleep(Duration::from_millis(500));
     assert!(!waiting.is_finished(), "a frozen agent cannot have answered");
     let ended = Instant::now();
     terminate_by_pid(pid);
-    let (answer, waited, _s) = waiting.join().unwrap();
+    let (answer, finished, _s) = waiting.join().unwrap();
     assert!(answer.is_err(), "the agent cannot have answered");
-    assert!(waited >= Duration::from_millis(500), "it was waiting: {waited:?}");
-    assert!(ended.elapsed() < AT_ONCE, "the exit ended the wait, {:?} after it", ended.elapsed());
+    assert!(finished >= ended, "it was waiting when the target ended: it answered {:?} before", ended - finished);
+    assert!(finished - ended < AT_ONCE, "the exit ended the wait, {:?} after it", finished - ended);
 }
 
 /// A running target whose agent does not answer is not a gone one: the verb's own timeout still applies.
