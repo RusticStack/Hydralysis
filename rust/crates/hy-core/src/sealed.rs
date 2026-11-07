@@ -3,7 +3,7 @@
 
 use crate::error::{Error, Result};
 use crate::fault::fault;
-use crate::fsio::{Durability, abspath, atomic_write_as, atomic_write_point, read_optional, with_suffix};
+use crate::fsio::{Durability, abspath, atomic_write_as, atomic_write_point, read_optional, read_optional_once, with_suffix};
 use crate::json::{self, Layout, Options};
 use crate::lock;
 use serde_json::{Map, Value};
@@ -13,18 +13,24 @@ use std::path::{Path, PathBuf};
 pub const LOCK_TIMEOUT_S: f64 = 30.0;
 
 pub fn sha256_hex(data: &[u8]) -> String {
-    let digest = Sha256::digest(data);
-    let mut out = String::with_capacity(64);
+    hex(&Sha256::digest(data))
+}
+
+fn hex(digest: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(digest.len() * 2);
     for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
+        out.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        out.push(char::from(DIGITS[usize::from(byte & 0xf)]));
     }
     out
 }
 
+/// The seal of BODY: SHA-256 of its canonical bytes, hashed as they are written (a large record is not held twice).
 pub fn seal_of(body: &Value) -> Value {
     let mut map = Map::new();
     map.insert("algo".into(), Value::String("sha256".into()));
-    map.insert("value".into(), Value::String(sha256_hex(&json::canonical(body))));
+    map.insert("value".into(), Value::String(hex(&json::canonical_sha256(body))));
     Value::Object(map)
 }
 
@@ -108,7 +114,10 @@ pub fn backup_path(path: &Path) -> PathBuf {
 }
 
 pub fn inspect_file(path: &Path, max_bytes: Option<u64>, require_seal: bool) -> Result<(Kind, Option<Value>, String)> {
-    let raw = read_optional(path, max_bytes)?;
+    inspect(read_optional(path, max_bytes)?, require_seal)
+}
+
+fn inspect(raw: Option<Vec<u8>>, require_seal: bool) -> Result<(Kind, Option<Value>, String)> {
     let (kind, value, reason) = classify(raw.as_deref());
     if kind == Kind::Unsealed && require_seal {
         return Ok((Kind::Invalid, None, "no seal".into()));
@@ -125,6 +134,9 @@ pub fn exists(path: &Path) -> bool {
 pub struct ReadOptions {
     pub max_bytes: Option<u64>,
     pub require_seal: bool,
+    /// The record is created once by an atomic rename and never replaced (a sealed changeset, its result): a missing file is
+    /// missing at its first open ([`read_optional_once`]).
+    pub write_once: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,11 +148,15 @@ pub enum Source {
 
 /// `(record, source)`; `default` is returned (source `Missing`) when neither file exists, else `NotFound`.
 pub fn read_sealed_info(path: &Path, options: &ReadOptions, default: Option<Value>) -> Result<(Value, Source)> {
+    let read = |path: &Path| -> Result<(Kind, Option<Value>, String)> {
+        let raw = if options.write_once { read_optional_once(path, options.max_bytes)? } else { read_optional(path, options.max_bytes)? };
+        inspect(raw, options.require_seal)
+    };
     let mark = recent::mark(path);
     if let Some(value) = mark.and_then(|mark| recent::get(path, options, mark)) {
         return Ok((value, Source::File));
     }
-    let (kind, value, reason) = inspect_file(path, options.max_bytes, options.require_seal)?;
+    let (kind, value, reason) = read(path)?;
     if let Some(value) = value {
         if let Some(mark) = mark {
             recent::keep(path, options, mark, &value);
@@ -148,7 +164,7 @@ pub fn read_sealed_info(path: &Path, options: &ReadOptions, default: Option<Valu
         return Ok((value, Source::File));
     }
     let backup = backup_path(path);
-    let (bkind, bvalue, breason) = inspect_file(&backup, options.max_bytes, options.require_seal)?;
+    let (bkind, bvalue, breason) = read(&backup)?;
     if let Some(value) = bvalue {
         return Ok((value, Source::Backup));
     }

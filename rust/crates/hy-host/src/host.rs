@@ -6,7 +6,7 @@ use hy_query::session::OpenOptions;
 use hy_views::classify::Pair;
 use hy_views::error::Result;
 use hy_views::layout::Settings;
-use hy_views::publish::{Built, CandidateRequest, PublishError, Settle};
+use hy_views::publish::{Built, CandidateRequest, PublishError, Settle, Warm};
 use hy_views::queue::JobLookup;
 use hy_views::store::{Store, Target, directory};
 use hy_views::views::Host;
@@ -164,6 +164,10 @@ impl Host for NativeHost {
 
     fn retire_copies(&self, settings: &Settings, target: &Target) -> Result<()> {
         self.copies.retire_copies(settings, target, &[]).map(|_| ())
+    }
+
+    fn warm_base(&self, settings: &Settings, lineage_id: &str, warm: &Warm) {
+        crate::copies::warm_base(settings, &self.link, &warm.target, &warm.gpr, lineage_id, warm.generation);
     }
 
     fn publish_candidate(&self, request: &CandidateRequest<'_>, settles: &mut Vec<Settle>) -> std::result::Result<Built, PublishError> {

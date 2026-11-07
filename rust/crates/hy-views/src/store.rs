@@ -92,7 +92,7 @@ pub fn store_record(path: &Path) -> Result<Option<Value>> {
             .into())
         }
         _ => {
-            let options = ReadOptions { max_bytes: Some(limit), require_seal: false };
+            let options = ReadOptions { max_bytes: Some(limit), ..ReadOptions::default() };
             let (v, _) = sealed::read_sealed_info(path, &options, Some(Value::Null))?;
             Ok(if v.is_null() { None } else { Some(v) })
         }

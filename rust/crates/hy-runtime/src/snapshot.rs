@@ -8,13 +8,14 @@
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+use std::borrow::Borrow;
 use std::cmp::Ordering;
 use std::fmt::{self, Write as _};
 
 /// Longest string shown in a difference before it is cut (`SHOWN` in Python).
 const SHOWN: usize = 96;
 /// Deepest nesting walked; Python's recursion limit would fail first on anything deeper, so the Python answers.
-const MAX_DEPTH: usize = 200;
+pub const MAX_DEPTH: usize = 200;
 /// The input is outside the shapes this port models: run the Python implementation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unmodelled;
@@ -52,12 +53,20 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
-fn key_of(text: &str) -> String {
+/// A key as a path component: `/` becomes `_`.
+pub fn key_of(text: &str) -> String {
     text.replace('/', "_")
 }
 
+/// The fields of a list item [`row_key`] reads: an object of only these says the same as the whole item.
+pub const ROW_KEY_FIELDS: [&str; 5] = ["name", "module", "export", "rva", "kind"];
+
 /// The row key of list item `index` under the list at `last`, the last component of the list's path.
-fn row_key(last: &str, index: usize, item: &Value) -> Result<String> {
+///
+/// # Errors
+///
+/// [`Unmodelled`] for a key field Python would format with `repr`.
+pub fn row_key(last: &str, index: usize, item: &Value) -> Result<String> {
     let Value::Object(item) = item else { return Ok(index.to_string()) };
     if last == "hooks" {
         let field = |name: &str| item.get(name).map_or(Ok(String::new()), text_of);
@@ -77,19 +86,13 @@ fn row_key(last: &str, index: usize, item: &Value) -> Result<String> {
     }
 }
 
-/// `path -> scalar` rows, in the order Python's `flatten` inserts them (a later row with the same path replaces the
-/// value and keeps the earlier position).
+/// `path -> scalar` rows, in the order Python's `flatten` inserts them; a later row with the same path replaces the value.
+/// The values are borrowed from the record: a snapshot is not copied to be flattened.
 ///
 /// # Errors
 ///
-/// [`Unmodelled`] for non-object records, deep nesting or a value Python would format with `repr`.
-fn flatten(record: &Value) -> Result<Map<String, Value>> {
-    let mut rows = Map::new();
-    walk("", record, &mut rows, 0)?;
-    Ok(rows)
-}
-
-fn walk(path: &str, value: &Value, rows: &mut Map<String, Value>, depth: usize) -> Result<()> {
+/// [`Unmodelled`] for deep nesting or a value Python would format with `repr`.
+fn walk<'a>(path: &str, value: &'a Value, rows: &mut Vec<(String, &'a Value)>, depth: usize) -> Result<()> {
     if depth > MAX_DEPTH {
         return Err(Unmodelled);
     }
@@ -112,11 +115,111 @@ fn walk(path: &str, value: &Value, rows: &mut Map<String, Value>, depth: usize) 
                 walk(&child, item, rows, depth + 1)?;
             }
         }
-        scalar => {
-            rows.insert(path.to_owned(), scalar.clone());
-        }
+        scalar => rows.push((path.to_owned(), scalar)),
     }
     Ok(())
+}
+
+/// The rows of a record by path (byte order, which is `sorted()` of Python strings), each path once with its last value: what
+/// Python's `flatten` dict holds, in the order `sort_keys` and `sorted(paths)` read it. The values are borrowed from a JSON
+/// record or owned (a [`Flat`] read from objects that are not JSON values).
+struct Rows<V>(Vec<(String, V)>);
+
+impl<'a> Rows<&'a Value> {
+    fn of(record: &'a Value) -> Result<Self> {
+        let mut rows = Vec::new();
+        walk("", record, &mut rows, 0)?;
+        Ok(Self::sorted(rows))
+    }
+}
+
+impl<V> Rows<V> {
+    /// The rows in `flatten`'s insertion order, sorted by path, each path with its last value.
+    fn sorted(mut rows: Vec<(String, V)>) -> Self {
+        // Stable: rows with one path keep the order they were inserted in, and the last of them is the value the dict kept.
+        rows.sort_by(|x, y| x.0.cmp(&y.0));
+        let mut kept: Vec<(String, V)> = Vec::with_capacity(rows.len());
+        for row in rows {
+            match kept.last_mut() {
+                Some(previous) if previous.0 == row.0 => *previous = row,
+                _ => kept.push(row),
+            }
+        }
+        Self(kept)
+    }
+}
+
+impl<V: Borrow<Value>> Rows<V> {
+    fn get(&self, path: &str) -> Option<&Value> {
+        self.0.binary_search_by(|row| row.0.as_str().cmp(path)).ok().map(|at| self.0[at].1.borrow())
+    }
+
+    fn contains_key(&self, path: &str) -> bool {
+        self.get(path).is_some()
+    }
+
+    /// SHA-256 of `canonical({path: value})` over the rows the patterns do not mask, hashed as it is written (the text is never
+    /// held whole).
+    fn stable_sha256(&self, volatile: &Patterns) -> Result<String> {
+        hash_rows(&self.0, volatile, |value, out| write_canonical(value.borrow(), out, 1))
+    }
+}
+
+/// SHA-256 of `canonical({path: value})` over sorted ROWS the patterns do not mask, hashed as it is written (the text is never
+/// held whole); WRITE appends a row's value in canonical form.
+fn hash_rows<T>(rows: &[(String, T)], volatile: &Patterns, write: impl Fn(&T, &mut String) -> Result<()>) -> Result<String> {
+    const CHUNK: usize = 1 << 15;
+    let mut hasher = Sha256::new();
+    let mut text = String::with_capacity(CHUNK + 256);
+    let mut chars: Vec<char> = Vec::new();
+    text.push('{');
+    let mut first = true;
+    for (path, value) in rows {
+        chars.clear();
+        chars.extend(path.chars());
+        if volatile.masks(&chars) {
+            continue;
+        }
+        if !std::mem::take(&mut first) {
+            text.push(',');
+        }
+        write_string(path, &mut text);
+        text.push(':');
+        write(value, &mut text)?;
+        if text.len() >= CHUNK {
+            hasher.update(text.as_bytes());
+            text.clear();
+        }
+    }
+    text.push('}');
+    hasher.update(text.as_bytes());
+    Ok(hex(&hasher.finalize()))
+}
+
+/// The canonical JSON text of a scalar, as a row of [`stable_sha256_texts`] holds it.
+///
+/// # Errors
+///
+/// [`Unmodelled`] for a value the canonical form does not model (a non-finite float).
+pub fn canonical_leaf(value: &Value) -> Result<String> {
+    let mut out = String::new();
+    write_canonical(value, &mut out, 1)?;
+    Ok(out)
+}
+
+/// [`stable_sha256`] of a record read as `(path, canonical text of the scalar)` rows in `flatten`'s insertion order: a hash
+/// needs only the text, which is smaller than the value it was written from.
+///
+/// # Errors
+///
+/// [`Unmodelled`] for patterns with a `[` class.
+pub fn stable_sha256_texts(rows: Vec<(String, String)>, volatile: &[String]) -> Result<String> {
+    let patterns = Patterns::new(volatile)?;
+    let Rows(rows) = Rows::sorted(rows);
+    hash_rows(&rows, &patterns, |text: &String, out| {
+        out.push_str(text);
+        Ok(())
+    })
 }
 
 /// A number as Python compares it: integers exactly, floats exactly, bools as 0 and 1.
@@ -263,7 +366,11 @@ pub fn write_string(text: &str, out: &mut String) {
 /// Lower-case hex SHA-256 of `bytes`.
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().fold(String::with_capacity(64), |mut hex, byte| {
+    hex(&Sha256::digest(bytes))
+}
+
+fn hex(digest: &[u8]) -> String {
+    digest.iter().fold(String::with_capacity(64), |mut hex, byte| {
         write!(hex, "{byte:02x}").expect("writing to a String cannot fail");
         hex
     })
@@ -315,9 +422,18 @@ impl Patterns {
 /// [`Unmodelled`] as for [`flatten`] and for patterns with a `[` class.
 pub fn stable_sha256(record: &Value, volatile: &[String]) -> Result<String> {
     let patterns = Patterns::new(volatile)?;
-    let kept: Map<String, Value> =
-        flatten(record)?.into_iter().filter(|(path, _)| !patterns.masks(&path.chars().collect::<Vec<_>>())).collect();
-    Ok(sha256_hex(canonical(&Value::Object(kept))?.as_bytes()))
+    Rows::of(record)?.stable_sha256(&patterns)
+}
+
+/// The `path -> scalar` rows of a record that is not held as a JSON value (the Python objects of a binding), in the order a
+/// walk like `flatten`'s produced them: the record is read once and only its scalars are kept.
+pub struct Flat(Rows<Value>);
+
+impl Flat {
+    /// ROWS as `flatten` inserts them: (path, scalar), a later row with the same path replacing the earlier.
+    pub fn new(rows: Vec<(String, Value)>) -> Flat {
+        Flat(Rows::sorted(rows))
+    }
 }
 
 /// A string cut to `SHOWN` characters with its length and hash, as a difference shows it.
@@ -338,7 +454,7 @@ fn object(pairs: Vec<(&str, Value)>) -> Map<String, Value> {
 }
 
 /// One predicate evaluated against the two row sets (`_evaluate` in Python). `predicate` is a checked `{path, op, value?}`.
-fn evaluate(predicate: &Map<String, Value>, rows_a: &Map<String, Value>, rows_b: &Map<String, Value>) -> Result<Value> {
+fn evaluate<V: Borrow<Value>, W: Borrow<Value>>(predicate: &Map<String, Value>, rows_a: &Rows<V>, rows_b: &Rows<W>) -> Result<Value> {
     let path = predicate.get("path").and_then(Value::as_str).ok_or(Unmodelled)?;
     let op = predicate.get("op").and_then(Value::as_str).ok_or(Unmodelled)?;
     let (a, b) = (rows_a.get(path), rows_b.get(path));
@@ -413,48 +529,104 @@ pub fn compare(a: &Value, b: &Value, patterns: &[String], volatile: &[String], p
     if !(a.is_object() && b.is_object()) {
         return Err(Unmodelled);
     }
+    let sides = [(a.get("snapshot"), Rows::of(a)?), (b.get("snapshot"), Rows::of(b)?)];
+    compare_rows(&sides[0], &sides[1], patterns, volatile, predicates, limit)
+}
+
+/// [`compare`] of two records read as [`Flat`] rows; `snapshot_a` and `snapshot_b` are their top-level `snapshot` fields.
+///
+/// # Errors
+///
+/// [`Unmodelled`] for inputs outside the modelled shapes.
+pub fn compare_flat(
+    a: (Option<&Value>, &Flat),
+    b: (Option<&Value>, &Flat),
+    patterns: &[String],
+    volatile: &[String],
+    predicates: &[Value],
+    limit: usize,
+) -> Result<Value> {
+    compare_rows(&(a.0, &a.1.0), &(b.0, &b.1.0), patterns, volatile, predicates, limit)
+}
+
+/// One side of a comparison: the record's `snapshot` field and its rows.
+type Side<'s, R> = (Option<&'s Value>, R);
+
+fn compare_rows<V: Borrow<Value>, W: Borrow<Value>>(
+    side_a: &Side<'_, impl Borrow<Rows<V>>>,
+    side_b: &Side<'_, impl Borrow<Rows<W>>>,
+    patterns: &[String],
+    volatile: &[String],
+    predicates: &[Value],
+    limit: usize,
+) -> Result<Value> {
     let compiled = Patterns::new(patterns)?;
-    let (rows_a, rows_b) = (flatten(a)?, flatten(b)?);
-    let mut paths: Vec<&String> = rows_a.keys().chain(rows_b.keys().filter(|k| !rows_a.contains_key(*k))).collect();
-    paths.sort();
-    let (mut differences, mut masked_count, mut only_a, mut only_b) = (Vec::new(), 0usize, Vec::new(), Vec::new());
-    for path in &paths {
-        let (in_a, in_b) = (rows_a.get(*path), rows_b.get(*path));
+    let hidden = Patterns::new(volatile)?;
+    let (rows_a, rows_b): (&Rows<V>, &Rows<W>) = (side_a.1.borrow(), side_b.1.borrow());
+    let (mut differences, mut count, mut masked_count, mut compared) = (Vec::new(), 0usize, 0usize, 0usize);
+    let (mut only_a, mut only_b) = (Vec::new(), Vec::new());
+    let mut chars: Vec<char> = Vec::new();
+    // Both sides are sorted by path: one merge visits the union of the paths in `sorted()` order.
+    let (mut i, mut j) = (0, 0);
+    while i < rows_a.0.len() || j < rows_b.0.len() {
+        let order = match (rows_a.0.get(i), rows_b.0.get(j)) {
+            (Some(x), Some(y)) => x.0.cmp(&y.0),
+            (Some(_), None) => Ordering::Less,
+            _ => Ordering::Greater,
+        };
+        let (path, in_a, in_b) = match order {
+            Ordering::Less => {
+                i += 1;
+                (&rows_a.0[i - 1].0, Some(rows_a.0[i - 1].1.borrow()), None)
+            }
+            Ordering::Greater => {
+                j += 1;
+                (&rows_b.0[j - 1].0, None, Some(rows_b.0[j - 1].1.borrow()))
+            }
+            Ordering::Equal => {
+                i += 1;
+                j += 1;
+                (&rows_a.0[i - 1].0, Some(rows_a.0[i - 1].1.borrow()), Some(rows_b.0[j - 1].1.borrow()))
+            }
+        };
+        compared += 1;
         if let (Some(x), Some(y)) = (in_a, in_b)
             && py_eq(x, y)
         {
             continue;
         }
-        if compiled.masks(&path.chars().collect::<Vec<_>>()) {
+        chars.clear();
+        chars.extend(path.chars());
+        if compiled.masks(&chars) {
             masked_count += 1;
             continue;
         }
-        let mut row = object(vec![("path", Value::String((*path).clone())), ("a", shown(in_a)), ("b", shown(in_b))]);
+        count += 1;
         match (in_a.is_some(), in_b.is_some()) {
-            (true, false) => {
-                row.insert("only_in".into(), "a".into());
-                only_a.push(Value::String((*path).clone()));
-            }
-            (false, true) => {
-                row.insert("only_in".into(), "b".into());
-                only_b.push(Value::String((*path).clone()));
-            }
+            (true, false) if only_a.len() < 20 => only_a.push(Value::String(path.clone())),
+            (false, true) if only_b.len() < 20 => only_b.push(Value::String(path.clone())),
             _ => {}
         }
-        differences.push(Value::Object(row));
+        // Only the rows the answer shows are built; the others are counted.
+        if differences.len() < limit {
+            let mut row = object(vec![("path", Value::String(path.clone())), ("a", shown(in_a)), ("b", shown(in_b))]);
+            match (in_a.is_some(), in_b.is_some()) {
+                (true, false) => {
+                    row.insert("only_in".into(), "a".into());
+                }
+                (false, true) => {
+                    row.insert("only_in".into(), "b".into());
+                }
+                _ => {}
+            }
+            differences.push(Value::Object(row));
+        }
     }
-    let verdicts = predicates.iter().map(|p| evaluate(p.as_object().ok_or(Unmodelled)?, &rows_a, &rows_b)).collect::<Result<Vec<_>>>()?;
-    let equal = differences.is_empty();
+    let verdicts = predicates.iter().map(|p| evaluate(p.as_object().ok_or(Unmodelled)?, rows_a, rows_b)).collect::<Result<Vec<_>>>()?;
+    let equal = count == 0;
     let predicates_ok = verdicts.iter().all(|v| v["ok"] == Value::Bool(true));
-    let count = differences.len();
-    differences.truncate(limit);
-    only_a.truncate(20);
-    only_b.truncate(20);
-    let snapshot = |record: &Value| -> Result<Value> {
-        Ok(Value::Object(object(vec![
-            ("snapshot", record.get("snapshot").cloned().unwrap_or(Value::Null)),
-            ("stable_sha256", Value::String(stable_sha256(record, volatile)?)),
-        ])))
+    let snapshot = |id: Option<&Value>, hash: Result<String>| -> Result<Value> {
+        Ok(Value::Object(object(vec![("snapshot", id.cloned().unwrap_or(Value::Null)), ("stable_sha256", Value::String(hash?))])))
     };
     Ok(Value::Object(object(vec![
         ("equal", equal.into()),
@@ -467,9 +639,9 @@ pub fn compare(a: &Value, b: &Value, patterns: &[String], volatile: &[String], p
         ("only_in_a", Value::Array(only_a)),
         ("only_in_b", Value::Array(only_b)),
         ("predicates", Value::Array(verdicts)),
-        ("rows_compared", paths.len().into()),
-        ("a", snapshot(a)?),
-        ("b", snapshot(b)?),
+        ("rows_compared", compared.into()),
+        ("a", snapshot(side_a.0, rows_a.stable_sha256(&hidden))?),
+        ("b", snapshot(side_b.0, rows_b.stable_sha256(&hidden))?),
     ])))
 }
 
@@ -491,8 +663,9 @@ mod tests {
         let record = json!({"modules": [{"name": "Game.EXE", "size": 1}, {"name": "kernel32.dll"}, {"name": "kernel32.dll"}],
                             "hooks": [{"module": "a", "rva": "0x10", "kind": "observe"}, {"module": "a", "kind": "break"}],
                             "regions": {"a/b": {"x": 1}}, "empty": {}, "plain": [5, 6]});
-        let rows = flatten(&record).unwrap();
-        let paths: Vec<&str> = rows.keys().map(String::as_str).collect();
+        let mut rows = Vec::new();
+        walk("", &record, &mut rows, 0).unwrap();
+        let paths: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
         assert_eq!(
             paths,
             [
@@ -509,6 +682,29 @@ mod tests {
                 "plain/1",
                 "regions/a_b/x"
             ]
+        );
+        // Sorted by path as `sorted()` orders them ('#' before '/'), each path once with its last value.
+        let sorted: Vec<String> = Rows::of(&record).unwrap().0.into_iter().map(|row| row.0).collect();
+        assert_eq!(sorted[7..9], ["modules/kernel32.dll#2/name".to_string(), "modules/kernel32.dll/name".to_string()]);
+        let twice = json!({"a/b": 1, "a_b": 2});
+        assert_eq!(Rows::of(&twice).unwrap().0, vec![("a_b".to_string(), &json!(2))]);
+        // The same rows owned, as a binding hands them over, hash and compare as the borrowed ones.
+        let mut owned = Vec::new();
+        walk("", &record, &mut owned, 0).unwrap();
+        let flat = Flat::new(owned.into_iter().map(|(path, value)| (path, value.clone())).collect());
+        let volatile = vec!["modules/*/size".to_string()];
+        let mut rows = Vec::new();
+        walk("", &record, &mut rows, 0).unwrap();
+        let texts = rows.into_iter().map(|(path, value)| (path, canonical_leaf(value).unwrap())).collect();
+        assert_eq!(stable_sha256_texts(texts, &volatile), stable_sha256(&record, &volatile));
+        let other = json!({"modules": [{"name": "game.exe", "size": 2}], "snapshot": "s2"});
+        let mut rows = Vec::new();
+        walk("", &other, &mut rows, 0).unwrap();
+        let other_flat = Flat::new(rows.into_iter().map(|(path, value)| (path, value.clone())).collect());
+        let predicates = [json!({"path": "modules/game.exe/size", "op": "increased"})];
+        assert_eq!(
+            compare_flat((record.get("snapshot"), &flat), (other.get("snapshot"), &other_flat), &[], &volatile, &predicates, 3),
+            compare(&record, &other, &[], &volatile, &predicates, 3)
         );
     }
 

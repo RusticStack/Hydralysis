@@ -485,6 +485,39 @@ impl Link {
         Err(hydra_client::SessionError::from_error_object(&error).into())
     }
 
+    /// [`Self::request`], sent again while the engine answers `busy` with `reason:"lock_queue_full"`. That answer comes at once,
+    /// before the request runs (too many requests already wait for the lock it needs), so sending it again is safe for any
+    /// command. Bounded: up to `QUEUED_TRIES` sends, a jittered wait doubling from 250 ms to 2 s, never past the request's own
+    /// deadline or a cancel; the last `busy` is the answer.
+    fn queued(
+        &self,
+        session: &Arc<Session>,
+        command: &str,
+        request: &Map<String, Value>,
+        deadline: Option<f64>,
+    ) -> Result<Value, ClientError> {
+        const QUEUED_TRIES: u32 = 8;
+        let started = Instant::now();
+        let mut attempt = 0;
+        loop {
+            let answer = self.request(session, command, request.clone(), deadline.map(|d| d - started.elapsed().as_secs_f64()));
+            let queue_full = matches!(&answer, Err(e) if e.code() == "busy"
+                && e.details().get("reason").and_then(Value::as_str) == Some("lock_queue_full"));
+            attempt += 1;
+            if !queue_full || attempt >= QUEUED_TRIES || self.cancel.as_ref().is_some_and(|flag| flag()) {
+                return answer;
+            }
+            let ceiling = 250u64 << (attempt - 1).min(3);
+            let mut noise = [0u8; 2];
+            let _ = getrandom::fill(&mut noise);
+            let wait = Duration::from_millis(ceiling / 2 + u64::from(u16::from_le_bytes(noise)) % (ceiling / 2));
+            if deadline.is_some_and(|d| started.elapsed().as_secs_f64() + wait.as_secs_f64() >= d) {
+                return answer;
+            }
+            std::thread::sleep(wait);
+        }
+    }
+
     fn error_of(error: &ClientError, command: &str, ambiguous: bool) -> EngineError {
         let code = error.code().to_string();
         let mut message = error.message();
@@ -545,7 +578,7 @@ impl Engine for Link {
                 }
             }
             let deadline = fields.get("deadline").and_then(Value::as_f64);
-            match hy_core::iotrace::timed("engine", command, || self.request(&session, command, request, deadline)) {
+            match hy_core::iotrace::timed("engine", command, || self.queued(&session, command, &request, deadline)) {
                 Ok(value) => return Ok(value),
                 Err(ClientError::Io(error)) => {
                     self.reset();

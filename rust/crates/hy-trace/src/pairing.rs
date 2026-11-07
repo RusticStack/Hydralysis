@@ -15,6 +15,7 @@ use crate::{Error, Result};
 use serde_json::{Map, Number, Value};
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// The Python `MIN_MARKERS`.
 const MIN_MARKERS: usize = 3;
@@ -161,11 +162,15 @@ fn py_floordiv(a: f64, b: f64) -> f64 {
 // ---- reading events --------------------------------------------------------------------------------------------------
 
 /// A hashable correlation key or sequence number the producers emit.
+///
+/// Each integer has one form (`Int` whenever it fits an `i64`), so the derived equality is Python's.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Key {
     Null,
-    Int(i128),
-    Str(String),
+    Int(i64),
+    /// An integer above `i64::MAX`.
+    Big(u64),
+    Str(Box<str>),
 }
 
 impl Key {
@@ -177,10 +182,12 @@ impl Key {
     pub fn from_value(value: &Value) -> Result<Key> {
         match value {
             Value::Null => Ok(Key::Null),
-            Value::String(text) => Ok(Key::Str(text.clone())),
-            Value::Number(n) if n.is_i64() || n.is_u64() => {
-                Ok(Key::Int(n.as_i64().map(i128::from).or_else(|| n.as_u64().map(i128::from)).unwrap_or_default()))
-            }
+            Value::String(text) => Ok(Key::Str(text.as_str().into())),
+            Value::Number(n) => match (n.as_i64(), n.as_u64()) {
+                (Some(v), _) => Ok(Key::Int(v)),
+                (None, Some(v)) => Ok(Key::Big(v)),
+                (None, None) => unsupported("a key that is not None, an integer or text"),
+            },
             _ => unsupported("a key that is not None, an integer or text"),
         }
     }
@@ -190,7 +197,8 @@ impl Key {
         match self {
             Key::Null => "None".into(),
             Key::Int(v) => v.to_string(),
-            Key::Str(text) => text.clone(),
+            Key::Big(v) => v.to_string(),
+            Key::Str(text) => text.to_string(),
         }
     }
 }
@@ -216,11 +224,39 @@ pub enum Reading {
     Unmodelled,
 }
 
+/// `event["event_id"]` as read. Producers number their events, so an integer is held inline; anything else is boxed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EventId {
+    Missing,
+    Int(i64),
+    Other(Box<Value>),
+}
+
+impl EventId {
+    /// The id of an event that has VALUE at `event_id` (`None`: no such field).
+    pub fn of(value: Option<Value>) -> EventId {
+        match value {
+            None => EventId::Missing,
+            Some(Value::Number(n)) if n.is_i64() => n.as_i64().map_or(EventId::Missing, EventId::Int),
+            Some(other) => EventId::Other(Box::new(other)),
+        }
+    }
+
+    fn value(&self) -> Option<Value> {
+        match self {
+            EventId::Missing => None,
+            EventId::Int(v) => Some(Value::from(*v)),
+            EventId::Other(value) => Some((**value).clone()),
+        }
+    }
+}
+
 /// The fields of one trace event that `pair_report` reads (kept small: a session is hundreds of thousands of these).
+/// `kind` is shared: a session has a handful of kinds, so a reader hands every event of one kind the same text.
 #[derive(Debug, Clone)]
 pub struct PairEvent {
-    pub kind: Option<String>,
-    pub event_id: Option<Value>,
+    pub kind: Option<Arc<str>>,
+    pub event_id: EventId,
     pub t_mono_ns: Time,
     pub sync_key: Key,
     pub object: Key,
@@ -252,8 +288,8 @@ impl PairEvent {
             _ => Reading::Skipped,
         };
         Ok(PairEvent {
-            kind: map.get("kind").and_then(Value::as_str).map(str::to_owned),
-            event_id: map.get("event_id").cloned(),
+            kind: map.get("kind").and_then(Value::as_str).map(Arc::from),
+            event_id: EventId::of(map.get("event_id").cloned()),
             t_mono_ns: match map.get("t_mono_ns") {
                 None => Time::Missing,
                 Some(v) => Num::from_value(v).map_or(Time::Unmodelled, |n| Time::At(n.float())),
@@ -297,7 +333,12 @@ fn t_mono(event: &PairEvent) -> Result<f64> {
 
 /// `event["event_id"]`, handed back as it is.
 fn event_id(event: &PairEvent) -> Result<Value> {
-    event.event_id.clone().ok_or_else(|| Error::unsupported("an event without an event_id"))
+    event.event_id.value().ok_or_else(|| Error::unsupported("an event without an event_id"))
+}
+
+/// The Python reads `event["event_id"]` of EVENT here: an event without one is unsupported, even when the id is not shown.
+fn has_event_id(event: &PairEvent) -> Result<&PairEvent> {
+    if event.event_id == EventId::Missing { unsupported("an event without an event_id") } else { Ok(event) }
 }
 
 // ---- calibration -----------------------------------------------------------------------------------------------------
@@ -643,8 +684,9 @@ fn fill_paired(
     let typical = if lags.is_empty() { 0.0 } else { quantile(&lags, 0.5) };
 
     let (mut reflected, mut not_reflected, mut unknown) = (0_i64, 0_i64, 0_i64);
-    let mut unknown_events: Vec<Value> = Vec::new();
-    let mut not_reflected_events: Vec<Value> = Vec::new();
+    // Only the first SHOWN ids are reported, the totals count the rest.
+    let mut unknown_events: Vec<&PairEvent> = Vec::new();
+    let mut not_reflected_events: Vec<&PairEvent> = Vec::new();
     for event in own {
         let seq = event.seq.clone();
         if mirrored.contains_key(&seq) {
@@ -656,16 +698,16 @@ fn fill_paired(
         let beyond = times.last().is_none_or(|last| expected > *last);
         if inside || beyond {
             unknown += 1;
-            unknown_events.push(event_id(event)?);
+            unknown_events.push(has_event_id(event)?);
         } else {
             not_reflected += 1;
-            not_reflected_events.push(event_id(event)?);
+            not_reflected_events.push(has_event_id(event)?);
         }
     }
 
     // The owner's latest value at each mirror time: `own` is sorted by time, so the events at or before a time are a prefix.
     let owner_values: Vec<(f64, &PairEvent)> = own.iter().map(|e| Ok((t_mono(e)?, *e))).collect::<Result<_>>()?;
-    let mut errors: Vec<(f64, Num, Value)> = Vec::new();
+    let mut errors: Vec<(f64, Num, &PairEvent)> = Vec::new();
     for (event, now) in rep.iter().zip(&times) {
         let known = owner_values.partition_point(|(t, _)| *t <= *now);
         if known == 0 {
@@ -676,7 +718,7 @@ fn fill_paired(
             continue;
         }
         if let (Some(latest), Some(shown)) = (latest.number()?, event.number()?) {
-            errors.push((*now, latest.sub(shown)?, event_id(event)?));
+            errors.push((*now, latest.sub(shown)?, has_event_id(event)?));
         }
     }
 
@@ -715,9 +757,12 @@ fn fill_paired(
         })
         .collect();
     entry.insert("outages".into(), Value::Array(outage_values));
-    entry.insert("unknown_events".into(), Value::Array(unknown_events.iter().take(SHOWN).cloned().collect()));
+    let shown = |events: &[&PairEvent]| -> Result<Value> {
+        Ok(Value::Array(events.iter().take(SHOWN).map(|e| event_id(e)).collect::<Result<_>>()?))
+    };
+    entry.insert("unknown_events".into(), shown(&unknown_events)?);
     entry.insert("unknown_total".into(), Value::from(unknown_events.len()));
-    entry.insert("not_reflected_events".into(), Value::Array(not_reflected_events.iter().take(SHOWN).cloned().collect()));
+    entry.insert("not_reflected_events".into(), shown(&not_reflected_events)?);
     entry.insert("not_reflected_total".into(), Value::from(not_reflected_events.len()));
     if errors.is_empty() {
         return Ok(());
@@ -760,7 +805,7 @@ fn lag_summary(lags: &[f64], typical: f64) -> Result<Value> {
 }
 
 /// The runs of consecutive mirror samples whose error exceeds `limit`.
-fn divergence(errors: &[(f64, Num, Value)], limit: Num) -> Result<Value> {
+fn divergence(errors: &[(f64, Num, &PairEvent)], limit: Num) -> Result<Value> {
     let mut runs: Vec<Value> = Vec::new();
     let mut current: Option<Map<String, Value>> = None;
     for (t, error, id) in errors {
@@ -770,13 +815,13 @@ fn divergence(errors: &[(f64, Num, Value)], limit: Num) -> Result<Value> {
                 None => {
                     let mut run = Map::new();
                     run.insert("start_owner_ns".into(), int_value(*t)?);
-                    run.insert("first_event".into(), id.clone());
+                    run.insert("first_event".into(), event_id(id)?);
                     run.insert("samples".into(), 0.into());
                     current.insert(run)
                 }
             };
             run.insert("end_owner_ns".into(), int_value(*t)?);
-            run.insert("last_event".into(), id.clone());
+            run.insert("last_event".into(), event_id(id)?);
             let samples = run.get("samples").and_then(Value::as_i64).unwrap_or_default();
             run.insert("samples".into(), (samples + 1).into());
         } else if let Some(run) = current.take() {
@@ -817,6 +862,19 @@ mod tests {
         assert_eq!(report["usable"], json!(false));
         assert_eq!(report["calibration"]["reason"], json!("need 3 shared markers, have 0"));
         assert_eq!(report["calibration"]["drift"], json!(1.0));
+    }
+
+    #[test]
+    fn keys_and_ids_keep_python_equality_and_values() {
+        assert_eq!(Key::from_value(&json!(5)).ok(), Some(Key::Int(5)));
+        assert_eq!(Key::from_value(&json!(u64::MAX)).ok(), Some(Key::Big(u64::MAX)));
+        assert_eq!(Key::Big(u64::MAX).py_str(), u64::MAX.to_string());
+        assert_eq!(Key::from_value(&json!("a")).ok(), Some(Key::Str("a".into())));
+        for id in [json!(7), json!(-7), json!(u64::MAX), json!("e1"), json!(null), json!(1.5)] {
+            assert_eq!(EventId::of(Some(id.clone())).value(), Some(id));
+        }
+        assert_eq!(EventId::of(None).value(), None);
+        assert!(std::mem::size_of::<PairEvent>() <= 136, "{}", std::mem::size_of::<PairEvent>());
     }
 
     #[test]

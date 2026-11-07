@@ -62,6 +62,8 @@ pub trait Host: Send + Sync {
     fn retire_copies(&self, _settings: &Settings, _target: &Target) -> Result<()> {
         Ok(())
     }
+    /// `workcopy.warm_base`: build the shared base of a generation a publish just made (best effort; the default does nothing).
+    fn warm_base(&self, _settings: &Settings, _lineage_id: &str, _warm: &crate::publish::Warm) {}
     /// `views._publish_candidate`: the engine-bound half of a publish. Builds the candidate generation for the accepted
     /// changesets (fork, replay, save, manifest, verification, seal), appends its `CURRENT.log` line and writes the results,
     /// and pushes what the leader must settle. The default refuses: only a host with an engine can publish.

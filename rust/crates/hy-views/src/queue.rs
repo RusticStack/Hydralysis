@@ -23,9 +23,11 @@ pub const PUBLISH_BATCH_MAX: i64 = 8;
 /// An outstanding changeset with no worker and no leader for this long is reported `unled`.
 pub const UNLED_GRACE_S: f64 = 10.0;
 
-/// `durable.read_sealed` of a write-once record: the file, else its `.bak`, else `default` (NotFound without one).
+/// `durable.read_sealed` of a write-once record: the file, else its `.bak`, else `default` (NotFound without one). Nothing
+/// replaces these records (a fresh csid is sealed once; [`write_done`] keeps an existing result), so no replace window can hide
+/// one and a missing file costs one open (`write_once`): the status poll of an undecided changeset reads four of them.
 fn read_once(path: &Path, default: Option<Value>, max_bytes: Option<u64>) -> Result<Value> {
-    let options = ReadOptions { max_bytes, require_seal: false };
+    let options = ReadOptions { max_bytes, require_seal: false, write_once: true };
     Ok(sealed::read_sealed_info(path, &options, default)?.0)
 }
 

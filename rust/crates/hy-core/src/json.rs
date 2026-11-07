@@ -38,38 +38,93 @@ pub fn canonical(value: &Value) -> Vec<u8> {
     dumps(value, CANONICAL)
 }
 
+/// SHA-256 of the [`canonical`] bytes, hashed as they are written: a seal of a large record does not hold its canonical text.
+pub fn canonical_sha256(value: &Value) -> [u8; 32] {
+    use sha2::Digest;
+    let mut sink = Hashing { pending: Vec::with_capacity(Hashing::CHUNK + 4096), hasher: sha2::Sha256::new() };
+    write_value(&mut sink, value, CANONICAL, 0);
+    sink.hasher.update(&sink.pending);
+    sink.hasher.finalize().into()
+}
+
 /// Parse like `json.loads(bytes.decode("utf-8"))`.
 pub fn loads(bytes: &[u8]) -> Result<Value> {
     let text = std::str::from_utf8(bytes).map_err(|e| Error::Json(e.to_string()))?;
     serde_json::from_str(text).map_err(Error::from)
 }
 
-fn newline(out: &mut Vec<u8>, indent: usize, depth: usize) {
-    out.push(b'\n');
-    out.resize(out.len() + indent * depth, b' ');
+/// Where the encoder writes: a buffer, or a hash that takes the bytes in chunks.
+trait Sink {
+    fn bytes(&mut self, bytes: &[u8]);
+    fn byte(&mut self, byte: u8);
+    /// A point between two values, where a chunked sink may hand its bytes on.
+    fn boundary(&mut self) {}
 }
 
-fn write_value(out: &mut Vec<u8>, value: &Value, o: Options, depth: usize) {
+impl Sink for Vec<u8> {
+    fn bytes(&mut self, bytes: &[u8]) {
+        self.extend_from_slice(bytes);
+    }
+
+    fn byte(&mut self, byte: u8) {
+        self.push(byte);
+    }
+}
+
+struct Hashing {
+    pending: Vec<u8>,
+    hasher: sha2::Sha256,
+}
+
+impl Hashing {
+    const CHUNK: usize = 1 << 16;
+}
+
+impl Sink for Hashing {
+    fn bytes(&mut self, bytes: &[u8]) {
+        self.pending.extend_from_slice(bytes);
+    }
+
+    fn byte(&mut self, byte: u8) {
+        self.pending.push(byte);
+    }
+
+    fn boundary(&mut self) {
+        if self.pending.len() >= Self::CHUNK {
+            sha2::Digest::update(&mut self.hasher, &self.pending);
+            self.pending.clear();
+        }
+    }
+}
+
+fn newline(out: &mut impl Sink, indent: usize, depth: usize) {
+    out.byte(b'\n');
+    for _ in 0..indent * depth {
+        out.byte(b' ');
+    }
+}
+
+fn write_value(out: &mut impl Sink, value: &Value, o: Options, depth: usize) {
     match value {
-        Value::Null => out.extend_from_slice(b"null"),
-        Value::Bool(true) => out.extend_from_slice(b"true"),
-        Value::Bool(false) => out.extend_from_slice(b"false"),
+        Value::Null => out.bytes(b"null"),
+        Value::Bool(true) => out.bytes(b"true"),
+        Value::Bool(false) => out.bytes(b"false"),
         Value::Number(n) => {
             if let Some(i) = n.as_i64() {
-                out.extend_from_slice(i.to_string().as_bytes());
+                out.bytes(i.to_string().as_bytes());
             } else if let Some(u) = n.as_u64() {
-                out.extend_from_slice(u.to_string().as_bytes());
+                out.bytes(u.to_string().as_bytes());
             } else if let Some(f) = n.as_f64() {
-                out.extend_from_slice(float_repr(f).as_bytes());
+                out.bytes(float_repr(f).as_bytes());
             }
         }
-        Value::String(s) => write_string(out, s, o.ensure_ascii),
+        Value::String(s) => put_string(out, s, o.ensure_ascii),
         Value::Array(items) => {
             if items.is_empty() {
-                out.extend_from_slice(b"[]");
+                out.bytes(b"[]");
                 return;
             }
-            out.push(b'[');
+            out.byte(b'[');
             for (i, item) in items.iter().enumerate() {
                 if i > 0 {
                     item_separator(out, o.layout);
@@ -78,11 +133,12 @@ fn write_value(out: &mut Vec<u8>, value: &Value, o: Options, depth: usize) {
                     newline(out, n, depth + 1);
                 }
                 write_value(out, item, o, depth + 1);
+                out.boundary();
             }
             if let Layout::Pretty(n) = o.layout {
                 newline(out, n, depth);
             }
-            out.push(b']');
+            out.byte(b']');
         }
         Value::Object(map) => write_object(out, map, None, o, depth),
     }
@@ -90,12 +146,12 @@ fn write_value(out: &mut Vec<u8>, value: &Value, o: Options, depth: usize) {
 
 /// An object, with EXTRA written after its own entries (a key the map does not carry), as `dumps` would write the map
 /// with that key inserted last and no sorting. Lets a caller add one entry without copying the whole tree.
-fn write_object(out: &mut Vec<u8>, map: &serde_json::Map<String, Value>, extra: Option<(&str, &Value)>, o: Options, depth: usize) {
+fn write_object(out: &mut impl Sink, map: &serde_json::Map<String, Value>, extra: Option<(&str, &Value)>, o: Options, depth: usize) {
     if map.is_empty() && extra.is_none() {
-        out.extend_from_slice(b"{}");
+        out.bytes(b"{}");
         return;
     }
-    out.push(b'{');
+    out.byte(b'{');
     let mut entries: Vec<(&str, &Value)> = map.iter().map(|(k, v)| (k.as_str(), v)).collect();
     if o.sort_keys {
         entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
@@ -108,14 +164,15 @@ fn write_object(out: &mut Vec<u8>, map: &serde_json::Map<String, Value>, extra: 
         if let Layout::Pretty(n) = o.layout {
             newline(out, n, depth + 1);
         }
-        write_string(out, key, o.ensure_ascii);
-        out.extend_from_slice(if o.layout == Layout::Compact { b":" } else { b": " });
+        put_string(out, key, o.ensure_ascii);
+        out.bytes(if o.layout == Layout::Compact { b":" } else { b": " });
         write_value(out, item, o, depth + 1);
+        out.boundary();
     }
     if let Layout::Pretty(n) = o.layout {
         newline(out, n, depth);
     }
-    out.push(b'}');
+    out.byte(b'}');
 }
 
 /// `dumps` of the object MAP with one more entry, KEY: EXTRA, last (see [`write_object`]; keys are not sorted).
@@ -125,35 +182,51 @@ pub fn dumps_object_with(map: &serde_json::Map<String, Value>, key: &str, extra:
     out
 }
 
-fn item_separator(out: &mut Vec<u8>, layout: Layout) {
+fn item_separator(out: &mut impl Sink, layout: Layout) {
     match layout {
-        Layout::Compact | Layout::Pretty(_) => out.push(b','),
-        Layout::Spaced => out.extend_from_slice(b", "),
+        Layout::Compact | Layout::Pretty(_) => out.byte(b','),
+        Layout::Spaced => out.bytes(b", "),
     }
 }
 
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
-fn push_u_escape(out: &mut Vec<u8>, unit: u32) {
-    out.extend_from_slice(b"\\u");
+fn push_u_escape(out: &mut impl Sink, unit: u32) {
+    out.bytes(b"\\u");
     for shift in [12, 8, 4, 0] {
-        out.push(HEX[((unit >> shift) & 0xf) as usize]);
+        out.byte(HEX[((unit >> shift) & 0xf) as usize]);
     }
 }
 
 pub fn write_string(out: &mut Vec<u8>, text: &str, ensure_ascii: bool) {
-    out.push(b'"');
-    for ch in text.chars() {
+    put_string(out, text, ensure_ascii);
+}
+
+fn put_string(out: &mut impl Sink, text: &str, ensure_ascii: bool) {
+    out.byte(b'"');
+    // Runs of characters written as they are go out in one piece.
+    let mut run = 0;
+    for (index, ch) in text.char_indices() {
+        let plain = match ch {
+            '"' | '\\' => false,
+            c if (c as u32) < 0x20 => false,
+            c => !ensure_ascii || (' '..='~').contains(&c),
+        };
+        if plain {
+            continue;
+        }
+        out.bytes(&text.as_bytes()[run..index]);
+        run = index + ch.len_utf8();
         match ch {
-            '"' => out.extend_from_slice(b"\\\""),
-            '\\' => out.extend_from_slice(b"\\\\"),
-            '\n' => out.extend_from_slice(b"\\n"),
-            '\r' => out.extend_from_slice(b"\\r"),
-            '\t' => out.extend_from_slice(b"\\t"),
-            '\u{8}' => out.extend_from_slice(b"\\b"),
-            '\u{c}' => out.extend_from_slice(b"\\f"),
+            '"' => out.bytes(b"\\\""),
+            '\\' => out.bytes(b"\\\\"),
+            '\n' => out.bytes(b"\\n"),
+            '\r' => out.bytes(b"\\r"),
+            '\t' => out.bytes(b"\\t"),
+            '\u{8}' => out.bytes(b"\\b"),
+            '\u{c}' => out.bytes(b"\\f"),
             c if (c as u32) < 0x20 => push_u_escape(out, c as u32),
-            c if ensure_ascii && !(' '..='~').contains(&c) => {
+            c => {
                 let code = c as u32;
                 if code > 0xFFFF {
                     let v = code - 0x10000;
@@ -163,13 +236,10 @@ pub fn write_string(out: &mut Vec<u8>, text: &str, ensure_ascii: bool) {
                     push_u_escape(out, code);
                 }
             }
-            c => {
-                let mut buffer = [0u8; 4];
-                out.extend_from_slice(c.encode_utf8(&mut buffer).as_bytes());
-            }
         }
     }
-    out.push(b'"');
+    out.bytes(&text.as_bytes()[run..]);
+    out.byte(b'"');
 }
 
 /// Python's `repr(float)`: shortest round-trip digits, exponent form when the decimal point is more than 16
@@ -230,6 +300,16 @@ mod tests {
             (5e-324, "5e-324"),
         ] {
             assert_eq!(float_repr(f), want, "{f}");
+        }
+    }
+
+    #[test]
+    fn canonical_sha256_hashes_the_canonical_bytes() {
+        use sha2::Digest;
+        let big: Vec<Value> = (0..20_000).map(|i| json!({"id": format!("e{i}"), "name": "é\u{1F600}\n", "n": i, "f": 0.5})).collect();
+        for v in [json!({"b": 1, "a": {"z": [1, 2.5, "é"], "y": null}}), json!({"edits": big}), json!([]), json!("x")] {
+            let want: [u8; 32] = sha2::Sha256::digest(canonical(&v)).into();
+            assert_eq!(canonical_sha256(&v), want);
         }
     }
 
