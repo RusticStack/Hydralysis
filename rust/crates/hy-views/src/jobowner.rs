@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use hy_store::config::{py_str, py_truthy};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -23,16 +24,39 @@ pub struct Identity {
 #[error("{0}")]
 pub struct PermissionDenied(pub String);
 
-fn record_id(record: &Map<String, Value>) -> String {
-    for key in ["job_id", "id"] {
-        match record.get(key) {
-            Some(Value::String(s)) if !s.is_empty() => return s.clone(),
-            Some(Value::Null) | Some(Value::Bool(false)) | None => {}
-            Some(Value::String(_)) => {}
-            Some(other) => return other.to_string(),
+/// Why [`check`] refused: the job is someone else's (`PermissionError`), or the stored hash cannot be compared with a
+/// token (`TypeError` of Python's `hmac.compare_digest`: a hash that is not ASCII text).
+#[derive(Debug, thiserror::Error)]
+pub enum Refused {
+    #[error(transparent)]
+    Permission(#[from] PermissionDenied),
+    #[error("{0}")]
+    Type(String),
+}
+
+impl Refused {
+    /// The Python exception class.
+    #[must_use]
+    pub fn class(&self) -> &'static str {
+        match self {
+            Self::Permission(_) => "PermissionError",
+            Self::Type(_) => "TypeError",
         }
     }
-    String::new()
+
+    /// `str(exception)`.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        match self {
+            Self::Permission(denied) => &denied.0,
+            Self::Type(message) => message,
+        }
+    }
+}
+
+/// `str(record.get("job_id") or record.get("id") or "")`.
+fn record_id(record: &Map<String, Value>) -> String {
+    ["job_id", "id"].iter().filter_map(|key| record.get(*key)).find(|value| py_truthy(value)).map(py_str).unwrap_or_default()
 }
 
 fn sha256_hex(text: &str) -> String {
@@ -49,32 +73,58 @@ pub fn issue(record: &mut Map<String, Value>, who: &Identity) -> String {
     token
 }
 
+/// `"%s" % value` of `owner.get(key)`.
 fn text(value: Option<&Value>) -> String {
+    value.map_or_else(|| "None".to_owned(), py_str)
+}
+
+/// Python's type name of a JSON value, as `hmac.compare_digest` names it.
+fn type_name(value: &Value) -> &'static str {
     match value {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Null) | None => "None".into(),
-        Some(other) => other.to_string(),
+        Value::Null => "NoneType",
+        Value::Bool(_) => "bool",
+        Value::Number(n) if n.is_f64() => "float",
+        Value::Number(_) => "int",
+        Value::String(_) => "str",
+        Value::Array(_) => "list",
+        Value::Object(_) => "dict",
+    }
+}
+
+/// `hmac.compare_digest(computed, stored)` where COMPUTED is a hex digest.
+fn compare_digest(computed: &str, stored: &Value) -> Result<bool, Refused> {
+    match stored {
+        Value::String(stored) if stored.is_ascii() => Ok(constant_time_eq(computed.as_bytes(), stored.as_bytes())),
+        Value::String(_) => Err(Refused::Type("comparing strings with non-ASCII characters is not supported".into())),
+        other => Err(Refused::Type(format!("unsupported operand types(s) or combination of types: 'str' and '{}'", type_name(other)))),
     }
 }
 
 /// Refuse a cancel by anyone but the job's owner. Jobs made before owners existed are open.
-pub fn check(record: &Map<String, Value>, token: &str) -> Result<(), PermissionDenied> {
+///
+/// As Python's `jobowner.check`: an owner that is not an object, or a stored hash that is falsy, leaves the job open; any
+/// other hash is compared with the supplied (or remembered) token's, which raises `TypeError` when it is not ASCII text.
+///
+/// # Errors
+/// [`Refused::Permission`] when the token is not the owner's, [`Refused::Type`] when the stored hash cannot be compared.
+pub fn check(record: &Map<String, Value>, token: &str) -> Result<(), Refused> {
     let Some(owner) = record.get("owner").and_then(Value::as_object) else {
         return Ok(());
     };
-    let Some(stored) = owner.get("token_sha256").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+    let Some(stored) = owner.get("token_sha256").filter(|hash| py_truthy(hash)) else {
         return Ok(());
     };
     let id = record_id(record);
     let supplied = if token.is_empty() { TOKENS.lock().unwrap().get(&id).cloned().unwrap_or_default() } else { token.to_string() };
-    if !supplied.is_empty() && constant_time_eq(sha256_hex(&supplied).as_bytes(), stored.as_bytes()) {
+    if !supplied.is_empty() && compare_digest(&sha256_hex(&supplied), stored)? {
         return Ok(());
     }
     Err(PermissionDenied(format!(
         "job {id} belongs to {} ({}); every client may read it, cancelling it needs owner, the token its start returned",
         text(owner.get("client")),
         text(owner.get("harness")),
-    )))
+    ))
+    .into())
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -118,7 +168,10 @@ mod tests {
         let mut r = rec("j-str");
         issue(&mut r, &who());
         let e = check(&r, "nope").unwrap_err();
-        assert_eq!(e.0, "job j-str belongs to c1 (h1); every client may read it, cancelling it needs owner, the token its start returned");
+        assert_eq!(
+            e.message(),
+            "job j-str belongs to c1 (h1); every client may read it, cancelling it needs owner, the token its start returned"
+        );
     }
 
     #[test]

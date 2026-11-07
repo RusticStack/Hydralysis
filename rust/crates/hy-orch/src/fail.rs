@@ -2,7 +2,7 @@
 
 use hy_engine::failure::Failure;
 use hy_query::session::EngineError;
-use hy_views::jobowner::PermissionDenied;
+use hy_views::jobowner::{PermissionDenied, Refused};
 use hy_views::locks::LockBusy;
 
 /// A call that produced no value.
@@ -102,6 +102,12 @@ impl From<LockBusy> for Fail {
 impl From<PermissionDenied> for Fail {
     fn from(denied: PermissionDenied) -> Self {
         Self::raise("PermissionError", denied.0)
+    }
+}
+
+impl From<Refused> for Fail {
+    fn from(refused: Refused) -> Self {
+        Self::raise(refused.class(), refused.message())
     }
 }
 

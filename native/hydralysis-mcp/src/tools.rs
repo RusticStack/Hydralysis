@@ -1049,12 +1049,11 @@ fn ghidra_run(
     }
     let who = hy_views::records::identify(&mut options).map_err(value_error)?;
     let settings = engine_settings()?;
-    let listed = match args.get("args") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::String(line)) => line.split_whitespace().map(str::to_string).collect(),
-        Some(Value::Array(items)) => items.iter().map(py_str).collect(),
-        Some(_) => return Err(Stop::Delegate),
-    };
+    // `[str(item) for item in _list(args.get("args"))]`: None, a line split at whitespace, a list, an object's keys
+    let listed: Vec<String> = api::list_of(args.get("args").unwrap_or(&Value::Null))?
+        .iter()
+        .map(py_str)
+        .collect();
     let view = match args.get("view") {
         None => String::new(),
         Some(Value::String(view)) => view.clone(),

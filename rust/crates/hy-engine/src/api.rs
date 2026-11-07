@@ -152,11 +152,13 @@ pub fn validate_call(name: &Value, args: &Value, tool_names: &[String]) -> Res<(
         if matches!(value, Value::Bool(_)) {
             return Err(Failure::value(format!("{key} must be 1..{maximum}")));
         }
-        // `int()` is unbounded: digits past an i64 are simply out of range.
-        let past_i64 = value.as_str().is_some_and(|text| {
-            let digits = text.strip_prefix('-').unwrap_or(text);
-            !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) && text.parse::<i64>().is_err()
-        });
+        // `int()` is unbounded: digits past an i64 (of any script), or a float past it (how plain serde_json reads an
+        // integer past 64 bits), are simply out of range.
+        let past_i64 = match value {
+            Value::String(text) => matches!(hy_core::pyint::parse_i64(text), Err(Some(_))),
+            Value::Number(n) => n.as_i64().is_none() && n.as_f64().is_some_and(|f| f.trunc().abs() >= 9.0e18),
+            _ => false,
+        };
         if past_i64 {
             return Err(Failure::value(format!("{key} must be 1..{maximum}")));
         }
@@ -195,14 +197,7 @@ pub fn prologue_sha256(value: &Value) -> Res<String> {
 
 /// The `image_base` argument of `prologue`: `int(str(value), 0)`.
 pub fn prologue_image_base(value: &Value) -> Res<i128> {
-    let text = match value {
-        Value::String(text) => text.clone(),
-        Value::Number(n) if n.is_i64() || n.is_u64() => n.to_string(),
-        _ => return Err(Failure::fallback("image_base is not a string or integer")),
-    };
-    if !text.is_ascii() {
-        return Err(Failure::fallback("non-ASCII digits in image_base"));
-    }
+    let text = hy_store::config::py_str(value);
     match hy_query::decompile::py_int0(&text) {
         Some(parsed) => Ok(parsed),
         None => Err(Failure::value(format!("invalid literal for int() with base 0: {}", hy_store::evidence::py_repr_str(&text)))),
@@ -211,26 +206,8 @@ pub fn prologue_image_base(value: &Value) -> Res<i128> {
 
 /// `evidence_list export`: the path is absolute and ends in `.md` (Windows path rules).
 pub fn export_path_ok(path: &str) -> Res<bool> {
-    let bytes = path.as_bytes();
-    let is_sep = |b: u8| b == b'\\' || b == b'/';
-    if bytes.len() >= 2 && is_sep(bytes[0]) && is_sep(bytes[1]) {
-        return Err(Failure::fallback("UNC or device path"));
-    }
-    if path.contains('\0') || !path.is_ascii() {
-        return Err(Failure::fallback("unusual export path"));
-    }
-    let absolute = bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && is_sep(bytes[2]);
-    // a drive letter followed by anything else (`C:foo`) or a further colon is a shape pathlib treats specially
-    if path[bytes.len().min(2)..].contains(':') {
-        return Err(Failure::fallback("colon in export path"));
-    }
-    let name = path.rsplit(['\\', '/']).find(|part| !part.is_empty() && *part != ".").unwrap_or("");
-    let name = if absolute && name.len() == 2 && name.ends_with(':') { "" } else { name };
-    let suffix = match name.rfind('.') {
-        Some(i) if 0 < i && i < name.len() - 1 => &name[i..],
-        _ => "",
-    };
-    Ok(absolute && suffix == ".md")
+    // `Path(text).is_absolute() and Path(text).suffix == ".md"` (UNC paths, device paths and a colon in a part included)
+    Ok(hy_store::config::py_windows_is_absolute(path) && hy_store::config::py_windows_suffix(path) == ".md")
 }
 
 /// The family of record a job id names (`api._workflow`, action `status`/`cancel`).
@@ -352,7 +329,9 @@ pub fn list_of(value: &Value) -> Res<Vec<Value>> {
         }
         Value::Array(items) => Ok(items.clone()),
         Value::Object(map) => Ok(map.keys().map(|key| Value::String(key.clone())).collect()),
-        _ => Err(Failure::fallback("not iterable in a way this port models")),
+        Value::Bool(_) => Err(Failure::type_error("'bool' object is not iterable")),
+        Value::Number(n) if n.is_f64() => Err(Failure::type_error("'float' object is not iterable")),
+        Value::Number(_) => Err(Failure::type_error("'int' object is not iterable")),
     }
 }
 
@@ -417,10 +396,6 @@ pub fn parse_address(text: &str, base: u64) -> Res<Address> {
     let text = py_strip(text);
     if text.starts_with("name:") || text.starts_with("hash:") {
         return Ok(Address::Mapped);
-    }
-    // `int(text, 0)` also takes any Unicode decimal digit, which `py_int0` does not read (PEP 515 underscores it does)
-    if !text.is_ascii() {
-        return Err(Failure::fallback("non-ASCII digits in an address"));
     }
     // an integer past what the reader holds
     if text.len() > 30 {

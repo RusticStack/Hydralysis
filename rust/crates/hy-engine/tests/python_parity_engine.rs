@@ -812,8 +812,8 @@ fn fallback_census() {
 // With Python gone there is no fallback: the exe (native/hydralysis-mcp and the crates it calls) answers every input itself.
 // The tests below feed exactly the inputs the binding declined to the functions the exe calls, the way the exe calls them
 // (JSON parsed by plain `serde_json`, as `wire.rs` and `hy_store::config::read_settings` do, so an integer past 64 bits
-// arrives as a float), and compare with Python's recorded answer. Where the exe answers differently the test is kept,
-// `#[ignore = "port gap: ..."]`, with the assertion it fails.
+// arrives as a float), and compare with Python's recorded answer. The exe must give Python's answer; the only differences
+// allowed are the decisions in rust/tests-data/python-parity/DECISIONS.md, each named where it is allowed.
 
 /// The cases of a group the binding declined, with their root rebuilt; `f` gets (case, argument JSON text with the root).
 fn declined(group: &str, name: &str, cases: &Value, files: bool, mut f: impl FnMut(&Value, &str, Option<&Root>)) -> usize {
@@ -850,25 +850,16 @@ fn arguments_as_exe(args: &str) -> Vec<Value> {
 }
 
 #[test]
-fn exe_script_action_of_unparsed_bodies_is_no_action_as_in_python() {
-    let mut closed = 0;
-    let count = declined("script_action", "script_action", &hydra_fixture()["script_action"], true, |case, args, root| {
-        let want = root.expect("a root").value(&case["python"]);
-        if want["ok"].is_null() {
-            assert_eq!(exe_script_action(args), Value::Null, "{args}");
-            closed += 1;
-        }
-    });
-    assert_eq!((count, closed), (12, 10));
-}
-
-#[test]
-#[ignore = "port gap: a RusticQuery body with 1e999 or an integer past 64 bits has no action in the exe (Python: data / fingerprints, a read the link may send again)"]
-fn exe_script_action_of_bodies_python_reads() {
-    declined("script_action", "script_action", &hydra_fixture()["script_action"], true, |case, args, root| {
-        let want = root.expect("a root").value(&case["python"]);
-        assert_eq!(exe_script_action(args), want["ok"], "{args}");
-    });
+fn exe_script_action_of_every_body() {
+    // NaN, 1e999 and integers past 64 bits included (Python reads the action beside them; once a port gap)
+    let cases = list(&hydra_fixture()["script_action"]);
+    for (index, case) in cases.iter().enumerate() {
+        let root = Root::new("exe-script_action", index);
+        root.build(case.get("tree"));
+        let args = root.args(string(&case["args"]));
+        assert_eq!(exe_script_action(&args), root.value(&case["python"])["ok"], "{args}");
+    }
+    assert_eq!(cases.len(), 34);
 }
 
 /// `hy_orch::connection::write_daemon_config` / `hy_host::link::write_daemon_config`: the settings as the exe reads them.
@@ -877,54 +868,97 @@ fn exe_daemon_config(args: &str) -> Got {
     got(hydra::daemon_config(list[0].as_object().expect("settings"), Path::new(string(&list[1]))), |value| value)
 }
 
+/// Whether ARGS (JSON text) holds an integer past 64 bits: `serde_json` reads it as a float, Python as the integer.
+fn has_big_integer(args: &str) -> bool {
+    pytext::has_big_integer(args.as_bytes())
+}
+
 #[test]
-#[ignore = "port gap: daemon_config refuses java_home / hydra_max_heap that are not strings, a hydra that is not an object, and numbers past 64 bits (read by the exe as floats such as 1e30); Python answers"]
 fn exe_daemon_config_of_unusual_settings() {
-    let count = declined("daemon_config", "daemon_config", &hydra_fixture()["daemon_config"], true, |case, args, root| {
-        assert_eq!(exe_daemon_config(args), python(&root.expect("a root").value(&case["python"])), "{args}");
-    });
-    assert_eq!(count, 141);
+    // Every case on the exe's path. The one difference is a decision (DECISIONS.md, daemon_config): an integer past 64
+    // bits is refused up front, where Python wrote it for the engine, whose launcher then refused to start.
+    let (mut same, mut decided) = (0, 0);
+    for (index, case) in list(&hydra_fixture()["daemon_config"]).iter().enumerate() {
+        let root = Root::new("exe-daemon_config", index);
+        root.build(case.get("tree"));
+        let args = root.args(string(&case["args"]));
+        let (exe, want) = (exe_daemon_config(&args), python(&root.value(&case["python"])));
+        if exe == want {
+            same += 1;
+            continue;
+        }
+        let Got::Err(class, message) = &exe else { panic!("{args}: {exe:?} != {want:?}") };
+        assert!(has_big_integer(&args), "{args}: {exe:?} != {want:?}");
+        assert_eq!(class, "ValueError", "{args}");
+        assert!(message.contains("must be an integer the engine can read (64 bits at most)"), "{args}: {message}");
+        decided += 1;
+    }
+    assert_eq!((same + decided, decided > 0), (500, true), "{same} same, {decided} decided");
 }
 
 /// `argument_check` (native/hydralysis-mcp tools.rs): the call as `wire.rs` parsed it, the tool's own name as the catalog.
 fn exe_check_call(args: &str) -> Got {
+    // server.rs refuses a name outside the catalog (`ValueError: unknown tool ...`) before `argument_check` runs
     let list = arguments_as_exe(args);
-    let names: Vec<String> = list[0].as_str().map(|n| vec![n.to_string()]).unwrap_or_default();
-    got(api::validate_call(&list[0], &list[1], &names), |()| Value::Null)
+    got(api::validate_call(&list[0], &list[1], &api::catalog().tool_names), |()| Value::Null)
 }
 
+/// Every recorded call is checked by the exe as Python checks it, but for an integer past 64 bits in the arguments: the exe
+/// reads its MCP arguments with serde_json, which holds such a number as a float, so where both refuse the words may differ
+/// (DECISIONS.md, "integers past 64 bits in MCP arguments").
 #[test]
-#[ignore = "port gap: limit/count/size past 64 bits is refused as NotImplementedError by the exe (Python: ValueError ... must be 1..N)"]
-fn exe_check_call_of_numbers_past_64_bits() {
-    let fixture = &api_fixture()["check_call"];
-    let count = declined("check_call", "validate_call", &fixture["cases"], false, |case, args, _| {
+fn exe_check_call_of_every_call() {
+    let (mut same, mut decided) = (0, 0);
+    for case in list(&api_fixture()["check_call"]["cases"]) {
+        let args = string(&case["args"]);
         let answer = match exe_check_call(args) {
             Got::Ok(_) => Got::Ok(case["rust_ok_means"].clone()),
             other => other,
         };
-        assert_eq!(answer, python(&case["python"]), "{args}");
-    });
-    assert_eq!(count, 72);
+        let want = python(&case["python"]);
+        if answer == want {
+            same += 1;
+            continue;
+        }
+        assert!(has_big_integer(args), "{args}: {answer:?} != {want:?}");
+        assert!(matches!((&answer, &want), (Got::Err(..), Got::Err(..))), "{args}: both refuse: {answer:?} != {want:?}");
+        decided += 1;
+    }
+    assert_eq!(same + decided, 1500, "{same} same, {decided} decided");
+    println!("check_call: {same} same, {decided} integers past 64 bits refused in other words");
 }
 
 #[test]
-#[ignore = "port gap: a client library whose PROTOCOL stamp is non-ASCII is refused as NotImplementedError (Python: ValueError speaks protocol ...)"]
 fn exe_client_stamps_of_non_ascii_protocols() {
-    declined("client_stamps", "client_stamps", &hydra_fixture()["client_stamps"], true, |case, args, root| {
+    // once a port gap: the binding declined a non-ASCII PROTOCOL stamp; none is declined now, all are compared above
+    let count = declined("client_stamps", "client_stamps", &hydra_fixture()["client_stamps"], true, |case, args, root| {
         assert_eq!(rust("client_stamps", args), python(&root.expect("a root").value(&case["python"])), "{args}");
     });
+    assert_eq!(count, 0);
 }
 
-/// `hy_host::link::engine_error` / `hy_orch::connection::build_error`: a declined text becomes the three-field JSON.
+/// `hy_host::link::engine_error` / `hy_orch::connection::build_error` and the trace tool: `engine_error_text` of the parts
+/// as the exe parsed the reply.
 #[test]
-#[ignore = "port gap: an engine error whose details.output is not a string loses its details in the exe's text (Python: str() of it)"]
 fn exe_engine_error_text_of_non_string_output() {
-    declined("error_text", "engine_error_text", &hydra_fixture()["error_text"]["cases"], false, |case, args, _| {
+    for case in list(&hydra_fixture()["error_text"]["cases"]) {
+        let args = string(&case["args"]);
+        if has_big_integer(args) {
+            continue; // not a reply the engine (Java, 64-bit numbers) can send
+        }
         let list = arguments_as_exe(args);
-        let (code, message, command) = (string(&list[0]), string(&list[1]), string(&list[3]));
-        let text = json!({"engine_error": code, "message": message, "command": command}).to_string();
-        assert_eq!(Got::Ok(Value::String(text)), python(&case["python"]), "{args}");
-    });
+        let parts = ErrorParts {
+            code: string(&list[0]),
+            message: string(&list[1]),
+            details: list[2].as_object().expect("details"),
+            command: string(&list[3]),
+            retry_after_ms: list.get(4),
+            next: list.get(5),
+            queue: list.get(6),
+        };
+        let answer = got(hydra::engine_error_text(&parts), Value::String);
+        assert_eq!(answer, python(&case["python"]), "{args}");
+    }
 }
 
 /// `hy_host::address_maps::failed`: a declined map is refused as "address map must be UTF-8 JSON".
@@ -935,43 +969,36 @@ fn exe_import_map(raw: &[u8], digest: &str, file: &str) -> Got {
     }
 }
 
-fn declined_maps(mut f: impl FnMut(&[u8], Got, Got)) -> usize {
+#[test]
+fn exe_import_map_of_every_map() {
+    // UTF-16/32, NaN, numbers past 64 bits, a sha256 that is not text: once port gaps, Python's answer now. The one decision
+    // (DECISIONS.md, address_map): a lone surrogate Python keeps in the record makes its record hash raise
+    // UnicodeEncodeError; the exe refuses the map as not UTF-8 JSON.
     let fixture = &leaf_fixture()["address_map"];
     let (digest, file) = (string(&fixture["digest"]), string(&fixture["file"]));
-    let mut count = 0;
+    let (mut same, mut decided) = (0, 0);
     for case in list(&fixture["cases"]) {
         let raw = match case.get("text") {
             Some(text) => string(text).as_bytes().to_vec(),
             None => bytes_of(&case["raw"]),
         };
-        if normalised(&raw, digest, file) == Got::Fallback {
-            count += 1;
-            f(&raw, exe_import_map(&raw, digest, file), python(&case["python"]));
+        let (exe, want) = (exe_import_map(&raw, digest, file), python(&case["python"]));
+        if exe == want {
+            same += 1;
+        } else {
+            assert!(
+                matches!(&want, Got::Err(class, _) if class == "UnicodeEncodeError"),
+                "{}: {exe:?} != {want:?}",
+                String::from_utf8_lossy(&raw)
+            );
+            assert_eq!(exe, Got::Err("ValueError".into(), "address map must be UTF-8 JSON".into()));
+            decided += 1;
         }
     }
-    count
+    assert_eq!(same + decided, 1500, "{decided} decided");
 }
 
 #[test]
-fn exe_import_map_of_maps_that_are_not_utf8_json() {
-    let mut closed = 0;
-    let count = declined_maps(|raw, exe, want| {
-        if want == Got::Err("ValueError".into(), "address map must be UTF-8 JSON".into()) {
-            assert_eq!(exe, want, "{}", String::from_utf8_lossy(raw));
-            closed += 1;
-        }
-    });
-    assert_eq!((count, closed), (167, 17));
-}
-
-#[test]
-#[ignore = "port gap: a map whose sha256 is not text, or with NaN, is refused as must-be-UTF-8-JSON (Python: build SHA-256 mismatch)"]
-fn exe_import_map_of_maps_python_refuses_otherwise() {
-    declined_maps(|raw, exe, want| assert_eq!(exe, want, "{}", String::from_utf8_lossy(raw)));
-}
-
-#[test]
-#[ignore = "port gap: prologue image_base or an address with non-ASCII digits, an export path that is UNC or has a colon, are refused as NotImplementedError"]
 fn exe_prologue_address_and_export_path_inputs() {
     let fixture = &api_fixture()["prologue"];
     for (group, name) in [("image_base", "prologue_image_base"), ("md_path", "export_path_ok")] {

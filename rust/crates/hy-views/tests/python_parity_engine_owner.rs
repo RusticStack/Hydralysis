@@ -17,8 +17,8 @@ struct Case {
     args: Value,
     python: Value,
     exe: Value,
-    /// A port gap: a stored token hash that is not text (Python: owned, the exe: open), or a supplied token compared with
-    /// a stored hash that is not ASCII (Python's `hmac.compare_digest` raises).
+    /// A stored token hash that is not text (Python: owned), or a supplied token compared with a stored hash that is not
+    /// ASCII (Python's `hmac.compare_digest` raises `TypeError`): the cases that were port gaps.
     gap: bool,
 }
 
@@ -38,7 +38,7 @@ fn cases() -> Vec<Case> {
             let supplied = if token.is_empty() { remembered } else { token };
             let exe = match jobowner::check(record, supplied) {
                 Ok(()) => json!({"ok": null}),
-                Err(denied) => json!({"error": ["PermissionError", denied.0]}),
+                Err(refused) => json!({"error": [refused.class(), refused.message()]}),
             };
             let stored = record.get("owner").and_then(|owner| owner.get("token_sha256"));
             let not_text = stored.is_some_and(|hash| !hash.is_string() && !hash.is_null());
@@ -58,8 +58,8 @@ fn job_owner_check_on_the_exe_path() {
     assert_eq!(compared, 73);
 }
 
+/// Once a port gap (the exe left a job with a numeric hash open to every client); closed in `jobowner::check`.
 #[test]
-#[ignore = "port gap: a stored token hash that is a number (Python: owned, the exe: open to all), or not ASCII with a token supplied (Python: TypeError, the exe: PermissionError)"]
 fn job_owner_check_of_odd_token_hashes() {
     for case in cases().iter().filter(|case| case.gap) {
         assert_eq!(case.exe, case.python, "{}", case.args);

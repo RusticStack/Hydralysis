@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 
 use crate::failure::{Failure, Res};
 use crate::pytext::{py_int_value, py_splitlines, py_str_tail, py_strip};
+use hy_store::config::{py_str, py_truthy};
 
 /// Lists in an error stay this short (`hydra.LIST_CAP`).
 pub const LIST_CAP: usize = 5;
@@ -129,11 +130,8 @@ pub fn engine_error_text(parts: &ErrorParts<'_>) -> Res<String> {
     payload.insert("message".into(), Value::String(parts.message.into()));
     payload.insert("command".into(), Value::String(parts.command.into()));
     if let (Some(output), "failed") = (details.get("output"), parts.code) {
-        // `str(output)[-2000:]`: only a string has a `str()` this port knows
-        let Value::String(text) = output else {
-            return Err(Failure::fallback("details.output is not a string"));
-        };
-        payload.insert("output_tail".into(), Value::String(py_str_tail(text, 2000)));
+        // `str(output)[-2000:]`
+        payload.insert("output_tail".into(), Value::String(py_str_tail(&py_str(output), 2000)));
     }
     for key in
         ["holder", "holderInfo", "suggest", "suggestion", "alternatives", "reason", "program", "project", "current", "running", "ambiguous"]
@@ -205,9 +203,14 @@ pub fn script_action(first_argument: &str) -> Res<Option<String>> {
         },
         None => first_argument.to_string(),
     };
-    // Python's json accepts NaN/Infinity, lone surrogates and any integer size: whatever serde refuses is the original's to say
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
-        return Err(Failure::fallback("json not parsed by serde"));
+    // Python's json also reads NaN, Infinity, numbers past the float range (1e999) and lone surrogates. Only `action` matters,
+    // so those values are read as null and a lone surrogate as U+FFFD (an action holding one is no read action either).
+    let value = match serde_json::from_str::<Value>(&text) {
+        Ok(value) => value,
+        Err(_) => match serde_json::from_str::<Value>(&hy_core::pyjson::serde_readable(&text, true)) {
+            Ok(value) => value,
+            Err(_) => return Ok(None),
+        },
     };
     Ok(match value.get("action") {
         Some(Value::String(action)) => Some(action.clone()),
@@ -358,17 +361,6 @@ fn stamp(text: &str, name: &str) -> Option<String> {
     re.captures(text).map(|found| found[1].to_string())
 }
 
-/// `str.isdigit` for the ASCII subset; anything else is `None` (not modelled).
-fn ascii_digits(text: &str) -> Option<bool> {
-    if text.is_empty() {
-        return Some(false);
-    }
-    if !text.is_ascii() {
-        return None;
-    }
-    Some(text.bytes().all(|b| b.is_ascii_digit()))
-}
-
 /// The stamps of the client library TEXT (as `Path.read_text` returns it: newlines already `\n`).
 pub fn client_stamps(text: &str) -> Stamps {
     Stamps { protocol: stamp(text, "PROTOCOL"), client_version: stamp(text, "CLIENT_VERSION"), hydra_release: stamp(text, "HYDRA_RELEASE") }
@@ -395,15 +387,22 @@ pub fn check_client_text(shown_path: &str, text: &str, allow_unpinned: bool, pin
     let stamps = client_stamps(&universal_newlines(text));
     let shown = |value: &Option<String>| value.clone().unwrap_or_else(|| "None".to_string());
     let low = if allow_unpinned { pins.protocol_min } else { pins.protocol };
-    let protocol_ok = match stamps.protocol.as_deref().map(|value| (value, ascii_digits(value))) {
-        None | Some((_, Some(false))) => false,
-        Some((_, None)) => return Err(Failure::fallback("non-ASCII protocol stamp")),
-        Some((value, Some(true))) => {
-            let significant = value.trim_start_matches('0');
+    // `(PROTOCOL or "").isdigit() and int(PROTOCOL) in wanted`: `isdigit` takes the digits of every script and the
+    // superscripts, `int` reads the first (Arabic-Indic too) and refuses the second
+    let protocol_ok = match stamps.protocol.as_deref() {
+        Some(value) if hy_core::pyint::is_digits(value) => {
+            let Some(digits) = hy_core::pyint::literal(value) else {
+                return Err(Failure::value(format!(
+                    "invalid literal for int() with base 10: {}",
+                    hy_store::config::py_repr(&Value::String(value.to_owned()))
+                )));
+            };
+            let significant = digits.trim_start_matches('0');
             // more digits than an i64 holds is a number far outside every accepted range
             significant.len() <= 18
                 && significant.parse::<i64>().map_or(low <= 0 && significant.is_empty(), |n| (low..=pins.protocol).contains(&n))
         }
+        _ => false,
     };
     if !protocol_ok {
         let needs = if allow_unpinned { format!("{} to {}", pins.protocol_min, pins.protocol) } else { pins.protocol.to_string() };
@@ -445,6 +444,11 @@ pub fn expected_agents(settings: &Map<String, Value>) -> Res<i64> {
 }
 
 /// `hydra.daemon_config` for the resolved data ROOT.
+///
+/// Python's answer for every setting, with one exception: an integer that does not fit 64 bits (in the settings, or read
+/// from them as a float past that range) is refused as `ValueError`. Python wrote it into the daemon's config, whose
+/// launcher passes it on as `-idleTimeout` / `-keepWarm` and the engine refuses it (`Long.parseLong`): the daemon never
+/// started (rust/tests-data/python-parity/DECISIONS.md).
 pub fn daemon_config(settings: &Map<String, Value>, root: &Path) -> Res<Value> {
     let text = |path: PathBuf| Value::String(path.to_string_lossy().into_owned());
     let hydra = root.join("hydra");
@@ -454,19 +458,20 @@ pub fn daemon_config(settings: &Map<String, Value>, root: &Path) -> Res<Value> {
     let number = |key: &str, default: i64| -> Res<i64> {
         match settings.get(key) {
             None => Ok(default),
-            Some(value) => py_int_value(value),
+            Some(value) => py_int_value(value).map_err(|failure| match failure {
+                Failure::Fallback(_) => Failure::value(format!(
+                    "{key} must be an integer the engine can read (64 bits at most), not {}",
+                    hy_store::config::py_repr(value)
+                )),
+                raised => raised,
+            }),
         }
     };
     config.insert("idleTimeout".into(), number("hydra_idle_s", 7200)?.into());
     config.insert("keepWarm".into(), number("hydra_keep_warm_s", 3600)?.into());
-    // `if settings.get("java_home")`: only a non-empty string has a `str()` this port models
-    match settings.get("java_home") {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => {}
-        Some(Value::String(s)) if s.is_empty() => {}
-        Some(Value::String(s)) => {
-            config.insert("java".into(), Value::String(s.clone()));
-        }
-        Some(_) => return Err(Failure::fallback("java_home is not a string")),
+    // `if settings.get("java_home"): config["java"] = str(settings["java_home"])`
+    if let Some(value) = settings.get("java_home").filter(|value| py_truthy(value)) {
+        config.insert("java".into(), Value::String(py_str(value)));
     }
     config.insert(
         "vmargs".into(),
@@ -475,27 +480,41 @@ pub fn daemon_config(settings: &Map<String, Value>, root: &Path) -> Res<Value> {
             Value::String(format!("-Dapplication.cachedir={}", hydra.join("ghidra-cache").to_string_lossy())),
         ]),
     );
-    match settings.get("hydra_max_heap") {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => {}
-        Some(Value::String(s)) if s.is_empty() => {}
-        Some(Value::String(s)) => {
-            config.insert("maxHeap".into(), Value::String(s.clone()));
-        }
-        Some(_) => return Err(Failure::fallback("hydra_max_heap is not a string")),
+    if let Some(value) = settings.get("hydra_max_heap").filter(|value| py_truthy(value)) {
+        config.insert("maxHeap".into(), Value::String(py_str(value)));
     }
     let agents = expected_agents(settings)?;
     config.insert("maxLong".into(), 8.max((agents * 3 + 1) / 2).into());
     config.insert("maxQuick".into(), 16.max(agents * 2).into());
-    match settings.get("hydra") {
-        None | Some(Value::Null) => {}
-        Some(Value::Object(overrides)) => {
-            for key in ["maxImports", "maxQuick", "maxLong", "forkCopyLimitMb"] {
+    // `if key in (settings.get("hydra") or {}): config[key] = settings["hydra"][key]`
+    let overrides = settings.get("hydra").filter(|value| py_truthy(value));
+    for key in ["maxImports", "maxQuick", "maxLong", "forkCopyLimitMb"] {
+        match overrides {
+            None => {}
+            Some(Value::Object(overrides)) => {
                 if let Some(value) = overrides.get(key) {
                     config.insert(key.into(), value.clone());
                 }
             }
+            Some(Value::Array(items)) => {
+                if items.iter().any(|item| item.as_str() == Some(key)) {
+                    return Err(Failure::type_error("list indices must be integers or slices, not str"));
+                }
+            }
+            Some(Value::String(text)) => {
+                if text.contains(key) {
+                    return Err(Failure::type_error("string indices must be integers, not 'str'"));
+                }
+            }
+            Some(other) => {
+                let kind = match other {
+                    Value::Bool(_) => "bool",
+                    Value::Number(n) if n.is_f64() => "float",
+                    _ => "int",
+                };
+                return Err(Failure::type_error(format!("argument of type '{kind}' is not a container or iterable")));
+            }
         }
-        Some(_) => return Err(Failure::fallback("settings.hydra is not an object")),
     }
     Ok(Value::Object(config))
 }

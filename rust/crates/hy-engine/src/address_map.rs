@@ -439,26 +439,38 @@ pub fn normalise_text(raw: &[u8], digest: &str, file: &str) -> Res<Text> {
     if raw.len() > MAX_BYTES {
         return Err(Failure::value("address map exceeds 16 MiB"));
     }
-    // `json.loads(bytes)` sniffs UTF-16/32 and a BOM; only plain UTF-8 is modelled
-    if raw.starts_with(&[0xff, 0xfe]) || raw.starts_with(&[0xfe, 0xff]) || raw.iter().take(4).any(|&b| b == 0) {
-        return Err(Failure::fallback("not plain UTF-8 JSON"));
-    }
-    let body = raw.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(raw);
-    let Ok(text) = std::str::from_utf8(body) else {
-        return Err(Failure::value("address map must be UTF-8 JSON"));
+    let not_json = || Failure::value("address map must be UTF-8 JSON");
+    // `json.loads(bytes)` decodes UTF-8 (a BOM dropped), UTF-16 or UTF-32, as `json.detect_encoding` says. A lone surrogate
+    // in the bytes is refused (DECISIONS.md, address_map): Python reads it, then fails to encode the record.
+    let text = match hy_core::pyjson::decode_bytes(raw) {
+        hy_core::pyjson::Decoded::Text(text) => text,
+        _ => return Err(not_json()),
     };
-    if pytext::has_big_integer(text.as_bytes()) {
-        return Err(Failure::fallback("integer past 64 bits"));
-    }
-    let document = read_document(text)?;
+    // What serde cannot hold (NaN, Infinity, 1e999, the escape of a lone surrogate) is read as Python would check it: no such
+    // value is the text, list or object a check wants. An integer past 64 bits is a float to serde: no check reads a number.
+    let (document, lone) = match read_document(&text) {
+        Ok(document) => (document, false),
+        Err(Failure::Fallback(_)) => {
+            if hy_core::pyjson::decode_error(&text).is_some() {
+                return Err(not_json());
+            }
+            let readable = hy_core::pyjson::serde_readable(&text, true);
+            let lone = readable != hy_core::pyjson::serde_readable(&text, false);
+            (read_document(&readable).map_err(|_| not_json())?, lone)
+        }
+        Err(raised) => return Err(raised),
+    };
     if document.unknown_key {
         return Err(Failure::value("address map takes sha256, source and entries"));
     }
     // `str(value.get("sha256", "")).lower() != digest`
-    match &document.sha256 {
-        Some(Value::String(found)) if found.to_lowercase() == digest => {}
-        None | Some(Value::String(_)) => return Err(Failure::value("address map build SHA-256 mismatch")),
-        Some(_) => return Err(Failure::fallback("sha256 is not text")),
+    let matches = match &document.sha256 {
+        None => false,
+        Some(Value::String(found)) => found.to_lowercase() == digest,
+        Some(other) => hy_store::config::py_str(other).to_lowercase() == digest,
+    };
+    if !matches {
+        return Err(Failure::value("address map build SHA-256 mismatch"));
     }
     let Some(source) = document.source.as_ref().and_then(source_ok) else {
         return Err(Failure::value("address map requires a cited source"));
@@ -470,6 +482,9 @@ pub fn normalise_text(raw: &[u8], digest: &str, file: &str) -> Res<Text> {
         },
         _ => return Err(Failure::value("address map requires 1..100000 entries")),
     };
+    if lone {
+        return Err(not_json()); // a lone surrogate in a checked text: Python's record hash fails to encode it
+    }
     let map_sha256 = hex_of(&Sha256::digest(raw));
 
     // `record_sha256`: the canonical form (sorted keys, no spaces, not ASCII-escaped) of everything but the hash itself
