@@ -1,10 +1,13 @@
 # Every Windows build of this workspace links the C runtime statically: `hydralysis.exe` and the agent libraries it injects need no
 # Visual C++ redistributable (vcruntime140.dll, the UCRT DLLs) on the machine. No target-cpu here: the executable runs on any x64 Windows.
+# Every image is linked reproducibly: `/Brepro` puts a hash of the image where the link time would be (the PE timeDateStamp, the
+# debug directory's stamps), and `/PDBALTPATH:%_PDB%` names the PDB without the build folder. The same sources and toolchain give the
+# same bytes in any target folder: the test fixtures a recording names, the agent libraries whose hash is recorded, the product.
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static"]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/Brepro", "-C", "link-arg=/PDBALTPATH:%_PDB%"]
 
 [target.i686-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static"]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/Brepro", "-C", "link-arg=/PDBALTPATH:%_PDB%"]
 
 [alias]
 # `cargo xtask dist`: the single executable, with both agent libraries embedded (rust/crates/xtask).

@@ -27,7 +27,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 from recordings import Recording, needs_python, replaying
-from test_mcp_differential import BINARY, INITIALIZE, Pipe, Workspace, _Entry, end_process, is_process, request_line
+from test_mcp_differential import BINARY, INITIALIZE, Pipe, Workspace, _Entry, created_at, end_process, is_process, request_line, started_by
 from test_mcp_native import REPOSITORY, SOURCE
 
 HY_FIXTURE = REPOSITORY / "target" / "release" / "hy-fixture.exe"
@@ -124,14 +124,33 @@ def image_of(pid: int) -> str | None:
         kernel.CloseHandle(handle)
 
 
+def gone(pid: int) -> bool:
+    """The process has ended since the snapshot: no process has the id any more, or the one that has it has exited. Any other
+    answer (a process that cannot be opened for another reason) is not taken as gone."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    kernel.WaitForSingleObject.argtypes = (ctypes.c_void_p, wintypes.DWORD)
+    handle = kernel.OpenProcess(0x00100000 | 0x1000, False, pid)   # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ctypes.get_last_error() == 87   # ERROR_INVALID_PARAMETER: no process has this id
+    try:
+        return kernel.WaitForSingleObject(handle, 0) == 0   # WAIT_OBJECT_0: it has exited
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def processes_of_this_test(root: Path) -> list[tuple[int, int, str]]:
     """The process table without what runs from a known other folder: every test's target is called fixture.exe, and other tests run
-    at the same time. One whose file cannot be asked for stays in, so a target of this test is never left out."""
+    at the same time. One whose file cannot be asked for stays in, so a target of this test is never left out, unless it has ended
+    since the snapshot: another test's target that exits between the snapshot and the question is no target left by this one."""
     inside = os.path.normcase(os.path.realpath(root)) + os.sep
 
     def elsewhere(pid):
         image = image_of(pid)
-        return image is not None and not os.path.normcase(os.path.realpath(image)).startswith(inside)
+        if image is None:
+            return gone(pid)
+        return not os.path.normcase(os.path.realpath(image)).startswith(inside)
     return [row for row in snapshot_processes() if not (row[2].lower() == "fixture.exe" and elsewhere(row[0]))]
 
 
@@ -153,12 +172,13 @@ def snapshot_processes() -> list[tuple[int, int, str]]:
 
 
 def descendants(pid: int) -> list[str]:
-    """Every process under PID, by name. A worker outlives nothing here: the tests detach before they ask."""
+    """Every process under PID, by name. A worker outlives nothing here: the tests detach before they ask. A row whose parent id
+    is reused (it started before the process that now has that id) is not under PID (`started_by`)."""
     rows = snapshot_processes()
-    found, frontier = [], {pid}
+    found, frontier = [], {pid: created_at(pid)}
     while frontier:
-        below = [row for row in rows if row[1] in frontier]
-        frontier = {row[0] for row in below}
+        below = [row for row in rows if row[1] in frontier and row[0] not in frontier and started_by(row[0], frontier[row[1]])]
+        frontier = {row[0]: created_at(row[0]) for row in below}
         found += [row[2] for row in below]
     return found
 
@@ -602,11 +622,18 @@ SCENARIOS = {"refusals": refusals_with_no_session, "probes": probes_and_captures
              "authorized": authorized_targets, "watches": watches}
 
 
+def pe_stamp(data: bytes) -> str:
+    """The COFF header's TimeDateStamp as a reply shows it (`0x...`). The build links with /Brepro, so it is a hash of the image."""
+    header = int.from_bytes(data[0x3C:0x40], "little")
+    return hex(int.from_bytes(data[header + 8:header + 12], "little"))
+
+
 def built_values(fixture: Path = HY_FIXTURE, library: Path = PACKAGED_DLL) -> dict:
-    """What a reply can hold of this machine's build (the fixture's and the agent library's digests): relocated in a recording."""
+    """What a reply can hold of this machine's build (the fixture's and the agent library's digests, the fixture's PE stamp):
+    relocated in a recording, so a recording stands for any build of the fixture."""
     data = fixture.read_bytes()
     return {"FIXTURE_SHA256": hashlib.sha256(data + MARKER).hexdigest(), "PLAIN_FIXTURE_SHA256": hashlib.sha256(data).hexdigest(),
-            "AGENT_SHA256": hashlib.sha256(library.read_bytes()).hexdigest()}
+            "AGENT_SHA256": hashlib.sha256(library.read_bytes()).hexdigest(), "FIXTURE_STAMP": pe_stamp(data)}
 
 
 def python_rust_mode(env: dict, cwd: Path) -> Pipe:

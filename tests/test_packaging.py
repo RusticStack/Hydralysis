@@ -88,6 +88,15 @@ class SingleExecutable(unittest.TestCase):
             self.assertFalse([flag for flag in flags if "target-cpu" in flag], flags)
         self.assertNotIn("rustflags", config.get("build", {}))
 
+    def test_every_image_is_linked_reproducibly(self):
+        """No link time and no build folder in an image: a rebuild of the same sources gives the same bytes (the fixtures a
+        recording names, the agent libraries whose hash is recorded, the product)."""
+        config = tomllib.loads((ROOT / ".cargo" / "config.toml").read_text(encoding="utf-8"))
+        for target in ("x86_64-pc-windows-msvc", "i686-pc-windows-msvc"):
+            flags = config["target"][target]["rustflags"]
+            for needed in ("link-arg=/Brepro", "link-arg=/PDBALTPATH:%_PDB%"):
+                self.assertIn(needed, flags, target)
+
     def test_the_exe_profile(self):
         profile = self.cargo()["profile"]["exe"]
         self.assertEqual((profile["inherits"], profile["lto"], profile["codegen-units"], profile["opt-level"]), ("release", "fat", 1, 3))
