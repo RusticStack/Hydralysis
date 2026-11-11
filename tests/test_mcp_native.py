@@ -133,7 +133,8 @@ class Host:
         env = dict(os.environ)
         env.update({"HYDRALYSIS_MCP_ENV_TTL_S": "0"})
         env.update(extra_env or {})
-        self.process = subprocess.Popen([BINARY, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        # the checkout is the working folder, as it was when Python's answers were recorded: a relative path in a request resolves there
+        self.process = subprocess.Popen([BINARY, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, cwd=REPOSITORY)
         self.lines: queue.Queue = queue.Queue()
         self.counter = 0
         threading.Thread(target=self._pump, daemon=True).start()
