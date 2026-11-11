@@ -351,15 +351,49 @@ impl Engine {
         let mut start_lock = FileLock::open(&state.join(format!("{INSTANCE}.start.lock")))?;
         // A start that holds it longer than this is wedged: the stop goes ahead without it rather than hang.
         let _acquired = start_lock.acquire(STOP_S);
+        let marker = hy_engine::stops::marker(&state, INSTANCE);
+        let previous = std::fs::read(&marker).ok();
         hy_engine::stops::record(&state, INSTANCE)?;
         let jvm = daemon.read_endpoint().and_then(|endpoint| jvm_of(&endpoint));
         let end = Instant::now() + Duration::from_secs_f64(STOP_S);
-        let stopped = daemon.stop(if force { Force::Yes } else { Force::No }, STOP_S)?;
+        // A client whose process has just ended is still counted until the engine reads the end of its connection: a refusal
+        // for other clients is asked again for a short while before it is reported.
+        let grace = Instant::now() + LEAVE_GRACE;
+        let outcome = loop {
+            match daemon.stop(if force { Force::Yes } else { Force::No }, STOP_S) {
+                Err(error) if !force && error.code() == "conflict" && Instant::now() < grace => {
+                    std::thread::sleep(LEAVE_POLL);
+                }
+                other => break other,
+            }
+        };
+        let stopped = match outcome {
+            Ok(stopped) => stopped,
+            Err(error) => {
+                // Nothing was stopped: the record of a stop would keep background jobs from starting the daemon later.
+                withdraw(&marker, previous.as_deref());
+                start_lock.release();
+                return Err(refused(&daemon, error));
+            }
+        };
         if stopped && let Some(pid) = jvm {
             wait_exit(pid, end.saturating_duration_since(Instant::now()).max(Duration::from_secs(1)));
         }
+        if !stopped {
+            withdraw(&marker, previous.as_deref());
+        }
         start_lock.release();
-        Ok(json!({ "stopped": stopped }))
+        if stopped {
+            return Ok(json!({ "stopped": true }));
+        }
+        let pid = daemon.read_endpoint().and_then(|endpoint| endpoint.get("pid")?.py_int().ok());
+        Ok(json!({
+            "stopped": false,
+            "running": true,
+            "pid": pid,
+            "why": "the daemon did not answer hello in time, so it was not asked to shut down; it is still running",
+            "suggest": "backend action=status tells whether it answers; a wedged daemon's process can be ended by its pid",
+        }))
     }
 
     /// `hydra._probe`: ping a connection idle for `STALE_S` before a call that may mutate; reconnect if it is dead.
@@ -448,6 +482,56 @@ impl Engine {
         }
         Ok(session.call_raw(command, request, deadline)?.value)
     }
+}
+
+/// How long a stop refused because of other clients keeps asking, and how often.
+const LEAVE_GRACE: Duration = Duration::from_secs(10);
+const LEAVE_POLL: Duration = Duration::from_millis(200);
+
+/// Put the stop record back as it was before a stop that stopped nothing.
+fn withdraw(marker: &Path, previous: Option<&[u8]>) {
+    let _ = match previous {
+        Some(bytes) => std::fs::write(marker, bytes),
+        None => std::fs::remove_file(marker),
+    };
+}
+
+/// A stop the engine refused, in words that say the daemon still runs, with the clients that kept it (from its `status`).
+fn refused(daemon: &Daemon, error: ClientError) -> ClientError {
+    let ClientError::Session(found) = error else {
+        return error;
+    };
+    if found.code != "conflict" {
+        return ClientError::Session(found);
+    }
+    let clients: Vec<Value> = daemon
+        .status()
+        .ok()
+        .flatten()
+        .map(|status| status.to_value())
+        .and_then(|status| status.get("clients").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|client| client.get("launcher") != Some(&Value::Bool(true)))
+        .map(|client| {
+            let mut shown = Map::new();
+            for key in ["id", "name", "harness", "connectedMs", "running"] {
+                if let Some(value) = client.get(key) {
+                    shown.insert(key.to_owned(), value.clone());
+                }
+            }
+            Value::Object(shown)
+        })
+        .collect();
+    let mut details = found.details.as_object().cloned().unwrap_or_default();
+    details.insert("stopped".to_owned(), Value::Bool(false));
+    details.insert("connected".to_owned(), Value::Array(clients));
+    let waited = LEAVE_GRACE.as_secs();
+    let others = found.message.split("; pass").next().unwrap_or_default();
+    let message = format!(
+        "the daemon was not stopped and is still running: {others} (still after {waited} s). Retry once they end, or pass \"force\":true to stop it under them"
+    );
+    ClientError::Session(SessionError { code: found.code, message, details: Value::Object(details), trace: found.trace })
 }
 
 /// The JVM's pid from its endpoint record, when the record proves the process is that JVM: the engine writes `started`

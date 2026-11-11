@@ -343,6 +343,11 @@ pub fn backend(args: &Map<String, Value>, launcher: &dyn Launcher) -> Res<String
             let force = args.get("force").is_some_and(py_truthy);
             let stopped = reader_engine(&ready, "reader", true)?.stop(force).map_err(|error| match error {
                 hydra_client::error::Error::Launch(found) => Fail::raise("LaunchError", found.to_string()),
+                // the engine's refusal (other clients connected): the daemon still runs, and who holds it is part of the answer
+                hydra_client::error::Error::Session(found) if found.code == "conflict" => Fail::raise(
+                    "EngineError",
+                    format!("{found}; connected: {}", found.details.get("connected").cloned().unwrap_or(Value::Null)),
+                ),
                 other => Fail::raise("OSError", other.to_string()),
             })?;
             Ok(shown(&stopped))
