@@ -1,25 +1,24 @@
-"""`ghidra_query` on the Rust host against the Python server, on one world: the reply, the refusal, and what the engine was asked.
+"""`ghidra_query` on `hydralysis.exe` against the Python server it replaced (its answers recorded at b8dd152, `tests/recordings`), on one
+world: the reply, the refusal, and what the engine was asked.
 
-The world is `test_native_host.RunWorld`: the fake daemon behind a real socket. A call that starts a Python worker fails here; the
-options of `diff`, bulk type imports and a batch from a file are checked natively too, before any job starts.
+The world is `test_native_host.RunWorld`: the fake daemon behind a real socket. A call that starts a process fails here; the options
+of `diff`, bulk type imports and a batch from a file are checked too, before any job starts.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from recordings import Recording
 from test_mcp_differential import children_of
 from test_mcp_native import needs_binary
-from test_native_host import PYTHON, RunWorld, asked, normal
+from test_native_host import RunWorld, asked, normal
 
 ENTRY = "0x140001000"
 # Clock, ids and the digest of a temporary path differ between two runs of the same call.
@@ -162,23 +161,8 @@ class Differential(RunWorld):
         reply = host.call("ghidra_query", {"target": "owned", **arguments})
         return bool(reply.get("isError")), reply["content"][0]["text"]
 
-    def python_query(self, arguments: dict) -> tuple[bool, str]:
-        from hydralysis import api
-        arguments = {"target": "owned", **arguments}
-        with patch("hydralysis.api._settings", return_value=self.settings), patch.dict(os.environ, self.environment):
-            try:
-                return False, api.call("ghidra_query", arguments)
-            except Exception as error:  # the server's own catch
-                return True, api.refusal_text("ghidra_query", arguments, error)
-
     def recording(self) -> Recording:
         return Recording(self, relocate={"ROOT": self.root})
-
-    def python_side(self, arguments: dict) -> tuple:
-        """Python's reply (taken as `same` takes it) and what it asked the engine: recorded under the label (`recordings`)."""
-        before = len(self.daemon.calls)
-        python_error, python_text = self.python_query(arguments)
-        return python_error, same(python_text, self.root), asked(self.calls()[before:])
 
     def compare(self, calls):
         recording = self.recording()
@@ -189,7 +173,7 @@ class Differential(RunWorld):
                     native_error, native_text = self.native_query(host, arguments)
                     native_calls = self.calls()[before:]
                     self.assertEqual([], children_of(host.process.pid), "a native ghidra_query started a worker")
-                    python_error, python_text, python_calls = recording.reference(label, lambda: self.python_side(arguments))
+                    python_error, python_text, python_calls = recording.reference(label)
                     self.assertEqual((python_error, same(python_text, self.root)), (native_error, same(native_text, self.root)))
                     self.assertEqual(python_calls, asked(native_calls))
 
@@ -214,7 +198,7 @@ class Differential(RunWorld):
             self.assertTrue(again[0], again[1])
             self.assertEqual([], children_of(host.process.pid), "a native type_edit started a worker")
         options["view"] = "carol"
-        error, python = self.recording().reference("the edit", lambda: (lambda error, text: (error, same(text, self.root)))(*self.python_query(arguments)))
+        error, python = self.recording().reference("the edit")   # Python's edit of the view `carol`
         self.assertFalse(error, python)
         self.assertEqual(same(python, self.root).replace("carol", "bob"), same(native, self.root))
 
@@ -256,12 +240,12 @@ class Differential(RunWorld):
 @needs_binary
 @unittest.skipUnless(sys.platform == "win32", "uses the Windows process snapshot")
 class ExportJob(RunWorld):
-    """`ghidra_query action=export`: the worker is the host's own binary, and the Python reader accepts every file it writes."""
+    """`ghidra_query action=export`: the worker is the executable itself, and the files it writes hold every row."""
 
     def start(self, host, options: dict) -> dict:
         reply = host.call("ghidra_query", {"target": "owned", "action": "export", "options": options})
         self.assertFalse(reply.get("isError"), reply)
-        self.assertFalse([name for name in children_of(host.process.pid) if "python" in name.lower()])
+        self.assertFalse([name for name in children_of(host.process.pid) if name.lower() != "hydralysis.exe"])
         return json.loads(reply["content"][0]["text"])
 
     def wait(self, host, job_id: str) -> dict:
@@ -272,7 +256,7 @@ class ExportJob(RunWorld):
                 return record
             time.sleep(0.2)
 
-    def test_an_export_runs_in_the_host_and_python_reads_its_files(self):
+    def test_an_export_runs_in_the_executable_and_writes_every_row(self):
         with self.host() as host:
             for mode in ("functions", "decompile"):
                 with self.subTest(mode):
@@ -283,9 +267,6 @@ class ExportJob(RunWorld):
                     self.assertEqual(("done", True, True), (record["state"], record["complete"], record["parity"]["ok"]), record)
                     path = Path(self.settings["root"]) / "exports" / started["id"] / "job.json"
                     full = json.loads(path.read_text(encoding="utf-8"))
-                    if PYTHON:   # the Python reader accepts the files (it goes with the package)
-                        from hydralysis import export_worker
-                        export_worker.validate_completed(path, full)
                     rows = [json.loads(line) for line in Path(full["output_path"]).read_text(encoding="utf-8").splitlines()]
                     self.assertEqual((record["completed"], record["parity"]["expected"]), (len(rows), len(rows)))
                     self.assertTrue(rows and all(row["state"] == "done" and row["mode"] == mode for row in rows), rows)

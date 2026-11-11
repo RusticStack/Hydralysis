@@ -4,7 +4,6 @@
     python tools/run_tests.py -j 12 --root <fast-disk work dir>
     python tools/run_tests.py --record        # also rewrite tests/timings.json from this run
     python tools/run_tests.py -k views        # only tests whose id contains "views"
-    python tools/run_tests.py --mode python   # the same suite on the Python fallback (--mode rust: on Rust, the default)
 
 The suite is wall-clock bound (many tests start processes and fsync), so it splits into tasks: a class is one task,
 and a class that costs more than SPLIT_S seconds in tests/timings.json is cut into one task per slow test plus
@@ -20,9 +19,9 @@ tests of its class stays a failure). A test that fails in the parallel phase and
 --strict is given. A test that fails again is a real failure and exits 1. Tests named in timings.json under "serial"
 run alone after the parallel phase.
 
---mode sets HYDRALYSIS_IMPL and HYDRALYSIS_EXPECT_MODE (test_mode fails when the process really runs something else) and
-HYDRALYSIS_REQUIRE_BINARIES (a test module that needs a binary fails instead of skipping); build first with
-`python tools/build_native.py --fixtures`.
+The suite drives hydralysis.exe: build it first with `cargo xtask dev --fixtures`. HYDRALYSIS_REQUIRE_BINARIES is set for every
+task (a test module that needs the executable or a fixture fails instead of skipping). The tests import only tests/: no package of
+the product is on the path.
 
 CI runs `python -m unittest discover -s tests` serially and stays the gate: it also catches state that leaks between
 classes and modules, which a split into tasks cannot. The work directories must be on a fast local disk: the
@@ -57,7 +56,7 @@ DURATION = re.compile(r"^\s*([0-9]+\.[0-9]+)s\s+\S+ \(([\w.]+)\)\s*$", re.M)
 HEADER = re.compile(r"^(?:FAIL|ERROR): \S+ \(([\w.]+)\)", re.M)
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.M)
 FAILED_LOADER = "unittest.loader._FailedTest."
-SKIPPED_MODULE = "unittest.loader.ModuleSkipped."   # a module that raised SkipTest at import (tests/python_parity.py): nothing to run
+SKIPPED_MODULE = "unittest.loader.ModuleSkipped."   # a module that raised SkipTest at import: nothing to run
 
 
 def granted_cpus() -> int:
@@ -87,7 +86,7 @@ def test_id(ident: str) -> str:
 
 def list_tests(pattern: str = "") -> list[str]:
     """Every test id in tests/, in discovery order. An import failure stays in the list as its module name."""
-    sys.path[:0] = [str(TESTS), str(REPOSITORY / "src")]
+    sys.path[:0] = [str(TESTS)]
     out: list[str] = []
 
     def walk(suite) -> None:
@@ -166,8 +165,8 @@ def run_task(task: dict, root: Path, label: str, integration: bool = False, time
     # hermetic like CI: no inherited stock-Ghidra variable is visible to a test (unset is the same as empty)
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith("GHIDRA") and (integration or not k.upper().startswith("HYDRALYSIS_INTEGRATION"))}
-    env.update(PYTHONPATH=os.pathsep.join([str(REPOSITORY / "src")] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])),
-               HYDRALYSIS_TEST_ROOT=str(work / "root"), TEMP=str(tmp), TMP=str(tmp), TMPDIR=str(tmp), PYTHONUNBUFFERED="1")
+    env.update(PYTHONPATH=os.pathsep.join([str(TESTS)] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])),
+               HYDRALYSIS_REQUIRE_BINARIES="1", HYDRALYSIS_TEST_ROOT=str(work / "root"), TEMP=str(tmp), TMP=str(tmp), TMPDIR=str(tmp), PYTHONUNBUFFERED="1")
     command = [sys.executable, "-m", "unittest"] + (["--durations", "0"]) + task["args"]
     started = time.monotonic()
     proc = subprocess.Popen(command, cwd=TESTS, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -199,10 +198,7 @@ def main() -> int:
     ap.add_argument("--record", action="store_true", help="rewrite tests/timings.json from this run")
     ap.add_argument("--keep", action="store_true", help="keep this run's work directory and logs")
     ap.add_argument("--list", action="store_true", help="print the plan and exit")
-    ap.add_argument("--mode", choices=("rust", "python"), help="run on this implementation and fail when the process runs another")
     args = ap.parse_args()
-    if args.mode:
-        os.environ.update(HYDRALYSIS_IMPL=args.mode, HYDRALYSIS_EXPECT_MODE=args.mode, HYDRALYSIS_REQUIRE_BINARIES="1")
 
     started = time.monotonic()
     data = json.loads(TIMINGS.read_text(encoding="utf-8")) if TIMINGS.exists() else {}

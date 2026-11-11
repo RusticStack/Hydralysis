@@ -68,13 +68,8 @@ def load(path: Path = LEDGER) -> dict:
 
 
 def live_values(root: Path) -> dict:
-    """The numbers read from their sources right now."""
-    sys.path.insert(0, str(root / "src"))
-    try:
-        from hydralysis.api import tool_table
-    finally:
-        sys.path.pop(0)
-    table = tool_table()
+    """The numbers read from their sources right now: the tool table is the one the executable advertises (its catalog.json)."""
+    table = json.loads((root / "native" / "hydralysis-mcp" / "catalog.json").read_text(encoding="utf-8"))["tools"]
     values = {"catalog_tools": len(table), "catalog_bytes": len(json.dumps(table).encode("utf-8"))}
     return values
 
@@ -204,14 +199,12 @@ def check_gated(ledger: dict, root: Path, self_name: str = "tests/test_claims.py
         module = Path(path).with_suffix("").as_posix().replace("/", ".")
         module = module[len("tests."):] if module.startswith("tests.") else module
         sys.path.insert(0, str(root / "tests"))
-        sys.path.insert(0, str(root / "src"))
         try:
             suite = unittest.defaultTestLoader.loadTestsFromName("%s.%s" % (module, name))
         except Exception as error:  # noqa: BLE001 - any import or lookup failure is a finding
             problems.append("%s: cannot load %s: %r" % (row["id"], ref, error))
             continue
         finally:
-            sys.path.pop(0)
             sys.path.pop(0)
         problems.extend(gated_result(row["id"], ref, suite))
     return problems

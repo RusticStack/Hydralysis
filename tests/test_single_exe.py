@@ -163,23 +163,32 @@ class EmptyFolder(unittest.TestCase):
         done = self.run_exe("--version")
         self.assertEqual((done.returncode, done.stdout, done.stderr), (0, ("hydralysis %s\n" % VERSION).encode(), b""))
 
-    def test_mode_unpacks_the_agent_into_the_root_by_its_hash(self):
-        done = self.run_exe("mode")
+    def agent(self) -> Path:
+        """`runtime setup`: the agent library this executable injects, unpacked under the root on first use."""
+        done = self.run_exe("runtime", "setup")
         self.assertEqual(done.returncode, 0, done.stderr)
         report = json.loads(done.stdout)
-        self.assertEqual((report["mode"], report["mcp"], report["extension"]), ("rust", "native", None))
-        agent = Path(report["agent_dll"])
+        self.assertEqual(report["state"], "ready", report)
+        return Path(report["path"])
+
+    def test_there_is_no_mode_command(self):
+        """`mode` chose between the Rust and the Python implementations; there is only this executable."""
+        done = self.run_exe("mode")
+        self.assertEqual(done.returncode, 2, done)
+        self.assertIn(b"invalid choice: 'mode'", done.stderr)
+
+    def test_runtime_setup_unpacks_the_agent_into_the_root_by_its_hash(self):
+        agent = self.agent()
         self.assertEqual(agent.parent.parent, self.root / "unpacked")
         self.assertEqual(agent.name, "hy_agent_dll.dll")
         self.assertEqual(hashlib.sha256(agent.read_bytes()).hexdigest(), agent.parent.name)
-        self.assertEqual(Path(report["mcp_host"]).resolve(), self.exe.resolve())
 
     def test_sixteen_processes_at_once_unpack_one_whole_file(self):
-        children = [subprocess.Popen([str(self.exe), "mode"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                     env=self.env, cwd=self.folder) for _ in range(16)]
+        children = [subprocess.Popen([str(self.exe), "runtime", "setup"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     stdin=subprocess.DEVNULL, env=self.env, cwd=self.folder) for _ in range(16)]
         answers = [child.communicate(timeout=120) + (child.returncode,) for child in children]
         self.assertEqual([code for _, _, code in answers], [0] * 16, [err for _, err, _ in answers])
-        agents = {json.loads(out)["agent_dll"] for out, _, _ in answers}
+        agents = {json.loads(out)["path"] for out, _, _ in answers}
         self.assertEqual(len(agents), 1)
         agent = Path(agents.pop())
         self.assertEqual([p.name for p in agent.parent.iterdir()], ["hy_agent_dll.dll"], "no temporary file is left")
@@ -188,7 +197,7 @@ class EmptyFolder(unittest.TestCase):
     def test_a_damaged_unpacked_agent_is_found_by_its_hash_and_written_again(self):
         if not FIXTURES:
             self.skipTest("HYDRALYSIS_SINGLE_EXE_FIXTURES does not name the runtime fixtures")
-        agent = Path(json.loads(self.run_exe("mode").stdout)["agent_dll"])
+        agent = self.agent()
         agent.write_bytes(b"MZ damaged")
         fixture = self.folder / "hy-fixture.exe"
         shutil.copy2(Path(FIXTURES) / "hy-fixture.exe", fixture)

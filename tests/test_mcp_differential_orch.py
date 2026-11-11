@@ -1,9 +1,9 @@
-"""`prepare`, `job` and `backend`: the same calls to the Python MCP server and to the native host, the bytes must be equal.
+"""`prepare`, `job` and `backend`: the same calls to the Python MCP server (its replies recorded at b8dd152, `tests/recordings`)
+and to `hydralysis.exe`, the bytes must be equal.
 
-Each scenario runs against a workspace rebuilt with the same paths. The host runs with a worker interpreter that does not
-exist, so an answer it would have delegated shows up as a difference. What differs per run is normalised and listed in
+Each scenario runs against a workspace rebuilt with the paths Python had. What differs per run is normalised and listed in
 `PER_RUN`; every other byte is compared. A fake daemon (a loopback socket and a held instance lock) makes the engine's
-answers deterministic: both servers and both workers see the same ones.
+answers deterministic: the executable and its workers see the ones Python saw.
 """
 
 from __future__ import annotations
@@ -15,41 +15,22 @@ import msvcrt
 import os
 import re
 import shutil
-import subprocess
-import sys
+import socket
 import tempfile
 import threading
 import time
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
 
 from recordings import Recording, constant
-from test_engine_client import HELLO, Daemon
-from test_mcp_differential import SEALED, INITIALIZE, Workspace, native_host, normalise, python_server, request_line
+from test_mcp_differential import INITIALIZE, Workspace, native_host, normalise, request_line
 from test_mcp_native import needs_binary
 
-# The release the fake engine and install claim to be: the Python implementation's, recorded (`recordings.constant`).
-RELEASE = constant("hydra.RELEASE", lambda: __import__("hydralysis.hydra", fromlist=["RELEASE"]).RELEASE)
+# The release the fake engine and install claim to be: the one the recordings were made with (`recordings.constant`).
+RELEASE = constant("hydra.RELEASE")
 
 OLD = 1_000_000_000.0
-# A lineage with commit intents of every end, written by the Python implementation with its lineage id and clock fixed.
-WEAR_LINEAGE = """
-import itertools, json, sys, uuid
-from unittest.mock import patch
-from hydralysis import commits, lineage
-assert getattr(lineage, "IMPL", "python") != "rust"
-settings, gpr = json.loads(sys.argv[1]), sys.argv[2]
-numbers = itertools.count(1)
-with patch("hydralysis.lineage.now_iso", return_value="2001-09-09T01:46:40Z"), patch("uuid.uuid4", side_effect=lambda: uuid.UUID(int=next(numbers))):
-    lid = lineage.ensure(settings, {"name": "owned", "gpr": gpr, "program": "/a", "key": "k", "origin_key": "k", "sha256": "0" * 64})["id"]
-    lineage.append_current(settings, lid, {"gen": 1, "gpr": gpr, "reason": "commit"})
-    for cid, steps in (("c-0123456789ab", ("PREPARE", "PUBLISHED", "FINALIZED")), ("c-0123456789ac", ("PREPARE", "ABORTED")), ("c-0123456789ad", ("PREPARE", "PUBLISHED"))):
-        intent = commits.Intent(settings, lid, cid, 1)
-        for step in steps:
-            intent.write(step)
-"""
 TOKEN = "f" * 32
 TERMINAL = ("done", "failed", "cancelled", "interrupted", "blocked")
 # The real client library, its release stamp pinned: Python imports the file, a file with the stamps alone does not load.
@@ -118,6 +99,86 @@ def process_start_ms(pid: int) -> int | None:
 
 
 # ---- the fake engine ----------------------------------------------------------------------------------------------
+
+# The scripted daemon (formerly `test_engine_client.Daemon`): one socket, the engine's line protocol, an answer per request.
+HELLO = {"protocol": 3, "protocolMin": 2, "protocolMax": 3, "minClient": "1.0.0", "hydraVersion": "12.3-test", "ghidraVersion": "12.3"}
+
+
+class Daemon:
+    """A scripted daemon: ANSWER(msg) gives the lines to write for one request (a list of dicts or raw strings)."""
+
+    def __init__(self, answer=None, hello=None):
+        self.answer = answer or (lambda msg: [{"id": msg["id"], "ok": True, "result": {"echo": msg}}])
+        self.hello = HELLO if hello is None else hello
+        self.token = "tok"
+        self.requests: list[dict] = []
+        self.raw: list[str] = []
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(8)
+        self.port = self.listener.getsockname()[1]
+        self.connections: list[socket.socket] = []
+        self.stopped = False
+        self.write_lock = threading.Lock()
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    @property
+    def endpoint(self) -> dict:
+        return {"host": "127.0.0.1", "port": self.port, "token": self.token, "pid": 1}
+
+    def _accept(self):
+        while not self.stopped:
+            try:
+                connection, _ = self.listener.accept()
+            except OSError:
+                return
+            self.connections.append(connection)
+            threading.Thread(target=self._serve, args=(connection,), daemon=True).start()
+
+    def _serve(self, connection):
+        buffer = b""
+        try:
+            while True:
+                chunk = connection.recv(65536)
+                if not chunk:
+                    return
+                buffer += chunk
+                while b"\n" in buffer:
+                    line, buffer = buffer.split(b"\n", 1)
+                    self.raw.append(line.decode("utf-8"))
+                    message = json.loads(line)
+                    self.requests.append(message)
+                    threading.Thread(target=self._answer, args=(connection, message), daemon=True).start()
+        except OSError:
+            return
+
+    def _answer(self, connection, message):
+        """One thread per request, so that a request the script holds back does not hold back the ones behind it."""
+        if message["cmd"] == "hello":
+            lines = [{"id": message["id"], "ok": True, "result": self.hello}]
+        else:
+            lines = self.answer(message)
+        try:
+            for item in lines or []:
+                text = item if isinstance(item, str) else json.dumps(item)
+                with self.write_lock:
+                    connection.sendall(text.encode("utf-8") + b"\n")
+        except OSError:
+            return
+
+    def drop_all(self):
+        for connection in self.connections:
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            connection.close()
+
+    def stop(self):
+        self.stopped = True
+        self.listener.close()
+        self.drop_all()
+
 
 
 class FakeEngine:
@@ -257,17 +318,11 @@ class Seeded(Workspace):
                 shutil.copytree(self.worn, self.root / "data")
 
     def worn_data(self) -> None:
-        """What sessions leave behind, one finding each. The lineage and its commit intents are written by Python's `lineage` and
-        `commits` (its id and clock fixed, so a recording of them is the same every time), recorded, and written back in replay."""
-        settings = {"root": str(self.root / "data")}
-
-        def python_lineage():
-            # The Python implementation itself, in a process of its own: in this one `lineage.ensure` is the Rust module's, which
-            # takes its id and clock where no patch reaches.
-            subprocess.run([sys.executable, "-c", WEAR_LINEAGE, json.dumps(settings), str(SEALED / "project" / "analysis.gpr")],
-                           env={**os.environ, "HYDRALYSIS_IMPL": "python"}, check=True, timeout=120)
+        """What sessions leave behind, one finding each. The lineage and its commit intents (one finalized, one aborted, one
+        published and left unfinished) are the files Python's `lineage` and `commits` wrote with the lineage id and clock fixed,
+        for the project `test_mcp_differential.SEALED`: their recorded bytes."""
         lineages = self.root / "data" / "lineages"
-        self.recording.tree("worn lineage", lineages, python_lineage, verbatim=True)
+        self.recording.tree("worn lineage", lineages, verbatim=True)
         folder, = [path for path in lineages.iterdir() if path.is_dir()]
         for number in range(1, 6):
             (folder / "gen" / ("%04d" % number)).mkdir(parents=True, exist_ok=True)
@@ -464,27 +519,22 @@ class OrchDifferential(unittest.TestCase):
         self.assertEqual([], [item[0] for item in mismatches], "%d of %d differ\n%s" % (len(mismatches), len(labels), report))
 
     def run_both(self, workspace: Seeded, script, *, mode: str | None = None, key: str = "replies") -> None:
-        """SCRIPT(session) gives (labels, replies): Python's (recorded), then the host's. The host's worker interpreter does not exist."""
+        """SCRIPT(session) gives (labels, replies): Python's (recorded), then the executable's."""
         workspace.recording = self.recording
-
-        def side(host: bool):
-            workspace.rebuild()
-            env = workspace.environment()
-            if host:
-                env["HYDRALYSIS_PYTHON"] = str(self.root / "no-python.exe")
-            fake = FakeEngine(self.root / "data" / "hydra" / "state", mode, self.root / "hydra-engine") if mode else None
-            self.fake = fake
-            server = (native_host if host else python_server)(env, self.root)
-            try:
-                result = script(Session(server))
-                self.settled()
-                return result
-            finally:
-                server.close()
-                if fake:
-                    fake.stop()
-        labels, expected = self.recording.reference(key, lambda: side(False))
-        self.compare(labels, expected, side(True)[1])
+        labels, expected = self.recording.reference(key)
+        workspace.rebuild()
+        env = workspace.environment()
+        fake = FakeEngine(self.root / "data" / "hydra" / "state", mode, self.root / "hydra-engine") if mode else None
+        self.fake = fake
+        server = native_host(env, self.root)
+        try:
+            result = script(Session(server))
+            self.settled()
+        finally:
+            server.close()
+            if fake:
+                fake.stop()
+        self.compare(labels, expected, result[1])
 
     def adopting(self, mode: str, state: str, *calls: dict) -> None:
         """`prepare action=adopt` on a project the fake engine lists, every way it ends."""
@@ -566,26 +616,16 @@ class OrchDifferential(unittest.TestCase):
 
     def test_address_maps_with_an_engine_ready(self):
         """`api._addr` with `backends.resolved` satisfied: the maps answer, a name they do not hold falls to the export table, and every refusal
-        is the same, on a host with no Python."""
+        is the same."""
         kernel32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "kernel32.dll"
 
         def script(session: Session):
             plain = self.root / "plain.exe"
             digest = hashlib.sha256(plain.read_bytes()).hexdigest()
-            settings = {"root": str(self.root / "data")}
-
-            def python_import():
-                from hydralysis import address_maps
-                normalize = address_maps._normalize
-                for number, rows in enumerate(([{"name": "Mapped", "hash": "0xab", "rva": "0x1000"}, {"name": "Both", "rva": "0x1100"}, {"name": "Clash", "rva": "0x1000"}],
-                                               [{"name": "Both", "rva": "0x1100"}, {"name": "Clash", "rva": "0x1100"}])):
-                    source = self.root / ("map%d.json" % number)
-                    source.write_text(json.dumps({"sha256": digest, "source": "a citation", "entries": rows}), encoding="utf-8")
-                    # the record names its source at the sealed path, not this run's
-                    with patch("hydralysis.address_maps._normalize", lambda raw, sha256, path: normalize(raw, sha256, SEALED / path.name)):
-                        address_maps.import_map(settings, digest, str(source))
-            # the maps are imported by Python's `address_maps`: their files are recorded, and written back in replay
-            self.recording.tree("maps", self.root / "data" / "address-maps", python_import, verbatim=True)
+            # two maps of this build, as Python's `address_maps.import_map` wrote them (their source named at
+            # `test_mcp_differential.SEALED`): Mapped 0xab and Clash at 0x1000, Both at 0x1100 in the first; Both and Clash at 0x1100 in the
+            # second. Their recorded bytes.
+            self.recording.tree("maps", self.root / "data" / "address-maps", verbatim=True)
             address = lambda selector, **others: {"exe": str(plain), "address": selector, **others}
             calls = [("mapped name", address("name:Mapped", size=8)), ("mapped hash", address("hash:0x00AB", size=8)), ("spaced", address("  name:Mapped ", size=8)),
                      ("two maps agree", address("name:Both", size=8)), ("a conflict", address("name:Clash", size=8)), ("not in the maps", address("name:nope", size=8)),
@@ -724,7 +764,7 @@ class OrchDifferential(unittest.TestCase):
             return ["cancel", "final", "nothing registered"], [cancelled, final, session.ask("backend", {"action": "backups", "options": {"target": "gone"}})]
         self.run_both(Seeded(self.root, install=True), script, mode="hold")
 
-    def test_adopt_launching_a_stub_java_needs_no_python(self):
+    def test_adopt_launching_a_stub_java_needs_no_python(self):   # no recording; the name is kept
         """A java Windows will not load. There is no comparison: the two servers do not take the same route.
 
         The reference runs under the venv's launcher, so in a job, and goes through WMI, whose wrapper exits at once: "the daemon
@@ -733,9 +773,7 @@ class OrchDifferential(unittest.TestCase):
         """
         workspace = Seeded(self.root, install=True)
         arguments = {"action": "adopt", "path": str(self.root / "broken.json")}
-        env = workspace.environment()
-        env["HYDRALYSIS_PYTHON"] = str(self.root / "no-python.exe")
-        server = native_host(env, self.root)
+        server = native_host(workspace.environment(), self.root)
         try:
             self.assertRegex(reply_text(Session(server).raw("prepare", arguments)), r"^OSError: .*\(os error \d+\)|Hydra engine did not start: the daemon exited with code")
         finally:

@@ -12,8 +12,7 @@ import threading
 import unittest
 from pathlib import Path
 
-from hydralysis.backends import read_json
-from hydralysis import hydra
+from testlib import read_json
 from test_engine_prepare_native import NEW, QUICK, Root, needs_engines
 from test_mcp_native import needs_binary
 from test_native_host import RunWorld
@@ -141,6 +140,21 @@ def read_json_plain(path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def script_action(fields: dict) -> str | None:
+    """The RusticQuery action a `script` call to the engine carries, or None when it is not one."""
+    if fields.get("script") != "RusticQuery.java":
+        return None
+    args = fields.get("args") or ()
+    try:
+        body = str(args[0])
+        if body.startswith("@"):
+            body = Path(body[1:]).read_text(encoding="utf-8")
+        action = json.loads(body).get("action")
+    except (IndexError, OSError, ValueError, AttributeError):
+        return None
+    return action if isinstance(action, str) else None
+
+
 @needs_binary
 class KilledMidEdit(RunWorld):
     def test_a_host_killed_holding_the_views_lock_mid_edit_does_not_block_the_next_edit(self):
@@ -148,7 +162,7 @@ class KilledMidEdit(RunWorld):
         held, release = threading.Event(), threading.Event()
 
         def hold(fields):
-            if hydra._script_action(fields) == "apply_overlays" and not release.is_set():
+            if script_action(fields) == "apply_overlays" and not release.is_set():
                 held.set()
                 release.wait(120)
 

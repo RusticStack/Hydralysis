@@ -55,7 +55,7 @@ class Sandbox(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.tree = self.tmp / "tree"
         # the edited files and the historical ones, as they are in this tree
-        for rel in bump.EDIT_SET + bump.HISTORICAL + ("tests/test_backends.py", "tests/test_query.py"):
+        for rel in bump.EDIT_SET + bump.HISTORICAL:
             (self.tree / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / rel, self.tree / rel)
         self.site = self.tmp / "site"
@@ -80,7 +80,7 @@ class Sandbox(unittest.TestCase):
         return {p.relative_to(base).as_posix(): p.read_bytes() for p in sorted(base.rglob("*")) if p.is_file()}
 
     def run_bump(self, *extra, release=RELEASE, site=False):
-        args = ["--release", release, "--dist", str(self.dist), "--root", str(self.tree), "--observed", "2026-11-01", *extra]
+        args = ["--release", release, "--dist", str(self.dist), "--root", str(self.tree), *extra]
         if site:
             args += ["--site-root", str(self.site)]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -95,8 +95,8 @@ class EditSet(Sandbox):
         after = self.snapshot(self.tree)
         changed = {rel for rel in after if after[rel] != before[rel]}
         self.assertEqual(changed, set(bump.EDIT_SET))
-        for rel in bump.HISTORICAL + ("tests/test_backends.py", "tests/test_query.py"):
-            self.assertEqual(after[rel], before[rel], rel + " is frozen or historical and must not change")
+        for rel in bump.HISTORICAL:
+            self.assertEqual(after[rel], before[rel], rel + " is historical and must not change")
 
     def test_the_site_edit_set_is_exactly_the_declared_files(self):
         before = self.snapshot(self.site)
@@ -109,21 +109,23 @@ class EditSet(Sandbox):
         self.assertIn("`12.3-hydra.2` is the second release", text, "the explanation example is history, not a pin")
         self.assertEqual(text.count(RELEASE), 2)
 
-    def test_values_written_into_hydra_py(self):
+    def test_values_written_into_the_rust_pins(self):
         self.sums()
         self.assertEqual(self.run_bump("--write"), 0)
-        text = (self.tree / bump.HYDRA_PY).read_text(encoding="utf-8")
-        self.assertIn('RELEASE = "%s"' % RELEASE, text)
-        self.assertIn("PROTOCOL = 3\n", text)
-        self.assertIn('CLIENT_VERSION = "1.7.0"', text)
-        self.assertIn("observed 2026-11-01", text)
-        for path, key in ((self.engine, "engine"), (self.client, "client")):
+        connection = (self.tree / bump.CONNECTION).read_text(encoding="utf-8")
+        self.assertIn('pub const RELEASE: &str = "%s";' % RELEASE, connection)
+        self.assertIn("pub const PROTOCOL: i64 = 3;", connection)
+        self.assertIn('pub const CLIENT_VERSION: &str = "1.7.0";', connection)
+        link = (self.tree / bump.LINK).read_text(encoding="utf-8")
+        self.assertIn('pub const RELEASE: &str = "%s";' % RELEASE, link)
+        self.assertIn("pub const PROTOCOL: i64 = 3;", link)
+        backends = (self.tree / bump.BACKENDS).read_text(encoding="utf-8")
+        for path in (self.engine, self.client):
             data = path.read_bytes()
-            self.assertIn('"sha256": "%s", "size": %d' % (hashlib.sha256(data).hexdigest(), len(data)), text, key)
-        namespace = {}
-        exec(compile(text[text.index("RELEASE = "):text.index("SESSION_MODULE")], "hydra-slice", "exec"), {"Path": Path}, namespace)
-        self.assertEqual(namespace["ASSETS"]["engine"]["url"].rsplit("/", 1)[1], self.engine.name)
-        self.assertEqual(namespace["ASSETS"]["client"]["size"], len(self.client.read_bytes()))
+            self.assertIn('sha256: "%s".to_owned(),' % hashlib.sha256(data).hexdigest(), backends, path.name)
+            self.assertIn("size: %s," % bump.rust_size(len(data)), backends, path.name)
+        catalog = json.loads((self.tree / bump.CATALOG).read_text(encoding="utf-8"))
+        self.assertEqual((catalog["hydra_release"], catalog["hydra_protocol"]), (RELEASE, 3))
 
     def test_pin_sentences_and_fake_constants(self):
         self.sums()
@@ -142,13 +144,6 @@ class EditSet(Sandbox):
         self.assertEqual(self.run_bump("--write"), 0)
         self.assertEqual(self.snapshot(self.tree), once)
         self.assertEqual(self.run_bump("--check"), 0)
-
-    def test_check_is_stable_across_days(self):
-        self.sums()
-        self.assertEqual(self.run_bump("--write"), 0)
-        args = ["--release", RELEASE, "--dist", str(self.dist), "--root", str(self.tree), "--observed", "2026-11-02", "--check"]
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(bump.main(args), 0)
 
     def test_temp_files_removed_when_a_replace_fails(self):
         a, b = self.tree / "a.txt", self.tree / "b.txt"

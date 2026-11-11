@@ -25,7 +25,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from python_parity import python_importable
+from testlib import exe_path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPOSITORY / "tests" / "fixtures"))
@@ -134,7 +134,7 @@ class GroundTruthHelpers(unittest.TestCase):
 
 @unittest.skipUnless(FIXTURES and (Path(FIXTURES) / "manifest.json").is_file(),
                      "HYDRALYSIS_FIXTURES (built fixtures; docs/verification-fixtures.md) is not set")
-@unittest.skipUnless(python_importable(), "verify_fixtures asks through the Python Client (hydralysis.client), which is not here")
+@unittest.skipUnless(exe_path(), "verify_fixtures asks hydralysis.exe (tests/fixtures/exe_client.py), which is not built: cargo xtask dev")
 class FixtureParity(unittest.TestCase):
     """PR 6 C1-44 against the engine: one test per harness group, each exit 0 with every line PASS."""
 

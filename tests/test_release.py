@@ -7,14 +7,17 @@ command that is commented out, moved to another step, guarded by `if:`, allowed 
 
 from __future__ import annotations
 
+import json
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
-import hydralysis
-from hydralysis import hydra
+from testlib import RELEASE
 
 ROOT = Path(__file__).resolve().parent.parent
+# The product's version: the executable's crate (native/hydralysis-mcp), which `hydralysis --version` prints.
+VERSION = tomllib.loads((ROOT / "native" / "hydralysis-mcp" / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 
 
 def read(rel: str) -> str:
@@ -78,13 +81,12 @@ def live(run: list[str]) -> list[str]:
 
 
 class VersionTests(unittest.TestCase):
-    def test_pyproject_and_package_agree(self):
-        match = re.search(r'^version = "([^"]+)"', read("pyproject.toml"), re.M)
-        self.assertIsNotNone(match)
-        self.assertEqual(match.group(1), hydralysis.__version__)
+    def test_the_executable_and_its_catalog_agree(self):
+        catalog = json.loads(read("native/hydralysis-mcp/catalog.json"))
+        self.assertEqual(catalog["version"], VERSION)
 
     def test_changelog_names_the_version_family(self):
-        family = ".".join(hydralysis.__version__.split(".")[:2])
+        family = ".".join(VERSION.split(".")[:2])
         self.assertIn("(%s.0" % family, read("CHANGELOG.md"))
 
 
@@ -114,7 +116,7 @@ class VersioningTests(unittest.TestCase):
             self.assertIn(needle, text)
 
     def test_current_pin_is_in_the_table(self):
-        self.assertIn(hydra.RELEASE, read("docs/versioning.md"))
+        self.assertIn(RELEASE, read("docs/versioning.md"))
 
 
 class WorkflowTests(unittest.TestCase):
@@ -141,15 +143,14 @@ class WorkflowTests(unittest.TestCase):
     def test_no_step_may_fail_silently(self):
         self.assertNotIn("continue-on-error", self.text)
 
-    def test_builds_both_and_checksums(self):
-        build_i, build = self.step("Build the wheel")
+    def test_builds_the_executable_and_checksums(self):
+        build_i, build = self.step("Build the single executable")
         self.assert_unconditional(build)
-        # tools/build_wheel.py builds the wheel and the sdist unless told --no-sdist, and checks what they hold
-        self.assertEqual(live(build["run"]), ["python tools/build_wheel.py --out dist"])
+        self.assertEqual(live(build["run"]), ["cargo xtask dist --out dist"])
         sums_i, sums = self.step("SHA256SUMS")
         self.assert_unconditional(sums)
         self.assertEqual(sums.get("shell"), "bash")  # bash -eo pipefail: a failing line fails the step
-        self.assertEqual(live(sums["run"])[:2], ["cd dist", "sha256sum *.whl *.tar.gz > SHA256SUMS"])
+        self.assertEqual(live(sums["run"])[:2], ["cd dist", "sha256sum hydralysis.exe hydralysis.pdb > SHA256SUMS"])
         steps = workflow_steps(self.text)
         upload = [(i, st) for i, st in enumerate(steps) if st.get("uses", "").startswith("actions/upload-artifact@")]
         self.assertEqual(len(upload), 1)
@@ -158,29 +159,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(upload_step.get("if"), "github.ref_type != 'tag'")
         self.assertEqual(upload_step["with"].get("path"), "dist/*")
         self.assertEqual(upload_step["with"].get("if-no-files-found"), "error")
-        verify_i, _ = self.step("Verify the wheel in a fresh environment")
-        packaging_i, packaging = self.step("The packaging tests, on the built files")
-        self.assert_unconditional(packaging)
-        self.assertEqual(live(packaging["run"]), ["python -m unittest discover -s tests -p test_packaging.py"])
-        self.assertIn("HYDRALYSIS_TEST_DIST: dist", self.text)
-        smoke_i, smoke = self.step("The wheel in a fresh environment")
-        self.assert_unconditional(smoke)
-        self.assertEqual(live(smoke["run"]), ["python tools/smoke_wheel.py (Get-Item dist/*.whl).FullName"])
-        self.assertLess(build_i, packaging_i)
-        self.assertLess(build_i, smoke_i)
-        self.assertLess(packaging_i, upload_i)
-        self.assertLess(smoke_i, upload_i)
+        verify_i, _ = self.step("Verify the executable alone in an empty folder")
         self.assertLess(build_i, sums_i)
         self.assertLess(sums_i, upload_i)
-        self.assertLess(verify_i, upload_i)  # nothing is attached before the wheel was checked
+        self.assertLess(build_i, verify_i)
+        self.assertLess(verify_i, upload_i)  # nothing is attached before the executable was checked
 
-    def test_runs_unit_tests_and_installs_the_wheel(self):
-        unit_i, unit = self.step("Unit tests")
-        # skipped only when .github/local-test-record.json covers this commit (the local job)
-        self.assertEqual(unit.get("if"), "needs.local.outputs.tested != 'true'")
-        self.assertEqual(live(unit["run"]), ["python -m unittest discover -s tests"])
-        build_i, _ = self.step("Build the wheel")
-        self.assertLess(unit_i, build_i)
+    def test_no_python_package_is_built_or_installed(self):
+        for banned in ("maturin", "build_wheel", "smoke_wheel", "pip install", "build_native", "*.whl"):
+            self.assertNotIn(banned, self.text)
 
     def test_tag_must_equal_version(self):
         self.assertIn('"${GITHUB_REF_NAME}" != "v${version}"', self.text)
@@ -215,33 +202,28 @@ class WorkflowTests(unittest.TestCase):
         self.assertRegex(tests, r"\n  unit:\n")
         self.assertRegex(tests, r"\n  engine:\n")
 
-    def test_runs_unit_tests_and_installs_the_wheel(self):
-        self.assertIn("python -m unittest discover -s tests", self.text)
-        self.assertIn("pip install dist/*.whl", self.text)
-
-    def test_checks_the_installed_wheel(self):
-        # Z14 acceptance: in a fresh environment the installed wheel reports the tag version and backend inspect
-        # reports ready. The tag step is the one that fails on a tag other than v<version> and exports VERSION.
-        tag_i, tag = self.step("Tag matches the package version")
+    def test_checks_the_executable_alone(self):
+        # In an empty folder the built executable reports the tag version and `backend inspect` reports ready. The tag step is
+        # the one that fails on a tag other than v<version> and exports VERSION.
+        tag_i, tag = self.step("Tag matches the executable's version")
         self.assert_unconditional(tag)
         self.assertEqual(tag.get("shell"), "bash")
         tag_lines = live(tag["run"])
         self.assertTrue(any('"${GITHUB_REF_NAME}" != "v${version}"' in line for line in tag_lines))
+        self.assertTrue(any("native/hydralysis-mcp/Cargo.toml" in line for line in tag_lines))
         self.assertIn('echo "VERSION=$version" >> "$GITHUB_ENV"', tag_lines)
-        build_i, _ = self.step("Build the wheel")
-        verify_i, verify = self.step("Verify the wheel in a fresh environment")
+        build_i, _ = self.step("Build the single executable")
+        verify_i, verify = self.step("Verify the executable alone in an empty folder")
         self.assert_unconditional(verify)
         self.assertEqual(verify.get("shell"), "bash")
         self.assertLess(tag_i, verify_i)
         self.assertLess(build_i, verify_i)
-        fresh = '"$RUNNER_TEMP/fresh/Scripts/'
         lines = live(verify["run"])
         expected = [
-            ('python -m venv "$RUNNER_TEMP/fresh"',),
-            (fresh + 'python.exe" -m pip install dist/*.whl',),
-            (fresh + 'python.exe" -c', "os.environ['VERSION']", "assert hydralysis.__version__ == v"),
-            (fresh + 'hydralysis.exe" backend inspect',),
-            (fresh + 'python.exe" -c', "json.load(open('inspect.json'))", "assert r.get('ready') is True"),
+            ('cp dist/hydralysis.exe "$RUNNER_TEMP/fresh/"',),
+            ('test "$(./hydralysis.exe --version)" = "hydralysis ${VERSION}"',),
+            ("./hydralysis.exe backend inspect", "inspect.json"),
+            ("python -c", "json.load(open('inspect.json'))", "assert r.get('ready') is True"),
         ]
         at = -1
         for parts in expected:
@@ -249,8 +231,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertTrue(hits, parts)
             self.assertGreater(hits[0], at, parts)  # in this order
             at = hits[0]
-        # The inspect report the ready check reads is the one this step just wrote.
-        self.assertTrue(any("backend inspect" in line and "inspect.json" in line for line in lines))
+
 
 if __name__ == "__main__":
     unittest.main()

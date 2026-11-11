@@ -1,8 +1,8 @@
-"""`trace` in the native host against the Python server: the reply bytes and the engine requests must be equal.
+"""`trace` in `hydralysis.exe` against the Python server it replaced (its replies and engine requests recorded at b8dd152,
+`tests/recordings`): the reply bytes and the engine requests must be equal.
 
-Both servers run the same request list against a fake daemon (`fake_trace_daemon`, the real wire, scripted answers), each
-from a fresh workspace. The native runs have no Python at all: their worker interpreter does not exist and the test checks
-that the host started no process.
+The executable runs the request list Python ran against a fake daemon (`fake_trace_daemon`, the real wire, scripted answers),
+from a fresh workspace with the same paths, and the test checks that it started no process.
 """
 
 from __future__ import annotations
@@ -18,12 +18,11 @@ from pathlib import Path
 
 import fake_trace_daemon as fake
 from recordings import Recording, constant
-from test_mcp_differential import INITIALIZE, Pipe, Workspace, children_of, native_host, normalise, python_server, request_line, run
+from test_mcp_differential import INITIALIZE, Workspace, children_of, native_host, request_line, run
 from test_mcp_native import needs_binary
 
-# What the fake install and daemon claim to be: the Python implementation's release, protocol and client version, recorded.
-RELEASE, PROTOCOL, CLIENT_VERSION = constant("hydra.RELEASE, PROTOCOL, CLIENT_VERSION", lambda: (
-    lambda hydra: (hydra.RELEASE, hydra.PROTOCOL, hydra.CLIENT_VERSION))(__import__("hydralysis.hydra", fromlist=["RELEASE"])))
+# What the fake install and daemon claim to be: the release, protocol and client version the recordings were made with.
+RELEASE, PROTOCOL, CLIENT_VERSION = constant("hydra.RELEASE, PROTOCOL, CLIENT_VERSION")
 
 
 def write_segment(path: Path) -> None:
@@ -39,26 +38,6 @@ def write_events(path: Path, count: int, gap_at: int | None = None) -> None:
     rows = [{"kind": "core.marker", "source_id": "s", "source_seq": n + (5 if gap_at is not None and n >= gap_at else 0), "producer_gen": 1, "clock_domain": "qpc",
              "t_mono_ns": 100 + n, "confidence": "exact"} for n in range(count)]
     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-
-
-def write_store(folder: Path) -> None:
-    """The four outcomes `verify` keeps apart, and an empty segment."""
-    folder.mkdir(parents=True, exist_ok=True)
-
-    def segment(name):
-        from hydralysis import trace_canon
-        chain = trace_canon.Chain(name)
-        return b"".join(chain.push({"kind": "core.marker", "seq": n, "note": "caf\u00e9"}) for n in range(3))
-
-    good = segment("good")
-    (folder / "good.trace").write_bytes(good)
-    (folder / "torn.trace").write_bytes(segment("torn") + b"abcd")
-    flipped = bytearray(segment("bad"))
-    flipped[20] ^= 1
-    (folder / "bad.trace").write_bytes(bytes(flipped))
-    (folder / "wrong.trace").write_bytes(good)
-    (folder / "none.trace").write_bytes(b"")
-    (folder / "other.txt").write_bytes(b"not a segment")
 
 
 # The offline verbs the native host runs in-process (the vendored hydra-trace library) where Python, with no
@@ -288,17 +267,16 @@ class Rig:
         write_events(root / "many.jsonl", 1203)
         (root / "blank.jsonl").write_bytes(b" \n\n")
         (root / "crash.dmp").write_bytes(b"MDMP")
-        # the segments are written by Python's `trace_canon`: recorded, and written back in replay
+        # the four outcomes `verify` keeps apart (good, torn, a flipped bit, the wrong chain) and an empty segment, as Python's
+        # `trace_canon` wrote them: their recorded bytes
         segments = root / "store" / "v1" / "segments"
-        recording.tree("store", segments, lambda: write_store(segments))
+        recording.tree("store", segments)
         self.daemon = fake.start(self.state, Path(self.settings["hydra_dir"]), RELEASE, capabilities) if daemon else None
 
-    def env(self, python: str | None = None) -> dict:
+    def env(self) -> dict:
         env = self.workspace.environment()
         env.pop("JAVA_HOME", None)
         env["HYDRA_TRACE_EXE"] = ""
-        if python:
-            env["HYDRALYSIS_PYTHON"] = python
         return env
 
     def close(self) -> None:
@@ -319,21 +297,17 @@ class Differential(unittest.TestCase):
     def recording(self) -> Recording:
         return Recording(self, relocate={"FOLDER": self.temp})
 
-    def run_both(self, listed: list, python: str | None, capabilities: dict | None = None):
-        """Python's replies and engine calls (recorded, `recordings`), then the host's."""
+    def run_both(self, listed: list, capabilities: dict | None = None):
+        """Python's replies and engine calls (recorded, `recordings`), then the executable's."""
         requests = [INITIALIZE] + [request_line(100 + index, "trace", fill(arguments, self.root)) for index, (_, arguments) in enumerate(listed)]
         recording = self.recording()
-
-        def side(server):
-            rig = Rig(recording, self.root, capabilities=capabilities)
-            try:
-                host = server(rig.env(python if server is native_host else None), self.root)
-                return run(host, requests), fake.read_calls(rig.state)
-            finally:
-                rig.close()
-                shutil.rmtree(self.root, ignore_errors=True)
-        python_replies, python_calls = recording.reference("replies and calls", lambda: side(python_server))
-        native_replies, native_calls = side(native_host)
+        python_replies, python_calls = recording.reference("replies and calls")
+        rig = Rig(recording, self.root, capabilities=capabilities)
+        try:
+            native_replies, native_calls = run(native_host(rig.env(), self.root), requests), fake.read_calls(rig.state)
+        finally:
+            rig.close()
+            shutil.rmtree(self.root, ignore_errors=True)
         return [python_replies, native_replies], [python_calls, native_calls]
 
     def assert_same(self, labels: list, replies: list, calls: list, in_process: frozenset = frozenset()) -> None:
@@ -352,18 +326,18 @@ class Differential(unittest.TestCase):
 
     def test_every_action_with_no_python(self):
         listed = cases(self.root)
-        replies, calls = self.run_both(listed, str(self.root / "no-python.exe"))
+        replies, calls = self.run_both(listed)
         self.assert_same([label for label, _ in listed], replies, calls, IN_PROCESS)
         self.assertGreater(len(calls[0]), 30, "the daemon was asked")
 
     def test_the_report_builders_and_the_paired_diff_with_no_python(self):
-        replies, calls = self.run_both(REPORTS, str(self.root / "no-python.exe"))
+        replies, calls = self.run_both(REPORTS)
         self.assert_same([label for label, _ in REPORTS], replies, calls)
         self.assertIn(b"events_read", replies[1][7], "a report came back")
 
     def test_an_engine_without_the_capability(self):
         listed = [("status", {"action": "status"}), ("query", {"action": "query", "session": "s1"}), ("bad action", {"action": "explode"})]
-        replies, calls = self.run_both(listed, str(self.root / "no-python.exe"), capabilities={})
+        replies, calls = self.run_both(listed, capabilities={})
         # The offline line names what runs the verbs: hydra-trace.exe for Python, the built-in library for the native host.
         self.assertIn(b"hydra-trace.exe (not found)", replies[0][1])
         self.assertIn(b"hydra-trace library of engine v12.3-hydra.6, in-process", replies[1][1])
@@ -388,22 +362,22 @@ class Differential(unittest.TestCase):
         requests = [INITIALIZE] + [request_line(100 + index, "trace", arguments) for index, (_, arguments) in enumerate(listed)]
         recording = Recording(self, relocate={"FOLDER": self.temp, "TOOL": tool}, engine="hydra-trace.exe of %s" % tool)
 
-        def side(server):
-            rig = Rig(recording, self.root)
-            try:
-                env = rig.env(None if server is python_server else str(self.root / "no-python.exe"))
-                env["HYDRA_TRACE_EXE"] = tool
-                # the tool reports its own memory use, which is not the same twice
-                return [re.sub(rb'peak_working_set\\": \d+', b"peak_working_set", reply) for reply in run(server(env, self.root), requests)]
-            finally:
-                rig.close()
-                shutil.rmtree(self.root, ignore_errors=True)
-        replies = [recording.reference("replies", lambda: side(python_server)), side(native_host)]
+        python = recording.reference("replies")
+        rig = Rig(recording, self.root)
+        try:
+            env = rig.env()
+            env["HYDRA_TRACE_EXE"] = tool
+            # the tool reports its own memory use, which is not the same twice
+            native = [re.sub(rb'peak_working_set\\": \d+', b"peak_working_set", reply) for reply in run(native_host(env, self.root), requests)]
+        finally:
+            rig.close()
+            shutil.rmtree(self.root, ignore_errors=True)
+        replies = [python, native]
         self.assert_same([label for label, _ in listed], replies, [[], []])
         self.assertIn(b"accepted", replies[1][1])
 
     def test_what_a_worker_used_to_answer_with_no_python(self):
-        replies, calls = self.run_both(CORNERS, str(self.root / "no-python.exe"))
+        replies, calls = self.run_both(CORNERS)
         labels = [label for label, _ in CORNERS]
         for label, reply in zip(labels, replies[1][1:]):
             if label in REFUSED_HERE:
@@ -427,7 +401,7 @@ class NoProcess(unittest.TestCase):
     def test_a_trace_session_against_a_running_daemon_starts_no_process(self):
         rig = Rig(Recording(self, relocate={"FOLDER": self.temp}), self.root)
         self.addCleanup(rig.close)
-        env = rig.env()     # a real interpreter: nothing but the host's choice keeps it from being started
+        env = rig.env()
         env["HYDRALYSIS_WORKER_IDLE_S"] = "60"
         server = native_host(env, self.root)
         try:

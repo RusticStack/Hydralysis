@@ -20,7 +20,12 @@ and ``hydra-client-<release>.zip`` in a folder and cross-checks ``SHA256SUMS`` w
 
 What it writes, and nothing else (``EDIT_SET``; ``tests/test_bump_hydra.py`` asserts it):
 
-* ``src/hydralysis/hydra.py``: ``RELEASE``, ``PROTOCOL``, ``CLIENT_VERSION`` and ``ASSETS`` (SHA-256 and size);
+* ``rust/crates/hy-orch/src/connection.rs``: ``RELEASE``, ``PROTOCOL``, ``CLIENT_VERSION`` (the pins the executable checks a
+  daemon and a client library against);
+* ``rust/crates/hy-host/src/link.rs``: ``RELEASE`` and ``PROTOCOL`` (the same pins, for the host's engine link);
+* ``rust/crates/hy-orch/src/backends.rs``: the SHA-256 and size of ``engine_asset`` and ``client_asset`` (what
+  ``backend install`` downloads and checks);
+* ``native/hydralysis-mcp/catalog.json``: ``hydra_release`` and ``hydra_protocol`` (what the executable advertises);
 * ``tests/fakehydra.py``: the release (``hydraVersion``) of the fake daemon's ``hello``; its base protocol stays 2, a protocol 3
   engine is modelled through ``hello_extra``;
 * ``README.md`` (the ``backend install`` paragraph) and ``THIRD_PARTY.md`` (the engine row):
@@ -41,7 +46,6 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
-import datetime
 import hashlib
 import io
 import json
@@ -56,12 +60,15 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 RELEASE_RE = re.compile(r"^\d+\.\d+-hydra\.\d+$")
 LITERAL = r"\d+\.\d+-hydra\.\d+"
 
-HYDRA_PY = "src/hydralysis/hydra.py"
+CONNECTION = "rust/crates/hy-orch/src/connection.rs"
+LINK = "rust/crates/hy-host/src/link.rs"
+BACKENDS = "rust/crates/hy-orch/src/backends.rs"
+CATALOG = "native/hydralysis-mcp/catalog.json"
 FAKE = "tests/fakehydra.py"
 README = "README.md"
 THIRD_PARTY = "THIRD_PARTY.md"
 #: The files this script may write in the Hydralysis tree. Anything else is a bug (the test asserts it).
-EDIT_SET = (HYDRA_PY, FAKE, README, THIRD_PARTY)
+EDIT_SET = (CONNECTION, LINK, BACKENDS, CATALOG, FAKE, README, THIRD_PARTY)
 
 SITE_SITE = "src/lib/site.ts"
 SITE_INSTALL = "src/docs/pages/installation.ts"
@@ -171,31 +178,38 @@ def replace_exact(text: str, pattern: str, repl, count: int, what: str, flags: i
     return re.sub(pattern, repl, text, flags=flags)
 
 
-def edit_hydra_py(text: str, info: dict, observed: str) -> str:
-    what = HYDRA_PY
-    release = info["release"]
-    text = replace_exact(text, r'^RELEASE = "%s"(?=\r?$)' % LITERAL, 'RELEASE = "%s"' % release, 1, what)
-    text = replace_exact(text, r"^PROTOCOL = \d+(?=\r?$)", "PROTOCOL = %d" % info["protocol"], 1, what)
-    text = replace_exact(text, r'^CLIENT_VERSION = "\d+\.\d+\.\d+"(?=\r?$)', 'CLIENT_VERSION = "%s"' % info["client_version"], 1, what)
-    def make_block(date: str) -> str:
-        block = (
-            "# SHA256SUMS of the release, observed %s and checked after download.\n"
-            "ASSETS = {\n"
-            '    "engine": {"url": _BASE + "hydra-engine-" + RELEASE + "-win_x86_64.zip",\n'
-            '               "sha256": "%s", "size": %d},\n'
-            '    "client": {"url": _BASE + "hydra-client-" + RELEASE + ".zip",\n'
-            '               "sha256": "%s", "size": %d},\n'
-            "}\n") % (date, info["assets"]["engine"]["sha256"], info["assets"]["engine"]["size"],
-                      info["assets"]["client"]["sha256"], info["assets"]["client"]["size"])
-        return block.replace("\n", "\r\n") if "\r\n" in text else block
+def edit_connection(text: str, info: dict) -> str:
+    what = CONNECTION
+    text = replace_exact(text, r'^(pub const RELEASE: &str = ")%s(";)' % LITERAL, lambda m: m.group(1) + info["release"] + m.group(2), 1, what)
+    text = replace_exact(text, r"^(pub const PROTOCOL: i64 = )\d+(;)", lambda m: m.group(1) + str(info["protocol"]) + m.group(2), 1, what)
+    return replace_exact(text, r'^(pub const CLIENT_VERSION: &str = ")\d+\.\d+\.\d+(";)',
+                         lambda m: m.group(1) + info["client_version"] + m.group(2), 1, what)
 
-    # Same hashes as the file already has: keep its date, so --check gives the same answer on every day.
-    seen = re.search(r"^# SHA256SUMS of the release, observed ([^\r\n]*?) and checked after download\.", text, re.M)
-    if seen and make_block(seen.group(1)) in text:
-        return text
-    block = make_block(observed)
-    pattern = r"^# SHA256SUMS of the release, observed [^\n]*\n(?:ASSETS = \{\r?\n.*?^\}\r?\n)"
-    return replace_exact(text, pattern, lambda _m: block, 1, what, re.M | re.S)
+
+def edit_link(text: str, info: dict) -> str:
+    what = LINK
+    text = replace_exact(text, r'^(pub const RELEASE: &str = ")%s(";)' % LITERAL, lambda m: m.group(1) + info["release"] + m.group(2), 1, what)
+    return replace_exact(text, r"^(pub const PROTOCOL: i64 = )\d+(;)", lambda m: m.group(1) + str(info["protocol"]) + m.group(2), 1, what)
+
+
+def rust_size(size: int) -> str:
+    """A size as rustfmt-friendly Rust spells it here: digits grouped by three with underscores."""
+    return "{:,}".format(size).replace(",", "_")
+
+
+def edit_backends(text: str, info: dict) -> str:
+    for name in ("engine", "client"):
+        asset = info["assets"][name]
+        pattern = (r'(pub fn %s_asset\(\) -> Asset \{\r?\n(?:[^\n]*\n){1,3}?\s*sha256: ")[0-9a-f]{64}(".to_owned\(\),\r?\n\s*size: )[0-9_]+(,)'
+                   % name)
+        text = replace_exact(text, pattern, lambda m: m.group(1) + asset["sha256"] + m.group(2) + rust_size(asset["size"]) + m.group(3),
+                             1, BACKENDS)
+    return text
+
+
+def edit_catalog(text: str, info: dict) -> str:
+    text = replace_exact(text, r'("hydra_release":")%s(")' % LITERAL, lambda m: m.group(1) + info["release"] + m.group(2), 1, CATALOG)
+    return replace_exact(text, r'("hydra_protocol":)\d+(,)', lambda m: m.group(1) + str(info["protocol"]) + m.group(2), 1, CATALOG)
 
 
 def edit_fake(text: str, info: dict) -> str:
@@ -244,9 +258,11 @@ def read_text(path: Path) -> str:
         return handle.read()
 
 
-def plan(root: Path, info: dict, observed: str, site_root: Path | None) -> dict[Path, str]:
+def plan(root: Path, info: dict, site_root: Path | None) -> dict[Path, str]:
     """Compute every new text first; nothing is written here. Only files whose text changes are returned."""
-    jobs = [(root, HYDRA_PY, lambda t: edit_hydra_py(t, info, observed)), (root, FAKE, lambda t: edit_fake(t, info)),
+    jobs = [(root, CONNECTION, lambda t: edit_connection(t, info)), (root, LINK, lambda t: edit_link(t, info)),
+            (root, BACKENDS, lambda t: edit_backends(t, info)), (root, CATALOG, lambda t: edit_catalog(t, info)),
+            (root, FAKE, lambda t: edit_fake(t, info)),
             (root, README, lambda t: edit_readme(t, info)), (root, THIRD_PARTY, lambda t: edit_third_party(t, info))]
     if site_root is not None:
         jobs += [(site_root, SITE_SITE, lambda t: edit_site_site(t, info)), (site_root, SITE_INSTALL, lambda t: edit_site_install(t, info)),
@@ -311,7 +327,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sums", type=Path, help="a SHA256SUMS file to cross-check (default: <dist>/SHA256SUMS)")
     parser.add_argument("--root", type=Path, default=REPOSITORY, help="the Hydralysis tree (default: this one)")
     parser.add_argument("--site-root", type=Path, help="the site repository: also edit its release constants")
-    parser.add_argument("--observed", default=None, help="date written in the ASSETS comment (default: today)")
     parser.add_argument("--allow-unstamped-engine", action="store_true",
                         help="pin an engine zip whose hydra.properties is empty (it will be treated as stock; for experiments)")
     mode = parser.add_mutually_exclusive_group()
@@ -328,8 +343,7 @@ def main(argv: list[str] | None = None) -> int:
         if engine_zip is None or client_zip is None:
             raise BumpError("give --dist, or both --engine-zip and --client-zip")
         info = gather(args.release, engine_zip, client_zip, sums, args.allow_unstamped_engine)
-        observed = args.observed or datetime.date.today().isoformat()
-        changes = plan(args.root, info, observed, args.site_root)
+        changes = plan(args.root, info, args.site_root)
         # The edit set is a promise: refuse to write anything that is not in it.
         allowed = {(args.root / r).resolve() for r in EDIT_SET}
         if args.site_root is not None:

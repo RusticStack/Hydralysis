@@ -1,4 +1,4 @@
-"""`ghidra_query` through a whole MCP server, Rust host against Python server, in same-window pairs with the order rotating each round.
+"""`ghidra_query` through a whole MCP server: hydralysis.exe, round after round.
 
     python benchmarks/bench_ghidra_query.py --out <dir> [--rounds 4] [--warm 40]      # HYDRALYSIS_ORCH_REAL=1, JAVA_HOME as for the tests
 
@@ -9,8 +9,9 @@ One data root, one target (`where.exe`, prepared once), the real engine. Per ser
 - `warm_ms`: then WARM queries on that server, half `functions`, half `decompile` of one address: p50 and p95.
 - `session_peak_mb`: the sum of the peak working sets of the server's process tree after that (the daemon and conhost excluded).
 
-The daemon is the same process for both servers in the warm part, so these figures are about the client side. This is a small fixture on one
-machine; it does not establish a whole-session speedup. Nothing here makes the machine quiet; a pair's two sides ran one after the other.
+The daemon is the same process for every server in the warm part, so these figures are about the client side. This is a small fixture on
+one machine. Nothing here makes the machine quiet. The Python server this used to be paired with is deleted; its last figures are in the
+lane logs of b8dd152 and earlier.
 """
 
 from __future__ import annotations
@@ -25,10 +26,10 @@ from ctypes import wintypes
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(REPOSITORY / "src"), str(REPOSITORY / "tests")]
+sys.path[:0] = [str(REPOSITORY / "tests")]
 
 from test_engine_prepare_native import NEW, QUICK, Agent, Root  # noqa: E402
-from test_mcp_differential import native_host, python_server  # noqa: E402
+from test_mcp_differential import native_host  # noqa: E402
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 psapi = ctypes.WinDLL("psapi", use_last_error=True)
@@ -87,13 +88,7 @@ def peak_mb(root: int) -> tuple[float, dict]:
 
 
 def server(world: Root, mode: str):
-    env = world.environment()
-    if mode == "python":
-        env.update({"HYDRALYSIS_IMPL": "python", "HYDRALYSIS_NATIVE": "0", "HYDRALYSIS_MCP": "python"})
-        return python_server(env, world.root)
-    env["HYDRALYSIS_IMPL"] = "rust"
-    env["HYDRALYSIS_PYTHON"] = str(world.root / "no-python.exe")     # a worker would show as a failed call
-    return native_host(env, world.root)
+    return native_host(world.environment(), world.root)
 
 
 def timed(agent: Agent, tool: str, arguments: dict) -> tuple[float, str]:
@@ -156,22 +151,20 @@ def main() -> int:
     world = Root(NEW)
     rows = []
     try:
-        agent, _ = fresh(world, "rust")
+        agent, _ = fresh(world, "exe")
         job = agent.record("prepare", {"exe": str(QUICK), "target": "quick"})
         ended = agent.until_ended(job["job_id"])
         assert ended["state"] == "done", ended
         first = agent.record("ghidra_query", QUERY)["functions"][0]["address"]
         agent.server.close()
         for number in range(options.rounds):
-            order = ("rust", "python") if number % 2 == 0 else ("python", "rust")
-            for mode in order:
-                row = {"round": number, **one_side(world, mode, first, options.warm)}
-                rows.append(row)
-                print(json.dumps(row), flush=True)
+            row = {"round": number, **one_side(world, "exe", first, options.warm)}
+            rows.append(row)
+            print(json.dumps(row), flush=True)
     finally:
         world.close()
     summary = {}
-    for mode in ("rust", "python"):
+    for mode in ("exe",):
         mine = [row for row in rows if row["mode"] == mode]
         summary[mode] = {key: {"median": statistics.median(row[key] for row in mine), "min": min(row[key] for row in mine), "max": max(row[key] for row in mine)}
                          for key in ("start_ms", "cold_daemon_ms", "cold_server_ms", "warm_p50_ms", "warm_p95_ms", "session_peak_mb")}

@@ -1,23 +1,26 @@
 """Hydralysis never uses a stock Ghidra: the shipped source and skills do not even name its hooks.
 
 The only place in the shipped source allowed to name the old stock-Ghidra settings is the notice
-that tells a user they are ignored (`backends._ignored`). Everything else under src/ and skills/
-must stay free of them. The same names are also kept out of the documentation (README.md,
+that tells a user they are ignored (`ignored` in rust/crates/hy-orch/src/backends.rs). Everything else the executable is
+built from, and skills/, must stay free of them. The same names are also kept out of the documentation (README.md,
 THIRD_PARTY.md, docs/) and the tools/ scripts, except for the explicit allow-list below, where
 each entry says why it may name them.
 """
 
-import ast
 import re
 import unittest
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 FORBIDDEN = re.compile(r"GHIDRA_INSTALL_DIR|analyzeHeadless|ghidra_dir", re.IGNORECASE)
-SHIPPED = (REPOSITORY / "src" / "hydralysis", REPOSITORY / "skills")
-TEXT_SUFFIXES = {".py", ".java", ".md", ".json", ".txt", ".toml", ".cfg", ".ps1", ".sh"}
-NOTICE_FILE = REPOSITORY / "src" / "hydralysis" / "backends.py"
-NOTICE_FUNCTION = "_ignored"
+# What hydralysis.exe is built from (the executable's crate and its resources, the source of every library crate it links) and the
+# skills that ship beside it. The vendored engine client (native/vendor/hydra-client) is the engine's own launcher library: it finds
+# the engine install the way the engine documents it, so it is not scanned. Tests under a crate are not shipped either.
+SHIPPED = (REPOSITORY / "native" / "hydralysis-mcp" / "src", REPOSITORY / "native" / "hydralysis-mcp" / "resources",
+           *sorted((REPOSITORY / "rust" / "crates").glob("*/src")), REPOSITORY / "skills")
+TEXT_SUFFIXES = {".rs", ".py", ".java", ".md", ".json", ".txt", ".toml", ".cfg", ".ps1", ".sh"}
+NOTICE_FILE = REPOSITORY / "rust" / "crates" / "hy-orch" / "src" / "backends.rs"
+NOTICE_FUNCTION = "ignored"
 
 
 TEXT_ROOTS = (REPOSITORY / "README.md", REPOSITORY / "THIRD_PARTY.md", REPOSITORY / "docs", REPOSITORY / "tools")
@@ -35,10 +38,12 @@ ALLOWED_NOTICE_FILES = ("README.md", "THIRD_PARTY.md")
 
 
 def notice_lines() -> range:
-    tree = ast.parse(NOTICE_FILE.read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == NOTICE_FUNCTION:
-            return range(node.lineno, node.end_lineno + 1)
+    """The lines of `fn ignored` in hy-orch's backends.rs: from its signature to the closing brace at column 0."""
+    lines = NOTICE_FILE.read_text(encoding="utf-8").splitlines()
+    for start, line in enumerate(lines, 1):
+        if re.match(r"(pub(\(crate\))? )?fn %s\(" % NOTICE_FUNCTION, line):
+            end = next(number for number, text in enumerate(lines[start:], start + 1) if text == "}")
+            return range(start, end + 1)
     raise AssertionError("%s no longer defines %s" % (NOTICE_FILE.name, NOTICE_FUNCTION))
 
 
@@ -58,7 +63,7 @@ class StockGhidraSourceScan(unittest.TestCase):
                 if FORBIDDEN.search(line) and not (path == NOTICE_FILE and number in allowed):
                     found.append("%s:%d: %s" % (path.relative_to(REPOSITORY).as_posix(), number, line.strip()[:120]))
         self.assertGreater(scanned, 20, "the scan found no shipped files; the roots moved")
-        self.assertEqual(found, [], "stock Ghidra hooks must not appear outside backends._ignored")
+        self.assertEqual(found, [], "stock Ghidra hooks must not appear outside hy-orch backends::ignored")
 
     def text_files(self):
         for root in TEXT_ROOTS:

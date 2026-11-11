@@ -1,6 +1,7 @@
-"""The native MCP host (native/hydralysis-mcp) against the Python server: the same wire bytes for the same requests.
+"""The executable's MCP server (native/hydralysis-mcp) against the Python server it replaced: the same wire bytes for the same
+requests. Python's replies are the ones recorded at b8dd152 (`tests/recordings`).
 
-The tests that need the binary skip when it is not built (python tools/build_native.py, or HYDRALYSIS_MCP_BIN), unless
+The tests that need the binary skip when it is not built (`cargo xtask dev`, or HYDRALYSIS_MCP_BIN), unless
 HYDRALYSIS_REQUIRE_BINARIES is set: the test matrix sets it, so that these tests cannot silently stop running.
 """
 
@@ -10,42 +11,22 @@ import hashlib
 import json
 import os
 import queue
+import re
 import struct
 import subprocess
 import sys
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
-from recordings import Recording, needs_python, replaying
+from recordings import Recording
 from support import WorkDir
+from testlib import REPOSITORY, exe_path  # noqa: F401 - other modules import REPOSITORY from here
 
-if replaying():
-    api = mcp = mcp_launch = None      # Python's answers come from tests/recordings
-else:
-    from hydralysis import api, mcp, mcp_launch
-
-REPOSITORY = Path(__file__).resolve().parent.parent
-SOURCE = REPOSITORY / "src"
-BINARY_NAME = "hydralysis.exe"
-
-
-def binary() -> str | None:
-    explicit = os.environ.get("HYDRALYSIS_MCP_BIN")
-    if explicit:
-        return explicit if Path(explicit).is_file() else None
-    for candidate in (REPOSITORY / "target" / "release" / BINARY_NAME,
-                      SOURCE / "hydralysis" / "bin" / BINARY_NAME):
-        if candidate.is_file():
-            return str(candidate)
-    return None
-
-
-BINARY = binary()
+BINARY = exe_path()
 if not BINARY and os.environ.get("HYDRALYSIS_REQUIRE_BINARIES"):
-    raise RuntimeError("the host is not built and HYDRALYSIS_REQUIRE_BINARIES is set (python tools/build_native.py)")
-needs_binary = unittest.skipUnless(BINARY, "the host is not built (python tools/build_native.py)")
+    raise RuntimeError("hydralysis.exe is not built and HYDRALYSIS_REQUIRE_BINARIES is set (cargo xtask dev, or HYDRALYSIS_MCP_BIN)")
+needs_binary = unittest.skipUnless(BINARY, "hydralysis.exe is not built (cargo xtask dev, or HYDRALYSIS_MCP_BIN)")
 
 
 # ---- a small PE32+ with code, strings, pdata, imports and (optionally) a version resource -------------------------
@@ -139,26 +120,18 @@ def build_pe(path: Path, *, version: str | None = None) -> Path:
     return path
 
 
-def reference(tool: str, arguments: dict) -> str:
-    """What the Python server says for the call: the text, or `Type: message` (and `next:`) of the error it raised."""
-    try:
-        return api.call(tool, arguments)
-    except Exception as exc:   # the server turns any exception into a tool error
-        return api.refusal_text(tool, arguments, exc)
-
-
 def recorded(recording: Recording, tool: str, arguments: dict) -> str:
-    """`reference`, recorded under the call itself (`recordings`)."""
-    return recording.reference("%s %s" % (tool, json.dumps(arguments, sort_keys=True)), lambda: reference(tool, arguments))
+    """What the Python server said for the call (the text, or `Type: message` and `next:` of the error it raised), recorded under
+    the call itself."""
+    return recording.reference("%s %s" % (tool, json.dumps(arguments, sort_keys=True)))
 
 
 class Host:
     """The native host on pipes; replies are read by a thread so a test can wait with a timeout."""
 
-    def __init__(self, extra_env: dict | None = None, python_path: str | None = None):
+    def __init__(self, extra_env: dict | None = None):
         env = dict(os.environ)
-        env.update({"HYDRALYSIS_PYTHON": sys.executable, "HYDRALYSIS_MCP_ENV_TTL_S": "0",
-                    "PYTHONPATH": python_path or str(SOURCE)})
+        env.update({"HYDRALYSIS_MCP_ENV_TTL_S": "0"})
         env.update(extra_env or {})
         self.process = subprocess.Popen([BINARY, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         self.lines: queue.Queue = queue.Queue()
@@ -207,53 +180,23 @@ class Host:
         self.close()
 
 
-def python_line(message: dict) -> bytes:
-    """The line the Python server writes for MESSAGE."""
-    response = mcp.Server().handle(message)
-    return json.dumps(response, ensure_ascii=False).encode("utf-8") + b"\n"
-
-
 class CatalogFile(unittest.TestCase):
-    @needs_python("the catalog is rendered from the Python tool table")
-    def test_checked_in_catalog_matches_api_and_mcp(self):
-        sys.path.insert(0, str(REPOSITORY / "tools"))
-        try:
-            import gen_mcp_catalog
-        finally:
-            sys.path.pop(0)
-        current = gen_mcp_catalog.TARGET.read_text(encoding="utf-8").replace("\r\n", "\n")   # autocrlf checkouts
-        self.assertEqual(current, gen_mcp_catalog.render(), "run python tools/gen_mcp_catalog.py")
-
     def test_catalog_epoch_and_budget_are_unchanged(self):
         data = json.loads((REPOSITORY / "native" / "hydralysis-mcp" / "catalog.json").read_text(encoding="utf-8"))
-        python = Recording(self).reference("epoch and hash", lambda: (api.CATALOG_EPOCH, api.catalog_hash()))
+        python = Recording(self).reference("epoch and hash")
         self.assertEqual((data["epoch"], data["hash"]), python)
         self.assertLess(len(json.dumps(data["tools"]).encode("utf-8")), 13312)
 
 
-@needs_python("the Python launcher is what is tested")
-class Launcher(unittest.TestCase):
-    def test_mode_and_binary_lookup(self):
-        self.assertEqual(mcp_launch.mode({}), "auto")
-        self.assertEqual(mcp_launch.mode({"HYDRALYSIS_MCP": "Python"}), "python")
-        self.assertEqual(mcp_launch.mode({"HYDRALYSIS_MCP": "native"}), "native")
-        self.assertEqual(mcp_launch.mode({"HYDRALYSIS_MCP": "other"}), "auto")
-        self.assertIsNone(mcp_launch.find_binary({"HYDRALYSIS_MCP_BIN": str(REPOSITORY / "missing.exe")}))
+ENVIRONMENT_META = re.compile(rb'"hydralysis/environment": (\{.*\})(\}\}\}\n)$')
 
-    def test_python_mode_and_missing_binary_fall_back_to_the_python_server(self):
-        self.assertIsNone(mcp_launch.run_native({"HYDRALYSIS_MCP": "python"}))
-        with patch.object(mcp_launch, "find_binary", return_value=None):
-            self.assertIsNone(mcp_launch.run_native({}))
-            self.assertEqual(mcp_launch.run_native({"HYDRALYSIS_MCP": "native"}), 2)
 
-    def test_hydralysis_mcp_command_prefers_the_native_host_then_the_python_server(self):
-        from hydralysis.cli import main
-        with patch.object(mcp_launch, "run_native", return_value=7), patch.object(mcp.Server, "serve") as serve:
-            self.assertEqual(main(["mcp"]), 7)
-            serve.assert_not_called()
-        with patch.object(mcp_launch, "run_native", return_value=None), patch.object(mcp.Server, "serve") as serve:
-            self.assertEqual(main(["mcp"]), 0)
-            serve.assert_called_once()
+def apart(raw: bytes) -> tuple[bytes, dict | None]:
+    """An `initialize` reply as its bytes with the environment report (the last item of `_meta`) taken out, and that report."""
+    found = ENVIRONMENT_META.search(raw)
+    if not found:
+        return raw, None
+    return raw[:found.start(1)] + b"<ENVIRONMENT>" + found.group(2), json.loads(found.group(1))
 
 
 @needs_binary
@@ -271,7 +214,11 @@ class Wire(unittest.TestCase):
                     if params is not None:
                         message["params"] = params
                     host.send(message)
-                    self.assertEqual(host.line(), recording.reference(json.dumps(message), lambda: python_line(message)))
+                    mine, theirs = apart(host.line()), apart(recording.reference(json.dumps(message)))
+                    self.assertEqual(mine[0], theirs[0])
+                    # the environment describes the machine and the data root of the run (its drive, its file system, the
+                    # warnings that follow from them): the same report, not the same machine
+                    self.assertEqual(list(mine[1] or {}), list(theirs[1] or {}))
 
     def test_notifications_and_requests_without_a_reply_stay_silent(self):
         with Host() as host:
@@ -287,12 +234,12 @@ class Wire(unittest.TestCase):
             for ident in ("a", 7, None, 1.5, "ü"):
                 message = {"jsonrpc": "2.0", "id": ident, "method": "ping"}
                 host.send(message)
-                self.assertEqual(host.line(), recording.reference(json.dumps(message), lambda: python_line(message)))
+                self.assertEqual(host.line(), recording.reference(json.dumps(message)))
 
     def test_tools_list_is_the_python_table_with_the_python_separators(self):
         with Host() as host:
             line = host.request("tools/list")
-        table = Recording(self).reference("tool table", lambda: api.tool_table())
+        table = Recording(self).reference("tool table")
         expected = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"tools": table}}, ensure_ascii=False)
         self.assertEqual(line.decode("utf-8"), expected + "\n")
 
@@ -308,14 +255,13 @@ class Wire(unittest.TestCase):
             self.assertEqual(host.line(), b'{"jsonrpc": "2.0", "id": 5, "error": {"code": -32602, "message": "params must be an object"}}\n')
             host.send(b'{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nope"}}\n')
             reply = json.loads(host.line())["result"]
-            refusal = Recording(self).reference("unknown tool", lambda: api.refusal_text("nope", {}, ValueError("unknown tool nope")))
+            refusal = Recording(self).reference("unknown tool")
             self.assertEqual((reply["isError"], reply["content"][0]["text"]), (True, refusal))
             # The session survives all of it.
             self.assertEqual(json.loads(host.request("ping"))["result"], {})
 
     def test_framed_input_gets_a_framed_reply(self):
-        env = dict(os.environ, HYDRALYSIS_PYTHON=sys.executable, PYTHONPATH=str(SOURCE))
-        process = subprocess.Popen([BINARY, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        process = subprocess.Popen([BINARY, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=dict(os.environ))
         try:
             body = b'{"jsonrpc":"2.0","id":3,"method":"ping"}'
             process.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
@@ -330,7 +276,7 @@ class Wire(unittest.TestCase):
 
 @needs_binary
 class NativeTools(unittest.TestCase):
-    """Replies of the ported tools equal the Python implementation's, and no worker is needed for them."""
+    """Replies of the ported tools equal the Python implementation's."""
 
     @classmethod
     def setUpClass(cls):
@@ -376,18 +322,17 @@ class NativeTools(unittest.TestCase):
 
     def test_ported_tools_equal_the_python_replies(self):
         recording = self.recording()
-        with Host({"HYDRALYSIS_PYTHON": str(REPOSITORY / "no-such-python.exe")}) as host:
+        with Host() as host:
             for exe in (self.plain, self.versioned):
                 for tool, arguments in self.cases(exe):
                     with self.subTest(tool=tool, arguments=arguments):
                         expected = recorded(recording, tool, arguments)
                         reply = host.call(tool, arguments)
-                        # No Python was available: an equal reply is a native one.
                         self.assertFalse(reply["isError"], reply["content"][0]["text"][:200])
                         self.assertEqual(reply["content"][0]["text"], expected)
 
     def test_the_version_resource_reaches_the_header(self):
-        with Host({"HYDRALYSIS_PYTHON": str(REPOSITORY / "no-such-python.exe")}) as host:
+        with Host() as host:
             text = host.call("fingerprint", {"exe": str(self.versioned)})["content"][0]["text"]
         self.assertIn(" version 9.8.7.6\n", text)
         self.assertIn('"file_version": "9.8.7.6"', text)
@@ -401,7 +346,7 @@ class NativeTools(unittest.TestCase):
         recording = self.recording()
         # a recording on a system image holds for its bytes only: one a Windows update changed is left out, by name
         digests = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
-        recorded_digests = recording.reference("system images", lambda: digests)
+        recorded_digests = recording.reference("system images")
         changed = sorted(name for name in names if recorded_digests.get(name) != digests[name])
         if changed:
             print("\n%s: changed system images %s are not compared" % (self.id(), changed), file=sys.stderr)
@@ -429,7 +374,7 @@ class NativeTools(unittest.TestCase):
 
 @needs_binary
 class ErrorPaths(unittest.TestCase):
-    """The error paths and corners a Python worker used to answer, native and byte for byte, with no interpreter to start."""
+    """The error paths and corners a Python worker used to answer, byte for byte."""
 
     @classmethod
     def setUpClass(cls):
@@ -454,72 +399,28 @@ class ErrorPaths(unittest.TestCase):
                  ("sigscan", {"exe": e, "pattern": "zz"}),
                  ("evidence_list", {"db": str(Path(self.work.name) / "evidence.db")})]
         recording = Recording(self, relocate={"WORK": self.work.name})
-        with Host({"HYDRALYSIS_PYTHON": str(REPOSITORY / "no-such-python.exe")}) as host:
+        with Host() as host:
             for tool, arguments in calls:
                 with self.subTest(tool=tool, arguments=arguments):
                     reply = host.call(tool, arguments)
-                    expected, succeeds = recording.reference("%s %s" % (tool, json.dumps(arguments, sort_keys=True)),
-                                                             lambda: (reference(tool, arguments), self._succeeds(tool, arguments)))
+                    expected, succeeds = recording.reference("%s %s" % (tool, json.dumps(arguments, sort_keys=True)))
                     self.assertEqual(reply["content"][0]["text"], expected)
                     self.assertEqual(reply["isError"], not succeeds)
 
-    @staticmethod
-    def _succeeds(tool, arguments):
-        try:
-            api.call(tool, arguments)
-            return True
-        except Exception:
-            return False
-
-
-FAKE_WORKER = '''
-import json, os, sys, threading, time
-log = open(os.environ["FAKE_WORKER_LOG"], "a", buffering=1)
-def say(message):
-    sys.stdout.write(json.dumps(message) + "\\n"); sys.stdout.flush()
-log.write("start %d\\n" % os.getpid())
-say({"ready": True})
-def run(ident, params):
-    hold = float((params.get("arguments") or {}).get("hold", 0))
-    time.sleep(hold)
-    say({"id": ident, "result": {"content": [{"type": "text", "text": "held %s" % params.get("name")}], "isError": False}})
-for line in sys.stdin:
-    message = json.loads(line)
-    op = message.get("op")
-    log.write("%s %s\\n" % (op, json.dumps({k: v for k, v in message.items() if k != "params"})))
-    if op == "call":
-        threading.Thread(target=run, args=(message["id"], message["params"])).start()
-    elif op == "environment":
-        say({"id": message["id"], "environment": {"version": "fake", "warnings": []}, "announce": ""})
-    elif op == "exit":
-        break
-log.write("exit\\n")
-'''
-
-
 @needs_binary
 class Lanes(unittest.TestCase):
-    """No call starts Python, cancellation and lane limits. A call is held by an evidence ledger another connection holds
+    """No call starts a process, cancellation and lane limits. A call is held by an evidence ledger another connection holds
     exclusively: `evidence_add` waits for it (`BUSY_TIMEOUT_MS`) on the fast lane."""
 
     def setUp(self):
         self.work = WorkDir("lanes")
-        package = Path(self.work.name) / "fake" / "hydralysis"
-        package.mkdir(parents=True)
-        (package / "__init__.py").write_text("", encoding="utf-8")
-        (package / "worker.py").write_text(FAKE_WORKER, encoding="utf-8")
-        self.log = Path(self.work.name) / "worker.log"
-        self.fake = str(Path(self.work.name) / "fake")
-        self.env = {"FAKE_WORKER_LOG": str(self.log), "HYDRALYSIS_ROOT": str(Path(self.work.name) / "data"),
+        self.env = {"HYDRALYSIS_ROOT": str(Path(self.work.name) / "data"),
                     "HYDRALYSIS_CONFIG": str(Path(self.work.name) / "config.json")}
         (Path(self.work.name) / "config.json").write_text("{}", encoding="utf-8")
         self.db = str(Path(self.work.name) / "ledger.db")
 
     def tearDown(self):
         self.work.cleanup()
-
-    def entries(self) -> list[str]:
-        return self.log.read_text(encoding="utf-8").splitlines() if self.log.is_file() else []
 
     def wait_for(self, predicate, seconds=15.0):
         import time
@@ -538,31 +439,32 @@ class Lanes(unittest.TestCase):
     def held(self):
         """The ledger, created and then held exclusively until the connection it returns commits."""
         import sqlite3
-        with Host(self.env, self.fake) as host:
+        with Host(self.env) as host:
             self.assertFalse(host.call("evidence_add", self.claim(1)["params"]["arguments"])["isError"])
         holder = sqlite3.connect(self.db, isolation_level=None, check_same_thread=False)
         holder.execute("BEGIN EXCLUSIVE")
         return holder
 
-    def test_no_call_starts_the_worker_python_used_to_run(self):
-        """`python -m hydralysis.worker` resolves to a stand-in that logs its start: no call of any tool reaches it."""
+    def test_no_call_starts_a_worker(self):
+        """The calls a Python worker used to answer: each is answered, and the server starts no process for any of them."""
         e = str(build_pe(Path(self.work.name) / "plain.exe"))
         calls = [("ghidra_run", {"target": "nope", "script": "S"}), ("ghidra_query", {"target": "nope", "action": "decompile", "address": "rva:0x1000"}),
                  ("ghidra_query", {"target": "nope", "action": "export"}), ("runtime", {"action": "status"}), ("runtime", {}),
                  ("trace", {"action": "status", "session": "nope"}), ("backend", {}), ("backend", {"action": "help", "options": {"topic": 3}}),
                  ("job", {}), ("prepare", {"action": "plan", "exe": e}), ("disasm", {"exe": e, "address": "hash:0x12"}),
                  ("imports", {"exe": e, "cursor": str(2 ** 80)}), ("prologue", {"exe": e, "address": "rva:0x1000", "expect": "48", "session": "nope"})]
-        with Host({**self.env, "HYDRALYSIS_PYTHON": sys.executable}, self.fake) as host:
+        from test_mcp_differential import children_of
+        with Host(self.env) as host:
             self.assertIn("hydralysis/environment", json.loads(host.request("initialize"))["result"]["_meta"])
             for tool, arguments in calls:
                 with self.subTest(tool=tool, arguments=arguments):
                     self.assertIn("content", host.call(tool, arguments))
-            self.assertEqual([], [item for item in self.entries() if item.startswith("start")])
+            self.assertEqual([], children_of(host.process.pid))
 
     def test_cancelled_calls_are_not_answered(self):
         holder = self.held()
         try:
-            with Host(self.env, self.fake) as host:
+            with Host(self.env) as host:
                 host.send(self.claim(41))
                 import time
                 time.sleep(0.5)
@@ -577,8 +479,8 @@ class Lanes(unittest.TestCase):
     def test_a_full_lane_answers_server_busy_with_the_retry_hint(self):
         holder = self.held()
         try:
-            limits = Recording(self).reference("lane limits", lambda: (mcp.LANES["fast"].outstanding, mcp.RETRY_AFTER_MS))
-            with Host(self.env, self.fake) as host:
+            limits = Recording(self).reference("lane limits")
+            with Host(self.env) as host:
                 held = limits[0]
                 for number in range(held):
                     host.send(self.claim(100 + number))

@@ -1,4 +1,4 @@
-"""Every runtime action through the real stdio MCP server, with stdin held open, on the native agent and `hy-fixture.exe`.
+"""Every runtime action through `hydralysis.exe mcp`, with stdin held open, on the native agent and `hy-fixture.exe`.
 
 An MCP client keeps the server's stdin open and the server blocks reading it. Children that inherited that pipe hung on
 Windows until their timeouts (15 s and 20 s) while the CLI answered in 0.3 s. These tests keep stdin open the same way,
@@ -9,7 +9,7 @@ native agent (`hy_agent_dll.dll`). Behaviour checked elsewhere and no longer her
 
 * `backend inspect component=runtime` and `runtime setup`: test_runtime_native.RuntimeDifferential.test_the_recorder_has_nothing_to_install
   (the native agent has nothing to install; `setup` answers `ready` at once instead of starting a job).
-* the cwd and environment of a spawned session: test_rust_runtime_live.MCP.test_spawn_honours_cwd_and_env.
+* the cwd and environment of a spawned session: the deleted test_rust_runtime_live.MCP.test_spawn_honours_cwd_and_env (tests/REMOVED.md).
 """
 
 from __future__ import annotations
@@ -26,34 +26,32 @@ import time
 import unittest
 from pathlib import Path
 
-from support import REPOSITORY, workdir
+from support import workdir
+from testlib import DEV_BIN, RELEASE_DIR, exe_path
 
-HY_FIXTURE = Path(os.environ.get("HYDRALYSIS_HY_FIXTURE") or REPOSITORY / "target" / "release" / "hy-fixture.exe")
-AGENT_DLL = REPOSITORY / "src" / "hydralysis" / "bin" / "hy_agent_dll.dll"
-READY = sys.platform == "win32" and HY_FIXTURE.is_file() and AGENT_DLL.is_file()
-WHY = "needs hy-fixture.exe and the packaged native agent: python tools/build_native.py --fixtures"
+HY_FIXTURE = Path(os.environ.get("HYDRALYSIS_HY_FIXTURE") or RELEASE_DIR / "hy-fixture.exe")
+AGENT_DLL = DEV_BIN / "hy_agent_dll.dll"
+EXE = exe_path()
+READY = sys.platform == "win32" and HY_FIXTURE.is_file() and AGENT_DLL.is_file() and EXE is not None
+WHY = "needs hydralysis.exe, hy-fixture.exe and the native agent: cargo xtask dev --fixtures"
 if not READY and sys.platform == "win32" and os.environ.get("HYDRALYSIS_REQUIRE_BINARIES"):
     raise RuntimeError("%s, and HYDRALYSIS_REQUIRE_BINARIES is set" % WHY)
 BUDGET_S = 10
 
 
 class Server:
-    """`python -m hydralysis mcp` on pipes. Its config is the one given, else an empty one in ROOT: never the user's own."""
+    """`hydralysis.exe mcp` on pipes. Its config is the one given, else an empty one in ROOT: never the user's own."""
 
     def __init__(self, root: Path, **extra):
         env = dict(os.environ)
         env.pop("HYDRALYSIS_CONFIG", None)
-        # V1.0 has one runtime, the native agent behind the host. The Python server's runtime was the Frida backend, which V1.0
-        # removed, so the switches that would pick that server (`run_tests.py --mode python` sets HYDRALYSIS_IMPL) are not passed on.
-        for name in ("HYDRALYSIS_IMPL", "HYDRALYSIS_MCP", "HYDRALYSIS_NATIVE"):
-            env.pop(name, None)
         if "HYDRALYSIS_CONFIG" not in extra:
             config = root / "hydralysis.test-config.json"
             if not config.is_file():
                 config.write_text("{}", encoding="utf-8")
             extra["HYDRALYSIS_CONFIG"] = str(config)
-        env.update(HYDRALYSIS_ROOT=str(root), PYTHONPATH=str(REPOSITORY / "src"), **extra)
-        self.process = subprocess.Popen([sys.executable, "-m", "hydralysis", "mcp"], stdin=subprocess.PIPE,
+        env.update(HYDRALYSIS_ROOT=str(root), **extra)
+        self.process = subprocess.Popen([EXE, "mcp"], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=str(root))
         self.replies: queue.Queue = queue.Queue()
         self.readers = [threading.Thread(target=self._read, daemon=True),

@@ -1,98 +1,47 @@
-"""Python's answers, frozen: the reference side of the differential tests once the Python implementation is gone.
+"""Python's answers, frozen: the reference side of the differential tests, now that the Python implementation is gone.
 
-A differential test compares the Rust product with the Python implementation (`src/hydralysis`). That package is deleted
-before V1.0, so its answers are recorded first, under `tests/recordings/<module>/<case>.json`, and read back in its place.
+A differential test compares `hydralysis.exe` with the Python implementation that it replaced. That implementation was deleted
+after its answers were recorded under `tests/recordings/<module>/<case>.json` (and `constants.json`) by its own tests, at commit
+b8dd152 (the last tree with `src/hydralysis`). A test reads them back here; nothing runs Python's code any more.
 
-    live    (the default while src/hydralysis exists)   Python runs, nothing is written.
-    record  (HYDRALYSIS_RECORD=1)                        Python runs and every reference answer is written as well.
-    replay  (HYDRALYSIS_REPLAY=1, or src/hydralysis gone) Python never runs: the answer is read from the recording.
-
-What a test compares does not change with the mode: `Recording.reference` gives back the very value the Python side gave
-(already normalised by the test, as before), and the test compares the Rust side with it as it always did.
+What a test compares did not change: `Recording.reference` gives back the very value the Python side gave (already normalised
+by the test when it was recorded), and the test compares the executable's side with it as it always did.
 
 What differs per run but is not normalised by the test (the temporary folder a test works in, the interpreter, the digest of
-a fixture built on this machine) is stored as a token and put back on replay: `relocate` names each value. A path is
-matched in the forms a reply can hold it in: as is, with forward slashes, JSON-escaped once or twice, and lower-cased. A
-recording that still holds the random part of a temporary folder is refused when it is written, so a token can't be
-missed silently. A recording keeps the types the test compares (bytes, tuples, dicts with their key order), and is
-written the same way every time: two record runs give the same bytes.
+a fixture built on this machine, the JDK, the build of a Windows system image) was stored as a token and is put back here:
+`relocate` names each value. A path is matched in the forms a reply can hold it in: as is, with forward slashes,
+JSON-escaped once or twice, and lower-cased.
+
+To record again, check out b8dd152 in a separate worktree, build it there, and run the module with HYDRALYSIS_RECORD=1 (that
+tree's `tests/recordings.py` has the record mode); copy the files it writes back here.
 """
 
 from __future__ import annotations
 
 import base64
+import ctypes
+import hashlib
 import json
 import os
 import re
+import struct
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 REPOSITORY = TESTS.parent
 FOLDER = TESTS / "recordings"
-PACKAGE = REPOSITORY / "src" / "hydralysis" / "__init__.py"
 FORMAT = 1
-
-
-def python_present() -> bool:
-    """The Python implementation can be run: its package is in the tree."""
-    return PACKAGE.is_file()
-
-
-def mode() -> str:
-    if os.environ.get("HYDRALYSIS_RECORD") == "1":
-        if os.environ.get("HYDRALYSIS_REPLAY") == "1":
-            raise RuntimeError("HYDRALYSIS_RECORD and HYDRALYSIS_REPLAY are both set")
-        if not python_present():
-            raise RuntimeError("HYDRALYSIS_RECORD=1 needs the Python implementation (%s)" % PACKAGE)
-        return "record"
-    if os.environ.get("HYDRALYSIS_REPLAY") == "1" or not python_present():
-        return "replay"
-    return "live"
-
-
-def replaying() -> bool:
-    return mode() == "replay"
-
-
-def needs_python(reason: str):
-    """For a test that runs Python for something other than a reference answer: skipped once Python is gone, and in replay."""
-    return unittest.skipIf(replaying(), "the Python implementation is not run in replay mode: %s" % reason)
-
-
 CONSTANTS = FOLDER / "constants.json"
 
 
-def constant(name: str, produce):
-    """A value of the Python implementation a test module needs at import (a release name, a protocol number): PRODUCE() while
-    Python runs (written to tests/recordings/constants.json in record mode), the recorded value in replay."""
-    current = mode()
-    if current == "replay":
-        try:
-            return decode(json.loads(CONSTANTS.read_text(encoding="utf-8"))[name])
-        except (OSError, KeyError, ValueError) as error:
-            raise RuntimeError("no recorded constant %r in %s: record it with HYDRALYSIS_RECORD=1" % (name, CONSTANTS)) from error
-    value = produce()
-    if current == "record":
-        try:
-            known = json.loads(CONSTANTS.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            known = {}
-        known[name] = encode(value)
-        _write(CONSTANTS, json.dumps(dict(sorted(known.items())), ensure_ascii=False, indent=1) + "\n")
-    return value
-
-
-def _write(path: Path, text: str) -> None:
-    """TEXT as PATH, replaced whole (a reader never sees half a recording), with LF line ends. Record runs are serial: two
-    processes recording the same file at once would each write a whole file, the last one wins."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(path.name + ".%d.tmp" % os.getpid())
-    with open(temp, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
-    os.replace(temp, path)
+def constant(name: str):
+    """A value of the Python implementation a test module needs at import (a release name, a protocol number), as recorded."""
+    try:
+        return decode(json.loads(CONSTANTS.read_text(encoding="utf-8"))[name])
+    except (OSError, KeyError, ValueError) as error:
+        raise RuntimeError("no recorded constant %r in %s" % (name, CONSTANTS)) from error
 
 
 # ---- the value codec ----------------------------------------------------------------------------------------------
@@ -207,21 +156,6 @@ class Relocation:
             return known[token]
         return re.sub(r"<<[A-Z][A-Z0-9_]*(?:\|[a-z0-9.]+)?>>", back, text)
 
-    def fragments(self) -> list[str]:
-        """The random part of each value under the temporary folder: none may be left in a recording."""
-        temp = os.path.normcase(os.path.realpath(tempfile.gettempdir()))
-        out = []
-        for value in self.values.values():
-            try:
-                normal = os.path.normcase(os.path.realpath(value))
-            except (OSError, ValueError):
-                continue
-            if normal.startswith(temp + os.sep):
-                first = normal[len(temp) + 1:].split(os.sep)[0]
-                if len(first) >= 8:
-                    out.append(first)
-        return out
-
 
 ENVIRONMENT = ("HYDRALYSIS_ROOT", "HYDRALYSIS_CONFIG", "HYDRALYSIS_TEST_ROOT", "JAVA_HOME")
 
@@ -229,7 +163,8 @@ ENVIRONMENT = ("HYDRALYSIS_ROOT", "HYDRALYSIS_CONFIG", "HYDRALYSIS_TEST_ROOT", "
 def environment_values() -> dict[str, str]:
     """The folders of the run's environment a reply can name (a server inherits them): relocated, so a recording does not hold
     this machine's layout. The JDK's version (JAVA_VERSION in JAVA_HOME's `release` file) is relocated too, so a recording made
-    on one JDK replays on another: which JDK a run uses is the machine's, not the answer's."""
+    on one JDK replays on another: which JDK a run uses is the machine's, not the answer's. So is the build of the system images
+    a reply describes (`SYSTEM_IMAGES`): a Windows update changes their digest, link stamp and version, not the answer."""
     out = {}
     for name in ENVIRONMENT:
         value = os.environ.get(name)
@@ -238,7 +173,55 @@ def environment_values() -> dict[str, str]:
     version = _jdk_version(os.environ.get("JAVA_HOME"))
     if version and len(version) >= 4:
         out["JDK_VERSION"] = version
+    out.update(system_image_values())
     return out
+
+
+#: The Windows images whose build a recording may hold as tokens: `<<KERNEL32_DLL_SHA256>>`, `<<KERNEL32_DLL_TDS>>` (the PE
+#: TimeDateStamp as `0x%08x`) and `<<KERNEL32_DLL_VERSION>>` (the file version, four numbers). A recording that names one of these
+#: images by its build holds the tokens in place of the values of the machine that recorded it.
+SYSTEM_IMAGES = ("kernel32.dll",)
+SYSTEM = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+
+
+def system_image_values() -> dict[str, str]:
+    out = {}
+    for name in SYSTEM_IMAGES:
+        path = SYSTEM / name
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        stem = re.sub(r"[^A-Z0-9]", "_", name.upper())
+        out[stem + "_SHA256"] = hashlib.sha256(data).hexdigest()
+        out[stem + "_TDS"] = "0x%08x" % _time_date_stamp(data)
+        version = _file_version(path)
+        if version:
+            out[stem + "_VERSION"] = version
+    return out
+
+
+def _time_date_stamp(data: bytes) -> int:
+    header = struct.unpack_from("<I", data, 0x3C)[0]
+    return struct.unpack_from("<I", data, header + 8)[0]
+
+
+def _file_version(path: Path) -> str | None:
+    """The four numbers of the file version (VS_FIXEDFILEINFO), which a version resource's text starts with."""
+    if sys.platform != "win32":
+        return None
+    version = ctypes.windll.version
+    size = version.GetFileVersionInfoSizeW(str(path), None)
+    if not size:
+        return None
+    block = ctypes.create_string_buffer(size)
+    if not version.GetFileVersionInfoW(str(path), 0, size, block):
+        return None
+    fixed, length = ctypes.c_void_p(), ctypes.c_uint()
+    if not version.VerQueryValueW(block, "\\", ctypes.byref(fixed), ctypes.byref(length)) or length.value < 52:
+        return None
+    ms, ls = struct.unpack_from("<II", ctypes.string_at(fixed.value, 52), 8)
+    return "%d.%d.%d.%d" % (ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF)
 
 
 def _jdk_version(home: str | None) -> str | None:
@@ -269,99 +252,40 @@ def _walk(value, change):
 
 
 class Recording:
-    """The reference answers of one test, by key. `reference(key, produce)` is the one call a test makes.
-
-    `engine` names the engine whose answers are in the recording (none for a fake one); it is written down, not checked."""
+    """The reference answers of one test, by key. `reference(key)` is the one call a test makes."""
 
     def __init__(self, test: unittest.TestCase, *, case: str | None = None, relocate: dict | None = None, engine: str | None = None):
         self.test = test
         self.module = type(test).__module__.rsplit(".", 1)[-1]
         self.case = case or "%s.%s" % (type(test).__name__, test._testMethodName)
         self.path = FOLDER / self.module / (re.sub(r"[^A-Za-z0-9_.-]", "_", self.case) + ".json")
-        self.mode = mode()
         # the checkout, the interpreter and the folders the run's environment names are this machine's: every recording relocates them
         self.relocation = Relocation({"REPO": str(REPOSITORY), "PYTHON": sys.executable, **environment_values(), **(relocate or {})})
-        self.engine = engine
-        self.entries: dict = {}
+        self.engine = engine    # the engine whose answers are in the recording (none for a fake one); written down, not checked
         self.loaded: dict | None = None
-        if self.mode == "record":
-            test.addCleanup(self.save)
 
     def relocate(self, name: str, value) -> None:
         self.relocation[name] = value
 
-    def reference(self, key: str, produce, *, verbatim: bool = False):
-        """Python's answer for KEY: PRODUCE() in live and record mode (written down in record mode), the recording in replay.
-
-        VERBATIM keeps the answer's texts as they are, with no relocation: for bytes that a hash or a checksum seals, which a
-        replaced path would break. Such an answer must hold no path of this run (the check below still refuses one)."""
-        if self.mode == "live":
-            return produce()
+    def reference(self, key: str, *, verbatim: bool = False):
+        """Python's answer for KEY. VERBATIM: the answer's texts were recorded as they were, with no relocation (bytes that a hash
+        or a checksum seals, which a replaced path would break)."""
         key = self.relocation.tokenize(key)     # a key may name a path of this run
-        tokenize = (lambda text: text) if verbatim else self.relocation.tokenize
-        restore = (lambda text: text) if verbatim else self.relocation.restore
-        if self.mode == "record":
-            value = produce()
-            stored = _walk(encode(value), tokenize)
-            if key in self.entries:
-                # asked again: the same answer, or the recording could not stand for both
-                if self.entries[key] != stored:
-                    raise AssertionError("%s: Python answered %r twice, differently" % (self.case, key))
-                return value
-            text = json.dumps(stored, ensure_ascii=False)
-            left = [fragment for fragment in self.relocation.fragments() if fragment.lower() in text.lower()]
-            if left:
-                raise AssertionError("%s %r: the recording still holds %s; name the value that holds it in `relocate`:\n%s"
-                                     % (self.case, key, left, text[:2000]))
-            if decode(_walk(stored, restore)) != value:
-                raise AssertionError("%s %r: the value does not read back equal from its recording" % (self.case, key))
-            self.entries[key] = stored
-            return value
-        return self._replayed(key, restore)
+        return self._replayed(key, (lambda text: text) if verbatim else self.relocation.restore)
 
-    def tree(self, key: str, folder: Path, produce, *, verbatim: bool = False) -> None:
-        """The files PRODUCE (run by Python) writes under FOLDER, for a setup that only Python could do: recorded with their bytes,
-        written back in replay. VERBATIM as in `reference`: for files that seal what they hold."""
+    def tree(self, key: str, folder: Path, *, verbatim: bool = False) -> None:
+        """The files Python wrote under FOLDER for a setup only Python could do, written back with their recorded bytes."""
         folder = Path(folder)
-
-        def files() -> dict:
-            produce()
-            return {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
-        stored = self.reference(key, files, verbatim=verbatim)
-        if self.mode == "replay":
-            for name, content in stored.items():
-                path = folder / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(content)
+        for name, content in self.reference(key, verbatim=verbatim).items():
+            path = folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
 
     def _replayed(self, key: str, restore):
         if self.loaded is None:
             if not self.path.is_file():
-                self.test.fail("no recording %s: record it with HYDRALYSIS_RECORD=1 while src/hydralysis exists" % self.path.relative_to(REPOSITORY))
+                self.test.fail("no recording %s (recorded at b8dd152, see tests/recordings.py)" % self.path.relative_to(REPOSITORY))
             self.loaded = json.loads(self.path.read_text(encoding="utf-8"))["entries"]
         if key not in self.loaded:
-            self.test.fail("%s holds no answer for %r: record it again" % (self.path.relative_to(REPOSITORY), key))
+            self.test.fail("%s holds no answer for %r" % (self.path.relative_to(REPOSITORY), key))
         return decode(_walk(self.loaded[key], restore))
-
-    def save(self) -> None:
-        """Writes the recording. Two recordings of one case in one run (a test that makes two) are one file: their entries are joined."""
-        if not self.entries:
-            return
-        entries = dict(_SAVED.get(self.path, {}))
-        for key, value in self.entries.items():
-            if key in entries and entries[key] != value:
-                raise AssertionError("%s: Python answered %r twice, differently" % (self.case, key))
-            entries[key] = value
-        _SAVED[self.path] = entries
-        relocated = sorted(set(self.relocation.values) | set(_RELOCATED.get(self.path, ())))
-        _RELOCATED[self.path] = relocated
-        document = {"format": FORMAT, "module": self.module, "case": self.case,
-                    "reference": "the Python implementation (src/hydralysis), run by the test before its deletion",
-                    "engine": self.engine or "none (no engine, or the test's fake daemon)",
-                    "relocated": relocated, "entries": entries}
-        _write(self.path, json.dumps(document, ensure_ascii=False, indent=1) + "\n")
-
-
-_SAVED: dict = {}       # path -> the entries written to it in this run
-_RELOCATED: dict = {}
-

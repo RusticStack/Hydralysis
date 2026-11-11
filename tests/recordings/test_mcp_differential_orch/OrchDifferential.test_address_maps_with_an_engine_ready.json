@@ -10,6 +10,9 @@
   "HYDRALYSIS_ROOT",
   "HYDRALYSIS_TEST_ROOT",
   "JAVA_HOME",
+  "KERNEL32_DLL_SHA256",
+  "KERNEL32_DLL_TDS",
+  "KERNEL32_DLL_VERSION",
   "PYTHON",
   "REPO"
  ],
@@ -74,10 +77,10 @@
       "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: address selector must be name:<name> or hash:0x<hex>\"}], \"isError\": true}}\n"
      },
      {
-      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"# exe kernel32.dll size 862016 tds 0x7046c443 sha256 11db2fee643262b9c7916fac0b2ed592cb51d1ec480cac6a0fcc81492d6c7167 version 10.0.26100.9818 (WinBuild.160101.0800)\\n# bits 64 image_base 0x180000000 entry_rva 0x2d5f0\\n# address map evidence: {\\\"selector\\\": \\\"name:Sleep\\\", \\\"sha256\\\": \\\"11db2fee643262b9c7916fac0b2ed592cb51d1ec480cac6a0fcc81492d6c7167\\\", \\\"rva\\\": \\\"0x30e50\\\", \\\"evidence\\\": [{\\\"source\\\": \\\"PE export table\\\"}]}\\n48 FF 25 61 98 05 00 CC\"}], \"isError\": false}}\n"
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"# exe kernel32.dll size 862016 tds <<KERNEL32_DLL_TDS>> sha256 <<KERNEL32_DLL_SHA256>> version <<KERNEL32_DLL_VERSION>> (WinBuild.160101.0800)\\n# bits 64 image_base 0x180000000 entry_rva 0x2d5f0\\n# address map evidence: {\\\"selector\\\": \\\"name:Sleep\\\", \\\"sha256\\\": \\\"<<KERNEL32_DLL_SHA256>>\\\", \\\"rva\\\": \\\"0x30e50\\\", \\\"evidence\\\": [{\\\"source\\\": \\\"PE export table\\\"}]}\\n48 FF 25 61 98 05 00 CC\"}], \"isError\": false}}\n"
      },
      {
-      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: no address map entry for hash:0x12 in build 11db2fee643262b9c7916fac0b2ed592cb51d1ec480cac6a0fcc81492d6c7167\\nnext: list names: fingerprint exe=C:\\\\WINDOWS\\\\System32\\\\kernel32.dll detail=exports, or ghidra_query target=<target> action=functions contains=<text>; import cited names: ghidra_query target=<target> action=address_map options={\\\"path\\\":\\\"<map.json>\\\"}\"}], \"isError\": true}}\n"
+      "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: no address map entry for hash:0x12 in build <<KERNEL32_DLL_SHA256>>\\nnext: list names: fingerprint exe=C:\\\\WINDOWS\\\\System32\\\\kernel32.dll detail=exports, or ghidra_query target=<target> action=functions contains=<text>; import cited names: ghidra_query target=<target> action=address_map options={\\\"path\\\":\\\"<map.json>\\\"}\"}], \"isError\": true}}\n"
      },
      {
       "$bytes": "{\"jsonrpc\": \"2.0\", \"id\": <POLLS>, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"ValueError: address map provenance does not match its build or filename\"}], \"isError\": true}}\n"

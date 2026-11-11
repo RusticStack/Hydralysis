@@ -1,7 +1,7 @@
 """A whole agent session on the Rust host, from a cold start with no daemon, starts no Python: `prepare`, `job`, `backend`, `ghidra_query`,
 `ghidra_run`, `trace` and `runtime`, against a real engine.
 
-The host's Python names nothing (`HYDRALYSIS_PYTHON`), and after each call no process under it may be an interpreter. `java` and the
+After each call no process under the executable may be a Python interpreter. `java` and the
 engine's decompiler are expected there: what is proved is the absence of Python, not of children. Then each of the engine paths starts
 the daemon itself: `ghidra_query`, `ghidra_run` and `trace` each with no daemon up.
 
@@ -17,11 +17,30 @@ import time
 import unittest
 from pathlib import Path
 
-from hydralysis.backends import read_json, write_json
 from test_engine_prepare_native import NEW, QUICK, Root, needs_engines
 from test_mcp_differential import end_process, is_process
 from test_mcp_native import needs_binary
 from test_runtime_native import HY_FIXTURE, MARKER, PYTHON_NAMES, descendants
+
+
+def read_json(path) -> dict:
+    """A sealed record of the executable (`hy_core::sealed`), its seal taken off."""
+    value = json.loads(Path(path).read_text(encoding="utf-8"))
+    value.pop("seal", None)
+    return value
+
+
+def write_json(path, value: dict) -> None:
+    """VALUE as a sealed record, as the executable writes one: the SHA-256 of its canonical form (sorted keys, minimal separators,
+    UTF-8) under `seal`, the previous version kept as `<file>.bak`, the file replaced whole."""
+    path = Path(path)
+    canonical = json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True, allow_nan=False).encode("utf-8")
+    payload = json.dumps({**value, "seal": {"algo": "sha256", "value": hashlib.sha256(canonical).hexdigest()}}, indent=2).encode("utf-8")
+    if path.is_file():
+        path.with_name(path.name + ".bak").write_bytes(path.read_bytes())
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_bytes(payload)
+    temp.replace(path)
 
 SCRIPT = "// a fixture of test_cold_session_native\nimport ghidra.app.script.GhidraScript;\npublic class Hello extends GhidraScript {\n    public void run() throws Exception { println(\"hello from a script\"); }\n}\n"
 

@@ -17,11 +17,9 @@ from pathlib import Path
 
 import fakehydra
 from fakehydra import EngineError
-from recordings import constant
+from testlib import CLIENT_VERSION, PROTOCOL, RELEASE  # noqa: F401 - other modules read them from here
 
-# What the fake install claims to be: the Python implementation's release, protocol and client version, recorded.
-RELEASE, PROTOCOL, CLIENT_VERSION = constant("hydra.RELEASE, PROTOCOL, CLIENT_VERSION", lambda: (
-    lambda hydra: (hydra.RELEASE, hydra.PROTOCOL, hydra.CLIENT_VERSION))(__import__("hydralysis.hydra", fromlist=["RELEASE"])))
+# What the fake install claims to be: the release, protocol and client version the executable is pinned to (`testlib`).
 
 LABELS = ("id", "cmd", "client", "harness", "parallel")
 

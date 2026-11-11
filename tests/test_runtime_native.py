@@ -1,12 +1,11 @@
-"""The `runtime` tool of an x64 session: the native host against the Python server, and proof the host starts no Python.
+"""The `runtime` tool of an x64 session: `hydralysis.exe` against the Python server's recorded answers, and proof the executable
+starts no Python.
 
-Python here runs in Rust mode (`HYDRALYSIS_IMPL=rust`), with the Rust device and no Frida: the same agent in the same target, so what
-is compared is the tool's layer, every reply by label. Frida itself cannot be compared here: it is not installed in a test root, and
-the agent it would load is not this one. What differs per run is masked by key (`MASKED`) and by pattern (`PATTERNS`); everything
-else of every reply must be equal, refusals included.
+The Python server's answers were recorded (`tests/recordings`) while it ran in Rust mode, with the Rust device and no Frida: the same
+agent in the same target, so what is compared is the tool's layer, every reply by label. What differs per run is masked by key
+(`MASKED`) and by pattern (`PATTERNS`); everything else of every reply must be equal, refusals included.
 
-Each scenario runs from the same paths, rebuilt, once for each server, and a third time on a host whose Python does not exist, whose
-every process is listed after every call.
+Each scenario runs from the same paths, rebuilt, on the executable, and again with every process under it listed after every call.
 """
 
 from __future__ import annotations
@@ -26,18 +25,40 @@ import unittest
 from ctypes import wintypes
 from pathlib import Path
 
-from recordings import Recording, needs_python, replaying
+from recordings import Recording
 from test_mcp_differential import BINARY, INITIALIZE, Pipe, Workspace, _Entry, created_at, end_process, is_process, request_line, started_by
-from test_mcp_native import REPOSITORY, SOURCE
+from testlib import DEV_BIN, RELEASE_DIR
 
-HY_FIXTURE = REPOSITORY / "target" / "release" / "hy-fixture.exe"
-PACKAGED_DLL = SOURCE / "hydralysis" / "bin" / "hy_agent_dll.dll"
-NATIVE_PYD = SOURCE / "hydralysis" / "_native.pyd"
+HY_FIXTURE = RELEASE_DIR / "hy-fixture.exe"
+# The agent library of an installed folder, with its hash record (`cargo xtask dev` writes both).
+PACKAGED_DLL = DEV_BIN / "hy_agent_dll.dll"
 MARKER = b"HYDRALYSIS_FIXTURE_ONLY"
 PYTHON_NAMES = {"python.exe", "pythonw.exe", "py.exe"}
-# The extension is what the Python side runs on; in replay there is no Python side.
-READY = sys.platform == "win32" and Path(BINARY).is_file() and HY_FIXTURE.is_file() and PACKAGED_DLL.is_file() and (replaying() or NATIVE_PYD.is_file())
-WHY = "needs target/release/hydralysis.exe and hy-fixture.exe and the packaged runtime: python tools/build_native.py --fixtures"
+READY = sys.platform == "win32" and bool(BINARY) and Path(BINARY).is_file() and HY_FIXTURE.is_file() and PACKAGED_DLL.is_file()
+WHY = "needs target/release/hydralysis.exe, hy-fixture.exe and target/dev-bin/hy_agent_dll.dll: cargo xtask dev --fixtures"
+
+# Hints of the executable that named tools which no longer exist (the Python build helper and the Python conformance tool): the
+# recorded Python answers still hold the old words, the executable gives the new ones. Applied to the recorded side only.
+RENAMED_HINTS = (
+    ("reinstall the package, or rebuild it with python tools/build_native.py", "reinstall hydralysis.exe with its libraries, or rebuild them with cargo xtask dev"),
+    (": run tools/watch_conformance.py --bind-build <exe>; none matches", "; none matches"),
+    (": run tools/watch_conformance.py; none matches", "; none matches"),
+)
+
+
+def renamed_hints(value):
+    """VALUE (a recorded answer) with `RENAMED_HINTS` applied to every text in it."""
+    if isinstance(value, str):
+        for old, new in RENAMED_HINTS:
+            value = value.replace(old, new)
+        return value
+    if isinstance(value, list):
+        return [renamed_hints(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(renamed_hints(item) for item in value)
+    if isinstance(value, dict):
+        return {renamed_hints(key): renamed_hints(item) for key, item in value.items()}
+    return value
 
 # A key whose value differs per run, or per process, whatever the implementation.
 MASKED = {"t_ms", "session", "owner", "pid", "target_created_ms", "created_ms", "started_ms", "ended_ms", "at_ms", "since", "log", "worker", "address",
@@ -55,8 +76,7 @@ PATTERNS = ((re.compile(r"snap_[0-9a-f]{64}"), "<SNAP>"), (re.compile(r"cap_[0-9
 
 def stable_apart(rows):
     """ROWS with every `stable_sha256` masked, and the hashes in their order. A snapshot's stable hash covers what the fixture's
-    memory held (its regions, how many and how big), which differs between two runs of the fixture: a recording holds it masked.
-    Where Python runs (live, record) the hashes are still compared, Python's with the host's, in their order."""
+    memory held (its regions, how many and how big), which differs between two runs of the fixture: a recording holds it masked."""
     found = []
 
     def walk(value):
@@ -636,11 +656,6 @@ def built_values(fixture: Path = HY_FIXTURE, library: Path = PACKAGED_DLL) -> di
             "AGENT_SHA256": hashlib.sha256(library.read_bytes()).hexdigest(), "FIXTURE_STAMP": pe_stamp(data)}
 
 
-def python_rust_mode(env: dict, cwd: Path) -> Pipe:
-    return Pipe([sys.executable, "-X", "utf8", "-P", "-c", "from hydralysis.mcp import Server; Server().serve()"],
-                {**env, "HYDRALYSIS_IMPL": "rust"}, cwd)
-
-
 def native(env: dict, cwd: Path) -> Pipe:
     return Pipe([str(BINARY), "mcp"], env, cwd)
 
@@ -767,16 +782,8 @@ class RuntimeDifferential(unittest.TestCase):
 
     def differential(self, name: str) -> None:
         scenario = SCENARIOS[name]
-        hashes = []
-
-        def python_side():
-            rows, found = stable_apart(self.run_on(python_rust_mode, {}, scenario))
-            hashes.append(found)
-            return rows
-        python = self.recording().reference("rows", python_side)
-        host, found = stable_apart(self.run_on(native, {}, scenario))
-        if hashes:
-            self.assertEqual(hashes[0], found, "the stable hashes differ")
+        python = renamed_hints(self.recording().reference("rows"))
+        host, _ = stable_apart(self.run_on(native, {}, scenario))
         self.assertEqual([row[0] for row in python], [row[0] for row in host])
         different = [(p[0], p[1:], h[1:]) for p, h in zip(python, host) if p != h]
         report = "\n".join("%s\n%s" % (label, "\n".join(paths_apart(left, right))) for label, left, right in different)
@@ -804,7 +811,7 @@ class RuntimeDifferential(unittest.TestCase):
         self.differential("watches")
 
     def test_a_whole_x64_session_starts_no_python(self):
-        """Python does not exist for this host, and no process under it may ever be Python; every scenario must still answer."""
+        """No process under the executable may ever be Python; every scenario must answer."""
         seen: list[str] = []
 
         def watcher(server):
@@ -815,10 +822,9 @@ class RuntimeDifferential(unittest.TestCase):
                 self.assertFalse(python, "%s started %s" % (action, python))
             return after
 
-        no_python = {"HYDRALYSIS_PYTHON": str(self.root / "no-python.exe")}
         for name, scenario in SCENARIOS.items():
             with self.subTest(name):
-                rows = self.run_on(native, no_python, scenario, watcher)
+                rows = self.run_on(native, {}, scenario, watcher)
                 needed = [label for label, _, value in rows if "python worker" in json.dumps(value).lower()]
                 self.assertEqual([], needed, "these calls needed Python")
         self.assertIn("fixture.exe", {name.lower() for name in seen})      # the watcher did see the live tree
@@ -827,7 +833,7 @@ class RuntimeDifferential(unittest.TestCase):
         """`setup` and `backend inspect|install component=runtime` start no Python and name the package's library. Deliberately not Frida."""
         self.workspace.rebuild()
         self.workspace.settings()
-        server = native({**self.workspace.environment(), "HYDRALYSIS_PYTHON": str(self.root / "no-python.exe")}, self.root)
+        server = native(self.workspace.environment(), self.root)
         try:
             server.ask(INITIALIZE)
             texts = []
@@ -844,18 +850,13 @@ class RuntimeDifferential(unittest.TestCase):
             server.close()
 
     def test_prologue_with_a_session_starts_no_python(self):
-        """`prologue session=` on the host's recorder against the Python server's: the live columns are the same."""
-        replies = []
+        """`prologue session=` on the host's recorder against the Python server's recorded answers: the live columns are the same."""
         recording = self.recording()
 
-        def run(side):
+        def run():
             self.workspace.rebuild()
             self.workspace.settings()
-            env = self.workspace.environment()
-            if side == "python":
-                server = python_rust_mode(env, self.root)
-            else:
-                server = native({**env, "HYDRALYSIS_PYTHON": str(self.root / "no-python.exe")}, self.root)
+            server = native(self.workspace.environment(), self.root)
             script = Script(server, self.workspace)
             try:
                 server.ask(INITIALIZE)
@@ -871,15 +872,15 @@ class RuntimeDifferential(unittest.TestCase):
             finally:
                 script.finish()
                 server.close()
-        replies = [recording.reference("rows", lambda: run("python")), run("native")]
+        replies = [recording.reference("rows"), run()]
         self.assertEqual(replies[0], replies[1])
         self.assertIn("live_bytes", replies[1][0][1])
 
-    def test_what_still_goes_to_python_is_this_and_says_so(self):
+    def test_what_used_to_go_to_python_is_answered_by_the_executable(self):
         """The calls that read the target's saved analysis stay on the host, whatever they answer. `setup` is covered with the ready answer."""
         self.workspace.rebuild()
         self.workspace.settings()
-        server = native({**self.workspace.environment(), "HYDRALYSIS_PYTHON": str(self.root / "no-python.exe")}, self.root)
+        server = native(self.workspace.environment(), self.root)
         script = Script(server, self.workspace)
         try:
             server.ask(INITIALIZE)
@@ -899,7 +900,7 @@ class RuntimeDifferential(unittest.TestCase):
 
 @unittest.skipUnless(READY, WHY)
 class AgentLibrary(unittest.TestCase):
-    """The agent library is checked against its build's record before anything is spawned, in both implementations."""
+    """The agent library is checked against its build's record before anything is spawned (the Python server's refusal is recorded)."""
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="hydralysis-agentdll-", dir=os.environ.get("HYDRALYSIS_TEST_DIR"))
@@ -933,28 +934,21 @@ class AgentLibrary(unittest.TestCase):
         self.record.write_text("0" * 64 + "\n", encoding="ascii")
         named = {"HYDRALYSIS_AGENT_DLL": str(self.library)}
 
-        def answer(make):
-            refused, value, processes = self.spawn(make, **named)
-            self.assertTrue(refused, value)
-            self.assertIn("does not match the hash recorded for it at build time (recorded %s," % ("0" * 64), value)
-            self.assertIn("nothing was injected; reinstall the package, or rebuild it with python tools/build_native.py", value)
-            self.assertTrue(self.no_target(processes), "a refused library left a target")
-            return masked(value, str(self.root))
+        refused, value, processes = self.spawn(native, **named)
+        self.assertTrue(refused, value)
+        self.assertIn("does not match the hash recorded for it at build time (recorded %s," % ("0" * 64), value)
+        self.assertIn("nothing was injected; reinstall hydralysis.exe with its libraries, or rebuild them with cargo xtask dev", value)
+        self.assertTrue(self.no_target(processes), "a refused library left a target")
         recording = Recording(self, relocate={"FOLDER": str(self.root.parent), **built_values()})
-        answers = [recording.reference("refusal", lambda: answer(python_rust_mode)), answer(native)]
-        self.assertEqual(answers[0], answers[1])
+        self.assertEqual(renamed_hints(recording.reference("refusal")), masked(value, str(self.root)))
 
     def test_a_library_that_matches_or_was_named_without_a_record_runs(self):
-        """Python's side only asserts (the library runs there too); in replay it is the host's alone."""
         named = {"HYDRALYSIS_AGENT_DLL": str(self.library)}
-        makers = (native,) if replaying() else (python_rust_mode, native)
-        for make in makers:
-            refused, value, _ = self.spawn(make, **named)          # named, with no record: the caller's choice
-            self.assertFalse(refused, value)
+        refused, value, _ = self.spawn(native, **named)          # named, with no record: the caller's choice
+        self.assertFalse(refused, value)
         self.record.write_text(hashlib.sha256(self.library.read_bytes()).hexdigest() + "\n", encoding="ascii")
-        for make in makers:
-            refused, value, _ = self.spawn(make, **named)
-            self.assertFalse(refused, value)
+        refused, value, _ = self.spawn(native, **named)
+        self.assertFalse(refused, value)
 
     def test_a_packaged_library_needs_its_record(self):
         package = self.root / "pkg"
@@ -977,113 +971,6 @@ class AgentLibrary(unittest.TestCase):
     def test_the_package_ships_its_record(self):
         record = PACKAGED_DLL.with_name(PACKAGED_DLL.name + ".sha256")
         self.assertEqual(record.read_text(encoding="ascii").strip(), hashlib.sha256(PACKAGED_DLL.read_bytes()).hexdigest())
-
-
-@needs_python("`runtime._missing` of the Python implementation is what is tested")
-class MissingBackend(unittest.TestCase):
-    """`runtime._missing`: the Frida device needs its backend; the Rust device needs none, and leaves a 32-bit target to the native host."""
-
-    def setUp(self):
-        from hydralysis import runtime
-        temp = tempfile.TemporaryDirectory(prefix="hydralysis-missing-")
-        self.addCleanup(temp.cleanup)
-        self.runtime = runtime
-        self.folder = Path(temp.name)
-        self.settings = {"root": temp.name}
-        self.x64 = self.folder / "x64.exe"
-        self.x64.write_bytes(self.image(0x8664))
-        self.x86 = self.folder / "x86.exe"
-        self.x86.write_bytes(self.image(0x14C))
-
-    @staticmethod
-    def image(machine: int) -> bytes:
-        head = bytearray(256)
-        head[:2] = b"MZ"
-        head[60] = 128
-        head[128:132] = b"PE\0\0"
-        head[132:134] = machine.to_bytes(2, "little")
-        return bytes(head)
-
-    def implementation(self, name: str):
-        from unittest.mock import patch
-        patcher = patch("hydralysis.runtime_device.implementation", return_value=name)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def test_the_frida_device_needs_its_backend(self):
-        self.implementation("frida")
-        self.assertIn("optional runtime backend is not installed", self.runtime._missing(self.settings, exe=self.x64))
-
-    def test_the_rust_device_needs_none_for_an_x64_target(self):
-        self.implementation("rust")
-        self.assertIsNone(self.runtime._missing(self.settings, exe=self.x64))
-        self.assertIsNone(self.runtime._missing(self.settings, exe=self.x64, pid=os.getpid()))
-        self.assertIsNone(self.runtime._missing(self.settings))
-
-    def test_a_32bit_target_is_the_native_hosts(self):
-        self.implementation("rust")
-        self.assertIn("the native host serves", self.runtime._missing(self.settings, exe=self.x86))
-        (self.folder / "runtime-backend" / ("frida-" + self.runtime.FRIDA_VERSION) / "frida").mkdir(parents=True)
-        self.assertIn("the native host serves", self.runtime._missing(self.settings, exe=self.x86), "an installed Frida changes nothing")
-
-    def test_an_installed_backend_is_never_missing(self):
-        self.implementation("frida")
-        (self.folder / "runtime-backend" / ("frida-" + self.runtime.FRIDA_VERSION) / "frida").mkdir(parents=True)
-        self.assertIsNone(self.runtime._missing(self.settings, exe=self.x86))
-
-    def test_inspect_still_reports_the_backend_itself(self):
-        self.implementation("rust")
-        answer = self.runtime.inspect(self.settings)
-        self.assertFalse(answer["ready"])
-        self.assertIn("optional runtime backend is not installed", answer["reason"])
-
-
-@needs_python("the Python runtime worker is what is tested")
-class DetachOfAPausedSpawn(unittest.TestCase):
-    """A paused spawn is resumed before the session goes: on the Rust device the session holds the only handle that can resume it."""
-
-    def agent(self, failing_resume=False):
-        from unittest.mock import patch
-        from hydralysis.runtime_worker import RuntimeAgent
-        temp = tempfile.TemporaryDirectory(prefix="hydralysis-detach-")
-        self.addCleanup(temp.cleanup)
-        calls = []
-
-        class Device:
-            def resume(self, pid):
-                calls.append("resume")
-                if failing_resume:
-                    raise RuntimeError("no such process")
-
-        class Session:
-            def detach(self):
-                calls.append("detach")
-
-        created = patch("hydralysis.runtime_worker._created_ms", return_value=5)
-        created.start()
-        self.addCleanup(created.stop)
-        agent = RuntimeAgent(Path(temp.name), Device())
-        self.addCleanup(agent.log.close)
-        agent.session, agent.pid, agent.target_created_ms, agent.paused_spawn = Session(), 7, 5, True
-        return agent, calls
-
-    def test_the_resume_comes_first(self):
-        agent, calls = self.agent()
-        self.assertTrue(agent.cleanup()["spawn_resumed"])
-        self.assertEqual(calls, ["resume", "detach"])
-
-    def test_a_failed_resume_is_reported_once_and_the_session_still_goes(self):
-        agent, calls = self.agent(failing_resume=True)
-        with self.assertRaisesRegex(RuntimeError, r"runtime cleanup incomplete: resume owned spawn: no such process$"):
-            agent.cleanup()
-        self.assertEqual(calls, ["resume", "detach"])
-        self.assertEqual(agent.state, "cleanup_failed")
-
-    def test_a_target_already_running_is_not_resumed(self):
-        agent, calls = self.agent()
-        agent.paused_spawn = False
-        self.assertTrue(agent.cleanup()["spawn_resumed"])
-        self.assertEqual(calls, ["detach"])
 
 
 if __name__ == "__main__":

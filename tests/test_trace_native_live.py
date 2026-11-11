@@ -1,8 +1,9 @@
 """`trace` over MCP in the native host against the real engine and a real target, x64 and 32-bit: live events, no Python, no Frida.
 
 Runs when HYDRALYSIS_INTEGRATION_ENGINE and HYDRALYSIS_INTEGRATION_CLIENT name a Hydra install with the `trace` capability, and
-HYDRA_TRACE_EXE its `hydra-trace.exe`. The daemon is started beforehand by this test (the launcher is Python until the engine
-ships its own), and the host's interpreter does not exist: any path that needed Python would fail the session.
+HYDRA_TRACE_EXE its `hydra-trace.exe`. The executable starts the daemon itself on the first call; the test asks the daemon for its
+capabilities through the engine's own client library (`test_engine_prepare_native.engine_session`), and after each call no process
+under the executable may be Python or Frida.
 """
 
 from __future__ import annotations
@@ -22,7 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures"))
 
 import trace_fixtures as tf
 from test_mcp_differential import INITIALIZE, Workspace, children_of, native_host, request_line
+from test_engine_prepare_native import engine_client, engine_session, state_dir
 from test_mcp_native import needs_binary
+from testlib import INSTANCE
 
 ENGINE = os.environ.get("HYDRALYSIS_INTEGRATION_ENGINE") or os.environ.get("RUSTICRE_INTEGRATION_ENGINE")
 CLIENT = os.environ.get("HYDRALYSIS_INTEGRATION_CLIENT") or os.environ.get("RUSTICRE_INTEGRATION_CLIENT")
@@ -140,8 +143,6 @@ class LiveTrace(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from hydralysis import hydra
-        cls.hydra = hydra
         cls.temp = tempfile.mkdtemp(prefix="hydralysis-trace-live-")
         cls.root = Path(cls.temp) / "w"
         cls.workspace = Workspace(cls.root)
@@ -153,17 +154,43 @@ class LiveTrace(unittest.TestCase):
             cls.settings["hydra_allow_unpinned"] = True
         (cls.data / "backend.json").write_text(json.dumps(cls.settings), encoding="utf-8")
         cls.engine_settings = {**cls.settings, "root": str(cls.data)}
-        cls.engine = hydra.Engine(cls.engine_settings)
-        if not hydra.supports(cls.engine, "trace"):
+        # the executable starts the daemon (a trace call joins it or starts it); the engine says what it serves in its hello
+        server = native_host(cls.environment(), cls.root)
+        try:
+            server.ask(INITIALIZE)
+            server.ask(request_line(2, "trace", {"action": "status", "session": "probe", "options": {}}), timeout=300.0)
+        finally:
+            server.close()
+        try:
+            with engine_session(cls.engine_settings) as session:
+                hello = session.hello
+        except Exception as error:  # noqa: BLE001 - no daemon came up: the class cannot run
+            cls.tearDownClass()
+            raise AssertionError("the executable did not start a daemon: %s" % error) from error
+        capabilities = hello.get("capabilities") if isinstance(hello.get("capabilities"), dict) else {}
+        if "trace" not in capabilities or not isinstance(hello.get("protocol"), int) or hello["protocol"] < 3:
             cls.tearDownClass()
             raise unittest.SkipTest("this engine does not advertise the trace capability")
+
+    @classmethod
+    def environment(cls) -> dict:
+        env = cls.workspace.environment()
+        env["HYDRA_TRACE_EXE"] = TOOL
+        if os.environ.get("HYDRALYSIS_INTEGRATION_UNPINNED"):
+            env["HYDRALYSIS_INTEGRATION_UNPINNED"] = "1"
+        return env
 
     @classmethod
     def tearDownClass(cls):
         cls.workspace.stop_workers()
         try:
-            cls.engine.stop(force=True)
-            daemon = cls.engine.module().Daemon(str(cls.engine.engine_dir), str(cls.hydra.state_dir(cls.engine_settings)), cls.hydra.INSTANCE)
+            server = native_host(cls.environment(), cls.root)
+            try:
+                server.ask(INITIALIZE)
+                server.ask(request_line(3, "backend", {"action": "stop", "force": True}), timeout=120.0)
+            finally:
+                server.close()
+            daemon = engine_client(CLIENT).Daemon(ENGINE, str(state_dir(cls.engine_settings)), INSTANCE)
             if daemon.jvm_alive() or daemon.read_endpoint():
                 daemon.kill()
         finally:
@@ -171,12 +198,7 @@ class LiveTrace(unittest.TestCase):
 
     def setUp(self):
         self.addCleanup(self.workspace.stop_workers)  # last, after the server has closed
-        env = self.workspace.environment()
-        env["HYDRALYSIS_PYTHON"] = str(self.root / "no-python.exe")
-        env["HYDRA_TRACE_EXE"] = TOOL
-        if os.environ.get("HYDRALYSIS_INTEGRATION_UNPINNED"):
-            env["HYDRALYSIS_INTEGRATION_UNPINNED"] = "1"
-        self.server = native_host(env, self.root)
+        self.server = native_host(self.environment(), self.root)
         self.addCleanup(self.server.close)
         self.next_id = 10
         self.assertIn(b'"result"', self.server.ask(INITIALIZE))

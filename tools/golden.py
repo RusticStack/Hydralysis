@@ -5,13 +5,15 @@ Captures what a decompiler says about every function of an analysed program, and
 captures. It exists to gate changes to the decompiler or the type system (an upstream Ghidra
 merge, an engine release) with evidence instead of a hunch.
 
-  capture      engine + project + program -> a capture directory (rows.jsonl, c.jsonl.gz)
-  capture-set  capture every program of a set file
+  capture      stock Ghidra + project + program -> a capture directory (rows.jsonl, c.jsonl.gz), through GoldenExport.java
   diff         two capture directories -> report.json + pass/fail gate (exit 1 on fail)
   timing       size-bucketed decompile timing table of a capture
   treehash     sha256 of every file of a tree (proves a source project was never written)
   project-copy copy a project and prove the copy is byte-identical
-  prepare      import + analyse executables through Hydralysis's own preparation path
+
+The Hydra-side capture and `prepare` drove the deleted Python package's engine client; the last tree that has them is b8dd152
+(`git show b8dd152:tools/golden.py`). hydralysis.exe answers the same decompile requests through `ghidra_query` (tests/tool_golden.py
+records and compares its replies).
 
 Everything a capture holds is derived from the analysed binary. It stays local: never commit a
 capture, never attach one to an issue. The normaliser and the diff themselves are pure and are
@@ -541,23 +543,8 @@ def _log(message: str) -> None:
     print(time.strftime("%H:%M:%S ") + message, file=sys.stderr, flush=True)
 
 
-def _hydra_modules():
-    sys.path.insert(0, str(REPO / "src"))
-    from hydralysis import hydra, query  # noqa: PLC0415
-    return hydra, query
-
-
 def _java_home(args) -> str | None:
     return args.java_home or os.environ.get("JAVA_HOME") or None
-
-
-def _settings(args, engine_dir: Path, state_root: Path) -> dict:
-    client = Path(args.client or os.environ.get("GOLDEN_CLIENT") or engine_dir / "support" / "ghidra_session.py")
-    settings = {"root": str(state_root), "hydra_dir": str(engine_dir), "hydra_client": str(client),
-                "hydra_idle_s": 3600, "hydra_allow_unpinned": True}
-    if _java_home(args):
-        settings["java_home"] = _java_home(args)
-    return settings
 
 
 def _state_root(args, label: str) -> Path:
@@ -565,162 +552,6 @@ def _state_root(args, label: str) -> Path:
     root = base / ("%s-%s" % (label, time.strftime("%Y%m%d-%H%M%S")))
     root.mkdir(parents=True, exist_ok=False)
     return root
-
-
-def _stop_daemon(engine, hydra) -> None:
-    try:
-        engine.stop(force=True)
-    except Exception as error:
-        _log("daemon stop: %r" % (error,))
-    try:
-        daemon = engine.module().Daemon(str(engine.engine_dir), str(hydra.state_dir(engine.settings)), hydra.INSTANCE)
-        if daemon.jvm_alive() or daemon.read_endpoint():
-            daemon.kill()
-    except Exception as error:
-        _log("daemon kill: %r" % (error,))
-
-
-def _program_entry(listing: dict, wanted: str | None) -> dict:
-    items = [item for item in (listing.get("entries") or []) if item.get("program")]
-    if wanted:
-        items = [item for item in items if wanted in (item.get("path"), item.get("name"), "/" + str(item.get("name")))] or items
-    if len(items) != 1:
-        raise SystemExit("choose --program; the project lists: %s" % [item.get("path") or item.get("name") for item in items])
-    return items[0]
-
-
-def capture_hydra(args) -> Path:
-    """Hydra Engine: the production RusticQuery path (one decompile request per function) or the explicit path."""
-    hydra, query = _hydra_modules()
-    engine_dir = Path(args.engine).resolve()
-    identity = engine_identity(engine_dir)
-    if identity["kind"] != "hydra":
-        raise SystemExit("%s is not a Hydra Engine install; use --stock for stock Ghidra" % engine_dir)
-    state_root = _state_root(args, args.label)
-    settings = _settings(args, engine_dir, state_root)
-    if not args.upgrade_cache:
-        os.environ["GHIDRA_SESSION_UPGRADE_CACHE"] = "off"
-    scripts = hydra.script_dirs(settings)
-    for directory in scripts:
-        directory.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(HERE / "golden" / "GoldenExport.java", scripts[1] / "GoldenExport.java")
-    out = Path(args.out)
-    engine = hydra.Engine(settings)
-    started = time.monotonic()
-    try:
-        gpr = str(Path(args.project).resolve())
-        opened = engine.call("open_project", path=gpr, writable=False)
-        listing = engine.call("list", project=opened["id"], programsOnly=True)
-        entry = _program_entry(listing, args.program)
-        program_name = entry.get("path") or "/" + entry["name"]
-        sha = str(entry.get("sha256") or "").lower()
-        program = query.open_program(engine, gpr, program_name, sha)
-        info = engine.call("info", program=program["key"])
-        _log("program %s sha256 %s info.functions=%s analyzed=%s mode=%s" % (program_name, sha, info.get("functions"),
-                                                                              info.get("analyzed"), info.get("mode")))
-        hello = engine.hello()
-        shown, binary_sha, jar_sha = _public_identity(identity)
-        shown["session"] = {key: hello.get(key) for key in ("protocol", "hydraVersion", "ghidraVersion", "installId")}
-        header = {"label": args.label, "date": args.date or _today(), "path": args.path, "engine": shown,
-                  "decompiler_binary_sha256": binary_sha, "decompiler_jar_sha256": jar_sha,
-                  "program": program_name, "program_sha256": sha, "program_info": {key: info.get(key) for key in (
-                      "functions", "analyzed", "language", "compiler", "imageBase", "format", "md5", "mode", "cachedUpgrade")},
-                  "project": gpr, "code": {"golden.py": sha256_file(Path(__file__)),
-                                           "GoldenExport.java": sha256_file(HERE / "golden" / "GoldenExport.java"),
-                                           "RusticQuery.java": sha256_file(REPO / "src" / "hydralysis" / "scripts" / "RusticQuery.java")},
-                  "upgrade_cache": bool(args.upgrade_cache), "sample": None}
-        entries_file = None
-        selected = None
-        if args.sample:
-            listed = _enumerate(engine, query, program, sha)
-            selected = stratified_sample(listed, args.sample, args.seed)
-            header["sample"] = {"requested": args.sample, "seed": args.seed, "selected": len(selected), "of": len(listed),
-                                "method": "deterministic stratified by size bucket"}
-            entries_file = out / "sample-entries.txt"
-            out.mkdir(parents=True, exist_ok=True)
-            entries_file.write_text("\n".join(item["entry"] for item in selected) + "\n", encoding="utf-8")
-        if args.path == "production":
-            header = _capture_production(engine, query, program, sha, header, out, args, selected)
-        else:
-            header = _capture_explicit(engine, program, header, out, args, entries_file)
-        header_path = out / "header.json"
-        _log("capture complete: %s rows in %.1f s -> %s" % (header.get("function_rows"), time.monotonic() - started, out))
-        return header_path
-    finally:
-        _stop_daemon(engine, hydra)
-
-
-def _enumerate(engine, query, program: dict, sha: str) -> list[dict]:
-    """Every function through RusticQuery's `functions` action, as the export job pages them."""
-    rows: list[dict] = []
-    cursor = ""
-    while True:
-        request = {"id": "enumerate", "action": "functions", "address": "", "limit": 200, "cursor": cursor, "contains": "",
-                   "timeout_s": 60, "options": {}, "expected_sha256": sha}
-        response, _raw = query.run_script(engine, program, request, 60, Path(engine.settings["root"]) / "hydra" / "requests")
-        if not response.get("ok"):
-            raise SystemExit("enumeration failed: %s" % json.dumps(response)[:500])
-        for item in response["functions"]:
-            rows.append({"entry": canonical_entry(item["address"]), "name": item["name"], "size": _parse_size(item.get("body")),
-                         "size_truncated": bool(item.get("body_truncated"))})
-        if not response.get("truncated"):
-            return rows
-        nxt = str(response.get("next_cursor") or "")
-        if not nxt or nxt == cursor:
-            raise SystemExit("enumeration made no cursor progress")
-        cursor = nxt
-
-
-def _capture_production(engine, query, program, sha, header, out: Path, args, selected) -> dict:
-    listed = selected if selected is not None else _enumerate(engine, query, program, sha)
-    _log("production path: %d functions, one RusticQuery decompile request each" % len(listed))
-    requests = Path(engine.settings["root"]) / "hydra" / "requests"
-    writer = CaptureWriter(out, {**header, "options": None, "options_sha256": None,
-                                 "options_note": "RusticQuery.java applies DecompileOptions.grabFromProgram (0.5.0 and later; earlier it opened DecompInterface without setOptions, on the native defaults)",
-                                 "timeout_s": args.timeout}, args.level)
-    began = time.monotonic()
-    for index, item in enumerate(listed):
-        request = {"id": "golden", "action": "decompile", "address": item["entry"], "limit": 40, "cursor": "", "contains": "",
-                   "timeout_s": args.timeout, "options": {"max_characters": 2097152}, "expected_sha256": sha}
-        tick = time.perf_counter()
-        c = None
-        error = None
-        status = "ok"
-        engine_ms = None
-        try:
-            response, raw = query.run_script(engine, program, request, args.timeout, requests)
-            engine_ms = float(raw.get("seconds") or 0) * 1000.0
-            if response.get("ok"):
-                c = response.get("c")
-                if response.get("truncated"):
-                    status, error = "failed", "truncated at %s characters" % response.get("max_characters")
-                    c = None
-            else:
-                message = json.dumps(response)[:2000]
-                status = "timeout" if "timed out" in message.lower() or "timeout" in message.lower() else "failed"
-                error = message
-        except Exception as caught:  # noqa: BLE001 - a per-function engine error is a result, not a crash
-            status, error = "error", "%s: %s" % (type(caught).__name__, caught)
-        ms = (time.perf_counter() - tick) * 1000.0
-        writer.add(item["entry"], item["name"], item["size"], status if c is not None or status != "ok" else "failed", ms, c, error,
-                   engine_ms=None if engine_ms is None else round(engine_ms, 3), size_truncated=item.get("size_truncated") or None)
-        if (index + 1) % 250 == 0:
-            _log("%d/%d  %.1f s" % (index + 1, len(listed), time.monotonic() - began))
-    return writer.close({"seconds": round(time.monotonic() - began, 1)})
-
-
-def _capture_explicit(engine, program, header, out: Path, args, entries_file) -> dict:
-    out.mkdir(parents=True, exist_ok=True)
-    raw_path = out / "explicit.raw.jsonl"
-    raw_path.unlink(missing_ok=True)
-    argv = [str(raw_path), str(args.timeout), str(entries_file) if entries_file else "-", args.options_mode]
-    _log("explicit path: GoldenExport.java in the engine, args %s" % argv)
-    request = engine.send("script", script="GoldenExport.java", program=program["key"], args=argv, timeout=args.script_timeout,
-                          maxChars=20000, artifact=str(raw_path))
-    began = time.monotonic()
-    result = engine.wait(request, "script")
-    _log("script answered in %.1f s: %s" % (time.monotonic() - began, str(result.get("output", ""))[-300:]))
-    return finalise_raw(raw_path, header, out, args.level, began)
 
 
 def finalise_raw(raw_path: Path, header: dict, out: Path, level: str, began: float | None = None) -> dict:
@@ -812,69 +643,6 @@ def capture_stock(args) -> Path:
 # Sets (a list of programs to capture the same way) and preparation of fixtures
 # ---------------------------------------------------------------------------------------------
 
-def capture_set(args) -> int:
-    entries = json.loads(Path(args.set).read_text(encoding="utf-8"))
-    base = Path(args.out_base)
-    failures = 0
-    for entry in entries["programs"]:
-        for path in args.paths.split(","):
-            namespace = argparse.Namespace(**{**vars(args), "project": entry["gpr"], "program": entry.get("program"),
-                                              "path": path, "out": str(base / entry["name"] / path),
-                                              "sample": entry.get("sample") or args.sample, "label": args.label})
-            _log("== %s / %s" % (entry["name"], path))
-            try:
-                capture_hydra(namespace)
-            except SystemExit as error:
-                failures += 1
-                _log("capture failed: %s" % (error,))
-    return 1 if failures else 0
-
-
-def prepare(args) -> int:
-    """Import and analyse executables through Hydralysis's preparation worker; write a set file."""
-    hydra, _query = _hydra_modules()
-    from hydralysis import preparation  # noqa: PLC0415
-    engine_dir = Path(args.engine).resolve()
-    state_root = _state_root(args, "prepare")
-    settings = _settings(args, engine_dir, state_root)
-    os.environ["HYDRALYSIS_ROOT"] = str(state_root)
-    os.environ["PYTHONPATH"] = str(REPO / "src") + os.pathsep + os.environ.get("PYTHONPATH", "")
-    from hydralysis import query  # noqa: PLC0415
-    query._keys.clear()
-    jobs = {}
-    for spec in args.exe:
-        name, _, path = spec.partition("=")
-        started = preparation.prepare(settings, path, name)
-        jobs[name] = (path, started["job_id"])
-        _log("prepare %s job %s" % (name, started["job_id"]))
-    programs = []
-    failed = 0
-    try:
-        for name, (path, job) in jobs.items():
-            deadline = time.monotonic() + args.timeout
-            while True:
-                status = preparation.status(settings, job)
-                if status["state"] not in preparation.ACTIVE or time.monotonic() > deadline:
-                    break
-                time.sleep(2)
-            if status["state"] != "done":
-                failed += 1
-                _log("%s: %s" % (name, json.dumps(status)[:1500]))
-                continue
-            project = status["project"]
-            source = Path(project["gpr"]).parent
-            destination = Path(args.dest) / name
-            copy = project_copy(source, destination)
-            programs.append({"name": name, "gpr": str(destination / Path(project["gpr"]).name), "program": project["program"],
-                             "exe": path, "exe_sha256": project["sha256"], "functions": project.get("functions"),
-                             "project_tree_sha256": copy["tree_sha256"], "prepared_with": hydra.RELEASE})
-    finally:
-        _stop_daemon(hydra.Engine(settings), hydra)
-    Path(args.set).write_text(json.dumps({"programs": programs}, indent=1), encoding="utf-8")
-    _log("wrote %s (%d programs, %d failed)" % (args.set, len(programs), failed))
-    return 1 if failed else 0
-
-
 # ---------------------------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------------------------
@@ -899,25 +667,13 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="golden.py", description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
 
-    cap = commands.add_parser("capture", help="capture one program")
-    group = cap.add_mutually_exclusive_group(required=True)
-    group.add_argument("--engine", help="Hydra Engine install directory")
-    group.add_argument("--stock", help="stock Ghidra install directory (analyzeHeadless; explicit path only)")
+    cap = commands.add_parser("capture", help="capture one program (stock Ghidra, explicit path)")
+    cap.add_argument("--stock", required=True, help="stock Ghidra install directory (analyzeHeadless; explicit path only)")
     cap.add_argument("--project", required=True, help="the .gpr of a COPY of the analysed project")
-    cap.add_argument("--program", help="program path in the project (Hydra; default: the only one)")
-    cap.add_argument("--program-name", help="program name in the project (stock Ghidra)")
-    cap.add_argument("--path", choices=("production", "explicit"), default="explicit",
-                     help="production: RusticQuery decompile requests; explicit: GoldenExport.java with fixed DecompileOptions")
-    cap.add_argument("--entries", help="stock only: file of entry addresses to decompile")
+    cap.add_argument("--program-name", required=True, help="program name in the project")
+    cap.add_argument("--entries", help="file of entry addresses to decompile")
     cap.add_argument("--out", required=True)
     _add_capture_options(cap)
-
-    many = commands.add_parser("capture-set", help="capture every program of a set file (Hydra)")
-    many.add_argument("--engine", required=True)
-    many.add_argument("--set", required=True)
-    many.add_argument("--out-base", required=True)
-    many.add_argument("--paths", default="production,explicit")
-    _add_capture_options(many)
 
     diff = commands.add_parser("diff", help="compare two captures and apply the gate")
     diff.add_argument("a")
@@ -946,27 +702,10 @@ def main(argv=None) -> int:
     copy.add_argument("dst")
     copy.add_argument("--out")
 
-    prep = commands.add_parser("prepare", help="import+analyse executables with Hydralysis's preparation; write a set file")
-    prep.add_argument("--engine", required=True)
-    prep.add_argument("--exe", action="append", required=True, help="NAME=PATH, repeatable")
-    prep.add_argument("--dest", required=True, help="directory that receives a stable copy of each prepared project")
-    prep.add_argument("--set", required=True)
-    prep.add_argument("--timeout", type=int, default=1800)
-    prep.add_argument("--java-home")
-    prep.add_argument("--state-root")
-    prep.add_argument("--client")
-
     args = parser.parse_args(argv)
     if args.command == "capture":
-        if args.engine:
-            capture_hydra(args)
-        else:
-            if args.path == "production":
-                parser.error("the production path is Hydra's RusticQuery; stock Ghidra has only the explicit path")
-            capture_stock(args)
+        capture_stock(args)
         return 0
-    if args.command == "capture-set":
-        return capture_set(args)
     if args.command == "diff":
         report = diff_captures(args.a, args.b, level=args.level, examples=args.examples, excerpt_lines=args.excerpt_lines,
                                with_text=not args.no_text, profile=args.profile, min_match_pct=args.min_match_pct,
@@ -992,8 +731,6 @@ def main(argv=None) -> int:
             Path(args.out).write_text(json.dumps(result, indent=1), encoding="utf-8")
         print(json.dumps(result, indent=1))
         return 0
-    if args.command == "prepare":
-        return prepare(args)
     return 2
 
 

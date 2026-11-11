@@ -10,7 +10,7 @@ on the same machine agree and a different server (a Rust host) can be diffed aga
     compare  diff two recordings; exit 1 on any difference
     selfcheck  record twice (determinism) and compare; exit 1 on a difference
 
-    C:\\Python315\\python.exe tests\\tool_golden.py record --out X.jsonl                 # the Python server
+    C:\\Python315\\python.exe tests\\tool_golden.py record --out X.jsonl                 # the built hydralysis.exe (tests/testlib.py)
     C:\\Python315\\python.exe tests\\tool_golden.py record --out Y.jsonl -- C:\\path\\hydralysis.exe mcp
     C:\\Python315\\python.exe tests\\tool_golden.py compare X.jsonl Y.jsonl
 
@@ -20,8 +20,9 @@ its own config (hydra_dir; hydra_client when --client or HYDRALYSIS_GOLDEN_CLIEN
 hydra_allow_unpinned unless HYDRALYSIS_GOLDEN_PINNED=1 says the engine is the release this Hydralysis pins) and its own root
 under --data (default D:/Projects/Hydra/_data/h7-toolgolden/runs/<run id>; keep it on D: so the drive warnings match the
 baseline); the run is removed afterwards unless --keep. The engine is stopped at the end of the plan (backend stop, not recorded).
-Both sides of a comparison must be recorded with the same engine, client, PINNED value and data drive. The differences the
-Rust host keeps on purpose are listed in tests/data/tool_golden/DIFFERENCES.md.
+Both sides of a comparison must be recorded with the same engine, client, PINNED value and data drive. The reference,
+tests/data/tool_golden/py-baseline.jsonl, is the deleted Python server's recording (made at b8dd152 and earlier); the differences
+the executable keeps on purpose are listed in tests/data/tool_golden/DIFFERENCES.md.
 
 Masks (applied to every recorded reply; each one is a fixed token so a recording never holds a volatile value):
   path tokens   the run root <ROOT>, run folder <RUN>, work folder <WORK>, engine <ENGINE>, the corpus fixtures
@@ -66,6 +67,9 @@ import threading
 import time
 import uuid
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testlib import exe_path  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -362,10 +366,11 @@ def record(out: Path, data: Path, engine: str, keep: bool, server: list[str], cl
     env["HYDRALYSIS_CONFIG"] = str(config)
     env["HYDRALYSIS_ROOT"] = str(run / "root")
     if not server:
-        env["PYTHONPATH"] = str(REPO / "src") + os.pathsep + os.environ.get("PYTHONPATH", "")
-        # the reference recording is the Python server; with no switch `hydralysis mcp` starts the native host when it is built
-        env["HYDRALYSIS_IMPL"] = "python"
-        server =[sys.executable, "-m", "hydralysis", "mcp"]
+        # the executable the suites drive (tests/testlib.py: HYDRALYSIS_MCP_BIN, else the cargo xtask dev build)
+        exe = exe_path()
+        if not exe:
+            raise HarnessError("no server command and no built hydralysis.exe (cargo xtask dev, or HYDRALYSIS_MCP_BIN)")
+        server = [exe, "mcp"]
     plan = json.loads(REQUESTS.read_text(encoding="utf-8"))
     placeholders = build_placeholders(run, engine, sysroot)
     paths = None
@@ -532,7 +537,7 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--client", default=os.environ.get("HYDRALYSIS_GOLDEN_CLIENT") or None,
                      help="the engine release's ghidra_session.py (hydra_client); default HYDRALYSIS_GOLDEN_CLIENT")
     rec.add_argument("--keep", action="store_true", help="keep the run folder (root, work, server stderr log)")
-    rec.add_argument("server", nargs="*", help="server command (default: this Python, -m hydralysis mcp)")
+    rec.add_argument("server", nargs="*", help="server command (default: the built hydralysis.exe mcp)")
     cmp_ = commands.add_parser("compare", help="diff two recordings; exit 1 on a difference")
     cmp_.add_argument("baseline", type=Path)
     cmp_.add_argument("candidate", type=Path)

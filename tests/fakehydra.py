@@ -18,24 +18,16 @@ import threading
 import time
 from pathlib import Path
 
-try:
-    from hydralysis import hydra as _hydra
-    from hydralysis.hydra import EngineError
-except ImportError:
-    # No Python implementation (it is deleted, or this is a replay run without it): the wire daemon still answers the native host.
-    # Only the in-process `WiredEngine` path needs the real Engine.
-    _hydra = None
 
-    class EngineError(RuntimeError):
-        """`hydralysis.hydra.EngineError`'s fields, for the fake's refusals on the wire."""
 
-        def __init__(self, code: str, message: str, details: dict | None = None, command: str = "",
-                     retry_after_ms: int | None = None, next: dict | None = None, queue: dict | None = None):
-            super().__init__(message)
-            self.code, self.message, self.command, self.details = code, message, command, details or {}
-            self.retry_after_ms, self.next, self.queue = retry_after_ms, next, queue
+class EngineError(RuntimeError):
+    """An engine refusal: its code, message and details, as `fakewire` puts them on the wire."""
 
-_RealEngine = _hydra.Engine if _hydra else None   # captured here: tests patch `hydralysis.hydra.Engine` with the fake
+    def __init__(self, code: str, message: str, details: dict | None = None, command: str = "",
+                 retry_after_ms: int | None = None, next: dict | None = None, queue: dict | None = None):
+        super().__init__(message)
+        self.code, self.message, self.command, self.details = code, message, command, details or {}
+        self.retry_after_ms, self.next, self.queue = retry_after_ms, next, queue
 
 
 class Daemon:
@@ -337,59 +329,8 @@ class FakeClientModule:
         return FakeSession(cls, DAEMON, client, harness)
 
 
-class FakePooledEngine:
-    """What the abandon helper, the pool and `QueryRunner` need from a real hydra.Engine, over the fake daemon (Y4a, opt-in).
-
-    The shared connection is a FakeEngine; entries are FakeSessions with send/wait (library 1.0.0). `pool` and `reset` are
-    hydra.Engine's own functions (not a copy): the production wiring of retired entries (I2) and of a daemon restart is
-    what the tests run."""
-
-    _guard = threading.Lock()
-
-    def __init__(self, settings: dict | None = None, role: str = "reader"):
-        self.shared = FakeEngine(settings or {}, role)
-        self.role = role
-        self.key = "fake|" + role
-        self.settings = settings or {}
-        self._pools: dict = {}
-        self._connections: dict = {}
-        self._used: dict = {}
-        self.pool = lambda: _RealEngine.pool(self)
-
-    def module(self):
-        return FakeClientModule
-
-    def connect_entry(self):
-        return FakeSession(FakeClientModule, DAEMON)
-
-    def _error(self, session, exc, command):
-        reply = getattr(session, "last_response", None)
-        envelope = reply.get("error") if isinstance(reply, dict) and reply.get("ok") is False else None
-        envelope = envelope if isinstance(envelope, dict) and envelope.get("code") == exc.code else {}
-        return EngineError(exc.code, exc.message, dict(exc.details or {}), command, retry_after_ms=envelope.get("retryAfterMs"),
-                           next=envelope.get("next"))
-
-    def capabilities(self):
-        if not DAEMON.queue_info:
-            return {}
-        return {"laneHint": 1, "queueInfo": 1, "health": 1}
-
-    def deadline_mode(self):
-        return "helper"
-
-    def reset(self):
-        """A daemon restart as the Engine sees it: the shared connection is dropped and so is every pool entry."""
-        self.shared.reset()
-        _RealEngine.reset(self)
-
-    def __getattr__(self, name):   # call, hello, stop ... on the shared connection
-        if name in ("shared", "_pools", "_connections", "_used"):
-            raise AttributeError(name)
-        return getattr(self.shared, name)
-
-
 class FakeEngine:
-    """The interface Hydralysis uses from hydra.Engine."""
+    """The engine's answers, per connection: `fakewire` serves them on the wire the executable speaks."""
 
     def __init__(self, settings: dict, role: str = "reader", start: bool = True, lane: str = ""):
         self.settings = settings
@@ -587,6 +528,9 @@ class FakeEngine:
         source = (self.daemon.project_by_id(project) if not Path(project).suffix and not Path(project).exists()
                   else self.daemon.projects[self.daemon._norm(project)])
         destination = Path(path)
+        if purpose == "backup":
+            # an engine's backup writes a sealed manifest (`backup.json`); no test of the executable asks this fake for one
+            raise EngineError("bad_request", "this fake daemon makes no backups")
         if destination.exists() and any(destination.iterdir()):
             raise EngineError("exists", "the destination already exists: %s" % destination)
         name = Path(source["gpr"]).stem
@@ -615,29 +559,7 @@ class FakeEngine:
         opened = self._open_project(str(gpr), writable=True)
         reply = {"project": opened["id"], "gpr": str(gpr), "method": "clone", "cloned": True, "bytes": 1,
                  "copyMs": self.daemon.fork_copy_ms, "purpose": purpose or "fork"}
-        if purpose == "backup":
-            reply["manifest"] = self._write_backup(source, destination, name, reason)
         return reply
-
-    def _write_backup(self, source, destination: Path, name: str, reason: str) -> dict:
-        """The manifest an engine writes for `fork_project purpose:"backup"` (3.4): `writer:"engine"`, the one schema of
-        Hydralysis's own backups, written last and never changed (so `backups.verify` accepts it)."""
-        from hydralysis import lineage
-        files = lineage.tree_files(destination)
-        number = next(self.daemon.backup_seq)
-        manifest = {"format": 1, "kind": "ghidra-session-backup", "writer": "engine",
-                    "id": "20261029T000000Z-%08x-%s" % (number, reason), "purpose": reason,
-                    "createdAt": "2026-10-29T00:00:00Z", "createdBy": {"client": "hydralysis", "harness": "fake"},
-                    "source": {"gpr": source["gpr"], "name": name, "revision": source["revision"]},
-                    "engine": {**self.daemon.release, "dbVersions": {"program": 33, "dataTypes": 3}},
-                    "stored": {"programDb": {"min": 32, "max": 32}, "programs": len(source["programs"]),
-                               "scanned": len(source["programs"]), "truncated": False},
-                    "files": files, "filesetSha256": lineage.fileset_sha256(files),
-                    "copy": {"method": "clone", "sameVolume": True, "independent": False, "ms": self.daemon.fork_copy_ms},
-                    "verify": {"level": "hash", "ok": True, "at": "2026-10-29T00:00:01Z", "sourceRevisionAfter": source["revision"]}}
-        manifest["selfSha256"] = lineage.self_hash(manifest)
-        (destination / "backup.json").write_bytes(lineage.canonical(manifest))
-        return manifest
 
     def _health(self, **_):
         """The v3 `health` command (hydra.4): an engine without queue information answers like hydra.2/3 (no such command)."""

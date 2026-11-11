@@ -1,4 +1,4 @@
-"""The `runtime` tool of a 32-bit session: the native host, with no Python and no Frida, on a WOW64 fixture.
+"""The `runtime` tool of a 32-bit session: the executable, with no Python and no Frida, on a WOW64 fixture.
 
 Frida is not installed in this environment, so Python on Frida cannot be the reference, and no comparison with it happened. The reference
 is the host's own x64 session on the same fixture source: every scenario of `test_runtime_native.py` runs on `hy-fixture.exe` and on
@@ -24,7 +24,7 @@ from test_runtime_native import (BINARY, HY_FIXTURE, PACKAGED_DLL, PYTHON_NAMES,
 HY_FIXTURE32 = HY_FIXTURE.with_name("hy-fixture32.exe")
 PACKAGED_DLL32 = PACKAGED_DLL.with_name("hy_agent_dll32.dll")
 HERE = READY and HY_FIXTURE32.is_file() and PACKAGED_DLL32.is_file()
-WHY = "needs target/release/hydralysis.exe, hy-fixture32.exe and both agent libraries: python tools/build_native.py --fixtures"
+WHY = "needs target/release/hydralysis.exe, hy-fixture32.exe and both agent libraries: cargo xtask dev --fixtures"
 
 # Two different builds of one source: code bytes, sizes and hashes differ by nature, so these are compared by the reply having them, not by value.
 BUILD_KEYS = {"bytes", "before", "after", "verified_bytes", "expect", "found", "expected", "rva", "size", "sha256", "exe_sha256", "file_sha256",
@@ -43,6 +43,21 @@ def without_build(value):
         value = re.sub(r"<ADDRESS>|\b0x[0-9a-f]+\b", "<NUMBER>", value)
         return re.sub(r"(?<![\w<])[0-9A-F]{2}(?![\w>])", "<HEX>", value)
     return value
+
+
+def file_bytes_at(path: Path, rva: int, count: int) -> bytes:
+    """COUNT bytes of the PE file PATH at RVA, read through its section table."""
+    data = path.read_bytes()
+    header = int.from_bytes(data[0x3C:0x40], "little")
+    sections = int.from_bytes(data[header + 6:header + 8], "little")
+    table = header + 24 + int.from_bytes(data[header + 20:header + 22], "little")
+    for index in range(sections):
+        at = table + 40 * index
+        size, address, raw_size, raw = (int.from_bytes(data[at + offset:at + offset + 4], "little") for offset in (8, 12, 16, 20))
+        if address <= rva < address + max(size, raw_size):
+            start = raw + rva - address
+            return data[start:start + count]
+    raise ValueError("RVA %#x is in no section of %s" % (rva, path))
 
 
 class X86Root(Root):
@@ -182,7 +197,7 @@ class Differential(Base):
 @unittest.skipUnless(HERE, WHY)
 class NoPythonNoFrida(Base):
     def test_a_whole_x86_session_starts_no_python_and_no_frida(self):
-        """Python does not exist for this host, Frida is nowhere under the root, and no process under the host may ever be either."""
+        """Frida is nowhere under the root, and no process under the executable may ever be Python or Frida."""
         seen: list[str] = []
 
         def watcher(server):
@@ -193,12 +208,11 @@ class NoPythonNoFrida(Base):
                 self.assertFalse([name for name in names if "frida" in name], "%s started Frida" % action)
             return after
 
-        no_python = {"HYDRALYSIS_PYTHON": str(self.root / "no-python.exe")}
         for name, scenario in SCENARIOS.items():
             with self.subTest(name):
                 self.x86.rebuild()
                 self.x86.settings()
-                server = native(self.env(**no_python), self.root)
+                server = native(self.env(), self.root)
                 script = Script(server, self.x86, watcher(server))
                 try:
                     self.assertIsNotNone(server.ask(INITIALIZE))
@@ -212,7 +226,7 @@ class NoPythonNoFrida(Base):
         self.assertIn("fixture.exe", {name.lower() for name in seen})
 
     def test_the_target_holds_the_32_bit_agent_and_nothing_of_frida(self):
-        script = self.session(self.x86, {"HYDRALYSIS_PYTHON": str(self.root / "no-python.exe")})
+        script = self.session(self.x86, {})
         session = script.spawn("spawn", self.x86.marked, self.x86.digest, "pause")
         _, listed = script.quiet("modules", {"session": session, "limit": 200})
         names = [row["name"].lower() for row in listed["modules"]]
@@ -233,9 +247,7 @@ class ThirtyTwoBitReplies(Base):
         return {key: int(value, 16) for key, value in fields.items() if key != "BYTES" and not key.endswith("BYTES")}
 
     def expect_of(self, rva: int) -> str:
-        import pefile
-        image = pefile.PE(str(HY_FIXTURE32), fast_load=True)
-        return " ".join("%02X" % byte for byte in image.get_data(rva, 8))
+        return " ".join("%02X" % byte for byte in file_bytes_at(HY_FIXTURE32, rva, 8))
 
     def hook(self, script, session, name, **options):
         rva = self.rvas()[name]
@@ -353,7 +365,7 @@ class Library(Base):
 
         refused, value, processes = self.spawn(make)
         self.assertTrue(refused, value)
-        self.assertIn("hy_agent_dll32.dll is missing from the package", value)
+        self.assertIn("the agent library hy_agent_dll32.dll is missing: this executable embeds none and none is beside it", value)
         self.assertIn("HYDRALYSIS_AGENT_DLL32", value)
         self.assertTrue(self.no_target(processes))
         shutil.copyfile(PACKAGED_DLL32, package / "hy_agent_dll32.dll")
@@ -368,8 +380,9 @@ class Library(Base):
     def test_the_package_ships_its_record(self):
         record = PACKAGED_DLL32.with_name(PACKAGED_DLL32.name + ".sha256")
         self.assertEqual(record.read_text(encoding="ascii").strip(), hashlib.sha256(PACKAGED_DLL32.read_bytes()).hexdigest())
-        import pefile
-        self.assertEqual(pefile.PE(str(PACKAGED_DLL32), fast_load=True).FILE_HEADER.Machine, 0x14C)
+        data = PACKAGED_DLL32.read_bytes()
+        header = int.from_bytes(data[0x3C:0x40], "little")
+        self.assertEqual(int.from_bytes(data[header + 4:header + 6], "little"), 0x14C, "an i386 image")
 
 
 if __name__ == "__main__":

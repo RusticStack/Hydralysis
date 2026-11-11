@@ -1,10 +1,10 @@
 """The tool-mapping page, the surface counts and the numbers the documents quote (Z13b).
 
- - the Hydralysis table of docs/tool-mapping.md equals api.TOOL_NAMES, name for name,
+ - the Hydralysis table of docs/tool-mapping.md equals the executable's tool names (catalog.json), name for name,
  - docs/data/tool-surfaces.json holds the three counts and tools/count_surfaces.py writes them,
  - once the page is declared complete no row says "to verify" (and while it is a skeleton it says so),
- - every "N tools" sentence of the governed documents and the catalog size come from tool_table(),
- - the 8-outstanding-per-lane MCP cap is documented and equals the constant in mcp.py,
+ - every "N tools" sentence of the governed documents and the catalog size come from the tool table of catalog.json,
+ - the 8-outstanding-per-lane MCP cap is documented and equals the catalog's constants,
  - the dated table of third-party figures labels every row "not reproduced".
 
 The checks are plain functions of text, so the last class plants violations and shows each can fail.
@@ -12,6 +12,7 @@ The checks are plain functions of text, so the last class plants violations and 
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import re
@@ -19,10 +20,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hydralysis import mcp
-from hydralysis.api import TOOL_NAMES, tool_table
-
 REPOSITORY = Path(__file__).resolve().parent.parent
+# What hydralysis.exe advertises (it embeds this file): the tool table, the names and the lane constants.
+CATALOG = json.loads((REPOSITORY / "native" / "hydralysis-mcp" / "catalog.json").read_text(encoding="utf-8"))
+TOOL_NAMES = tuple(CATALOG["tool_names"])
+
+
+def tool_table() -> list[dict]:
+    return CATALOG["tools"]
+
 MAPPING = REPOSITORY / "docs" / "tool-mapping.md"
 SURFACES = REPOSITORY / "docs" / "data" / "tool-surfaces.json"
 README = REPOSITORY / "README.md"
@@ -185,11 +191,23 @@ class ToolMapping(unittest.TestCase):
         self.assertIn("{:,} bytes as the catalog test counts them".format(size), flat)
 
     def test_the_mcp_cap_is_documented_and_is_the_code_constant(self):
-        self.assertEqual(check_cap_documented(README.read_text(encoding="utf-8"), mcp.ENGINE_SLOTS_MIN, mcp.ENGINE_SLOTS_MAX), [])
-        self.assertEqual(mcp.lane_sizes(1)["engine"].outstanding, mcp.ENGINE_SLOTS_MIN)
-        self.assertEqual(mcp.lane_sizes(1024)["engine"].outstanding, mcp.ENGINE_SLOTS_MAX)
-        self.assertEqual(mcp.RETRY_AFTER_MS, 2000)
-        self.assertIn("retryAfterMs=%d" % mcp.RETRY_AFTER_MS, README.read_text(encoding="utf-8"))
+        self.assertEqual(check_cap_documented(README.read_text(encoding="utf-8"), CATALOG["engine_slots_min"], CATALOG["engine_slots_max"]), [])
+        self.assertEqual(CATALOG["retry_after_ms"], 2000)
+        self.assertIn("retryAfterMs=%d" % CATALOG["retry_after_ms"], README.read_text(encoding="utf-8"))
+
+    def test_catalog_stays_small_in_bytes_as_well_as_count(self):
+        catalog = tool_table()
+        self.assertEqual(len(catalog), 21)
+        self.assertLess(len(json.dumps(catalog).encode("utf-8")), 13312)
+        for tool in catalog:
+            self.assertLess(len(json.dumps(tool["inputSchema"]).encode("utf-8")), 1024, tool["name"])
+        self.assertIn("ghidra_query", [tool["name"] for tool in catalog])
+        self.assertEqual([tool["name"] for tool in catalog], list(TOOL_NAMES))
+
+    def test_the_catalog_hash_is_the_hash_of_its_tool_table(self):
+        """catalog.json is edited by hand now: its `hash` must still be the SHA-256 of the canonical tool table."""
+        canonical = json.dumps(tool_table(), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        self.assertEqual(CATALOG["hash"], hashlib.sha256(canonical.encode("ascii")).hexdigest())
 
     def test_third_party_figures_are_dated_and_labelled_not_reproduced(self):
         self.assertEqual(check_not_reproduced(MAPPING.read_text(encoding="utf-8")), [])

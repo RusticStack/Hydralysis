@@ -1,6 +1,6 @@
 """Write the three tool-surface counts of docs/data/tool-surfaces.json.
 
-  python tools/count_surfaces.py                 write the file (Hydralysis count from tool_table())
+  python tools/count_surfaces.py                 write the file (Hydralysis count from the executable's catalog.json)
   python tools/count_surfaces.py --check         exit 1 when the file differs from what would be written
   python tools/count_surfaces.py --ghidramcp PATH/server.py   recount the bridge's @mcp.tool functions
   python tools/count_surfaces.py --rea-metadata PATH.json     take the REA tool_count from skill metadata
@@ -21,16 +21,15 @@ ROOT = Path(__file__).resolve().parent.parent
 SURFACES = ROOT / "docs" / "data" / "tool-surfaces.json"
 
 
+CATALOG = ROOT / "native" / "hydralysis-mcp" / "catalog.json"
+
+
 def hydralysis_count() -> int:
-    sys.path.insert(0, str(ROOT / "src"))
-    try:
-        from hydralysis.api import TOOL_NAMES, tool_table
-    finally:
-        sys.path.pop(0)
-    table = tool_table()
-    if [tool["name"] for tool in table] != list(TOOL_NAMES):
-        raise SystemExit("tool_table() and TOOL_NAMES disagree")
-    return len(table)
+    """The tools hydralysis.exe advertises: its catalog.json, which the executable embeds."""
+    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+    if [tool["name"] for tool in catalog["tools"]] != list(catalog["tool_names"]):
+        raise SystemExit("catalog.json: the tool table and tool_names disagree")
+    return len(catalog["tools"])
 
 
 def ghidramcp_count(server: Path) -> int:

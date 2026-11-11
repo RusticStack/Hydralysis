@@ -1,5 +1,6 @@
-"""The `runtime` calls that read a target's saved analysis, on the native host against the Python server: a typed read, a snapshot region
-naming a type, and `writers`. The target is the live fixture; the analysis is the fake daemon on a real socket, answering the same for both.
+"""The `runtime` calls that read a target's saved analysis, on `hydralysis.exe` against the Python server it replaced (its rows recorded at
+b8dd152, `tests/recordings`): a typed read, a snapshot region naming a type, and `writers`. The target is the live fixture; the analysis is
+the fake daemon on a real socket, answering as it answered Python.
 """
 
 from __future__ import annotations
@@ -14,9 +15,10 @@ from pathlib import Path
 import fakehydra
 import fakewire
 from recordings import Recording
-from test_runtime_native import (PYTHON_NAMES, READY, WHY, Root, Script, built_values, descendants, native, paths_apart, python_rust_mode,
-                                 stable_apart)
+from test_runtime_native import READY, WHY, Root, Script, built_values, descendants, native, paths_apart, stable_apart
 from test_mcp_differential import INITIALIZE
+
+INTERPRETERS = {"python.exe", "pythonw.exe", "py.exe"}
 
 TYPES = {
     "/Declared": {"path": "/Declared", "length": 8, "fields": [
@@ -152,7 +154,7 @@ class AnalysisDifferential(unittest.TestCase):
                 wire.close()
         return script.rows, seen
 
-    def test_every_reply_matches_the_python_server_and_the_host_starts_no_python(self):
+    def test_every_reply_matches_the_python_server_and_the_host_starts_no_python(self):   # the name of its recording
         def threads_masked(rows):
             # A snapshot counts the fixture's threads at that moment, and Windows starts and ends loader and thread-pool
             # workers on its own schedule (seen: 4 in one run, 5 in the other). Only that count is masked, and it must be one.
@@ -163,22 +165,13 @@ class AnalysisDifferential(unittest.TestCase):
                     self.assertGreaterEqual(threads["count"], 1, row[0])
                     threads["count"] = "<THREADS>"
             return rows
-        # Python's rows are recorded with that count already masked (`recordings`), so a recording is the same every time
+        # Python's rows were recorded with that count already masked, the snapshots' stable hashes set apart (`stable_apart`), and a
+        # query's time set to one value that `plain` reads as it reads any other
         recording = Recording(self, relocate={"FOLDER": self.temp, **built_values()})
-        hashes = []
-
-        def python_side():
-            # the thread count masked as the comparison masks it, and the snapshots' stable hashes (`stable_apart`), so a recording is the same every time
-            rows, found = stable_apart(threads_masked(self.run_on(python_rust_mode)[0]))
-            hashes.append(found)
-            # a query's time is set to one value that `plain` reads as it reads any other
-            return json.loads(re.sub(r"(query_s[^0-9]{1,8})[0-9.]+", r"\g<1>0.0", json.dumps(rows)))
-        python = recording.reference("rows", python_side)
+        python = recording.reference("rows")
         host, seen = self.run_on(native, watch=True)
-        host, found = stable_apart(host)
-        if hashes:
-            self.assertEqual(hashes[0], found, "the stable hashes differ")
-        self.assertFalse(PYTHON_NAMES & set(seen), "the host started Python")
+        host, _ = stable_apart(host)
+        self.assertFalse(INTERPRETERS & set(seen), "the executable started an interpreter")
         self.assertEqual([row[0] for row in python], [row[0] for row in host])
         # the agent library's folder differs by how a server finds it, and the fake numbers each project it is given
         def plain(rows):

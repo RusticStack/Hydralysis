@@ -1,37 +1,29 @@
-"""The native host against the Python server on one world, with no Python in the host: `ghidra_run` here, `ghidra_query` in
-`test_query_native` (which uses this module's `RunWorld`).
+"""`hydralysis.exe` against the Python server it replaced, on one world: `ghidra_run` here, `ghidra_query` in `test_query_native`
+(which uses this module's `RunWorld`).
 
-`fakewire` puts the fake daemon behind the wire `hydra-client` speaks, so what runs is the code a real daemon gets. The world is
-built without the Python implementation, and in replay Python's answers come from `tests/recordings` (`recordings`): this module
-runs with no `hydralysis` package (`python -S`, only `tests` on the path). The classes that drive Python's own views, commits and
-working copy on the native route are in `test_native_host_routed`.
+`fakewire` puts the fake daemon behind the wire `hydra-client` speaks, so what runs is the code a real daemon gets. Python's answers
+are the ones recorded at b8dd152 (`tests/recordings`). This module runs with `python -S` and only `tests` on the path.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 import fakehydra
 import fakewire
 from fakehydra import IsolatingEngine
-from python_parity import python_importable
-from recordings import Recording, replaying
+from recordings import Recording
 from support import workdir
 from test_mcp_differential import children_of
 from test_mcp_native import Host as NativeHost, needs_binary
 
-PYTHON = python_importable()                 # the package can be imported
-PYTHON_RUNS = PYTHON and not replaying()     # and is run: live and record mode build the world with it, as the recordings were made
 
-
-# ---- ghidra_run: the host against `api.call` (`userscripts.run`), on one world ------------------------------------------------------
+# ---- ghidra_run: the executable against Python's `api.call` (`userscripts.run`), on one world -------------------------------------------
 def normal(text: str, root: Path) -> str:
     """What differs between two runs of the same call: the job's id and the clock."""
     text = text.replace(str(root), "<root>").replace(str(root).replace("\\", "\\\\"), "<root>")
@@ -88,18 +80,13 @@ OLD_ENGINE = [
 class RunWorld(unittest.TestCase):
     """`test_userscripts.ModesCase`'s world on the socket, with a config file the host loads, and an overlay in the view `alice`.
 
-    Built without the Python implementation: the files are written here and the fake daemon is the test's own. The overlay is one
-    rename: Python's `QueryRunner` makes it while Python runs (live and record mode, as the recordings were made), else a host of
-    its own (`ghidra_query type_edit`, then a read of the view, which applies it to the view's program as Python's edit does at
-    once), kept running through the test as the runner's connection is."""
+    The files are written here and the fake daemon is the test's own. The overlay is one rename, made by a host of the world's own
+    (`ghidra_query type_edit`, then a read of the view, which applies it to the view's program as Python's edit did at once when the
+    recordings were made), kept running through the test as Python's runner kept its connection."""
 
     CAPS = {"scriptIsolation": 2, "attemptedChanges": 1, "scriptSha256": 1}
 
     def setUp(self):
-        if PYTHON:
-            from hydralysis import _mode
-            if not _mode.rust():
-                self.skipTest("the native route needs Rust mode")
         self.temp = workdir("userscripts")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -119,15 +106,7 @@ class RunWorld(unittest.TestCase):
         IsolatingEngine.CAPS = dict(self.CAPS)
         IsolatingEngine.RUNS = []
         IsolatingEngine.REVISIONS = {"n": 0}
-        self.runner = self.editor = None
-        if PYTHON_RUNS:
-            from hydralysis import query
-            engine_patch = patch("hydralysis.hydra.Engine", IsolatingEngine)
-            engine_patch.start()
-            self.addCleanup(engine_patch.stop)
-            query._keys.clear()
-            self.addCleanup(query._keys.clear)
-            self.runner = query.QueryRunner(self.settings, IsolatingEngine(self.settings))
+        self.editor = None
         self.install = fakewire.fake_install(self.root / "install")
         self.settings.update(hydra_dir=str(self.install), **fakewire.fake_runtime(self.root / "runtime"))
         self.daemon.hello_extra = {"protocol": 3, "capabilities": dict(self.CAPS)}
@@ -140,13 +119,8 @@ class RunWorld(unittest.TestCase):
         self.daemon.calls.clear()
 
     def edit(self, view="alice", name="Edited"):
-        """A rename in VIEW from its current revision: Python's `QueryRunner` while Python runs, else the world's own host."""
+        """A rename in VIEW from its current revision, by the world's own host."""
         options = {"source": "cited test evidence", "kind": "rename", "name": name, "view": view}
-        if self.runner is not None:
-            from hydralysis import workcopy
-            target = workcopy.with_view(self.runner.target("owned"), view)
-            options["expect_revision"] = workcopy.load_store(self.settings, target)["revision"]
-            return json.loads(self.runner.query("owned", "type_edit", "0x140001000", options=options))
         if self.editor is None:
             # Python's runner keeps its connection, and the view's program open with the edit unsaved, for the whole test: so does
             # this host (a host that ended would close the program, and the engine drops unsaved work on close)
@@ -170,15 +144,6 @@ class RunWorld(unittest.TestCase):
         rows = [json.loads(path.read_text(encoding="utf-8")) for path in (Path(self.settings["root"]) / "jobs").glob("job-*.json")]
         return sorted(rows, key=lambda row: row["created_at"])
 
-    def python(self, arguments: dict) -> tuple[bool, str]:
-        from hydralysis import api
-        arguments = {"target": "owned", **arguments}
-        with patch("hydralysis.api._settings", return_value=self.settings), patch.dict(os.environ, self.environment):
-            try:
-                return False, api.call("ghidra_run", arguments)
-            except Exception as error:  # the server's own catch: the type and the words are what is compared
-                return True, api.refusal_text("ghidra_run", arguments, error)
-
     def native(self, host: NativeHost, arguments: dict) -> tuple[bool, str]:
         reply = host.call("ghidra_run", {"target": "owned", **arguments})
         return bool(reply.get("isError")), reply["content"][0]["text"]
@@ -189,16 +154,10 @@ class RunWorld(unittest.TestCase):
 
 @needs_binary
 class GhidraRunDifferential(RunWorld):
-    """Every reply of the host, and what it asked the engine, against the Python server on the same world."""
+    """Every reply of the executable, and what it asked the engine, against the Python server's on the same world."""
 
     def recording(self) -> Recording:
         return Recording(self, relocate={"ROOT": self.root})
-
-    def python_side(self, arguments: dict) -> tuple:
-        """Python's reply (taken as `normal` takes it) and what it asked the engine: recorded under the label (`recordings`)."""
-        before = len(self.daemon.calls)
-        python_error, python_text = self.python(arguments)
-        return python_error, normal(python_text, self.root), asked(self.calls()[before:])
 
     def compare(self, calls):
         recording = self.recording()
@@ -210,7 +169,7 @@ class GhidraRunDifferential(RunWorld):
                     native_error, native_text = self.native(host, arguments)
                     native_calls = self.calls()[before:]
                     self.assertEqual([], children_of(host.process.pid), "a native ghidra_run started a worker")
-                    python_error, python_text, python_calls = recording.reference(label, lambda: self.python_side(arguments))
+                    python_error, python_text, python_calls = recording.reference(label)
                     self.assertEqual((python_error, normal(python_text, self.root)), (native_error, normal(native_text, self.root)))
                     self.assertEqual(python_calls, asked(native_calls))
 
@@ -224,7 +183,7 @@ class GhidraRunDifferential(RunWorld):
         self.assertIn("save", native_calls)
         self.edit(name="Again")
         self.daemon.calls.clear()
-        error, python, python_calls = self.recording().reference("the saving run", lambda: self.python_side(arguments))
+        error, python, python_calls = self.recording().reference("the saving run")
         self.assertFalse(error, python)
         self.assertEqual(normal(python, self.root).replace("Again", "Edited"), normal(native, self.root))
         self.assertEqual(python_calls, asked(native_calls))
@@ -246,15 +205,8 @@ class GhidraRunDifferential(RunWorld):
         native = self.records()
         # `seal`: the digest of the record, which holds the moving fields (written by the Rust job writer in either server)
         moving = {"job_id", "started_at", "created_at", "finished_at", "duration_s", "program", "view_saves", "based_on", "seal"}
-
-        def python_side():
-            for path in (Path(self.settings["root"]) / "jobs").glob("job-*.json"):
-                path.unlink()
-            for arguments in calls:
-                self.python(arguments)
-            # what is compared of each record: its keys, and every value but the moving ones (recorded, `recordings`)
-            return [{key: (normal(json.dumps(row[key], sort_keys=True), self.root) if key not in moving else None) for key in row} for row in self.records()]
-        python = self.recording().reference("records", python_side)
+        # what was recorded of each of Python's records: its keys, and every value but the moving ones (None)
+        python = self.recording().reference("records")
         for mine, theirs in zip(native, python, strict=True):
             self.assertEqual(sorted(theirs), sorted(mine))
             for key in set(theirs) - moving:

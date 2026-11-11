@@ -1,14 +1,16 @@
-"""The guarantees of a prepare with the Rust host and the Rust worker, against real engines.
+"""The guarantees of a prepare with `hydralysis.exe` and its worker, against real engines: many agents (processes of the
+executable) on one target get one job and the rest `reused`, a killed worker becomes `interrupted` with its log kept and no program
+imported, and preparing again works.
 
-Python's guarantees are in tests/test_engine_prepare.py; these are the same ones through `hydralysis-mcp`: many agents on one
-target get one job and the rest `reused`, a killed worker becomes `interrupted` with its log kept and no program imported, and
-preparing again works. Python servers and Rust hosts share the root in the concurrent case, so each reads the other's records.
+What the test asks the daemon itself goes through the engine's own client library (`ghidra_session.py` of the engine install, not a
+part of Hydralysis), on the endpoint the executable's daemon writes: `engine_session`.
 
 Engines (read only): HYDRALYSIS_ORCH_ENGINE has `create_project`, HYDRALYSIS_ORCH_OLD_ENGINE does not. JDK: JAVA_HOME.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -19,10 +21,9 @@ import time
 import unittest
 from pathlib import Path
 
-from test_mcp_differential import INITIALIZE, native_host, python_server, request_line
-from test_mcp_native import SOURCE, needs_binary
-
-from hydralysis import hydra
+from test_mcp_differential import INITIALIZE, native_host, request_line
+from test_mcp_native import needs_binary
+from testlib import INSTANCE
 
 NEW = Path(os.environ.get("HYDRALYSIS_ORCH_ENGINE") or r"C:\dev-overflow\hydra-engines\h8-launcher\ghidra_12.3_DEV")
 OLD = Path(os.environ.get("HYDRALYSIS_ORCH_OLD_ENGINE") or r"C:\dev-overflow\hydra-engines\h7-jvm\ghidra_12.3_DEV")
@@ -31,11 +32,48 @@ SYSTEM = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
 QUICK = SYSTEM / "where.exe"
 # Long enough to be interrupted while the engine imports it.
 SLOW = SYSTEM / "kernel32.dll"
-HOSTS = 4
-PYTHONS = 2
+HOSTS = 6
 
 needs_engines = unittest.skipUnless(NEW.is_dir() and OLD.is_dir() and QUICK.is_file() and SLOW.is_file() and os.environ.get("HYDRALYSIS_ORCH_REAL"),
                                     "set HYDRALYSIS_ORCH_REAL: these start real daemons")
+
+
+_CLIENTS: dict = {}
+
+
+def engine_client(path) -> object:
+    """The engine's own client library (its `ghidra_session.py`), loaded once per file."""
+    path = str(path)
+    if path not in _CLIENTS:
+        spec = importlib.util.spec_from_file_location("ghidra_session_%d" % len(_CLIENTS), path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _CLIENTS[path] = module
+    return _CLIENTS[path]
+
+
+def state_dir(settings: dict) -> Path:
+    """Where the executable's daemon of a data root keeps its endpoint (`hy_orch::connection::state_dir`)."""
+    return Path(settings["root"]) / "hydra" / "state"
+
+
+def engine_session(settings: dict):
+    """A connection of the engine's client library to the running daemon of SETTINGS' root (it starts none). Raises the library's
+    `SessionError` on a refusal (`.code`)."""
+    module = engine_client(settings["hydra_client"])
+    return module.SocketSession(state_dir(settings) / (INSTANCE + ".json"), client="hydralysis-tests", harness="tests")
+
+
+class Engine:
+    """`call(command, **fields)` on the running daemon, one connection per call."""
+
+    def __init__(self, settings: dict):
+        self.settings = settings
+        self.Error = engine_client(settings["hydra_client"]).SessionError
+
+    def call(self, command: str, **fields) -> dict:
+        with engine_session(self.settings) as session:
+            return session.call(command, **fields)
 
 
 class Root:
@@ -57,20 +95,14 @@ class Root:
     def environment(self) -> dict:
         env = {key: value for key, value in os.environ.items() if not key.upper().startswith(("HYDRALYSIS_", "RUSTICRE_"))}
         home = str(self.root / "home")
-        env.update({"HYDRALYSIS_ROOT": str(self.data), "HYDRALYSIS_CONFIG": str(self.root / "config.json"), "APPDATA": home, "LOCALAPPDATA": home,
-                    "PYTHONPATH": str(SOURCE), "PYTHONUTF8": "1"})
+        env.update({"HYDRALYSIS_ROOT": str(self.data), "HYDRALYSIS_CONFIG": str(self.root / "config.json"), "APPDATA": home, "LOCALAPPDATA": home})
         return env
 
     def host(self):
-        env = self.environment()
-        env["HYDRALYSIS_PYTHON"] = str(self.root / "no-python.exe")
-        return Agent(native_host(env, self.root))
+        return Agent(native_host(self.environment(), self.root))
 
-    def python(self):
-        return Agent(python_server(self.environment(), self.root))
-
-    def engine(self) -> hydra.Engine:
-        return hydra.Engine(self.settings, start=False)
+    def engine(self) -> Engine:
+        return Engine(self.settings)
 
     def programs_of(self, digest: str) -> list:
         listed = self.engine().call("programs").get("programs") or []
@@ -152,12 +184,12 @@ class CreateProject(unittest.TestCase):
     def run_on(self, engine: Path, *, expected: str | None) -> None:
         root = Root(engine)
         self.addCleanup(root.close)
-        for name, start in (("host", root.host), ("python", root.python)):
-            agent = start()
+        for name in ("first", "second"):
+            agent = root.host()
             self.addCleanup(agent.close)
-            job = agent.record("prepare", {"exe": str(QUICK), "target": name}) if name == "host" else None
+            job = agent.record("prepare", {"exe": str(QUICK), "target": name}) if name == "first" else None
             if job is None:
-                # the same build again would be reused: the Python worker needs a build of its own
+                # the same build again would be reused: the second process prepares a build of its own
                 copy = root.root / "copy.exe"
                 data = bytearray(QUICK.read_bytes())
                 data[-1] ^= 1
@@ -173,8 +205,9 @@ class CreateProject(unittest.TestCase):
             root.engine().call("create_project", directory=str(probe), name="analysis")
             self.assertTrue((probe / "analysis.gpr").is_file())
         else:
-            with self.assertRaises(hydra.EngineError) as caught:
-                root.engine().call("create_project", directory=str(probe), name="analysis")
+            engine = root.engine()
+            with self.assertRaises(engine.Error) as caught:
+                engine.call("create_project", directory=str(probe), name="analysis")
             self.assertEqual(expected, caught.exception.code)
 
     def test_status_adopt_doctor_and_stop_of_a_real_daemon(self):
@@ -213,7 +246,7 @@ class ManyAgents(unittest.TestCase):
     def test_many_processes_preparing_one_target_get_one_job(self):
         root = Root(NEW)
         self.addCleanup(root.close)
-        agents = [root.host() for _ in range(HOSTS)] + [root.python() for _ in range(PYTHONS)]
+        agents = [root.host() for _ in range(HOSTS)]
         for agent in agents:
             self.addCleanup(agent.close)
         before = threading.Barrier(len(agents))
@@ -233,7 +266,7 @@ class ManyAgents(unittest.TestCase):
         self.assertEqual(1, len(jobs), replies)
         self.assertEqual(len(agents) - 1, sum(bool(reply.get("reused")) for reply in replies), replies)
         job_id = jobs.pop()
-        # each kind of server follows the job the other may have started, to the same end
+        # each process follows the job another may have started, to the same end
         ends = [agent.until_ended(job_id) for agent in agents]
         for end in ends:
             self.assertEqual("done", end["state"], json.dumps(end)[:1500])
@@ -263,13 +296,13 @@ class Interrupted(unittest.TestCase):
         self.assertEqual([], self.root.programs_of(job["sha256"]), "the daemon still holds the interrupted program")
         gpr = Path(job["project_dir"]) / "project" / "analysis.gpr"
         if gpr.is_file():
-            engine = self.root.engine()
-            opened = engine.call("open_project", path=str(gpr))
-            try:
-                listing = engine.call("list", project=opened["id"], programsOnly=True, limit=50)
-                self.assertEqual([], [entry for entry in listing.get("entries", []) if entry.get("program")])
-            finally:
-                engine.call("close_project", project=opened["id"])
+            with engine_session(self.root.settings) as engine:
+                opened = engine.call("open_project", path=str(gpr))
+                try:
+                    listing = engine.call("list", project=opened["id"], programsOnly=True, limit=50)
+                    self.assertEqual([], [entry for entry in listing.get("entries", []) if entry.get("program")])
+                finally:
+                    engine.call("close_project", project=opened["id"])
         self.assertIn("no analysis target", self.agent.call("backend", {"action": "backups", "options": {"target": self.TARGET}}))
 
     def prepare_again(self, first: str) -> None:
