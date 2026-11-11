@@ -440,7 +440,7 @@ impl Run<'_> {
                 }
             }
             Err(other) => {
-                let kind = crate::jobs::python_type(&other);
+                let kind = crate::jobs::error_class(&other);
                 if self.published() {
                     Err(self.finalize_pending(kind, &other.to_string()))
                 } else {

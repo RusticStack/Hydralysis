@@ -86,7 +86,7 @@ fn with_limits(options: Map<String, Value>, args: &Namespace) -> Result<Value, R
             continue;
         }
         if let Some(known) = merged.get(name) {
-            if !python_equal(known, &value) {
+            if !loose_equal(known, &value) {
                 return Err(value_error(format!(
                     "{name} is given twice with different values"
                 )));
@@ -98,7 +98,7 @@ fn with_limits(options: Map<String, Value>, args: &Namespace) -> Result<Value, R
 }
 
 /// `==` between a JSON value and an integer: True is 1, 1.0 is 1.
-fn python_equal(known: &Value, value: &Value) -> bool {
+fn loose_equal(known: &Value, value: &Value) -> bool {
     let number = |item: &Value| match item {
         Value::Bool(flag) => Some(f64::from(u8::from(*flag))),
         Value::Number(number) => number.as_f64(),

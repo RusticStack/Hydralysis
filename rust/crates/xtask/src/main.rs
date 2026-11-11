@@ -1,11 +1,19 @@
-//! `cargo xtask dist [--out DIR] [--jobs N] [--offline]`: the single executable.
+//! The build tasks of the workspace. No Python takes part in either; the static C runtime comes from `.cargo/config.toml`.
+//!
+//! `cargo xtask dist [--out DIR] [--jobs N] [--offline]`: the single executable, the product.
 //!
 //! 1. Both agent libraries (`hy-agent-dll` for x64 and for `i686-pc-windows-msvc`), profile `exe`.
 //! 2. `hydralysis.exe` (crate `hydralysis-mcp`), profile `exe`, with `HYDRALYSIS_EMBED_AGENTS` naming the two libraries so that
 //!    `native/hydralysis-mcp/build.rs` embeds them, and `/PDBALTPATH:%_PDB%` so that the image names its PDB without a build path.
 //! 3. `hydralysis.exe`, `hydralysis.pdb` and `hydralysis.exe.sha256` in the output folder (default `<target>/dist`).
 //!
-//! No Python takes part. The static C runtime comes from `.cargo/config.toml`.
+//! `cargo xtask dev [--fixtures] [--jobs N] [--offline]`: the development layout the test suites drive, profile `release`.
+//!
+//! * `<target>/release/hydralysis.exe` with no agent embedded, `hy_agent_dll.dll` beside it as cargo leaves it, and
+//!   `hy_agent_dll32.dll` copied there from the x86 build (a development build finds the libraries beside it).
+//! * `<target>/dev-bin/`: `hydralysis.exe` and both libraries, each with its `<library>.sha256` record, as an installed folder
+//!   holds them (the record is required outside a build tree).
+//! * With `--fixtures`, the runtime test targets: `hy-fixture.exe` and `hy-fixture32.exe` in `<target>/release`.
 
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
@@ -20,39 +28,49 @@ struct Options {
     out: Option<PathBuf>,
     jobs: Option<String>,
     offline: bool,
+    fixtures: bool,
 }
+
+const USAGE: &str = "usage: cargo xtask dist [--out DIR] [--jobs N] [--offline]
+       cargo xtask dev [--fixtures] [--jobs N] [--offline]";
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let Some(task) = args.next() else {
-        eprintln!("usage: cargo xtask dist [--out DIR] [--jobs N] [--offline]");
+        eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    if task != "dist" {
-        eprintln!("unknown task {}; the only one is dist", task.to_string_lossy());
+    let task = task.to_string_lossy().into_owned();
+    if task != "dist" && task != "dev" {
+        eprintln!(
+            "unknown task {task}; the tasks are dist and dev
+{USAGE}"
+        );
         return ExitCode::from(2);
     }
-    let options = match parse(args) {
+    let options = match parse(args, &task) {
         Ok(options) => options,
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::from(2);
         }
     };
-    match dist(&options) {
+    let done = if task == "dist" { dist(&options) } else { dev(&options) };
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("xtask dist: {message}");
+            eprintln!("xtask {task}: {message}");
             ExitCode::FAILURE
         }
     }
 }
 
-fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
-    let mut options = Options { out: None, jobs: None, offline: false };
+fn parse(mut args: impl Iterator<Item = OsString>, task: &str) -> Result<Options, String> {
+    let mut options = Options { out: None, jobs: None, offline: false, fixtures: false };
     while let Some(arg) = args.next() {
         match arg.to_str() {
-            Some("--out") => options.out = Some(PathBuf::from(args.next().ok_or("--out needs a folder")?)),
+            Some("--fixtures") if task == "dev" => options.fixtures = true,
+            Some("--out") if task == "dist" => options.out = Some(PathBuf::from(args.next().ok_or("--out needs a folder")?)),
             Some("--jobs") => options.jobs = Some(args.next().and_then(|n| n.into_string().ok()).ok_or("--jobs needs a number")?),
             Some("--offline") => options.offline = true,
             _ => return Err(format!("unknown argument {}", arg.to_string_lossy())),
@@ -70,14 +88,14 @@ fn target_dir(root: &Path) -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR").filter(|value| !value.is_empty()).map_or_else(|| root.join("target"), PathBuf::from)
 }
 
-/// `cargo SUBCOMMAND --locked --profile exe` in the workspace, with no compiler wrapper (cc-rs builds capstone and SQLite with cl.exe,
-/// which a wrapper from a machine's cargo configuration cannot take).
-fn cargo(root: &Path, subcommand: &str, options: &Options) -> Command {
+/// `cargo SUBCOMMAND --locked --profile PROFILE` in the workspace, with no compiler wrapper (cc-rs builds capstone and SQLite with
+/// cl.exe, which a wrapper from a machine's cargo configuration cannot take).
+fn cargo(root: &Path, subcommand: &str, profile: &str, options: &Options) -> Command {
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     command
         .current_dir(root)
         .arg(subcommand)
-        .args(["--locked", "--profile", PROFILE])
+        .args(["--locked", "--profile", profile])
         .env("RUSTC_WRAPPER", "")
         .env("CC_KNOWN_WRAPPER_CUSTOM", "");
     if let Some(jobs) = &options.jobs {
@@ -109,10 +127,10 @@ fn sha256_of(path: &Path) -> Result<String, String> {
 fn dist(options: &Options) -> Result<(), String> {
     let root = workspace();
     let target = target_dir(&root);
-    let mut x64 = cargo(&root, "build", options);
+    let mut x64 = cargo(&root, "build", PROFILE, options);
     x64.args(["-p", "hy-agent-dll"]);
     run(x64)?;
-    let mut x86 = cargo(&root, "build", options);
+    let mut x86 = cargo(&root, "build", PROFILE, options);
     x86.args(["--target", X86_TARGET, "-p", "hy-agent-dll"]);
     run(x86)?;
 
@@ -121,7 +139,7 @@ fn dist(options: &Options) -> Result<(), String> {
     copy(&target.join(PROFILE).join("hy_agent_dll.dll"), &staged.join("hy_agent_dll.dll"))?;
     copy(&target.join(X86_TARGET).join(PROFILE).join("hy_agent_dll.dll"), &staged.join("hy_agent_dll32.dll"))?;
 
-    let mut host = cargo(&root, "rustc", options);
+    let mut host = cargo(&root, "rustc", PROFILE, options);
     host.args(["-p", "hydralysis-mcp", "--bin", "hydralysis", "--", "-C", "link-arg=/PDBALTPATH:%_PDB%"])
         .env("HYDRALYSIS_EMBED_AGENTS", &staged);
     run(host)?;
@@ -139,5 +157,54 @@ fn dist(options: &Options) -> Result<(), String> {
         .map_err(|error| format!("cannot write {}: {error}", record.display()))?;
     println!("{}", exe.display());
     println!("{digest}");
+    Ok(())
+}
+
+/// `<library>.sha256`: what the runtime checks before it injects a library from an installed folder.
+fn record_hash(library: &Path) -> Result<(), String> {
+    let record = library.with_file_name(format!("{}.sha256", library.file_name().and_then(|name| name.to_str()).unwrap_or_default()));
+    std::fs::write(
+        &record,
+        format!(
+            "{}
+",
+            sha256_of(library)?
+        ),
+    )
+    .map_err(|error| format!("cannot write {}: {error}", record.display()))
+}
+
+fn dev(options: &Options) -> Result<(), String> {
+    let root = workspace();
+    let target = target_dir(&root);
+    let mut x64 = cargo(&root, "build", "release", options);
+    x64.args(["-p", "hy-agent-dll", "-p", "hydralysis-mcp"]);
+    if options.fixtures {
+        x64.args(["-p", "hy-runtime", "--bins", "--lib"]);
+    }
+    run(x64)?;
+    let mut x86 = cargo(&root, "build", "release", options);
+    x86.args(["--target", X86_TARGET, "-p", "hy-agent-dll"]);
+    if options.fixtures {
+        x86.args(["-p", "hy-fixture32"]);
+    }
+    run(x86)?;
+
+    let built = target.join("release");
+    let built_x86 = target.join(X86_TARGET).join("release");
+    // The two libraries have one name in their own target folders: beside the host each has its own.
+    copy(&built_x86.join("hy_agent_dll.dll"), &built.join("hy_agent_dll32.dll"))?;
+    if options.fixtures {
+        copy(&built_x86.join("hy-fixture32.exe"), &built.join("hy-fixture32.exe"))?;
+    }
+    let bin = target.join("dev-bin");
+    std::fs::create_dir_all(&bin).map_err(|error| format!("cannot create {}: {error}", bin.display()))?;
+    copy(&built.join("hydralysis.exe"), &bin.join("hydralysis.exe"))?;
+    for (from, name) in [(built.join("hy_agent_dll.dll"), "hy_agent_dll.dll"), (built_x86.join("hy_agent_dll.dll"), "hy_agent_dll32.dll")] {
+        copy(&from, &bin.join(name))?;
+        record_hash(&bin.join(name))?;
+    }
+    println!("{}", built.join("hydralysis.exe").display());
+    println!("{}", bin.join("hydralysis.exe").display());
     Ok(())
 }

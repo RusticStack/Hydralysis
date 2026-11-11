@@ -1,8 +1,8 @@
-# The one Cargo workspace of Hydralysis: the Rust rewrite (rust/crates/*), the Python extension (native/) and the MCP host
-# (native/hydralysis-mcp). One lockfile, one target/ directory. Crate directories stay where they are.
+# The one Cargo workspace of Hydralysis: the libraries (rust/crates/*), the executable (native/hydralysis-mcp, bin `hydralysis`)
+# and the vendored engine client and file formats (native/vendor). One lockfile, one target/ directory.
 [workspace]
 resolver = "3"
-members = ["rust/crates/*", "native", "native/hydralysis-mcp", "native/vendor/hydra-client", "native/vendor/hydra-trace", "native/vendor/ghidra-fmt/*"]
+members = ["rust/crates/*", "native/hydralysis-mcp", "native/vendor/hydra-client", "native/vendor/hydra-trace", "native/vendor/ghidra-fmt/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -47,13 +47,6 @@ debug = 1
 # The host was built for size in its own workspace; that stays.
 [profile.release.package.hydralysis-mcp]
 opt-level = "s"
-debug = 0
-strip = true
-
-# What the wheel ships (tools/build_wheel.py): the extension built the way native/ built it (fat LTO), without debug info.
-[profile.dist]
-inherits = "release"
-lto = "fat"
 debug = 0
 strip = true
 

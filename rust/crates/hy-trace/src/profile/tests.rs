@@ -5,7 +5,6 @@ use super::*;
 use hy_pe::Image;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 const TEXT: &[u8] =
     b"\x55\x8b\xec\x83\xec\x10\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x40\x53\x48\x83\xec\x20\x90\x90\x90\x90\x90\x90\x90\x90\x90\xc3";
@@ -385,17 +384,6 @@ fn probe_specs_hold_the_verified_hooks_only_and_the_fault_policy_is_the_strictes
 
 // ---- Queries --------------------------------------------------------------------------------------------------------
 
-/// The interpreter of the module tests; they skip with a message without it.
-fn python() -> Option<PathBuf> {
-    let path = PathBuf::from(r"D:\Projects\Hydra\RusticRE\.venv\Scripts\python.exe");
-    if path.is_file() {
-        Some(path)
-    } else {
-        println!("skipped: {} is absent", path.display());
-        None
-    }
-}
-
 /// A scratch folder, removed when dropped.
 struct Folder(PathBuf);
 
@@ -439,30 +427,19 @@ fn test_a_declarative_query_compiles_to_an_engine_request() {
 }
 
 #[test]
-fn test_a_pinned_module_runs_contained_over_rows() {
-    let Some(python) = python() else { return };
+fn test_a_query_that_names_a_module_does_not_compile() {
     let folder = Folder::new("pinned");
-    let profile =
-        module_profile(&folder.0, "def query(rows, params):\n    return {'n': len(rows), 'top': params.get('k')}\n", None).unwrap();
+    let profile = module_profile(
+        &folder.0,
+        "def query(rows, params):
+    return {}
+",
+        None,
+    )
+    .unwrap();
     assert!(profile.files.contains_key("q.py"));
-    let answer =
-        run_module(&profile, "app.top", &[json!({"a": 1}), json!({"a": 2})], &json!({"k": "x"}), &python, Duration::from_secs(TIMEOUT_S))
-            .unwrap();
-    assert_eq!(answer, json!({"n": 2, "top": "x"}));
     let compiled = compile_query(&profile, "app.top", "s", None, None).unwrap_err();
     assert_eq!(compiled.code, "query_is_module");
-    let declarative = run_module(&profile, "app.registry.consumers", &[], &json!({}), &python, Duration::from_secs(1)).unwrap_err();
-    assert_eq!(declarative.code, "query_not_module");
-}
-
-#[test]
-fn test_a_changed_module_is_not_run() {
-    let folder = Folder::new("changed");
-    let profile = module_profile(&folder.0, "def query(rows, params):\n    return {}\n", None).unwrap();
-    std::fs::write(folder.0.join("q.py"), "def query(rows, params):\n    return {'evil': 1}\n").unwrap();
-    let error = run_module(&profile, "app.top", &[], &json!({}), Path::new("python-is-not-reached"), Duration::from_secs(1)).unwrap_err();
-    assert_eq!(error.code, "module_changed");
-    assert_eq!(error.message, "q.py no longer hashes to the SHA-256 the profile pinned; not run");
 }
 
 #[test]
@@ -470,41 +447,6 @@ fn test_a_wrong_pin_refuses_the_profile() {
     let folder = Folder::new("wrong-pin");
     let error = module_profile(&folder.0, "def query(rows, params):\n    return {}\n", Some(&"0".repeat(64))).unwrap_err();
     assert!(error.errors[0].contains("queries[") && error.errors[0].contains("the module hashes to"), "{:?}", error.errors);
-}
-
-#[test]
-fn test_a_module_that_fails_or_hangs_or_floods_is_stopped() {
-    let Some(python) = python() else { return };
-    let cases = [
-        ("def query(rows, params):\n    raise RuntimeError('boom')\n", TIMEOUT_S, "module_failed"),
-        ("import time\ndef query(rows, params):\n    time.sleep(30)\n", 1, "module_timeout"),
-        ("def query(rows, params):\n    return {'x': 'a' * 2000000}\n", TIMEOUT_S, "output_too_large"),
-    ];
-    for (index, (source, seconds, code)) in cases.into_iter().enumerate() {
-        let folder = Folder::new(&format!("flood{index}"));
-        let profile = module_profile(&folder.0, source, None).unwrap();
-        let error = run_module(&profile, "app.top", &[], &json!({}), &python, Duration::from_secs(seconds)).unwrap_err();
-        assert_eq!(error.code, code, "{}", error.message);
-        if code == "module_timeout" {
-            assert_eq!(error.message, "q.py ran over 1s and was stopped");
-        }
-        if code == "module_failed" {
-            assert!(error.message.contains("RuntimeError: boom"), "{}", error.message);
-        }
-    }
-}
-
-#[test]
-fn a_module_that_prints_is_not_json_and_too_many_rows_are_refused() {
-    let Some(python) = python() else { return };
-    let folder = Folder::new("printing");
-    let profile = module_profile(&folder.0, "def query(rows, params):\n    print('hello')\n    return {}\n", None).unwrap();
-    let error = run_module(&profile, "app.top", &[], &json!({}), &python, Duration::from_secs(TIMEOUT_S)).unwrap_err();
-    assert_eq!(error.code, "module_output_invalid");
-    assert_eq!(error.message, "q.py did not return JSON: Expecting value: line 1 column 1 (char 0)");
-    let rows = vec![json!("a".repeat(1024)); 5000];
-    let error = run_module(&profile, "app.top", &rows, &json!({}), &python, Duration::from_secs(1)).unwrap_err();
-    assert_eq!(error.code, "input_too_large");
 }
 
 #[test]

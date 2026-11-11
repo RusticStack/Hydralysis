@@ -13,7 +13,6 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
 
 pub const ACTIONS: [&str; 15] = [
     "start",
@@ -60,8 +59,6 @@ const FILTER_KEYS: [&str; 4] = ["resource_key", "state_key", "corr", "process_ge
 const MAX_IMPORT_EVENTS: usize = 100_000;
 const MAX_IMPORT_BYTES: usize = 64 * 1024 * 1024;
 const EVENT_SCHEMA: &str = include_str!("../../../../native/hydralysis-mcp/resources/trace_schema/event.schema.json");
-/// How long a contained profile query module may run (`profiles.run_module`'s default).
-const MODULE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[path = "action_offline.rs"]
 mod offline;
@@ -263,9 +260,6 @@ pub struct Tool<'a> {
     pub runtime: &'a dyn Runtime,
     pub state: &'a State,
     pub settings: &'a Value,
-    /// The interpreter of a profile's contained query modules (user Python, by nature). `None`: this caller runs no Python, and a
-    /// query that names a module is refused before the engine is asked for its rows.
-    pub python: Option<&'a Path>,
 }
 
 impl Tool<'_> {
@@ -927,30 +921,15 @@ impl Tool<'_> {
                 return Err(Stop::value_error(format!("profile {} has no query {wanted}", profile.id)));
             };
             if let Some(module) = declared.get("module") {
-                let Some(python) = self.python else {
-                    return Err(Stop::Raise {
-                        kind: "QueryModuleError".into(),
-                        message: format!(
-                            "{wanted} is a Python query module ({}): hydralysis runs no Python, so a profile's module is not run; \
-                             use a query of the profile without a module",
-                            text_of(module).unwrap_or_default()
-                        ),
-                    });
-                };
-                let rows = self.client("trace_query", request)?;
-                let module_rows = rows
-                    .get("rows")
-                    .filter(|value| truthy(value))
-                    .or_else(|| rows.get("groups"))
-                    .and_then(Value::as_array)
-                    .map_or(&[][..], Vec::as_slice);
-                let module_rows = &module_rows[..module_rows.len().min(limit)];
-                let params = Value::Object(object(options.get("params"), "options.params")?);
-                let result = profile::run_module(&profile, &wanted, module_rows, &params, python, MODULE_TIMEOUT).map_err(from_query)?;
-                let mut out = rows;
-                out.insert("module".into(), Value::String(wanted));
-                out.insert("module_result".into(), result);
-                return Ok(out);
+                // A query that names a module is refused before the engine is asked for its rows: hydralysis starts no interpreter.
+                return Err(Stop::Raise {
+                    kind: "QueryModuleError".into(),
+                    message: format!(
+                        "{wanted} is a Python query module ({}): hydralysis runs no Python, so a profile's module is not run; \
+                         use a query of the profile without a module",
+                        text_of(module).unwrap_or_default()
+                    ),
+                });
             }
             let compiled = profile::compile_query(&profile, &wanted, session, i64::try_from(limit).ok(), None).map_err(from_query)?;
             let mut compiled = compiled.as_object().cloned().ok_or(Stop::Delegate("a compiled query that is not an object"))?;

@@ -65,7 +65,7 @@ fn exe(name: &str) -> (Value, &'static Value) {
     let engine = Recorded { case };
     let state = State::default();
     let settings = json!({});
-    let tool = Tool { engine: &engine, runtime: &NoRuntime, state: &state, settings: &settings, python: None };
+    let tool = Tool { engine: &engine, runtime: &NoRuntime, state: &state, settings: &settings };
     let session = &fixture()["session"];
     let options = case["options"].as_object().unwrap().clone();
     let answer = match tool.handle("query", Some(session), options) {

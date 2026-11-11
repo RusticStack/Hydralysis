@@ -2,7 +2,7 @@
 name = "hy-runtime"
 version = "0.1.0"
 edition = "2024"
-description = "Hydralysis runtime host: spawn/inject/drain without Frida (Rust replacement of runtime*.py)"
+description = "Hydralysis runtime host: spawn, inject and drain with the native agent, without Frida"
 
 [dependencies]
 hy-agent-proto = { path = "../hy-agent-proto" }

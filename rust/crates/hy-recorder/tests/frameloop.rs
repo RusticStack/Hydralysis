@@ -3,7 +3,7 @@
 //!
 //! `HY_RECORDER_FRAMELOOP` names a built frameloop.exe with its .map beside it (`tests/fixtures/trace_fixtures.py`:
 //! `build_group("frameloop", dir, ("x64",))`). Unset, each test prints why and passes. The agent library is
-//! `HYDRALYSIS_AGENT_DLL`, or `src/hydralysis/bin/hy_agent_dll.dll` as `tools/build_native.py` leaves it, copied beside the worker.
+//! `HYDRALYSIS_AGENT_DLL`, or `<target>/dev-bin/hy_agent_dll.dll` as `cargo xtask dev` leaves it, copied beside the worker.
 #![cfg(windows)]
 
 use hy_query::proc::{identity, stop, terminate_tree};
@@ -35,9 +35,11 @@ fn place_agent() {
         if std::env::var_os("HYDRALYSIS_AGENT_DLL").is_some() {
             return;
         }
-        let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/hydralysis/bin/hy_agent_dll.dll");
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target"), PathBuf::from);
+        let built = target.join("dev-bin").join("hy_agent_dll.dll");
         let beside = Path::new(WORKER).with_file_name("hy_agent_dll.dll");
-        std::fs::copy(&built, &beside).unwrap_or_else(|e| panic!("{}: {e} (tools/build_native.py builds it)", built.display()));
+        std::fs::copy(&built, &beside).unwrap_or_else(|e| panic!("{}: {e} (cargo xtask dev builds it)", built.display()));
     });
 }
 
@@ -333,57 +335,4 @@ fn an_etw_source_is_running_or_recorded_as_refused() {
     }
     assert_eq!(stopped["trace"]["health"]["verify"]["outcome"], "clean");
     run.call("detach", json!({}));
-}
-
-// The other direction of the mailbox and wire: the native Runner drives a session whose worker is `hydralysis.runtime_worker`.
-// Only with `HY_RECORDER_PYTHON` naming an interpreter that has the built package's dependencies: every other test here has no Python.
-#[test]
-fn the_runner_drives_a_python_worker_session() {
-    let Some(exe) = fixture() else { return };
-    let Some(python) = std::env::var_os("HY_RECORDER_PYTHON") else {
-        println!("skipped: HY_RECORDER_PYTHON does not name an interpreter");
-        return;
-    };
-    let root = scratch("python");
-    let runner = Runner::new(&map(json!({"root": root.to_string_lossy()})), PathBuf::from(WORKER)).unwrap();
-    let session = uuid::Uuid::new_v4().simple().to_string();
-    let directory = root.join("runtime-sessions").join(&session);
-    std::fs::create_dir_all(&directory).unwrap();
-    let token = "t".repeat(32);
-    let digest = hy_trace::wire::hex(&Sha256::digest(std::fs::read(&exe).unwrap()));
-    let owner = json!({"client": "test", "harness": "test", "exe": exe.to_string_lossy(), "since": "now",
-        "token_sha256": hy_trace::wire::hex(&Sha256::digest(token.as_bytes()))});
-    hy_recorder::mailbox::write(&directory.join("owner.json"), &owner).unwrap();
-    let start = json!({"action": "spawn", "exe": exe.to_string_lossy(), "sha256": digest, "argv": ["--frames=10000000", "--sleep-ms=1"], "cwd": null,
-        "env": {}, "pid": 0, "session": session, "idle_s": 120});
-    hy_recorder::mailbox::write(&directory.join("start.json"), &start).unwrap();
-    let log = std::fs::File::create(directory.join("worker.log")).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src");
-    let mut command = Command::new(python);
-    command.args(["-m", "hydralysis.runtime_worker"]).arg(&directory).env("PYTHONPATH", source);
-    let mut worker = command.stdout(log.try_clone().unwrap()).stderr(log).spawn().unwrap();
-    wait_until("the Python worker's ready record", Duration::from_secs(30), || directory.join("ready.json").exists());
-    let ready = hy_recorder::mailbox::read(&directory.join("ready.json")).unwrap();
-    assert_eq!(ready["ok"], true, "{ready:?}");
-    let run = Started {
-        runner,
-        session: session.clone(),
-        pid: ready["target"]["pid"].as_u64().unwrap() as u32,
-        created_ms: ready["target_created_ms"].as_i64().unwrap(),
-        worker: (worker.id(), ready["started_ms"].as_i64().unwrap()),
-        directory: directory.clone(),
-    };
-    let status = run.call("status", json!({}));
-    assert_eq!(status["worker_alive"], true);
-    assert_eq!(status["state"], "spawn_paused");
-    assert!(run.call("modules", json!({"limit": 200}))["modules"].as_array().unwrap().iter().any(|m| m["name"] == "frameloop.exe"));
-    let refused = run.try_call("detach", json!({})).unwrap_err();
-    assert_eq!(refused.kind, "PermissionError");
-    assert!(refused.message.contains("is owned by test (test) since now"), "{refused}");
-    assert_eq!(run.call("resume", json!({"owner": token}))["state"], "running");
-    let reply = run.call("detach", json!({"owner": token}));
-    assert_eq!(reply["state"], "detached");
-    assert_eq!(reply["target_state"], "unknown");
-    assert!(worker.wait().unwrap().success());
-    assert_eq!(run.call("status", json!({}))["worker_alive"], false);
 }

@@ -60,7 +60,7 @@ pub fn describe(version: &str) -> Option<Value> {
             "info",
             format!("the RusticRE-named data root {root} is in use"),
             "it was found because no Hydralysis root exists; nothing was moved",
-            "run `python -m hydralysis.environment init` to pin it, or move the folder yourself".into(),
+            "run `hydralysis environment init` to pin it, or move the folder yourself".into(),
         ));
     }
     if config_source == "none" && root_source != "env" {
@@ -69,7 +69,7 @@ pub fn describe(version: &str) -> Option<Value> {
             "info",
             "no configuration file pins the root".into(),
             "the root follows the per-user default and the environment of each launch",
-            "run `python -m hydralysis.environment init`".into(),
+            "run `hydralysis environment init`".into(),
         ));
     }
     if let Some(system) = system_drive()

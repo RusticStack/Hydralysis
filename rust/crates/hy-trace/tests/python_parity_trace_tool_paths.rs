@@ -71,7 +71,7 @@ fn exe(action: &str, session: &str, options: &Value, sessions: Map<String, Value
     let engine = FakeEngine { sessions };
     let state = State::default();
     let settings = json!({});
-    let tool = Tool { engine: &engine, runtime: &NoRuntime, state: &state, settings: &settings, python: None };
+    let tool = Tool { engine: &engine, runtime: &NoRuntime, state: &state, settings: &settings };
     match tool.handle(action, Some(&json!(session)), options.as_object().expect("options").clone()) {
         Ok(reply) => json!({"ok": String::from_utf8(json::dumps(&reply, DUMPS)).expect("UTF-8")}),
         Err(Stop::Raise { kind, message }) => json!({"error": [kind, message]}),

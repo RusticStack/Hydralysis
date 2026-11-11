@@ -45,7 +45,7 @@ const C_SCOPE: &str =
 
 /// An exception of a library this port calls, as the class Python would raise and its words.
 fn raised(error: hy_views::error::Error) -> Fail {
-    Fail::raise(hy_host::jobs::python_type(&error), error.to_string())
+    Fail::raise(hy_host::jobs::error_class(&error), error.to_string())
 }
 
 /// `Class: message` text (`hy_store::pyos`) as a raise.
@@ -1026,7 +1026,7 @@ fn asked_of(stop: hy_host::query::Stop) -> Asked {
             let class = if timed_out {
                 "TimeoutError"
             } else {
-                hy_host::jobs::python_type(&error)
+                hy_host::jobs::error_class(&error)
             };
             if uncaught(class) {
                 return Asked::Other(Fail::raise(class, error.to_string()));

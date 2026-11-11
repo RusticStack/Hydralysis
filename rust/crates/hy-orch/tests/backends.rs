@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
-use hy_orch::backends::{self, Asset, Install, client_asset, download, engine_asset, ensure, extract, inspect, jdk_asset, resolved};
+use hy_orch::backends::{self, Asset, Install, download, ensure, extract, inspect, resolved};
 use hy_orch::connection::{CLIENT_VERSION, PROTOCOL, RELEASE};
 use hy_orch::fail::Fail;
 use hy_orch::http::{Fetch, WinHttp};
@@ -399,21 +399,6 @@ fn winhttp_reports_an_error_status_and_a_short_body() {
     let (url, _) = local_server("200 OK", b"short".to_vec());
     let pinned = Asset { url, sha256: hex(&Sha256::digest(b"short")), size: 50 };
     assert!(download(&pinned, temp.path(), &never, &WinHttp).is_err(), "a body shorter than the pin");
-}
-
-/// The pins are copied from Python: a release that changes one there has to change it here.
-#[test]
-fn the_pinned_assets_are_the_ones_python_names() {
-    let hydra = include_str!("../../../../src/hydralysis/hydra.py");
-    let setup = include_str!("../../../../src/hydralysis/backends.py");
-    for (found, source) in [(jdk_asset(), setup), (engine_asset(), hydra), (client_asset(), hydra)] {
-        assert!(source.contains(&found.sha256), "{} is not pinned in Python", found.sha256);
-        let size = found.size.to_string();
-        let spaced =
-            size.as_bytes().rchunks(3).rev().map(|group| String::from_utf8_lossy(group).into_owned()).collect::<Vec<_>>().join("_");
-        assert!(source.contains(&size) || source.contains(&spaced), "the size {size} is not in Python");
-    }
-    assert!(hydra.contains(&format!("RELEASE = \"{RELEASE}\"")));
 }
 
 // ---- the archive -------------------------------------------------------------------------------------------------

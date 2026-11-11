@@ -92,13 +92,7 @@ impl Rig {
     }
 
     fn run(&self, action: &str, session: Option<&str>, options: Value) -> Step<Value> {
-        let tool = Tool {
-            engine: &self.engine,
-            runtime: &self.runtime,
-            state: &self.state,
-            settings: &self.settings,
-            python: Some(Path::new("python")),
-        };
+        let tool = Tool { engine: &self.engine, runtime: &self.runtime, state: &self.state, settings: &self.settings };
         let session = session.map(|name| Value::String(name.into()));
         tool.handle(action, session.as_ref(), opts(options))
     }
@@ -420,7 +414,7 @@ fn a_profile_python_module_is_refused_with_no_python_and_the_engine_is_not_asked
     let text = format!("{baseline}\n[[queries]]\nid = \"app.top\"\nmodule = \"q.py\"\nsha256 = \"{digest}\"\n");
     std::fs::write(folder.join("profile.toml"), text).unwrap();
     let rig = plain();
-    let tool = Tool { engine: &rig.engine, runtime: &rig.runtime, state: &rig.state, settings: &rig.settings, python: None };
+    let tool = Tool { engine: &rig.engine, runtime: &rig.runtime, state: &rig.state, settings: &rig.settings };
     let options = json!({"profile": folder.join("profile.toml").to_string_lossy(), "profile_query": "app.top"});
     let refused = tool.handle("query", Some(&json!("s1")), opts(options));
     let _ = std::fs::remove_dir_all(&folder);

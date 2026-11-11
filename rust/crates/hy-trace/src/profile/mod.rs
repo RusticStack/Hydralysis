@@ -15,7 +15,7 @@ mod validate;
 mod verify;
 
 pub use probes::{host_fault_policy, probe_specs};
-pub use queries::{MAX_INPUT_BYTES, MAX_OUTPUT_BYTES, QueryModuleError, TIMEOUT_S, compile_query, run_module};
+pub use queries::{QueryModuleError, compile_query};
 pub use validate::{CORE_KINDS, MAX_HOOKS, MAX_KINDS, MAX_PROLOGUE};
 pub use verify::{HookRefused, REASONS, require, verify_profile, verify_profile_at};
 

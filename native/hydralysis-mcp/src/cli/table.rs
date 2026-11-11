@@ -444,7 +444,6 @@ pub fn build() -> Parser {
             parser("hydralysis evidence-bundle", Vec::new()),
         ),
         ("mcp", parser("hydralysis mcp", Vec::new())),
-        ("mode", parser("hydralysis mode", Vec::new())),
     ];
     let mut called = parser(
         "hydralysis call",

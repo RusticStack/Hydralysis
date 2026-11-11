@@ -91,7 +91,7 @@ fn import(scratch: &Scratch, data: &[u8]) -> Result<String, String> {
     let file = scratch.0.join("events.jsonl");
     std::fs::write(&file, data).unwrap();
     let (engine, state, settings) = (FakeEngine::default(), State::default(), json!({}));
-    let tool = Tool { engine: &engine, runtime: &NoRuntime, state: &state, settings: &settings, python: None };
+    let tool = Tool { engine: &engine, runtime: &NoRuntime, state: &state, settings: &settings };
     let mut options = Map::new();
     options.insert("input".into(), json!(file.to_string_lossy()));
     match tool.handle("import", Some(&json!("s1")), options) {

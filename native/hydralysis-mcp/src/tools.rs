@@ -934,7 +934,7 @@ impl From<hy_host::query::Stop> for Stop {
         use hy_host::query::Stop as Query;
         match stop {
             Query::Error(error) => {
-                Stop::Refused(format!("{}: {error}", hy_host::jobs::python_type(&error)))
+                Stop::Refused(format!("{}: {error}", hy_host::jobs::error_class(&error)))
             }
             Query::Refused(detail) => Stop::Refused(detail),
             Query::Defer(reason) => Stop::Refused(format!("DeferDecompile: {reason}")),

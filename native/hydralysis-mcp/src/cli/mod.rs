@@ -13,8 +13,8 @@ use crate::catalog::Catalog;
 use crate::tools::{self, Outcome};
 use crate::trace_tool::TraceHost;
 use argparse::{Exit, Namespace, Val};
-use hy_engine::pytext::{self, Dumps, Layout};
-use serde_json::{json, Map, Value};
+use hy_engine::pytext::{self, Layout};
+use serde_json::{json, Value};
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -185,32 +185,6 @@ fn call_json(dispatcher: &Dispatcher, args: &Namespace) -> i32 {
     }
 }
 
-/// `_mode.report`, for this process: it holds no extension, and it is the MCP host.
-fn mode_report(catalog: &Catalog) -> Value {
-    let agent = std::env::var("HYDRALYSIS_AGENT_DLL")
-        .ok()
-        .filter(|value| !value.is_empty())
-        .filter(|value| std::path::Path::new(value).is_file());
-    let agent = agent.or_else(|| {
-        crate::recorder::agent_dll()
-            .ok()
-            .map(|path| path.to_string_lossy().into_owned())
-    });
-    let host = std::env::current_exe()
-        .ok()
-        .map(|path| path.to_string_lossy().into_owned());
-    let mut report = Map::new();
-    report.insert("mode".to_string(), json!("rust"));
-    report.insert("reason".to_string(), Value::Null);
-    report.insert("package_version".to_string(), json!(catalog.version));
-    report.insert("extension".to_string(), Value::Null);
-    report.insert("extension_stamp".to_string(), Value::Null);
-    report.insert("agent_dll".to_string(), json!(agent));
-    report.insert("mcp".to_string(), json!("native"));
-    report.insert("mcp_host".to_string(), json!(host));
-    Value::Object(report)
-}
-
 fn finish(exit: Exit) -> i32 {
     if !exit.out.is_empty() {
         print_out(&exit.out);
@@ -268,13 +242,6 @@ pub fn main(args: &[String], serve: &dyn Fn() -> i32) -> i32 {
         _ => {}
     }
     let catalog = Catalog::load();
-    if command == "mode" {
-        print_out(&format!(
-            "{}\n",
-            pytext::dumps(&mode_report(&catalog), Dumps::Indent2)
-        ));
-        return 0;
-    }
     let dispatcher = Dispatcher::new(&catalog);
     let code = if command == "call" {
         call_json(&dispatcher, &namespace)

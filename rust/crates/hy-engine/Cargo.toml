@@ -1,6 +1,6 @@
 [package]
 name = "hy-engine"
-description = "Hydralysis engine discovery, pin checks, tool-surface shaping and small leaf modules (hydra.py, api.py and friends) in Rust"
+description = "Hydralysis engine discovery, pin checks, tool-surface shaping and the small leaf modules of the tool surface"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

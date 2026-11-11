@@ -100,7 +100,7 @@ fn root_section(settings: &Value, report: &mut Report) -> Res<()> {
             "info",
             format!("the RusticRE-named data root {shown} is in use"),
             "nothing was moved",
-            "python -m hydralysis.environment init",
+            "hydralysis environment init",
         ));
     }
     report.add("root", json!({"root": root.to_string_lossy(), "source": source}), found);

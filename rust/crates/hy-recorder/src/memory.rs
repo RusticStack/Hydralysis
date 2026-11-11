@@ -226,7 +226,7 @@ impl Agent {
                 return Err(refused(
                     "conformance_stamp_missing",
                     format!(
-                        "watch needs a passing per-build conformance stamp for this exact build ({arch}, frida {version}): run tools/watch_conformance.py --bind-build <exe>; none matches"
+                        "watch needs a passing per-build conformance stamp for this exact build ({arch}, frida {version}); none matches"
                     ),
                 ));
             }
@@ -243,7 +243,7 @@ impl Agent {
         });
         if !good {
             return Err(RunnerError::permission(format!(
-                "watch needs a passing conformance stamp for {arch} (frida {version}) on this fixture build: run tools/watch_conformance.py; none matches"
+                "watch needs a passing conformance stamp for {arch} (frida {version}) on this fixture build; none matches"
             )));
         }
         Ok(())

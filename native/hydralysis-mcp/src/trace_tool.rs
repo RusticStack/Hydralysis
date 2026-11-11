@@ -28,11 +28,6 @@ const ATTRIBUTION: &str = "rusticre";
 const STALE: Duration = Duration::from_secs(30);
 /// How long a `hello` may take (`engine_client.HELLO_DEADLINE_S`).
 const HELLO_DEADLINE_S: f64 = 5.0;
-/// The marker of the test suite's Frida stand-in (`runtime_device`): a test root that has one asks for the Python runtime and its
-/// fake backend, which this host does not have.
-const STAND_IN_MARKER: &str = "HYDRALYSIS_STAND_IN = True";
-const STAND_IN_PATH: &str = "runtime-backend/frida-17.24.3/frida/__init__.py";
-
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
@@ -68,28 +63,16 @@ fn same_path(first: &Path, second: &Path) -> bool {
     shown(first) == shown(second)
 }
 
-/// The agent library this package's recorder uses, when the recorder can serve: not with no library, an unreadable configuration
-/// or the test suite's Frida stand-in.
+/// The agent library this executable's recorder uses, when the recorder can serve: not with no library.
 pub fn native_recorder() -> Option<std::path::PathBuf> {
     recorder_library().ok()
 }
 
 /// [`native_recorder`], or the refusal (`Type: message`) that says why the recorder cannot serve.
 fn recorder_library() -> Result<PathBuf, String> {
-    let library = recorder::agent_dll().map_err(|failure| {
+    recorder::agent_dll().map_err(|failure| {
         format!("RuntimeError: this package has no runtime agent library: {failure}")
-    })?;
-    let settings = config::load().map_err(|failure| format!("RuntimeError: {failure}"))?;
-    let stand_in = config::root_path(&settings).ok().is_some_and(|root| {
-        std::fs::read_to_string(root.join(STAND_IN_PATH))
-            .is_ok_and(|text| text.contains(STAND_IN_MARKER))
-    });
-    if stand_in {
-        return Err(tools::unmodelled(
-            "a root with the test suite's Frida stand-in",
-        ));
-    }
-    Ok(library)
+    })
 }
 
 impl TraceHost {
@@ -151,7 +134,7 @@ impl TraceHost {
             let map = settings.as_object().cloned().unwrap_or_default();
             hy_host::link::start_daemon(&map, "hello").map_err(|failure| {
                 let error = hy_host::copies::engine_err(failure);
-                format!("{}: {error}", hy_host::jobs::python_type(&error))
+                format!("{}: {error}", hy_host::jobs::error_class(&error))
             })?;
             session = self.join(settings, harness);
         }
@@ -245,7 +228,6 @@ impl TraceHost {
             runtime: &runtime,
             state: &self.state,
             settings: &settings,
-            python: None,
         };
         let answered = tool.handle(action, session, options);
         if let Some(detail) = engine.failed.borrow_mut().take() {
@@ -382,7 +364,7 @@ impl Analysis for SavedAnalysis {
             .query(&call)
             .map_err(|stop| match stop {
                 hy_host::query::Stop::Error(error) => {
-                    RunnerError::new(hy_host::jobs::python_type(&error), error.to_string())
+                    RunnerError::new(hy_host::jobs::error_class(&error), error.to_string())
                 }
                 hy_host::query::Stop::Refused(detail) => match detail.split_once(": ") {
                     Some((kind, message)) => RunnerError::new(kind, message),
@@ -406,7 +388,7 @@ impl Analysis for SavedAnalysis {
             .and_then(|settings| {
                 hy_host::query::view_revision(&settings, target, view).map_err(|error| {
                     (
-                        hy_host::jobs::python_type(&error).to_string(),
+                        hy_host::jobs::error_class(&error).to_string(),
                         error.to_string(),
                     )
                 })

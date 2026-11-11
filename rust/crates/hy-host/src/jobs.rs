@@ -496,8 +496,9 @@ fn mark_running(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The class name an error is reported under (`ValueError: ...`): the words of the wire format, which clients read.
 #[must_use]
-pub fn python_type(error: &Error) -> &'static str {
+pub fn error_class(error: &Error) -> &'static str {
     match error {
         Error::Runtime(_) => "RuntimeError",
         Error::Engine(_) => "EngineError",
@@ -521,7 +522,7 @@ pub fn record_failure(path: &Path, error: &Error) -> Result<()> {
         ],
         other => vec![
             ("state", json!("failed")),
-            ("error", json!(format!("{}: {other}", python_type(other)))),
+            ("error", json!(format!("{}: {other}", error_class(other)))),
             ("finished_at", json!(now_f64())),
         ],
     };
@@ -614,7 +615,7 @@ pub fn overlay_main(path: &Path) -> i32 {
                 path,
                 &[
                     ("state", json!("failed")),
-                    ("error", json!(format!("{}: {error}", python_type(&error)))),
+                    ("error", json!(format!("{}: {error}", error_class(&error)))),
                     ("finished_at", json!(now_f64())),
                 ],
             );
@@ -638,7 +639,7 @@ pub fn publish_main(path: &Path) -> i32 {
                 path,
                 &[
                     ("state", json!("failed")),
-                    ("error", json!(format!("{}: {error}", python_type(&error)))),
+                    ("error", json!(format!("{}: {error}", error_class(&error)))),
                     ("finished_at", json!(now_f64())),
                 ],
             );

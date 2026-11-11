@@ -1,43 +1,11 @@
-//! Helpers shared by the cross-implementation tests (Python 3.15 is needed; tests skip without it).
+//! Helpers shared by the integration tests of this crate: worlds on disk, a fake engine, normalised records.
 #![allow(dead_code)]
 
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use hy_views::layout::Settings;
 use hy_views::store::{self, Target};
 use serde_json::{Value, json};
-
-pub fn python() -> Option<String> {
-    [std::env::var("HYDRALYSIS_PYTHON").unwrap_or_default(), r"C:\Python315\python.exe".into()]
-        .into_iter()
-        .find(|p| !p.is_empty() && Path::new(p).is_file())
-}
-
-pub fn src() -> String {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../src")
-        .canonicalize()
-        .unwrap()
-        .display()
-        .to_string()
-        .trim_start_matches(r"\\?\")
-        .to_string()
-}
-
-pub fn run_py(py: &str, code: &str, args: &[&str]) -> String {
-    let out = Command::new(py)
-        .args(["-c", code])
-        .args(args)
-        .env("PYTHONPATH", src())
-        .env("PYTHONIOENCODING", "utf-8")
-        .env("HYDRALYSIS_IMPL", "python")
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "python failed: {}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
 
 pub fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();

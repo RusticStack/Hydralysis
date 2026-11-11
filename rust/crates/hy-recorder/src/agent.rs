@@ -83,7 +83,7 @@ fn library_of(kind: AgentLibrary) -> Result<PathBuf> {
         }
     }
     Err(RunnerError::runtime(format!(
-        "the agent library {file_name} is missing from the package; python tools/build_native.py builds it, or set {variable}"
+        "the agent library {file_name} is missing: this executable embeds none and none is beside it (cargo xtask dist embeds both, cargo xtask dev puts them beside the executable), or set {variable}"
     )))
 }
 
@@ -131,7 +131,7 @@ pub fn verified_agent_dll(kind: AgentLibrary) -> Result<(PathBuf, std::fs::File)
     let mut record_path = library.clone().into_os_string();
     record_path.push(RECORD_SUFFIX);
     let record = std::fs::read_to_string(PathBuf::from(record_path));
-    let next = "reinstall the package, or rebuild it with python tools/build_native.py";
+    let next = "reinstall hydralysis.exe with its libraries, or rebuild them with cargo xtask dev";
     match record {
         Ok(text) if text.trim().eq_ignore_ascii_case(&digest) => Ok((library, held)),
         Ok(text) => Err(RunnerError::runtime(format!(

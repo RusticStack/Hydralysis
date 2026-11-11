@@ -65,7 +65,7 @@ fn level(capabilities: &std::collections::BTreeMap<String, i64>, name: &str) -> 
 }
 
 fn refused(error: &Error) -> RunOutcome {
-    RunOutcome::Refused(format!("{}: {error}", jobs::python_type(error)))
+    RunOutcome::Refused(format!("{}: {error}", jobs::error_class(error)))
 }
 
 /// `userscripts.list_scripts` (the command line's `ghidra-scripts`): the reply, or the refusal's `Type: message`.
@@ -73,7 +73,7 @@ fn refused(error: &Error) -> RunOutcome {
 /// # Errors
 /// What Python raises, as its `Type: message`.
 pub fn list_scripts(settings: &Settings, target: &str, name_filter: &str) -> std::result::Result<String, String> {
-    let words = |error: Error| format!("{}: {error}", jobs::python_type(&error));
+    let words = |error: Error| format!("{}: {error}", jobs::error_class(&error));
     let selected = targets::resolve(settings, target).map_err(words)?;
     let scripts = selected.get("scripts").and_then(Value::as_str).unwrap_or_default();
     let folder = shown(&PathBuf::from(scripts));

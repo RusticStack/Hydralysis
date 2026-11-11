@@ -2,7 +2,7 @@
 //! for as long as the test wants it: this is the race on demand, on both architectures, for every action a session takes.
 //!
 //! Run with `HY_RECORDER_FRAMELOOP` (x64) and `HY_RECORDER_FRAMELOOP32` (x86) naming a built `frameloop.exe`, and the libraries of
-//! `tools/build_native.py` in `src/hydralysis/bin`.
+//! `cargo xtask dev` in `<target>/dev-bin`.
 #![cfg(windows)]
 
 use hy_query::proc::{identity, terminate_tree};
@@ -31,7 +31,9 @@ fn fixture(variable: &str) -> Option<PathBuf> {
 fn place_agents() {
     static PLACED: Once = Once::new();
     PLACED.call_once(|| {
-        let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/hydralysis/bin");
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target"), std::path::PathBuf::from);
+        let bin = target.join("dev-bin");
         // SAFETY: set once, before any session of this test binary reads them; `Once` makes the other tests wait.
         unsafe {
             std::env::set_var("HYDRALYSIS_AGENT_DLL", bin.join("hy_agent_dll.dll"));

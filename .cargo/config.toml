@@ -10,5 +10,5 @@ rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/Brepro", "-C",
 rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/Brepro", "-C", "link-arg=/PDBALTPATH:%_PDB%"]
 
 [alias]
-# `cargo xtask dist`: the single executable, with both agent libraries embedded (rust/crates/xtask).
+# `cargo xtask dist`: the single executable, with both agent libraries embedded; `cargo xtask dev`: the test layout (rust/crates/xtask).
 xtask = "run --locked -p xtask --"

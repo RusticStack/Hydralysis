@@ -147,7 +147,7 @@ mod tests {
         assert_eq!(
             super::VERSION,
             super::catalog::Catalog::load().version,
-            "Cargo.toml and catalog.json name different versions: tools/gen_mcp_catalog.py writes the catalog"
+            "Cargo.toml and catalog.json name different versions: a release changes both"
         );
     }
 }
