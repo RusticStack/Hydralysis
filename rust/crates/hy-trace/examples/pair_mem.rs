@@ -93,7 +93,7 @@ fn main() {
         Pages { sessions: vec![Session::open("owner", &args[1]), Session::open("replica", &args[2])], next: RefCell::new(vec![0, 0]) };
     let state = State::default();
     let settings = json!({});
-    let tool = Tool { engine: &engine, runtime: &NoRuntime, state: &state, settings: &settings, python: None };
+    let tool = Tool { engine: &engine, runtime: &NoRuntime, state: &state, settings: &settings };
     for _ in 0..repeat {
         let options = json!({"against": "replica", "mode": "pair"}).as_object().cloned().expect("an object");
         let started = Instant::now();

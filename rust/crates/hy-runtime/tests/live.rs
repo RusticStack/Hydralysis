@@ -669,8 +669,9 @@ fn a_target_that_ends_during_a_control_wait_ends_the_wait() {
     let mut s = idle_target("mid-wait");
     let ends = Ends::new(s.pid);
     freeze_threads(s.pid);
+    // The clock starts before the spawn: the sleep below starts after it, so a wait that lasts until the exit is never shorter.
+    let started = Instant::now();
     let waiting = std::thread::spawn(move || {
-        let started = Instant::now();
         let answer = s.detach_sites();
         (answer, started.elapsed(), s)
     });

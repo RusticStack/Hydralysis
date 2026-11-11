@@ -59,6 +59,12 @@ impl From<OsFailure> for RunnerError {
 
 /// `_created_ms`: the process's creation time in Unix milliseconds.
 pub fn created_ms(pid: u32) -> std::result::Result<i64, OsFailure> {
+    process_times(pid).map(|(created, _)| created)
+}
+
+/// The process's creation time in Unix milliseconds and whether it has exited. A process that has exited still opens while any
+/// handle to it is open (another tool, a snapshot), so an open that succeeds does not by itself mean the process runs.
+pub fn process_times(pid: u32) -> std::result::Result<(i64, bool), OsFailure> {
     let handle = ProcessHandle::open(pid, "cannot query selected process identity")?;
     let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
     let mut times = [zero; 4];
@@ -68,7 +74,8 @@ pub fn created_ms(pid: u32) -> std::result::Result<i64, OsFailure> {
         return Err(OsFailure::last("cannot read selected process creation time"));
     }
     let ticks = (u64::from(times[0].dwHighDateTime) << 32) | u64::from(times[0].dwLowDateTime);
-    Ok((ticks / 10_000) as i64 - 11_644_473_600_000)
+    let exited = times[1].dwHighDateTime != 0 || times[1].dwLowDateTime != 0;
+    Ok(((ticks / 10_000) as i64 - 11_644_473_600_000, exited))
 }
 
 /// `enumerate_processes`: every process of this machine by the system's snapshot, in its order, with the executable's name.

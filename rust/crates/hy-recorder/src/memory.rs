@@ -61,8 +61,8 @@ fn fixture_marked(path: &str) -> bool {
 
 /// `_pid_gone`: the process is absent, or its pid was reused. Any doubt (access denied, odd error) means not gone.
 fn pid_gone(pid: u32, created_ms: i64) -> bool {
-    match target::created_ms(pid) {
-        Ok(now) => now != created_ms,
+    match target::process_times(pid) {
+        Ok((now, exited)) => exited || now != created_ms,
         Err(failure) => failure.code == 87,
     }
 }
