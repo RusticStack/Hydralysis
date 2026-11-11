@@ -33,7 +33,13 @@ fn delay_load() {
     if !target.ends_with("-windows-msvc") {
         return;
     }
-    for library in ["winhttp.dll", "WS2_32.dll", "psapi.dll", "USERENV.dll", "bcrypt.dll"] {
+    for library in [
+        "winhttp.dll",
+        "WS2_32.dll",
+        "psapi.dll",
+        "USERENV.dll",
+        "bcrypt.dll",
+    ] {
         println!("cargo:rustc-link-arg-bin=hydralysis=/DELAYLOAD:{library}");
     }
     println!("cargo:rustc-link-arg-bin=hydralysis=delayimp.lib");
