@@ -46,6 +46,14 @@ fn dumps(value: &Value) -> String {
     String::from_utf8_lossy(&hy_core::json::dumps(value, options)).into_owned()
 }
 
+/// One line of a JSON-lines report: `json.dumps(value)` and a newline.
+fn write_line(out: &mut impl std::io::Write, value: &Value) -> Result<()> {
+    let options = Options { layout: Layout::Spaced, sort_keys: false, ensure_ascii: true };
+    out.write_all(&hy_core::json::dumps(value, options))?;
+    out.write_all(b"\n")?;
+    Ok(())
+}
+
 /// `json.dumps(value, indent=2)`.
 fn dumps_indented(value: &Value) -> String {
     let options = Options { layout: Layout::Pretty(2), sort_keys: false, ensure_ascii: true };
@@ -56,25 +64,57 @@ fn text<'v>(map: &'v Map<String, Value>, key: &str) -> &'v str {
     map.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// One fingerprint row: what `match` reads, and the whole record for the report.
-struct Function {
-    row: Row,
-    record: Map<String, Value>,
+/// What the report reads of a fingerprint record besides the row `match` reads: its name and whether it is `_named`.
+struct Info {
+    name: Box<str>,
+    named: bool,
 }
 
-impl Function {
+/// The fingerprint rows of one build, rva -> row in file order, and the name of each (by the row's index). A record is read for
+/// these fields and dropped: a program has tens of thousands of them, and the rest of a record is not read again.
+struct Build {
+    rows: Rows,
+    info: Vec<Info>,
+}
+
+impl Build {
+    fn get(&self, rva: &str) -> Option<Function<'_>> {
+        let (index, _, row) = self.rows.get_full(rva)?;
+        Some(Function { row, info: &self.info[index] })
+    }
+
+    fn at(&self, rva: &str) -> Function<'_> {
+        self.get(rva).expect("a matched rva is a row of its build")
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (&String, Function<'_>)> {
+        self.rows.iter().zip(&self.info).map(|((rva, row), info)| (rva, Function { row, info }))
+    }
+
+    fn len(&self) -> usize {
+        self.rows.len()
+    }
+}
+
+/// One fingerprint row: what `match` reads, and what the report reads.
+#[derive(Clone, Copy)]
+struct Function<'b> {
+    row: &'b Row,
+    info: &'b Info,
+}
+
+impl Function<'_> {
     fn complete(&self) -> bool {
         self.row.instructions <= FINGERPRINT_INSTRUCTION_LIMIT
     }
 
     fn name(&self) -> &str {
-        text(&self.record, "name")
+        &self.info.name
     }
 
     /// `_named`.
     fn named(&self) -> bool {
-        matches!(text(&self.record, "source"), "USER_DEFINED" | "IMPORTED")
-            && !DEFAULT_NAME.iter().any(|prefix| self.name().starts_with(prefix))
+        self.info.named
     }
 
     /// `identical_code`.
@@ -152,26 +192,124 @@ fn fingerprints(settings: &Settings, name: &str, view: &str) -> Result<PathBuf> 
     Ok(path)
 }
 
-/// `load`: rva -> row, in file order (a repeated rva keeps its first place and its last row, as a dict does).
-fn load(path: &Path) -> Result<IndexMap<String, Function>> {
-    let data = std::fs::read_to_string(path)?;
-    let mut rows = IndexMap::new();
-    for line in data.lines() {
-        let record: Value = serde_json::from_str(line)
-            .map_err(|_| Error::value(hy_core::pyjson::decode_error(line).unwrap_or_else(|| "a fingerprint row".into())))?;
-        let Some(record) = record.as_object().cloned() else {
-            return Err(Error::Runtime("a fingerprint row is not an object".into()));
-        };
-        let row = Row::from_json(&Value::Object(record.clone()))
-            .ok_or_else(|| Error::Runtime(format!("a fingerprint row of {} lacks a field the match reads", path.display())))?;
-        let rva = text(&record, "rva").to_string();
-        rows.insert(rva, Function { row, record });
+/// `load`: rva -> row, in file order (a repeated rva keeps its first place and its last row, as a dict does). The file is read
+/// a line at a time: one record is parsed at once, and its fields move into the row.
+fn load(path: &Path) -> Result<Build> {
+    use std::io::{BufRead, Read};
+    let not_utf8 = || Error::from(std::io::Error::new(std::io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"));
+    let mut reader = std::io::BufReader::with_capacity(1 << 16, std::fs::File::open(path)?);
+    let (mut rows, mut info) = (Rows::new(), Vec::new());
+    let mut buffer = Vec::new();
+    loop {
+        buffer.clear();
+        if reader.read_until(b'\n', &mut buffer)? == 0 {
+            break;
+        }
+        // `str.lines()` of the whole text: a line ends at \n or \r\n
+        let line = std::str::from_utf8(&buffer).map_err(|_| not_utf8())?;
+        let line = line.strip_suffix('\n').map_or(line, |line| line.strip_suffix('\r').unwrap_or(line));
+        match record_of(path, line) {
+            Ok((rva, entry, row)) => match rows.insert_full(rva, row) {
+                (index, Some(_)) => info[index] = entry,
+                (_, None) => info.push(entry),
+            },
+            Err(error) => {
+                // the whole file was decoded before any line was parsed: text that is not UTF-8 further on is the error
+                let mut rest = Vec::new();
+                reader.read_to_end(&mut rest)?;
+                return Err(if std::str::from_utf8(&rest).is_ok() { error } else { not_utf8() });
+            }
+        }
     }
-    Ok(rows)
+    Ok(Build { rows, info })
 }
 
-fn rows_of(functions: &IndexMap<String, Function>) -> Rows {
-    functions.iter().map(|(rva, function)| (rva.clone(), function.row.clone())).collect()
+/// The fields of a fingerprint record that the diff reads, in the order of [`FIELDS`]; the others are parsed (so a line is valid
+/// JSON exactly when `json.loads` takes it) and dropped. A repeated key keeps its last value, as a dict does.
+const FIELDS: [&str; 12] =
+    ["rva", "name", "source", "size", "instructions", "bytes", "shape", "strings", "imports", "constants", "callees", "heads"];
+
+/// One line of a fingerprint file: an object's fields of [`FIELDS`], or `None` for a line that is JSON but not an object.
+struct Record(Option<[Option<Value>; 12]>);
+
+impl Record {
+    fn text(&self, key: usize) -> &str {
+        self.0.as_ref().and_then(|fields| fields[key].as_ref()).and_then(Value::as_str).unwrap_or_default()
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Record {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Record, D::Error> {
+        struct Visit;
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = Record;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a JSON value")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> std::result::Result<Record, A::Error> {
+                let mut fields: [Option<Value>; 12] = Default::default();
+                while let Some(key) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    let value = map.next_value::<Value>()?;
+                    if let Some(at) = FIELDS.iter().position(|name| *name == key) {
+                        fields[at] = Some(value);
+                    }
+                }
+                Ok(Record(Some(fields)))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<Record, A::Error> {
+                while seq.next_element::<Value>()?.is_some() {}
+                Ok(Record(None))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> std::result::Result<Record, E> {
+                Ok(Record(None))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> std::result::Result<Record, E> {
+                Ok(Record(None))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> std::result::Result<Record, E> {
+                Ok(Record(None))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> std::result::Result<Record, E> {
+                Ok(Record(None))
+            }
+
+            fn visit_str<E>(self, _: &str) -> std::result::Result<Record, E> {
+                Ok(Record(None))
+            }
+
+            fn visit_unit<E>(self) -> std::result::Result<Record, E> {
+                Ok(Record(None))
+            }
+        }
+        deserializer.deserialize_any(Visit)
+    }
+}
+
+/// One line of a fingerprint file: its rva, what the report reads and the row. Read as `json.loads` reads it, without building
+/// the record's object: only the fields above are kept.
+fn record_of(path: &Path, line: &str) -> Result<(String, Info, Row)> {
+    let record: Record = serde_json::from_str(line)
+        .map_err(|_| Error::value(hy_core::pyjson::decode_error(line).unwrap_or_else(|| "a fingerprint row".into())))?;
+    if record.0.is_none() {
+        return Err(Error::Runtime("a fingerprint row is not an object".into()));
+    }
+    let (rva, name) = (record.text(0).to_string(), record.text(1));
+    let named = matches!(record.text(2), "USER_DEFINED" | "IMPORTED") && !DEFAULT_NAME.iter().any(|prefix| name.starts_with(prefix));
+    let entry = Info { name: name.into(), named };
+    let Record(Some(mut fields)) = record else {
+        unreachable!("an object was checked above");
+    };
+    // `from_fields` asks for each field once
+    let row = Row::from_fields(|key| FIELDS.iter().position(|name| *name == key).and_then(|at| fields[at].take()))
+        .ok_or_else(|| Error::Runtime(format!("a fingerprint row of {} lacks a field the match reads", path.display())))?;
+    Ok((rva, entry, row))
 }
 
 fn state(settings: &Settings, target: &Target) -> Result<Value> {
@@ -207,17 +345,17 @@ pub fn run(settings: &Settings, record: &Map<String, Value>, output: &Path) -> R
     if !unchanged(settings)? {
         return Err(Error::Runtime("overlays changed during diff; retry with stable overlays".into()));
     }
-    let pairs = match_builds(&rows_of(&source), &rows_of(&destination));
+    let pairs = match_builds(&source.rows, &destination.rows);
     std::fs::create_dir_all(output)?;
     let mut counts: IndexMap<String, i64> = IndexMap::new();
     let mut count = |key: String| *counts.entry(key).or_insert(0) += 1;
     let mut names = Vec::new();
-    let mut report = String::new();
-    for (rva, function) in &source {
+    let mut report = std::io::BufWriter::with_capacity(1 << 16, std::fs::File::create(output.join("diff.jsonl"))?);
+    for (rva, function) in source.iter() {
         let line = if let Some((other, method)) = pairs.get(rva) {
-            let counterpart = &destination[other];
+            let counterpart = destination.at(other);
             let complete = function.complete() && counterpart.complete();
-            let status = if function.identical(counterpart) {
+            let status = if function.identical(&counterpart) {
                 if rva == other { "same" } else { "moved" }
             } else if complete {
                 "changed"
@@ -226,7 +364,7 @@ pub fn run(settings: &Settings, record: &Map<String, Value>, output: &Path) -> R
             };
             count(status.to_string());
             count(format!("by_{method}"));
-            let trust = confidence(method, function);
+            let trust = confidence(method, &function);
             if function.named() && !counterpart.named() {
                 let comment = format!(
                     "REVIEW candidate from {source_name} sha256:{} rva:{rva} ({method}, confidence {trust:.2}); verify correspondence",
@@ -241,19 +379,17 @@ pub fn run(settings: &Settings, record: &Map<String, Value>, output: &Path) -> R
             count("gone".into());
             json!({"source": rva, "status": "gone", "name": function.name(), "fingerprint_complete": function.complete()})
         };
-        report.push_str(&dumps(&line));
-        report.push('\n');
+        write_line(&mut report, &line)?;
     }
     let matched: std::collections::HashSet<&str> = pairs.values().map(|(other, _)| other.as_str()).collect();
-    for (rva, function) in &destination {
+    for (rva, function) in destination.iter() {
         if !matched.contains(rva.as_str()) {
             count("new".into());
             let line = json!({"destination": rva, "status": "new", "name": function.name(), "fingerprint_complete": function.complete()});
-            report.push_str(&dumps(&line));
-            report.push('\n');
+            write_line(&mut report, &line)?;
         }
     }
-    std::fs::write(output.join("diff.jsonl"), report)?;
+    report.into_inner().map_err(std::io::IntoInnerError::into_error)?;
     let corpus: String = names.iter().map(|item| dumps(item) + "\n").collect();
     std::fs::write(output.join("names.jsonl"), corpus)?;
     let mut summary = Map::new();
@@ -306,7 +442,7 @@ fn export_overlay_candidates(
     source_target: &Target,
     destination_target: &Target,
     pairs: &Pairs,
-    source: &IndexMap<String, Function>,
+    source: &Build,
     source_image: Option<&Image>,
     output: &Path,
 ) -> Result<Option<Value>> {
@@ -334,7 +470,7 @@ fn export_overlay_candidates(
             let key = if rva >= 0 { format!("{rva:#x}") } else { String::new() };
             if let (Some((other, method)), Some(function)) = (pairs.get(&key), source.get(&key)) {
                 item["candidate"] = json!({"source_address": format!("rva:{key}"), "destination_address": format!("rva:{other}"),
-                                           "method": method, "confidence": confidence(method, function)});
+                                           "method": method, "confidence": confidence(method, &function)});
             }
         }
         exported.push(item);
@@ -511,7 +647,7 @@ fn prepare_checks(path: &Path, image: &Image) -> Result<Vec<Value>> {
 fn transfer_checks(
     prepared: &[Value],
     pairs: &Pairs,
-    source: &IndexMap<String, Function>,
+    source: &Build,
     source_image: &Image,
     destination_image: &Image,
     out: &Path,
@@ -542,7 +678,7 @@ fn transfer_checks(
         common["address"] = json!(format!("rva:{other}"));
         common["observed_destination_prologue"] = json!(format_bytes(actual));
         common["method"] = json!(method);
-        common["confidence"] = json!(source.get(rva).map_or(base_confidence(method), |function| confidence(method, function)));
+        common["confidence"] = json!(source.get(rva).map_or(base_confidence(method), |function| confidence(method, &function)));
         common["review_required"] = json!(true);
         candidates.push(common);
     }
@@ -573,5 +709,30 @@ mod tests {
         assert_eq!(hex_of("0x140001000"), Some(0x1_4000_1000));
         assert_eq!(hex_of(" 1F "), Some(0x1f));
         assert_eq!(hex_of("zz"), None);
+    }
+
+    /// The record reader answers as `json.loads` and a dict would: what is no object, invalid JSON, a missing field and a
+    /// repeated key (its last value).
+    #[test]
+    fn a_fingerprint_line_reads_as_its_object() {
+        let path = Path::new("f.jsonl");
+        let full = r#""size": 64, "instructions": 9, "bytes": "b", "shape": "s", "strings": ["x", 2], "imports": [], "constants": [1.5],
+                      "callees": ["0x2"], "heads": null, "prologue": {"deep": [1, {"x": "\u00e9"}]}"#;
+        let line = format!(r#"{{"rva": "0x1", "name": "FUN_1", "source": "IMPORTED", {full}, "rva": "0x9", "name": "Load"}}"#);
+        let (rva, info, row) = record_of(path, &line).expect("a record");
+        assert_eq!((rva.as_str(), &*info.name, info.named), ("0x9", "Load", true));
+        assert_eq!((row.size, row.instructions, row.callees.len(), row.heads.len()), (64, 9, 1, 0));
+        let unnamed = record_of(path, &format!(r#"{{"rva": 5, "source": "USER_DEFINED", {full}}}"#)).expect("a record");
+        assert_eq!((unnamed.0.as_str(), &*unnamed.1.name, unnamed.1.named), ("", "", true));
+        for other in ["[1, {\"a\": 2}]", "\"text\"", "3", "-2.5", "true", "null", "18446744073709551615"] {
+            assert!(matches!(record_of(path, other), Err(Error::Runtime(message)) if message.contains("not an object")), "{other}");
+        }
+        for broken in ["{\"rva\": \"0x1\",}", "{\"a\": \"\\x\"}", "[1, 2", "{} {}", "", "{\"a\": 1e999}"] {
+            assert!(matches!(record_of(path, broken), Err(Error::Core(_))), "{broken}");
+        }
+        let lacking = record_of(path, r#"{"rva": "0x1", "size": 64}"#);
+        assert!(matches!(lacking, Err(Error::Runtime(message)) if message.contains("lacks a field")));
+        let wrong = record_of(path, &format!(r#"{{"rva": "0x1", {full}, "size": "64"}}"#));
+        assert!(matches!(wrong, Err(Error::Runtime(message)) if message.contains("lacks a field")));
     }
 }

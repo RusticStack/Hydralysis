@@ -324,6 +324,28 @@ impl PairEvent {
             Some(p) if !is_falsy(p) => Some(p.as_object().ok_or_else(|| Error::unsupported("a payload that is not an object"))?),
             _ => None,
         };
+        let kind = map.get("kind").and_then(Value::as_str).map(Arc::from);
+        let event_id = EventId::of(map.get("event_id").cloned());
+        PairEvent::from_parts(kind, event_id, map.get("t_mono_ns"), payload, sync_key, object, seq, value)
+    }
+
+    /// [`PairEvent::from_value`] of an event already taken apart: its kind, id, `t_mono_ns` (`None`: absent) and its payload
+    /// (`None`: absent or empty), so a reader of engine rows builds no event object first.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a key of an unmodelled shape.
+    #[allow(clippy::too_many_arguments)] // the parts of an event and the four payload keys the spec names
+    pub fn from_parts(
+        kind: Option<Arc<str>>,
+        event_id: EventId,
+        t_mono_ns: Option<&Value>,
+        payload: Option<&Map<String, Value>>,
+        sync_key: &str,
+        object: &str,
+        seq: &str,
+        value: &str,
+    ) -> Result<PairEvent> {
         let get = |name: &str| payload.and_then(|p| p.get(name)).unwrap_or(&NULL);
         let reading = match get(value) {
             Value::Number(_) => match Num::from_value(get(value)) {
@@ -336,9 +358,9 @@ impl PairEvent {
             _ => Reading::Skipped,
         };
         Ok(PairEvent {
-            kind: map.get("kind").and_then(Value::as_str).map(Arc::from),
-            event_id: EventId::of(map.get("event_id").cloned()),
-            t_mono_ns: match map.get("t_mono_ns") {
+            kind,
+            event_id,
+            t_mono_ns: match t_mono_ns {
                 None => Time::Missing,
                 Some(v) => Num::from_value(v).map_or(Time::Unmodelled, |n| Time::At(n.float())),
             },

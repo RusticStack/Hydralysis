@@ -16,6 +16,7 @@ hy-static = { path = "../hy-static" }
 hy-store = { path = "../hy-store" }
 hy-views = { path = "../hy-views" }
 hydra-client = { path = "../../../native/vendor/hydra-client" }
+serde = "1"
 serde_json.workspace = true
 sha2.workspace = true
 hex = "0.4"

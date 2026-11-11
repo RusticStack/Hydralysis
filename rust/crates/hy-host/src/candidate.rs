@@ -130,9 +130,20 @@ fn verify_on_clone(v: &Verify<'_>, clone_gpr: &str) -> std::result::Result<Value
             None => last.push((pair, after)),
         }
     }
-    if !last.is_empty() {
-        let pairs: Vec<(String, String)> = last.iter().map(|(pair, _)| pair.clone()).collect();
-        let live = copies::probe(v.settings, v.engine, &read_only.key, &pairs, 60)?;
+    // The probe, the sampled decompiles and the parent's listing are independent reads: they are asked at once, and decided below
+    // in the order a one-at-a-time check takes them (the first refusal in that order is the one reported).
+    let pairs: Vec<(String, String)> = last.iter().map(|(pair, _)| pair.clone()).collect();
+    let sampled = proof::sample(v.applied);
+    let (probed, decompiled, listing) = std::thread::scope(|scope| {
+        let probed = (!pairs.is_empty()).then(|| scope.spawn(|| copies::probe(v.settings, v.engine, &read_only.key, &pairs, 60)));
+        let listing = scope.spawn(|| copies::listing(v.settings, v.engine, &parent.key));
+        let decompiled = proof::decompile_each(v.engine, &read_only.key, &sampled);
+        let panicked = || Error::Runtime("a verification thread panicked".into());
+        let probed = probed.map(|h| h.join().unwrap_or_else(|_| Err(panicked())));
+        (probed, decompiled, listing.join().unwrap_or_else(|_| Err(panicked())))
+    });
+    if let Some(probed) = probed {
+        let live = probed?;
         // A pair the probe could not read (null) is not a mismatch: null means "could not probe", never "holds a wrong value".
         let wrong: Vec<Value> = last
             .iter()
@@ -155,8 +166,7 @@ fn verify_on_clone(v: &Verify<'_>, clone_gpr: &str) -> std::result::Result<Value
             names.insert(address.to_string(), after.to_string());
         }
     }
-    for address in proof::sample(v.applied) {
-        let decompiled = proof::decompile(v.engine, &read_only.key, &address);
+    for (address, decompiled) in sampled.into_iter().zip(decompiled) {
         let decompiled = match decompiled {
             Ok(decompiled) => decompiled,
             Err(Error::View(error)) => return Err(failure("candidate_failed", error.message).with("address", json!(address)).into()),
@@ -170,7 +180,7 @@ fn verify_on_clone(v: &Verify<'_>, clone_gpr: &str) -> std::result::Result<Value
         }
     }
     let touched: BTreeSet<String> = proof::touched(v.applied).into_values().flatten().collect();
-    let listing = copies::listing(v.settings, v.engine, &parent.key)?;
+    let listing = listing?;
     // A caller of a function the changeset renamed prints the new name: that difference is explained by the records and passes;
     // any other difference fails the candidate.
     let spot = proof::spot_check(v.engine, &parent.key, &read_only.key, v.applied, &listing, &touched)?;

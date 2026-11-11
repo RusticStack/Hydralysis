@@ -10,7 +10,7 @@ use crate::Error;
 use crate::bindings::{BindingTable, Link, LinkEvent, NO_SCRIPT, UNBOUND, link_events_within};
 use crate::footprint::footprint_report;
 use crate::hashes::{Dictionary, Registry, format_hash, parse_hash};
-use crate::pairing::{self, PairEvent};
+use crate::pairing::{self, EventId, PairEvent};
 use crate::pyfmt::{IntParse, parse_int_base0, parse_int_radix};
 use crate::reports::{self, DispatchSite, Event, FieldSpan, Gap, Key, Payload, StaticSite, WriterOptions, truthy};
 use serde_json::{Map, Value, json};
@@ -690,9 +690,24 @@ impl Tool<'_> {
     /// One pinned snapshot's pages: `(rows, symbols by seq)`.
     fn report_pages(&self, session: &str, kinds: &Value, with_symbols: &Value) -> Step<(Vec<Row>, HashMap<i64, Row>)> {
         let (mut rows, mut symbols) = (Vec::new(), HashMap::new());
+        self.each_page(session, kinds, with_symbols, |page| rows.extend(page.iter().map(|row| (*row).clone())), &mut symbols)?;
+        Ok((rows, symbols))
+    }
+
+    /// The pages of `_rows`/`_report_events`, one engine reply at a time: ON_ROWS sees each page's rows (every one an object)
+    /// while the reply is held, so a caller that keeps less than the rows never holds a whole session of them.
+    fn each_page(
+        &self,
+        session: &str,
+        kinds: &Value,
+        with_symbols: &Value,
+        mut on_rows: impl FnMut(&[&Row]),
+        symbols: &mut HashMap<i64, Row>,
+    ) -> Step<()> {
         let (mut after, mut up_to) = (Value::Null, Value::Null);
-        while rows.len() < MAX_ROWS {
-            let reply = self.client(
+        let mut count = 0usize;
+        while count < MAX_ROWS {
+            let mut reply = self.client(
                 "trace_query",
                 fields([
                     ("session", json!(session)),
@@ -703,25 +718,36 @@ impl Tool<'_> {
                     ("with_symbols", with_symbols.clone()),
                 ]),
             )?;
+            let mut page = Vec::new();
             for row in reply
                 .get("rows")
                 .filter(|listed| truthy(listed))
                 .map_or(Ok(&[][..]), |listed| listed.as_array().map(Vec::as_slice).ok_or(UNMODELLED))?
             {
-                rows.push(row.as_object().ok_or(UNMODELLED)?.clone());
+                page.push(row.as_object().ok_or(UNMODELLED)?);
             }
-            let entries = reply.get("symbols").and_then(|found| found.get("rows")).filter(|entries| truthy(entries));
-            for entry in entries.map_or(Ok(&[][..]), |entries| entries.as_array().map(Vec::as_slice).ok_or(UNMODELLED))? {
-                let seq = entry.get("seq").and_then(Value::as_i64).ok_or(UNMODELLED)?;
-                symbols.insert(seq, entry.as_object().ok_or(UNMODELLED)?.clone());
+            count += page.len();
+            on_rows(&page);
+            drop(page);
+            if let Some(found) = reply.get_mut("symbols").and_then(|found| found.get_mut("rows")).filter(|entries| truthy(entries)) {
+                let Value::Array(entries) = std::mem::take(found) else {
+                    return Err(UNMODELLED);
+                };
+                for entry in entries {
+                    let seq = entry.get("seq").and_then(Value::as_i64).ok_or(UNMODELLED)?;
+                    let Value::Object(entry) = entry else {
+                        return Err(UNMODELLED);
+                    };
+                    symbols.insert(seq, entry);
+                }
             }
-            after = get(&reply, "next");
-            up_to = get(&reply, "up_to");
+            after = reply.remove("next").unwrap_or(Value::Null);
+            up_to = reply.remove("up_to").unwrap_or(Value::Null);
             if !truthy(&after) {
                 break;
             }
         }
-        Ok((rows, symbols))
+        Ok(())
     }
 
     /// `_report`: a builder over the session's live data. Every answer carries the revision it read.
@@ -757,20 +783,65 @@ impl Tool<'_> {
         Ok(json!({"report": kind, "result": result, "events_read": events.len(), "revision": get(&info, "revision")}))
     }
 
-    /// `_rows`: every row of KINDS of a session, as `pair_report` reads them.
+    /// `_rows`: every row of KINDS of a session, as `pair_report` reads them. Each page becomes its events while it is held (an
+    /// event is a small fraction of its row). Every page is still read before a row that this port does not model is answered,
+    /// as when the rows were read first: an engine refusal on a later page comes first.
     fn pair_rows(&self, session: &str, kinds: Vec<Value>, spec_keys: [&str; 4]) -> Step<Vec<PairEvent>> {
         let kinds = Value::Array(kinds);
-        let (rows, _) = self.report_pages(session, &kinds, &Value::Null)?;
-        let mut out = Vec::with_capacity(rows.len());
-        for row in &rows {
+        let [sync_key, key, seq, value] = spec_keys;
+        let (mut out, mut failed, mut names) = (Vec::new(), None, Vec::<Arc<str>>::new());
+        let mut convert = |row: &Row| -> Step<PairEvent> {
             let (Some(event_id), Some(kind), Some(time)) = (row.get("event_id"), row.get("kind"), row.get("t_mono_ns")) else {
                 return Err(UNMODELLED);
             };
-            let event = json!({"event_id": event_id, "kind": kind, "t_mono_ns": time, "seq": get(row, "seq"), "payload": payload_of(row)?});
-            let [sync_key, key, seq, value] = spec_keys;
-            out.push(unmodelled(PairEvent::from_value(&event, sync_key, key, seq, value))?);
+            let parsed;
+            let payload = match row.get("payload") {
+                Some(Value::String(text)) => {
+                    parsed = serde_json::from_str::<Row>(text).map_err(|_| UNMODELLED)?;
+                    Some(&parsed)
+                }
+                Some(Value::Object(payload)) => Some(payload),
+                Some(other) if truthy(other) => return Err(UNMODELLED),
+                _ => None,
+            };
+            // a session has a handful of kinds: every event of one kind shares its text
+            let kind = kind.as_str().map(|text| match names.iter().find(|known| &***known == text) {
+                Some(known) => Arc::clone(known),
+                None => {
+                    let made: Arc<str> = Arc::from(text);
+                    names.push(Arc::clone(&made));
+                    made
+                }
+            });
+            let payload = payload.filter(|payload| !payload.is_empty());
+            unmodelled(PairEvent::from_parts(kind, EventId::of(Some(event_id.clone())), Some(time), payload, sync_key, key, seq, value))
+        };
+        let mut ignored = HashMap::new();
+        self.each_page(
+            session,
+            &kinds,
+            &Value::Null,
+            |page| {
+                if failed.is_some() {
+                    return;
+                }
+                out.reserve(page.len());
+                for row in page {
+                    match convert(row) {
+                        Ok(event) => out.push(event),
+                        Err(stop) => {
+                            failed = Some(stop);
+                            return;
+                        }
+                    }
+                }
+            },
+            &mut ignored,
+        )?;
+        match failed {
+            Some(stop) => Err(stop),
+            None => Ok(out),
         }
-        Ok(out)
     }
 
     /// `_pair`: SESSION is the owner, the other the replica; `options.pair` names the event kinds.
