@@ -742,13 +742,14 @@ class PerAgentViews(AgentViews):
         self.assertEqual(self.tree(self.gpr.parent), master)
         self.assertEqual([row["gen"] for row in self.rows()], [0], "an edit made a generation")
 
-    @unittest.expectedFailure
     def test_the_first_edit_names_the_lineage_it_was_made_on(self):
-        """b8dd152 answered `base: {lineage: <the id>, generation: 0}` for the first edit of a target with no lineage yet (the edit
-        makes it). The executable answers `lineage: ""` there, and on the edits after it, while `targets.json` and the view record's
-        folder already name the lineage (reported, not fixed here: no product change in this port)."""
+        """`base: {lineage: <the id>, generation: 0}` for the first edit of a target with no lineage yet (the edit makes it), as
+        b8dd152 answered, and on the edits after it. The target is also in the configuration file, whose entry used to replace the
+        registry's row and its lineage link (`hy-host` `targets::configured`)."""
         edited = self.rename("agent-1", "Mine", expect_revision=0)
         self.assertEqual(edited["base"], {"lineage": self.lineage().name, "generation": 0})
+        again = self.rename("agent-1", "Mine2", expect_revision=edited["revision"])
+        self.assertEqual(again["base"], {"lineage": self.lineage().name, "generation": 0})
 
     def test_the_default_id_is_the_client_name_at_the_boot_id_and_never_a_process_id(self):
         host = self.spawn(client="claude-code")
