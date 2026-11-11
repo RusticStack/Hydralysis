@@ -1,5 +1,7 @@
 # TESTMAP: storage core (durable, storelog, store v3, native)
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 Scope: tests/test_durable.py, tests/test_storelog.py, tests/test_store_v3.py, tests/test_native.py (126 tests).
 BB = black-box (passes unchanged against `HYDRALYSIS_IMPL=rust` through the public surface).
 WB = white-box (patches Python internals such as os.fsync, os.replace, `_VERIFIED`, `_identity`, `_snapshot`); re-expressed as a Rust test with the same case.

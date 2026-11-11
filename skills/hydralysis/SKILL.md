@@ -81,7 +81,7 @@ Addresses are `rva:0x1000`, `va:0x140001000` or `name:<export>`. On `ghidra_quer
 
 Option details are on demand: `backend action=help options={"topic":"<name>"}` returns one section, such as `type_edit`, `trace` or `spawn`; without a topic the reply is about 10 KB. `backend action=inspect` shows what is installed, and `backend action=install` starts a job that installs engines only, never other MCP packages. The analysis engine is Hydra Engine (a Ghidra fork); stock Ghidra is neither used nor needed, and a stock-Ghidra setting in the config or environment is ignored (`backend action=inspect` lists it under `ignored`). There is no GUI: Hydra Engine is headless only.
 
-`ghidra_run` runs a trusted script for what no query action covers: its changes are rolled back and never saved, but while it runs, other clients can see them. Scripts that drive Hydralysis use `hydralysis.client` or `hydralysis call`.
+`ghidra_run` runs a trusted script for what no query action covers: its changes are rolled back and never saved, but while it runs, other clients can see them. Scripts that drive Hydralysis use `hydralysis call <tool> --args '<json>'`, which prints one JSON envelope.
 
 ## Editing analysis alongside other agents
 

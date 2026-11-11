@@ -3,35 +3,36 @@
 One workflow, `.github/workflows/tests.yml`, runs on every pull request, on demand (`gh workflow run
 tests.yml`) and from `release.yml` on every release (`workflow_call`). It does not run on pushes to `main`:
 main is tested locally before a push. Everything runs on GitHub-hosted `windows-latest`, because Hydralysis
-targets Windows PEs and the engine ships as a Windows build. There are two jobs.
+targets Windows PEs and the engine ships as a Windows build. There are three jobs. The product is `hydralysis.exe`;
+Python is only the language of the tests, which drive the executable and import nothing but `tests/`.
 
 ## What runs where
 
 | Job | Runs | Needs | Does not need |
 | --- | --- | --- | --- |
-| `unit` (Python 3.13, 3.14, 3.15) | `python -m unittest discover -s tests`: the whole unit suite, the synthetic golden-harness tests (`tests/test_golden.py`) and the no-stock-Ghidra source scan (`tests/test_no_stock_ghidra.py`) | Python and `pip install -e .` | an engine, a JDK, game data |
-| `engine` (Python 3.13) | `tests/test_engine_integration.py` against the real pinned Hydra release: prepare, query, overlays, revert, adopt, archive import, bulk export, and the mandatory `expect_revision` rules; then `tests/test_concurrency.py` (the Z1 concurrency guard, whose engine-backed cases are skipped without an engine); then `tests/test_engine_nostock.py` and `tools/audit_harness.py --self` (below) | JDK 25 (Temurin, `actions/setup-java`), the pinned engine and client archives | game data, a stock Ghidra |
+| `rust` | `cargo fmt --check`, `cargo clippy -D warnings`, the workspace build, `cargo xtask dev --fixtures`, `cargo test --workspace` | a Rust toolchain with the `i686-pc-windows-msvc` target, MSVC (on the image) | an engine, a JDK, game data |
+| `unit` (Python 3.13, 3.14, 3.15) | `cargo xtask dev --fixtures`, then `python -m unittest discover -s tests` with `PYTHONPATH=tests`: the executable's suites (Python's answers come from `tests/recordings/`), the synthetic golden-harness tests (`tests/test_golden.py`) and the no-stock-Ghidra source scan (`tests/test_no_stock_ghidra.py`) | the toolchain and Python (no package is installed) | an engine, a JDK, game data |
+| `engine` (Python 3.13) | `cargo xtask dev --fixtures`; the pinned engine installed through `hydralysis backend install`; then the executable on the real engine: `test_engine_prepare_native`, `test_cold_session_native`, `test_host_concurrency` | JDK 25 (Temurin, `actions/setup-java`), the pinned engine and client archives | game data, a stock Ghidra |
 
-The integration tests analyse a small PE that every Windows host has (`whoami.exe`, or the file named by
-`HYDRALYSIS_INTEGRATION_BINARY`). Each run uses its own private data root and daemon and stops it at the end.
+Each engine-backed test uses its own private data root and daemon and stops it at the end.
 
 ### The pinned release is read, not copied
 
-`src/hydralysis/hydra.py` (`RELEASE`, `ASSETS`) is the only place that names the Hydra release, its asset URLs,
-SHA-256 values and sizes. The workflow never repeats them. `.github/scripts/ci_engine.py` reads them from that
-module:
+The executable's source is the only place that names the Hydra release, its asset URLs, SHA-256 values and sizes
+(`RELEASE` in `rust/crates/hy-orch/src/connection.rs`, `engine_asset` and `client_asset` in
+`rust/crates/hy-orch/src/backends.rs`). The workflow never repeats them. `.github/scripts/ci_engine.py` reads them from there:
 
 1. `pins` writes the release and the two SHA-256 values to the step outputs.
 2. `actions/cache` keeps `hydra-root/downloads` (the ~380 MB engine zip and the small client zip) under the key
-   `hydra-archives-<engine sha>-<client sha>`. Bumping the pin in `hydra.py` changes the key, so the old archive is
-   never reused.
-3. `install` calls the product's own installer (`hydra.install` with the verified downloader). A cache hit is
-   re-hashed against the pin before use. A cold download is checked for size and SHA-256 before it is renamed into
-   place. The script then hashes both archives a second time and fails on any mismatch. It exports
-   `HYDRALYSIS_INTEGRATION_ENGINE` and `HYDRALYSIS_INTEGRATION_CLIENT` for the test step.
+   `hydra-archives-<engine sha>-<client sha>`. Bumping the pin (`tools/bump_hydra.py`) changes the key, so the old archive
+   is never reused.
+3. `install` runs the product's own installer, `hydralysis backend install` with that folder as the data root, and waits
+   for the job. A cache hit is re-hashed against the pin before use; a cold download is checked for size and SHA-256 before it
+   is renamed into place. The script then hashes both archives a second time and fails on any mismatch. It exports
+   `HYDRALYSIS_INTEGRATION_ENGINE` and `HYDRALYSIS_INTEGRATION_CLIENT` (from `backend inspect`) for the test step.
 4. The test step also sets `HYDRALYSIS_INTEGRATION_JAVA` (the setup-java JDK) and `HYDRALYSIS_TEST_ROOT`.
 
-To upgrade the engine: change `RELEASE` and `ASSETS` in `hydra.py`. CI follows.
+To upgrade the engine: run `tools/bump_hydra.py` against the release files. CI follows.
 
 ### The hermetic check: no stock Ghidra
 
@@ -39,29 +40,15 @@ Hydralysis never uses a stock Ghidra. CI proves it in three places:
 
 - `unit` and `engine` set the stock-Ghidra environment hook to an empty value at job level, and
   `ci_engine.py hermetic` fails if the hook is set, or if a stock launcher is on `PATH`.
-- `engine` then runs `ci_engine.py hermetic <root> --java <jdk>`: with a deliberately bogus stock hook set in
-  that process, discovery must still select the pinned Hydra engine, must report the hook as ignored, and must not
-  have probed the bogus path.
-- `tests/test_no_stock_ghidra.py` (in `unit`) scans the shipped source, skills, documentation and tools for the
-  stock hooks.
+- `engine` then runs `ci_engine.py hermetic <root> --java <jdk>`: with a deliberately bogus stock hook set, `hydralysis
+  backend inspect` must still select the pinned Hydra engine, must report the hook as ignored, and must not have probed the
+  bogus path.
+- `tests/test_no_stock_ghidra.py` (in `unit`) scans what the executable is built from (its crate and resources, the source
+  of every library crate), the skills, the documentation and the tools for the stock hooks.
 
-- `tests/test_engine_nostock.py` (in `engine`) proves it end to end. One sequential class scrubs `os.environ` and
-  `PATH` itself, plants a decoy stock install (a directory named by the stock hook variable and first on `PATH`, whose
-  launchers would write a marker if anything ran them) and then drives the public tool dispatch: `backend inspect`
-  (not ready, the decoy reported as ignored), `backend install` (a job that unpacks the pinned release from archives
-  it re-hashes), `backend inspect` (ready), `prepare` (a job), `prepare` with `adopt`, `ghidra_query` on both
-  targets and a small `ghidra_run` script. A process audit then requires every process of the run to be Hydra Engine
-  under the private root, none to name a stock launcher or the decoy, the decoy tree to be byte-identical and its
-  marker never written. The archives come from `HYDRALYSIS_NOSTOCK_ARCHIVES`, else from the `downloads` folder beside
-  the engine in `HYDRALYSIS_INTEGRATION_ENGINE` (where `ci_engine.py install` leaves them); nothing is downloaded, and
-  without them the class is skipped.
-- `tools/audit_harness.py` audits the agent harnesses: it reads each harness configuration it finds (or is given),
-  launches each configured Hydralysis server for `initialize` and `tools/list` only, and searches the skill
-  directories about Hydralysis for the stock-install names (a line that says the setting is ignored is allowed). A
-  stock server or name is a failure (exit 1); an old server name or a server started from a mutable checkout is a
-  warning. `AuditHarnessTool` in the same test file shows it fails on planted input. On a hosted runner there is no
-  harness configuration, so CI runs it with `--self` (this checkout's own server) and the repository's skills; the
-  audit of a developer machine is a local step (`python tools/audit_harness.py`).
+The end-to-end no-stock proof with a planted decoy install (`tests/test_engine_nostock.py`) and the harness audit
+(`tools/audit_harness.py`) drove the deleted Python package and were removed with it (`tests/REMOVED.md`); b8dd152 is the
+last tree with them.
 
 The CI helper script lives under `.github/`, outside the scanned roots, because it has to name the hook it forbids.
 
@@ -75,9 +62,9 @@ The CI helper script lives under `.github/`, outside the scanned roots, because 
 - **ReFS-only claims cannot be validated here.** Hosted runners use NTFS. Anything that depends on ReFS
   (Dev Drive behaviour, block cloning, the speed of a project copy on a ReFS volume) is not checked by this CI and
   must not be claimed from a green run. Those claims stay local, measured on the Dev Drive, and are labelled as such.
-- **The options-parity test is not run in CI.** `tests/test_engine_options.py` is the only engine test that fails
-  on the old `RusticQuery` options, and it needs MSVC-built fixtures (`HYDRALYSIS_INTEGRATION_FIXTURES`). The
-  hosted job runs `test_engine_integration.py` only, so a regression of that fix is caught locally, not by a green run.
+- **No real-engine options-parity test.** `tests/test_engine_options.py`, the only engine test that failed on the old
+  `RusticQuery` options, drove the Python package and was removed; `tests/test_query_script.py` guards the script's
+  structure only.
 - **No game data.** CI never sees a game binary, a decompile of one, or a golden baseline. The golden harness
   (`docs/golden-harness.md`) runs in CI only through its synthetic unit tests. Capturing and diffing real baselines
   stays a local step.

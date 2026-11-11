@@ -1,5 +1,7 @@
 # hy-pe porting notes
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 `hy-pe` reads a PE the way `hydralysis/pe.py` does on top of pefile 2024.8.26 with `fast_load`. `src/pefile.rs` is the part
 that must answer exactly like pefile; the rest of the crate parses headers and serves the tools.
 

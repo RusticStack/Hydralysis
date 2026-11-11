@@ -1,5 +1,7 @@
 # hy-orch: porting notes
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 `prepare`, `job` and `backend` with no Python worker, byte-identical to the Python server (`HYDRALYSIS_IMPL=python`). Python stays the
 reference. Windows only (`#![cfg(windows)]`): elsewhere the host delegates these tools as before.
 

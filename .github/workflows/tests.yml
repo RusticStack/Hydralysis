@@ -24,8 +24,8 @@ concurrency:
 
 jobs:
   rust:
-    # The one Cargo workspace. rustup is on windows-latest; the toolchain is the workspace's rust-version line. The differential
-    # tests start the Python reference, so the package's dependencies are needed too.
+    # The one Cargo workspace. rustup is on windows-latest; the toolchain is the workspace's rust-version line, with the x86 target of
+    # the 32-bit agent. Python is only the test fixtures' build script here.
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -38,75 +38,65 @@ jobs:
         with:
           python-version: "3.13"
       - name: Toolchain
-        run: rustup toolchain install 1.99.1 --profile minimal -c rustfmt -c clippy && rustup default 1.99.1
-      - name: Python dependencies of the differential tests
-        run: python -m pip install "pefile>=2024.8.18" "capstone>=5"
+        run: rustup toolchain install 1.99.1 --profile minimal -c rustfmt -c clippy -t i686-pc-windows-msvc && rustup default 1.99.1
       - name: Format
         run: cargo fmt --all --check
       - name: Lint
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Build the test targets
         run: cargo build --locked --release --workspace
+      - name: The development layout (the host, both agent libraries with their records, the runtime fixtures)
+        run: cargo xtask dev --fixtures
       - name: Build the frameloop fixture of the live runtime tests
         run: python tests/fixtures/build_fixtures.py "${{ runner.temp }}\fx" --arch x64 --only frameloop
       - name: Tests
         env:
-          # Without these the differential tests look for C:\Python315 and quietly return when it is absent.
-          HY_PYTHON: ${{ env.pythonLocation }}\python.exe
-          HYDRALYSIS_PYTHON: ${{ env.pythonLocation }}\python.exe
           HY_FIXTURES: ${{ runner.temp }}\fx\x64
         # The vendored ghidra-fmt crates keep unit tests that read the engine's testdata, which VENDORED.md leaves out; hy-static tests that reader.
         run: cargo test --locked --workspace --exclude ghidra-fmt-btree --exclude ghidra-fmt-chain --exclude ghidra-fmt-db --exclude ghidra-fmt-gbf --exclude ghidra-progdb
 
   unit:
-    # Hydralysis targets Windows PEs on Windows hosts. This job needs no engine, no JDK and no game data:
-    # the whole unit suite, the synthetic golden-harness tests and the no-stock-Ghidra source scan run here, on the Rust default
-    # for every Python and on the Python fallback for the oldest. HYDRALYSIS_EXPECT_MODE makes test_mode fail if the process really
-    # runs something else; HYDRALYSIS_REQUIRE_BINARIES makes test_mcp_native fail instead of skipping.
+    # Hydralysis targets Windows PEs on Windows hosts. This job needs no engine, no JDK and no game data. The product is
+    # hydralysis.exe; the tests are Python and drive it (no package is installed: the tests import only tests/). Python's answers
+    # are the recordings under tests/recordings. HYDRALYSIS_REQUIRE_BINARIES makes a module fail instead of skipping without the exe.
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         python: ["3.13", "3.14", "3.15"]
-        mode: ["rust"]
-        include:
-          - python: "3.13"
-            mode: "python"
     env:
       # The stock-Ghidra hook is scrubbed (empty is unset for Hydralysis, which tests it for truthiness);
       # the hermetic step below proves it.
       GHIDRA_INSTALL_DIR: ""
+      RUSTC_WRAPPER: ""
+      CC_KNOWN_WRAPPER_CUSTOM: ""
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python }}
       - name: Toolchain
-        run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-      - name: Build the extension, the agent, the MCP host and the runtime fixture into the package tree
-        run: python tools/build_native.py --fixtures
-      - name: Install
-        run: python -m pip install "pefile>=2024.8.18" "capstone>=5"
+        run: rustup toolchain install 1.99.1 --profile minimal -t i686-pc-windows-msvc && rustup default 1.99.1
+      - name: Build the executable, both agent libraries and the runtime fixtures (cargo xtask dev)
+        run: cargo xtask dev --fixtures
       - name: Hermetic - no stock Ghidra is visible
-        env:
-          PYTHONPATH: src
         run: python .github/scripts/ci_engine.py hermetic
-      - name: Unit tests (includes the synthetic golden-harness tests)
+      - name: Unit tests (the executable's suites, the synthetic golden-harness tests, the source and document guards)
         env:
-          PYTHONPATH: src
-          HYDRALYSIS_IMPL: ${{ matrix.mode }}
-          HYDRALYSIS_EXPECT_MODE: ${{ matrix.mode }}
+          PYTHONPATH: tests
           HYDRALYSIS_REQUIRE_BINARIES: "1"
           HYDRALYSIS_TEST_ROOT: ${{ runner.temp }}\hydralysis-tests
         run: python -m unittest discover -s tests -v
 
   engine:
-    # The real engine: the pinned Hydra release, a JDK 25, the env-gated end-to-end tests.
+    # The real engine: the pinned Hydra release, a JDK 25, the env-gated end-to-end suites of the executable.
     runs-on: windows-latest
     timeout-minutes: 60
     env:
       GHIDRA_INSTALL_DIR: ""
+      RUSTC_WRAPPER: ""
+      CC_KNOWN_WRAPPER_CUSTOM: ""
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -117,10 +107,10 @@ jobs:
           distribution: temurin
           java-version: "25"
       - name: Toolchain
-        run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-      - name: Install
-        run: python -m pip install -e .
-      - name: Read the pinned release from src/hydralysis/hydra.py
+        run: rustup toolchain install 1.99.1 --profile minimal -t i686-pc-windows-msvc && rustup default 1.99.1
+      - name: Build the executable (cargo xtask dev)
+        run: cargo xtask dev --fixtures
+      - name: Read the pinned release from the executable's source (rust/crates/hy-orch)
         id: pins
         run: python .github/scripts/ci_engine.py pins
       - name: Cache the pinned engine and client archives
@@ -128,24 +118,15 @@ jobs:
         with:
           path: ${{ runner.temp }}\hydra-root\downloads
           key: hydra-archives-${{ steps.pins.outputs.engine_sha }}-${{ steps.pins.outputs.client_sha }}
-      - name: Download (on a cache miss), verify SHA-256, unpack
+      - name: Download (on a cache miss), verify SHA-256, unpack, through hydralysis backend install
         run: python .github/scripts/ci_engine.py install "${{ runner.temp }}\hydra-root"
       - name: Hermetic - the pinned Hydra is the only engine; a stock-Ghidra variable is ignored
         run: python .github/scripts/ci_engine.py hermetic "${{ runner.temp }}\hydra-root" --java "$env:JAVA_HOME"
-      - name: Engine integration tests
+      - name: The executable on the real engine (prepare, cold sessions, concurrent hosts)
         env:
+          PYTHONPATH: tests
+          HYDRALYSIS_REQUIRE_BINARIES: "1"
+          HYDRALYSIS_ORCH_REAL: "1"
           HYDRALYSIS_INTEGRATION_JAVA: ${{ env.JAVA_HOME }}
           HYDRALYSIS_TEST_ROOT: ${{ runner.temp }}\hydralysis-tests
-        run: python -m unittest discover -s tests -p test_engine_integration.py -v
-      - name: Concurrency tests on the real engine (Z1)
-        env:
-          HYDRALYSIS_INTEGRATION_JAVA: ${{ env.JAVA_HOME }}
-          HYDRALYSIS_TEST_ROOT: ${{ runner.temp }}\hydralysis-tests
-        run: python -m unittest discover -s tests -p test_concurrency.py -v
-      - name: No-stock end-to-end proof and harness audit (Z4)
-        env:
-          HYDRALYSIS_INTEGRATION_JAVA: ${{ env.JAVA_HOME }}
-          HYDRALYSIS_TEST_ROOT: ${{ runner.temp }}\hydralysis-tests
-        run: |
-          python -m unittest discover -s tests -p test_engine_nostock.py -v
-          python tools/audit_harness.py --self --skills skills
+        run: python -m unittest -v test_engine_prepare_native test_cold_session_native test_host_concurrency

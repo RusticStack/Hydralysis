@@ -1,5 +1,7 @@
 # hy-trace: porting notes
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 Port of the Hydralysis trace tool's pure logic from Python to Rust, bound into `hydralysis_native` (`native/src/trace/`)
 and routed from Python behind `HYDRALYSIS_IMPL=rust`. The Python stays the specification and the fallback: an input the
 port does not model raises `hydralysis_native.TraceFallback` and the Python implementation answers (or raises) as it

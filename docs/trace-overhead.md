@@ -1,5 +1,8 @@
 # Trace recorder overhead
 
+A record of measurements made while the Python worker and Frida existed (b8dd152 and earlier, where the benchmark scripts
+named here still are). The executable has only the native recorder.
+
 Measured by `benchmarks/trace_overhead.py` on the real `frameloop` fixture (x64): capture off against capture on with the
 declared baseline profile (eight frameloop hooks, about 10 probe hits per frame) and the **default** recorder settings (32 rings of
 1 MiB, 10 ms batches, 2 ms backpressure budget, 16-batch acknowledgement window, adaptive sampling at 120 000 kept records

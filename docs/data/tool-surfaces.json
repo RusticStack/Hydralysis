@@ -6,7 +6,7 @@
     {
       "id": "hydralysis",
       "count": 21,
-      "source": "tool_table() in src/hydralysis/api.py (names: TOOL_NAMES)",
+      "source": "the tools of native/hydralysis-mcp/catalog.json (names: tool_names), which hydralysis.exe embeds",
       "reproduced": true
     },
     {

@@ -1,5 +1,7 @@
 # hy-recorder porting notes
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 The runtime worker and its client without Python, for an x64 or a 32-bit (WOW64) target: every `runtime` action except the ones listed under Deliberate
 differences. The native MCP host runs it as
 `hydralysis-mcp.exe --runtime-worker <session dir>`; the crate's own `hy-recorder-worker` does the same for tests. Same mailbox files

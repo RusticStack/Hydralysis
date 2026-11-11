@@ -8,7 +8,7 @@ pieces, returns partial C on overflow, sizes its response budget itself and page
 ## Fallback and job
 
 * The retry is labelled in the reply: `fallback: {via: "engine_decompile", reason: <the script's error>, engine_s, timeout_s, job}`.
-* The engine call can take minutes, so it runs as a decompile job (`decompile-<12 hex>`, `hydralysis.decompile_job`, a worker
+* The engine call can take minutes, so it runs as a decompile job (`decompile-<12 hex>`, run by the executable's worker
   process like the export worker). `ghidra_query` returns the job at once (`state`, `stage`, `elapsed_s`, `log_tail`); `job` with
   the id reports progress and, once `state` is `done`, the `result` (the normal decompile reply). The same call arriving while the
   job runs finds the same job (`reused`).

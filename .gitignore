@@ -2,7 +2,6 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-*.egg-info/
 dist/
 build/
 .hydralysis/
@@ -11,9 +10,6 @@ hydralysis.local.json
 test-work/
 .rusticre/
 rusticre.local.json
-src/hydralysis/bin/
-src/hydralysis/resources/
-src/hydralysis/_native*.pyd
 native/hydralysis-mcp/target/
 native/target/
 /target/

@@ -6,6 +6,21 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
+- **`hydralysis.exe` is the product, and the Python product is gone.** The Python package (`src/hydralysis`), its extension
+  `hydralysis._native`, the wheel (`pip install` of `hydralysis-<v>-cp313-abi3-win_amd64.whl`) and the `rusticre` console script
+  are removed. Install by copying `hydralysis.exe` (the release attaches it with its `.pdb` and `SHA256SUMS`); script it with
+  `hydralysis call <tool> --args '<json>'` in place of `hydralysis.client`. `HYDRALYSIS_IMPL`, `HYDRALYSIS_MCP`,
+  `HYDRALYSIS_NATIVE` and `HYDRALYSIS_PYTHON` select nothing any more.
+- The `mode` command is removed: it reported which implementation ran, and there is one. `hydralysis mode` is refused as an
+  invalid choice, and the root help no longer lists it.
+- Two refusal hints no longer name deleted Python tools: an agent library that does not match its hash record now ends
+  `reinstall hydralysis.exe with its libraries, or rebuild them with cargo xtask dev`, and the watch conformance-stamp refusals
+  end `; none matches` without `run tools/watch_conformance.py ...`. The environment findings suggest `hydralysis environment init`.
+- A trace profile's query `module` is validated as before but never run: the executable starts no interpreter, so such a
+  query is refused with `QueryModuleError` (it already was in the native host).
+- Building: `cargo xtask dist` makes the release executable; `cargo xtask dev [--fixtures]` builds the development layout the
+  tests drive (it replaces `tools/build_native.py`). The tests stay Python and need only the standard library.
+
 - `hydralysis` is one Rust executable: `hydralysis mcp` and every command run with no interpreter unless a tool still hands a call to the Python worker. Same commands, flags, exit codes and bytes as before; `hydralysis --version` is new. `hydralysis environment` and `hydralysis evidence-bundle` are the new names of `python -m hydralysis.environment` and `python -m hydralysis.evidence_bundle`.
 - `runtime action=setup` and `backend inspect|install component=runtime` answer `ready` and name the package's agent library: nothing is installed and no job starts. `HYDRALYSIS_IMPL=python` still installs the pinned Frida.
 

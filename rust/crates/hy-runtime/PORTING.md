@@ -1,5 +1,7 @@
 # Porting note: Frida scripts to the Rust runtime (`HYDRALYSIS_IMPL=rust`)
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 Python and Frida stay the default. With the variable set, `runtime_device.get_local_device()` returns `rust_frida.RustDevice`,
 which answers the calls `RuntimeAgent` makes to a Frida device.
 A configured Frida stand-in wins: a `frida` package that declares `HYDRALYSIS_STAND_IN = True` (tests/fakefrida) is a test double

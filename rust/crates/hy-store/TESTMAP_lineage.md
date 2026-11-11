@@ -1,5 +1,7 @@
 # Test map: lineage, backups, runtime_events, config
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 Classification: **WB** = white-box (re-expressed as a Rust test with the same cases), **BB** = black-box (passes
 unchanged against `HYDRALYSIS_IMPL=rust` through the public Python surface once the PyO3 layer is wired; nothing to
 port), **N/A** = cannot occur in Rust by construction (reason given), **PENDING** = not yet covered (listed honestly).

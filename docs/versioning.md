@@ -9,14 +9,16 @@ Hydralysis uses `MAJOR.MINOR.PATCH`. While `MAJOR` is 0:
 - a PATCH step fixes defects and changes no setting, no reply key and no format;
 - the tool catalog carries an epoch. A change of the epoch means MCP clients must be restarted once.
 
-The package version lives in `pyproject.toml` and `src/hydralysis/__init__.py`; both must be equal, and a release tag
-`vX.Y.Z` must equal them. A `.devN` suffix marks an unreleased tree. `tests/test_release.py` checks this.
+The version lives in `native/hydralysis-mcp/Cargo.toml` (what `hydralysis --version` prints) and in the `version` of
+`native/hydralysis-mcp/catalog.json`; both must be equal, and a release tag `vX.Y.Z` must equal them. A `.devN` suffix marks an unreleased tree. `tests/test_release.py` checks this.
 
 ## Which release pins which engine
 
-The engine release, protocol and client archive are pinned in one place, `src/hydralysis/hydra.py` (`RELEASE`,
-`PROTOCOL`, `CLIENT_VERSION`, `ASSETS`). Only `tools/bump_hydra.py` changes them, together with the two pin
-statements in `README.md` and `THIRD_PARTY.md`.
+The engine release, protocol and client archive are pinned in the executable's source: `RELEASE`, `PROTOCOL` and
+`CLIENT_VERSION` in `rust/crates/hy-orch/src/connection.rs` (and `RELEASE`, `PROTOCOL` in `rust/crates/hy-host/src/link.rs`),
+the archives' SHA-256 and size in `rust/crates/hy-orch/src/backends.rs`, and `hydra_release`/`hydra_protocol` in
+`native/hydralysis-mcp/catalog.json`. Only `tools/bump_hydra.py` changes them, together with the two pin statements in
+`README.md` and `THIRD_PARTY.md`.
 
 | Hydralysis | Pinned engine | Protocol | Notes |
 |---|---|---|---|
@@ -30,36 +32,20 @@ library protocols 2 to 3.
 
 ## The hydra.3 degraded set (gate 9.8)
 
-Gate 9.8 of the engine's `PROTOCOL-3.md` runs the whole test suite with the real-engine classes against hydra.4 and
-against the released hydra.3 ("degraded set"). On hydra.3 the client runs in the degraded mode of 7.5: protocol 2, no
-`capabilities`, the 1.0.0 helper library for deadlines. The degraded set is every test except the classes below, which
-need a hydra.4-only feature: on hydra.3 each of their tests skips with a reason that starts `hydra.3 degraded set:`.
-
-| Class | hydra.4 feature it needs |
-|---|---|
-| `test_backups.RealEngineBackups` | the engine-written backup (`backup` capability, E2) and its upgrade gate |
-| `test_backups.RealEngineFaultMatrix` | the E2 commit path: engine-written backups, `generation` candidates |
-| `test_userscripts.RealWorker` | E7's killable script worker (`scriptIsolation` 2) |
-| `test_view_leak.RealEngineViewLeak` | the governor's `health` view count and `status` program rows (`unsavedEdits`, `writers`) of gate 9.17 |
-| `test_view_base.RealEngineViewBase` | the publish path's `generation` candidates and per-agent views of gate 9.17 (H, G) |
-| `test_deadline.RealNative` | client library 1.1.0 timing its own wait (already skipped without that library) |
-| `test_deadline.RealDegrade` (the hydra.4 side) | the install's library 1.1.0; on hydra.3 that side has no library and skips with its reason |
-
-The decision is the protocol the connection negotiated (`Engine.protocol()`, read from `hello`), made by
-`tests/support.py` (`hydra4_missing` in `setUpClass`, the `Hydra4Only` mixin skips each test, so the runner still counts
-every planned test), never a release name. An engine that serves protocol 3 never skips these classes: on
-hydra.4 a missing capability still fails them. The hydra.3 run sets `HYDRALYSIS_INTEGRATION_UNPINNED=1`, names the
-hydra.3 install and its own `ghidra_session.py` (library 1.0.0) as `HYDRALYSIS_INTEGRATION_ENGINE` and `_CLIENT`, and
-must otherwise end green.
+Gate 9.8 of the engine's `PROTOCOL-3.md` ran the whole test suite with the real-engine classes against hydra.4 and against
+the released hydra.3 ("degraded set"); the classes that needed a hydra.4-only feature skipped on hydra.3 with a reason that
+started `hydra.3 degraded set:`. Those classes drove the Python package and were deleted with it (`tests/REMOVED.md`); the
+last tree with them and with the `Hydra4Only` helper of `tests/support.py` is b8dd152. The executable's real-engine suites
+(`test_engine_prepare_native`, `test_cold_session_native`, `test_host_concurrency`, `test_trace_native_live`) run against the
+pinned release only.
 
 ## Which engine client runs
 
-`hydra.load_client` checks the library's `PROTOCOL`, `CLIENT_VERSION` and `HYDRA_RELEASE` stamps against the pin (see above) and then returns one of two clients that give the same results:
-
-- `hydralysis.engine_client.NativeClient` (Rust, `hydralysis._native.Session`) in Rust mode (`hydralysis._mode`: the default when the extension is there), and the library is `CLIENT_VERSION` 1.1.0 of protocol 3 (the pins in `hydra.py` must equal `hydralysis._native.client_pins()`, else the Python client is used);
-- the engine's own `ghidra_session.py`, imported from the install, otherwise: a library 1.0.0 (hydra.2/3, deadlines through the worker-thread helper), no extension, or `HYDRALYSIS_IMPL=python`.
-
-Both are checked by the same tests: `tests/test_engine_client.py` (a scripted daemon; with `HYDRALYSIS_INTEGRATION_CLIENT` set it also compares the native session with the library's `SocketSession` reply for reply), and the real-engine classes of `test_deadline.py` and `test_engine_integration.py`, which run unchanged under either client (`HYDRALYSIS_NATIVE=0` selects the Python one).
+One: the Rust session of `native/vendor/hydra-client`, linked into the executable. It is `CLIENT_VERSION` 1.1.0 of protocol 3
+and checks the stamps of the engine's `ghidra_session.py` (`PROTOCOL`, `CLIENT_VERSION`, `HYDRA_RELEASE`) against the pin; a
+library with other stamps is refused. The engine's own Python client is never imported. The comparison of this session with
+the library's `SocketSession` was made reply for reply while the Python client path existed (`tests/test_engine_client.py` of
+b8dd152); `native/vendor/hydra-client/tests/python_parity_engine_client.rs` holds its recorded answers.
 
 ## Rolling back a pin
 
@@ -89,10 +75,10 @@ Both are checked by the same tests: `tests/test_engine_client.py` (a scripted da
 `.github/workflows/release.yml`:
 
 - `workflow_dispatch` is the dry run: it first runs the unit and engine jobs of `tests.yml` (called as a reusable
-  workflow), then builds the sdist and the wheel, installs the wheel in a
-  fresh environment, checks that it reports the package version and that `backend inspect` reports `ready: true`, writes
-  `SHA256SUMS` and attaches everything as a workflow artifact. Nothing is published.
-- A tag push `v*` runs the same steps, requires the tag to equal the package version, and creates a **draft**
+  workflow), then builds `hydralysis.exe` with `cargo xtask dist`, copies it alone into an empty folder, checks that it
+  reports the version and that `backend inspect` reports `ready: true`, writes `SHA256SUMS` and attaches the executable,
+  its `.pdb` and the sums as a workflow artifact. Nothing is published.
+- A tag push `v*` runs the same steps, requires the tag to equal the executable's version, and creates a **draft**
   GitHub release with the files and `SHA256SUMS`. The owner decides whether to tag and whether to publish. This
   repository is private; making it public is a separate owner decision that this workflow does not take.
 - The unit and engine jobs are defined once, in `tests.yml`; the release workflow calls them instead of copying them.

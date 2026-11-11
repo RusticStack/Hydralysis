@@ -1,5 +1,7 @@
 # Test map: old (Python / fakefrida) -> new (Rust)
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 Status after stages 2 and 3. The Python implementation and its tests stay in place until parity is proven. Rust
 tests live in `crates/hy-runtime/tests/live.rs` (real processes, real agent DLL), `src/authorize.rs`,
 `src/identity.rs`, `src/clock.rs`, `src/watch.rs` (unit) and `crates/hy-agent-proto/src/lib.rs` (wire format).

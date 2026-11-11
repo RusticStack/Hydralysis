@@ -1,5 +1,7 @@
 # hy-views test map (old Python test -> new)
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 Status: PARTIAL. Ported modules: locks, jobowner, viewgov (policy core). Everything else is NOT ported yet.
 Classification: B = black-box (must pass unchanged with HYDRALYSIS_IMPL=rust once the PyO3 binding exists),
 W = white-box (re-expressed as Rust test with the same case).

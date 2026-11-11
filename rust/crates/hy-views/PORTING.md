@@ -1,5 +1,7 @@
 # hy-views: deliberate differences from the Python
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 The test map and the quirks that are kept are in `TESTMAP.md`. This page lists what differs on purpose.
 
 ## The store a mutation holds (`store::OpenStore`, `hy_store::storelog::Held`)

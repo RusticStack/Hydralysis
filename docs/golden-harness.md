@@ -46,6 +46,10 @@ of different options for a gate; `diff` refuses unless `--allow-mismatch`. Compa
 
 ## Running it
 
+The Hydra-side capture (`capture --engine`, `capture-set`, `prepare`) drove the deleted Python package and was removed from
+`tools/golden.py`; the commands below that use it are the record of how the baselines were made, and run from b8dd152. The
+stock-Ghidra capture, `diff`, `timing`, `treehash` and `project-copy` still run here.
+
 ```text
 set JAVA_HOME=C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot
 set ENG=<hydra install>\ghidra_12.3_DEV

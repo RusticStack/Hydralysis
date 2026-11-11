@@ -1,5 +1,7 @@
 # hy-host porting notes
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 The engine side of `views.py`, `commits.py`, `workcopy.py` and `userscripts.py`: a native `hy_views::views::Host` over the vendored
 `hydra-client`. Everything `hy-views` decides (leader election, the commit point, settling, recovery) stays in `hy-views`; this crate
 is the part that talks to the engine and the worker processes that run it.

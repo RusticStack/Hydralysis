@@ -50,14 +50,11 @@ What stays exactly as in fixture mode:
   debug-register readback of every thread, and a tainted session refuses to detach unless the owner forces it;
 * every write and watch records `mode: authorized` in its log entry.
 
-What is added: a **per-build conformance stamp** before any watch is armed. With `runtime setup` done, run:
-
-```
-python tools/watch_conformance.py <fixtures out dir> --bind-build <path to the authorized exe>
-```
-
-The tool runs the same real-process matrix (proof watch, CAS write/undo/DIVERGED, 100-iteration teardown race loop) on the
-fixtures of the exe's architecture, and on a pass writes `<root>/watch-stamps/authorized/<sha256>.json`. A watch
+What is added: a **per-build conformance stamp** before any watch is armed: `<root>/watch-stamps/authorized/<sha256>.json`.
+The tool that wrote it, `tools/watch_conformance.py`, ran a real-process matrix (proof watch, CAS write/undo/DIVERGED,
+100-iteration teardown race loop) on the fixtures of the exe's architecture through the Python package and Frida; it was
+deleted with the package (b8dd152 is the last tree with it), and no tool of this release writes a stamp. The executable's
+refusal says only that no stamp matches. A watch
 on an authorized build needs a stamp that passes, names that build's SHA-256 and architecture, the pinned Frida
 version and at least 100 iterations; otherwise it is refused with `[conformance_stamp_missing]`. The stamp does **not**
 prove that the application tolerates debug registers (an anti-debug check, or its own use of them): the matrix never

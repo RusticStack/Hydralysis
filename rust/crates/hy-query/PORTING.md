@@ -1,5 +1,7 @@
 # hy-query: deliberate differences from the Python
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 Only what differs on purpose is listed here; everything else in this crate answers as the Python does (`TESTMAP.md`).
 
 ## `crossbuild.match`: a non-text rva key goes to Python

@@ -8,7 +8,7 @@ The counts below are written by `tools/count_surfaces.py` into `docs/data/tool-s
 
 | Surface | Count | Source | Status |
 | --- | --- | --- | --- |
-| Hydralysis (formerly RusticRE) MCP tools | 21 | `TOOL_NAMES` in `src/hydralysis/api.py`. The CLI also has four aliases that are not MCP tools (`sections`, `exports`, `ghidra_scripts`, `ghidra_jobs`). | Counted in this repo. |
+| Hydralysis (formerly RusticRE) MCP tools | 21 | `tool_names` in `native/hydralysis-mcp/catalog.json`, which `hydralysis.exe` embeds. The CLI also has four aliases that are not MCP tools (`sections`, `exports`, `ghidra_scripts`, `ghidra_jobs`). | Counted in this repo. |
 | GhidraMCP bridge | 30 `@mcp.tool` functions | `src/ghidra_mcp/server.py` of the bridge at pinned revision `1e98025` (the owner's measured figure was 28). | 30 counted from that file. 28 is plausibly 30 minus the two GUI-only tools (`get_current_address`, `get_current_function`), which is **to verify**. |
 | REA (`reverse-engineer-anything`) | 207 | The `tool_count` field in that skill's metadata only. | Not enumerated from a live `tools/list`; treat as the skill's own claim, **to verify**. |
 
@@ -66,11 +66,11 @@ Hydralysis operations with no GhidraMCP counterpart: `trace`, `pcode`, `vtables`
 
 ## What an agent can rely on
 
-Catalog epoch 6 and later. `tests/test_agent_surface.py` holds these for Python and Rust, `tests/test_rust_parity.py` compares the two on real PEs, and `tests/test_mcp_native.py` compares the native host to them.
+Catalog epoch 6 and later. `rust/crates/hy-query/tests/agent_surface.rs` holds these for the executable's tool bodies, and `tests/test_mcp_native.py` and `tests/test_mcp_differential.py` compare its replies with the ones the deleted Python server gave (`tests/recordings/`).
 
 - Every description says when to use the tool, what it costs, its limits and what comes next.
 - A PE listing is complete unless it ends with `[limit reached; results may be incomplete] truncated=true next_cursor=N`; `cursor=N` continues it. `limit` is at most 200.
-- An MCP refusal ends with `next: <call>` when one is known (`api.ERROR_HINTS`). A refusal that is a JSON object carries its own `next` or `suggest`. Error types and first lines are unchanged, and in-process callers (`api.call`, `hydralysis.client`, the CLI) see the exception text alone.
+- An MCP refusal ends with `next: <call>` when one is known (`error_hints` of `native/hydralysis-mcp/catalog.json`). A refusal that is a JSON object carries its own `next` or `suggest`. Error types and first lines are unchanged, and the CLI and `hydralysis call` see the exception text alone.
 - `backend action=help options={"topic":"<name>"}` returns one section of the help.
 - Every call the skills show is checked against the tool schemas, and the file tools' examples against their pasted replies, on a checked-in fixture.
 
@@ -96,4 +96,4 @@ Figures that came from the owner or from a third party's own metadata. None was 
 | 207 tools in `reverse-engineer-anything` | the skill's `tool_count` metadata | no live `tools/list` was enumerated | not reproduced |
 | 7.0-7.8 s for the same question through the upstream command-line launcher (Ghidra 12.1.4) | the owner | no upstream launcher is used or run by this repository | not reproduced |
 
-The Hydralysis figure next to them is reproduced: 21 tools, counted from `tool_table()` by `tools/count_surfaces.py`.
+The Hydralysis figure next to them is reproduced: 21 tools, counted from the executable's catalog (`native/hydralysis-mcp/catalog.json`) by `tools/count_surfaces.py`.

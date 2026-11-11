@@ -1,5 +1,11 @@
 # Python removal inventory
 
+**Done (lane `r/h8-nopy`).** Every module below is deleted: `src/hydralysis`, the extension crate `native/` (hydralysis-native) and
+its pyo3 crates `hy-py` and `hy-rt-py`, `pyproject.toml` and the wheel tooling. `hydralysis.exe` (crate `native/hydralysis-mcp`,
+built by `cargo xtask dist`) is the product; the tests stay Python, drive the executable and read Python's answers from
+`tests/recordings/` and `rust/tests-data/python-parity/`. The tests that went with the package are listed with their cover in
+`tests/REMOVED.md`. The table is kept as the record of what each module became; b8dd152 is the last tree with the modules.
+
 Every module of `src/hydralysis` (97 files, 38,033 lines at h8/integration 70cf7a8), and what removing it needs. Written by lane `r/h8-cli` for the
 lanes that remove Python. The classes come from reading the routes, not from the file names:
 

@@ -1,20 +1,21 @@
-"""CI helper: the pinned Hydra release, its checksum, and the hermetic check.
+"""CI helper: the pinned Hydra release, its checksum, and the hermetic check, through hydralysis.exe.
 
-The release, asset URLs, SHA-256 values and sizes live only in src/hydralysis/hydra.py
-(RELEASE, ASSETS). This script reads them from there, so a workflow never duplicates a pin.
+The release, asset URLs, SHA-256 values and sizes live only in the executable's source: RELEASE in
+rust/crates/hy-orch/src/connection.rs and the archives in rust/crates/hy-orch/src/backends.rs (`engine_asset`,
+`client_asset`). This script reads them from there, so a workflow never duplicates a pin, and it installs and inspects
+through the executable (`--exe`, default target/release/hydralysis.exe).
 
   pins              print the pins; with GITHUB_OUTPUT set, also write release/engine_sha/client_sha
-  install ROOT      download (or reuse ROOT/downloads), verify SHA-256 and size, unpack the engine and
-                    client under ROOT/backends, and export HYDRALYSIS_INTEGRATION_ENGINE/CLIENT
+  install ROOT      `hydralysis backend install` with ROOT as the data root (it reuses ROOT/downloads only after re-hashing
+                    them), wait for the job, check the archives' SHA-256, and export HYDRALYSIS_INTEGRATION_ENGINE/CLIENT
                     (to GITHUB_ENV when set)
   hermetic          fail unless no stock Ghidra hook or install is visible to the process
   hermetic ROOT --java JDK
-                    the above, plus: with a bogus stock-Ghidra variable set in this process, discovery
-                    still picks the pinned Hydra engine, reports the variable as ignored, and never
-                    probes the bogus path
+                    the above, plus: with a bogus stock-Ghidra variable set, `hydralysis backend inspect` still picks the
+                    pinned Hydra engine, reports the variable as ignored, and never probes the bogus path
 
-Run with the repository installed (pip install -e .) so `hydralysis` imports. Exit code 0 only when
-every check passed; a failed check prints one JSON line per problem and exits 1.
+Exit code 0 only when every check passed; a failed check prints one JSON line per problem and exits 1. Imports nothing but
+the standard library.
 """
 
 from __future__ import annotations
@@ -23,15 +24,31 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
+import time
 from pathlib import Path
 
-from hydralysis import backends, hydra
-
+ROOT = Path(__file__).resolve().parents[2]
 # The stock-Ghidra hook, built from parts so a text scan for it finds only the workflow.
 STOCK_VARIABLE = "GHIDRA" + "_INSTALL_DIR"
 STOCK_LAUNCHERS = ("analyze" + "Headless", "ghidraRun")
+
+
+def pins() -> dict:
+    connection = (ROOT / "rust" / "crates" / "hy-orch" / "src" / "connection.rs").read_text(encoding="utf-8")
+    backends = (ROOT / "rust" / "crates" / "hy-orch" / "src" / "backends.rs").read_text(encoding="utf-8")
+    release = re.search(r'pub const RELEASE: &str = "([^"]+)";', connection).group(1)
+    base = re.search(r'const RELEASE_BASE: &str = "([^"]+)";', backends).group(1)
+    out = {"release": release}
+    for name in ("engine", "client"):
+        body = re.search(r"pub fn %s_asset\(\) -> Asset \{(.*?)\n\}" % name, backends, re.S).group(1)
+        url = re.search(r'format!\("\{RELEASE_BASE\}\{RELEASE\}/([^"]+)"\)', body).group(1).replace("{RELEASE}", release)
+        out[name] = {"url": base + release + "/" + url, "sha256": re.search(r'sha256: "([0-9a-f]{64})"', body).group(1),
+                     "size": int(re.search(r"size: ([0-9_]+),", body).group(1).replace("_", ""))}
+    return out
 
 
 def _emit(path_variable: str, lines: dict) -> None:
@@ -51,31 +68,51 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def exe_call(exe: str, tool: str, args: dict, env: dict | None = None, timeout: float = 600) -> dict:
+    """`hydralysis call TOOL --args ARGS`: the JSON envelope's result, parsed when it is JSON; SystemExit on a refusal."""
+    done = subprocess.run([str(Path(exe).resolve()), "call", tool, "--args", json.dumps(args)], capture_output=True, text=True, encoding="utf-8",
+                          timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+    envelope = json.loads(done.stdout)
+    if not envelope.get("ok"):
+        raise SystemExit("hydralysis %s refused: %s" % (tool, envelope.get("error")))
+    result = envelope["result"]
+    if isinstance(result, str) and result.lstrip()[:1] in "{[":
+        result = json.loads(result)
+    return result
+
+
 def cmd_pins(_args) -> int:
-    pins = {"release": hydra.RELEASE, "engine_sha": hydra.ASSETS["engine"]["sha256"],
-            "engine_size": hydra.ASSETS["engine"]["size"], "client_sha": hydra.ASSETS["client"]["sha256"],
-            "engine_url": hydra.ASSETS["engine"]["url"]}
-    print(json.dumps(pins, indent=2))
-    _emit("GITHUB_OUTPUT", pins)
+    found = pins()
+    flat = {"release": found["release"], "engine_sha": found["engine"]["sha256"], "engine_size": found["engine"]["size"],
+            "client_sha": found["client"]["sha256"], "engine_url": found["engine"]["url"]}
+    print(json.dumps(flat, indent=2))
+    _emit("GITHUB_OUTPUT", flat)
     return 0
 
 
 def cmd_install(args) -> int:
     root = Path(args.root).resolve()
-    settings = {"root": str(root)}
-    # backends._download reuses ROOT/downloads when the archive is there, but only after re-hashing it
-    # against the pin, and a fresh download is checked for size and SHA-256 before it is renamed into place.
-    result = hydra.install(settings, backends._download, backends._extract)
+    env = dict(os.environ, HYDRALYSIS_ROOT=str(root))
+    found = pins()
+    job = exe_call(args.exe, "backend", {"action": "install"}, env)
+    deadline = time.monotonic() + 3600
+    while job.get("state") in ("queued", "running", "starting") and time.monotonic() < deadline:
+        time.sleep(5)
+        job = exe_call(args.exe, "job", {"id": job["job_id"]}, env)
+    if job.get("state") != "done":
+        print(json.dumps({"failed": "the install job did not finish", "job": job}))
+        return 1
     for name in ("engine", "client"):
-        archive = root / "downloads" / hydra.ASSETS[name]["url"].rsplit("/", 1)[-1]
+        archive = root / "downloads" / found[name]["url"].rsplit("/", 1)[-1]
         observed = sha256(archive)
-        if observed != hydra.ASSETS[name]["sha256"]:
+        if observed != found[name]["sha256"]:
             print(json.dumps({"failed": "%s archive SHA-256 mismatch" % name, "observed": observed}))
             return 1
         print("%s archive %s sha256 %s (pinned: match)" % (name, archive.name, observed))
-    print(json.dumps(result, indent=2))
-    _emit("GITHUB_ENV", {"HYDRALYSIS_INTEGRATION_ENGINE": result["hydra_dir"],
-                         "HYDRALYSIS_INTEGRATION_CLIENT": result["hydra_client"]})
+    report = exe_call(args.exe, "backend", {"action": "inspect"}, env)
+    print(json.dumps(report, indent=2)[:4000])
+    _emit("GITHUB_ENV", {"HYDRALYSIS_INTEGRATION_ENGINE": report["engine"]["path"],
+                         "HYDRALYSIS_INTEGRATION_CLIENT": report["client"]["path"]})
     return 0
 
 
@@ -92,32 +129,34 @@ def _ambient_problems() -> list[str]:
 
 def cmd_hermetic(args) -> int:
     problems = _ambient_problems()
+    release = pins()["release"]
     if args.root:
         root = Path(args.root).resolve()
-        settings = {"root": str(root), "java_home": args.java}
         bogus = str(root / "not-a-stock-ghidra")
-        os.environ[STOCK_VARIABLE] = bogus
-        report = backends.inspect({**settings, "hydra_dir": os.environ.get("HYDRALYSIS_INTEGRATION_ENGINE"),
-                                   "hydra_client": os.environ.get("HYDRALYSIS_INTEGRATION_CLIENT")})
-        if not report["ready"]:
+        env = dict(os.environ, HYDRALYSIS_ROOT=str(root), **{STOCK_VARIABLE: bogus})
+        if args.java:
+            env["JAVA_HOME"] = args.java
+        report = exe_call(args.exe, "backend", {"action": "inspect"}, env)
+        if not report.get("ready"):
             problems.append("discovery is not ready with the pinned engine: %s" % json.dumps(report)[:1500])
-        elif report["engine"].get("hydra_release") != hydra.RELEASE:
-            problems.append("discovered engine is %r, not the pinned %s" % (report["engine"].get("hydra_release"), hydra.RELEASE))
-        if [item["setting"] for item in report["ignored"]] != [STOCK_VARIABLE]:
-            problems.append("the stock variable was not reported as ignored: %s" % json.dumps(report["ignored"]))
-        if bogus in json.dumps(report["checks"]):
+        elif report["engine"].get("hydra_release") != release:
+            problems.append("discovered engine is %r, not the pinned %s" % (report["engine"].get("hydra_release"), release))
+        if [item["setting"] for item in report.get("ignored", [])] != [STOCK_VARIABLE]:
+            problems.append("the stock variable was not reported as ignored: %s" % json.dumps(report.get("ignored")))
+        if bogus in json.dumps(report.get("checks")):
             problems.append("discovery probed the stock path")
     for problem in problems:
         print(json.dumps({"hermetic_failure": problem}))
     if not problems:
         print("hermetic: no stock Ghidra variable, launcher or discovery path%s" % (
-            "; with a bogus stock variable set, the pinned Hydra %s is still the engine and the variable is ignored" % hydra.RELEASE
+            "; with a bogus stock variable set, the pinned Hydra %s is still the engine and the variable is ignored" % release
             if args.root else ""))
     return 1 if problems else 0
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--exe", default=str(ROOT / "target" / "release" / "hydralysis.exe"))
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("pins").set_defaults(run=cmd_pins)
     install = sub.add_parser("install")
@@ -128,6 +167,7 @@ def main(argv=None) -> int:
     hermetic.add_argument("--java")
     hermetic.set_defaults(run=cmd_hermetic)
     args = parser.parse_args(argv)
+    args.exe = str(Path(args.exe).resolve())
     return args.run(args)
 
 

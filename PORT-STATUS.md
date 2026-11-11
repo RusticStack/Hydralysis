@@ -1,5 +1,14 @@
 # Hydralysis Python to Rust: port status
 
+**The port is finished and the Python product is gone (lane `r/h8-nopy`).** `hydralysis.exe` (crate `native/hydralysis-mcp`,
+bin `hydralysis`, built by `cargo xtask dist`) is the whole product: the command line, the MCP server, the job workers and both
+embedded agent libraries. `src/hydralysis`, the extension `hydralysis._native` (crate `native/`, with `hy-py` and `hy-rt-py`),
+`pyproject.toml`, the wheel and its tooling are deleted; there is no `HYDRALYSIS_IMPL`, no Python fallback, no Python worker and no
+`mode` command. The tests stay Python: they drive the executable (`cargo xtask dev --fixtures` builds the layout they use) and
+compare it with Python's answers frozen in `tests/recordings/` and `rust/tests-data/python-parity/`. What went with the package
+is in `tests/REMOVED.md`. Everything below is the record of the port as it stood with the Python package (b8dd152 is the last
+tree that has it): its switches, routes and measurements describe that tree, not this one.
+
 **`r/h8-orch` (merged) adds:** on Windows the host answers `prepare`, `job`, `backend` and `ghidra_query` with no Python worker (`rust/crates/hy-orch`, with a Rust worker behind
 `hydralysis-mcp --preparation-worker`; `rust/crates/hy-host/src/query.rs`), and starts a daemon itself: in Rust mode nothing imports the engine's `ghidra_session.py`, in the host or in a
 Python process (`engine_client.NativeClient` goes to the Rust launcher). `runtime` `writers`, typed `read` and typed snapshot regions are native too. Still delegated, with the reason

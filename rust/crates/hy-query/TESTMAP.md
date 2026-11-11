@@ -1,5 +1,7 @@
 # hy-query test map (old Python test -> new test)
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 Classification: **BB** black-box (runs unchanged against `HYDRALYSIS_IMPL=rust`), **WB** white-box (re-expressed in
 Rust with the same cases), **PAR** new differential test, **TODO** not yet ported (slice not started).
 

@@ -2,7 +2,7 @@
 
 A profile adapts the generic Hydra semantic trace to one kind of target. It is a TOML file, bound to exact builds, that
 says what to hook, what the events mean and how two runs are compared. Hydralysis loads and validates it
-(`hydralysis.profiles`, `tomllib`), proves every hook against the build's bytes before a session starts, and records the
+(`rust/crates/hy-trace/src/profile`), proves every hook against the build's bytes before a session starts, and records the
 content hash of the profile in the session.
 
 No target-specific profile ships with Hydralysis. A profile lives with the project it describes. The one file shipped here,
@@ -106,7 +106,7 @@ reason, not just the first.
 
 ## Verification
 
-`hydralysis.profiles.verify_profile(profile, {module: Image})` checks every hook against the image bytes with the same code as
+The executable's profile loader (`rust/crates/hy-trace/src/profile`) checks every hook against the image bytes with the same code as
 the `prologue` and `sigscan` tools:
 
 1. the image must be a listed build of the right bitness;
@@ -155,11 +155,9 @@ Two kinds, neither adds a tool to the catalog:
 - **Declarative** (`kinds`, `group_by`, `filter`, `limit`): compiled into the `trace_query` request the engine already serves.
   Group keys are `kind`, `resource.key`, `function`, `state.key`, `process_id`, `process_gen`, `thread_id`, `thread_role`,
   `module`, `frame`, `phase`, `source_id` and `payload.<field>`.
-- **Contained Python** (`module = "queries/top.py"`, `sha256 = "..."`): a function `query(rows, params) -> dict` over a bounded
-  page of rows the engine already returned. It runs in a separate interpreter (`python -I`, an empty environment, a scratch
-  directory, a timeout of 20 s), receives at most 4 MiB and returns at most 1 MiB of JSON, and only if the file still hashes
-  to the value the profile pinned. It has no handle on the trace store, the engine connection or the target. A module must be
-  a sibling file of a profile loaded from disk and inside its folder.
+- **A module** (`module = "queries/top.py"`, `sha256 = "..."`): still accepted by the profile format and validated (a sibling
+  file inside the profile's folder, pinned by its hash), but never run: `hydralysis.exe` starts no interpreter, so `trace query`
+  on such a query is refused with `QueryModuleError` before the engine is asked for rows. Use a declarative query.
 
 Run one with `trace query` and `options.profile`, `options.profile_query`.
 
@@ -168,7 +166,7 @@ Run one with `trace query` and `options.profile`, `options.profile_query`.
 A profile codec is a parameterised algorithm: an FNV with its own basis and prime, a CRC with its own polynomial, a Murmur
 seed, with case folding and an encoding. It is refused unless it reproduces every test vector the profile gives, and it cannot
 replace a built-in name. The built-ins are `fnv1a32`, `fnv1a64`, `fnv1_32`, `fnv1_64`, `crc32` and `murmur3_32`
-(`hydralysis.trace_hashes`). The dictionary records the source of every name; two names with one hash are reported
+(`rust/crates/hy-trace/src/hashes.rs`). The dictionary records the source of every name; two names with one hash are reported
 `ambiguous` and neither is chosen.
 
 ## What the session records

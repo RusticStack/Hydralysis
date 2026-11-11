@@ -1,5 +1,7 @@
 # hy-static: the JVM-free static read plane
 
+> The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
+
 Not a port of one Python module: a second way to answer some `ghidra_query` questions. `query.py` normally runs
 `RusticQuery.java` in the Hydra Engine daemon. With `HYDRALYSIS_IMPL=rust` and `hydralysis_native` built,
 `QueryRunner._ask` first asks `hydralysis.staticplane`, which calls `hy_static` (through `native/src/static_plane.rs`).
