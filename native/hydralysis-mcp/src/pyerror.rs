@@ -7,7 +7,15 @@ const SPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 
 struct Walk {
     text: Vec<char>,
+    /// Arrays and objects open around the current position. The walk recurses per level, so it stops at [`MAX_DEPTH`]
+    /// instead of overflowing the thread's stack on a message nested deeper than serde_json's own limit.
+    depth: std::cell::Cell<usize>,
 }
+
+/// Nesting the walk follows. serde_json refuses past 128 levels; CPython's scanner raises `RecursionError` near 1000.
+const MAX_DEPTH: usize = 1000;
+/// The fault of a message nested past [`MAX_DEPTH`]: not a `JSONDecodeError`, so the caller words serde_json's refusal.
+const TOO_DEEP: &str = "nesting too deep";
 
 /// The message and position of a `JSONDecodeError`.
 struct Fault(&'static str, usize);
@@ -76,8 +84,9 @@ impl Walk {
         let expecting = || Fault("Expecting value", index);
         match self.at(index) {
             Some('"') => self.string(index + 1),
-            Some('{') => self.object(index + 1),
-            Some('[') => self.array(index + 1),
+            Some('{' | '[') if self.depth.get() >= MAX_DEPTH => Err(Fault(TOO_DEEP, index)),
+            Some('{') => self.nested(|walk| walk.object(index + 1)),
+            Some('[') => self.nested(|walk| walk.array(index + 1)),
             Some('n') => self.literal(index, "null").ok_or_else(expecting),
             Some('t') => self.literal(index, "true").ok_or_else(expecting),
             Some('f') => self.literal(index, "false").ok_or_else(expecting),
@@ -87,6 +96,13 @@ impl Walk {
             Some('-' | '0'..='9') => self.number(index).ok_or_else(expecting),
             _ => Err(expecting()),
         }
+    }
+
+    fn nested(&self, scan: impl FnOnce(&Self) -> Scan) -> Scan {
+        self.depth.set(self.depth.get() + 1);
+        let end = scan(self);
+        self.depth.set(self.depth.get() - 1);
+        end
     }
 
     /// `scanstring`, from just after the opening quote.
@@ -243,8 +259,12 @@ pub fn message(body: &[u8]) -> Option<String> {
     };
     let walk = Walk {
         text: text.chars().collect(),
+        depth: std::cell::Cell::new(0),
     };
     let Fault(what, position) = walk.document().err()?;
+    if what == TOO_DEEP {
+        return None;
+    }
     let before = &walk.text[..position.min(walk.text.len())];
     let line = before.iter().filter(|c| **c == '\n').count() + 1;
     let column = match before.iter().rposition(|c| *c == '\n') {
@@ -295,6 +315,28 @@ mod tests {
         }
         assert_eq!(message(b"{}"), None);
         assert_eq!(message(b"NaN"), None);
+    }
+
+    #[test]
+    fn deep_nesting_is_refused_without_exhausting_the_stack() {
+        // Run on a small stack: the walk must stop at its depth limit, not recurse once per bracket.
+        let worded = std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(|| {
+                let deep = "[".repeat(200_000);
+                let valid_but_deep = format!("{}{}", "[".repeat(5_000), "]".repeat(5_000));
+                (message(deep.as_bytes()), message(valid_but_deep.as_bytes()))
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(worded, (None, None));
+        // Within the limit the walk still words the fault.
+        let shallow = format!("{}x", "[".repeat(200));
+        assert_eq!(
+            message(shallow.as_bytes()).as_deref(),
+            Some("Expecting value: line 1 column 201 (char 200)")
+        );
     }
 
     #[test]
