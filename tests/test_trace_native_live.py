@@ -1,7 +1,8 @@
 """`trace` over MCP in the native host against the real engine and a real target, x64 and 32-bit: live events, no Python, no Frida.
 
-Runs when HYDRALYSIS_INTEGRATION_ENGINE and HYDRALYSIS_INTEGRATION_CLIENT name a Hydra install with the `trace` capability, and
-HYDRA_TRACE_EXE its `hydra-trace.exe`. The executable starts the daemon itself on the first call; the test asks the daemon for its
+Runs when HYDRALYSIS_INTEGRATION_ENGINE and HYDRALYSIS_INTEGRATION_CLIENT name a Hydra install with the `trace` capability. The
+offline verbs run in-process on the vendored trace library, so no `hydra-trace.exe` is needed (the released engine ships none);
+HYDRA_TRACE_EXE, when set, is passed on as the executable's override. The executable starts the daemon itself on the first call; the test asks the daemon for its
 capabilities through the engine's own client library (`test_engine_prepare_native.engine_session`), and after each call no process
 under the executable may be Python or Frida.
 """
@@ -30,7 +31,7 @@ from testlib import INSTANCE
 ENGINE = os.environ.get("HYDRALYSIS_INTEGRATION_ENGINE") or os.environ.get("RUSTICRE_INTEGRATION_ENGINE")
 CLIENT = os.environ.get("HYDRALYSIS_INTEGRATION_CLIENT") or os.environ.get("RUSTICRE_INTEGRATION_CLIENT")
 TOOL = os.environ.get("HYDRA_TRACE_EXE", "")
-HAVE = bool(ENGINE and CLIENT and TOOL and Path(TOOL).is_file() and sys.platform == "win32" and tf.msvc_available())
+HAVE = bool(ENGINE and CLIENT and (not TOOL or Path(TOOL).is_file()) and sys.platform == "win32" and tf.msvc_available())
 JDK = os.environ.get("JAVA_HOME", "")
 PYTHON_NAMES = ("python.exe", "pythonw.exe", "py.exe")
 # The shipped baseline is the x64 fixtures' (its prologues are x64 code). The prologues here are MSVC /O2 x86 with the absolute addresses wildcarded.
@@ -133,7 +134,7 @@ def process_alive(pid: int) -> bool:
 
 
 @needs_binary
-@unittest.skipUnless(HAVE and JDK, "set HYDRALYSIS_INTEGRATION_ENGINE/CLIENT, HYDRA_TRACE_EXE and JAVA_HOME, on Windows with MSVC")
+@unittest.skipUnless(HAVE and JDK, "set HYDRALYSIS_INTEGRATION_ENGINE/CLIENT and JAVA_HOME (HYDRA_TRACE_EXE, if set, must exist), on Windows with MSVC")
 class LiveTrace(unittest.TestCase):
     ARCH = "x64"
 
@@ -175,7 +176,8 @@ class LiveTrace(unittest.TestCase):
     @classmethod
     def environment(cls) -> dict:
         env = cls.workspace.environment()
-        env["HYDRA_TRACE_EXE"] = TOOL
+        if TOOL:
+            env["HYDRA_TRACE_EXE"] = TOOL
         if os.environ.get("HYDRALYSIS_INTEGRATION_UNPINNED"):
             env["HYDRALYSIS_INTEGRATION_UNPINNED"] = "1"
         return env
