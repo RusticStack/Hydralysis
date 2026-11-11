@@ -107,6 +107,36 @@ pub fn decompile_many(engine: &Link, program: &str, addresses: &[String]) -> Res
     answers.into_iter().collect()
 }
 
+/// The answer of every address's [`decompile`], in the caller's order, with at most `VERIFY_PARALLEL` requests in flight. Each
+/// failure stays in its own slot, so the caller decides in its own order exactly as a one-at-a-time loop would.
+pub fn decompile_each(engine: &Link, program: &str, addresses: &[String]) -> Vec<Result<String>> {
+    if addresses.len() <= 1 {
+        return addresses.iter().map(|address| decompile(engine, program, address)).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let workers = VERIFY_PARALLEL.min(addresses.len());
+    let mut slots: Vec<Option<Result<String>>> = std::iter::repeat_with(|| None).take(addresses.len()).collect();
+    let done: Vec<Vec<(usize, Result<String>)>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut mine = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(address) = addresses.get(index) else { break mine };
+                        mine.push((index, decompile(engine, program, address)));
+                    }
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+    });
+    for (index, answer) in done.into_iter().flatten() {
+        slots[index] = Some(answer);
+    }
+    slots.into_iter().map(|slot| slot.unwrap_or_else(|| Err(Error::Runtime("a decompile thread panicked".into())))).collect()
+}
+
 /// `commits._release`: close the programs of ROWS on ENGINE's connection and drop their cache rows. A program the engine no
 /// longer has counts as closed; every other failure is returned.
 pub fn release(engine: &Link, rows: &[Row]) -> Vec<Value> {
