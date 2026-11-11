@@ -453,7 +453,8 @@ fn build(
     for item in accepted {
         let done = json!({"outcome": item.outcome, "generation": generation, "gpr": candidate_gpr, "manifestSha256": manifest_sha,
                           "record_outcomes": item.records, "seq": appended.get("seq"), "base_generation": head_gen, "build_ms": build_ms,
-                          "unverified": item.unverified, "converged": item.converged, "in_master": item.in_master, "spot_check": spot});
+                          "unverified": item.unverified, "converged": item.converged, "in_master": item.in_master, "spot_check": spot,
+                          "conflicts": item.conflicts});
         let Value::Object(done) = done else { unreachable!("a JSON object literal") };
         write_done(settings, lineage_id, s_of(&item.cs, "csid"), &done)?;
         point("after_done")?;

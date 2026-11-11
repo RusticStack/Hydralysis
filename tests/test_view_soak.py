@@ -104,17 +104,12 @@ class ExeWorld:
         return self.ask("status", view=view)["view_revision"]
 
     def type_edit(self, address, view, host=None, **options) -> dict:
-        """A type_edit at the view's current revision. The publish worker finalizes the publishing view's store after its decision is
-        visible, which moves the revision: a `conflict`, `revision_changed` or `busy` meanwhile is retried at the new revision, as an
-        agent does."""
-        for _ in range(50):
-            error, text = self.call("type_edit", address, host, view=view, expect_revision=self.ask("status", host=host, view=view)["view_revision"],
-                                    **options)
-            if not error:
-                return json.loads(text)
-            self.assertTrue('"conflict"' in text or '"busy"' in text or "revision_changed" in text, text)
-            time.sleep(0.1)
-        self.fail("the edit kept being refused: %s" % text)
+        """A type_edit at the view's current revision, asked once: a publish reported `done` is settled in its view, so nothing moves
+        the revision after it."""
+        error, text = self.call("type_edit", address, host, view=view, expect_revision=self.ask("status", host=host, view=view)["view_revision"],
+                                **options)
+        self.assertFalse(error, text)
+        return json.loads(text)
 
     def edit(self, name, address, view, host=None) -> dict:
         return self.type_edit(address, view, host, kind="rename", name=name, source="gate 9.17 soak test")
@@ -132,19 +127,16 @@ class ExeWorld:
         self.fail("publish %s not decided in %s s" % (csid, timeout_s))
 
     def publish(self, view) -> dict:
-        """Seal VIEW's records and wait for the decision and then for the view's own store to show it (the worker finalizes the
-        publishing view after the decision is visible in the queue)."""
+        """Seal VIEW's records and wait for the decision: `done` means settled, so the view's own store shows it at once."""
         decided = self.decided(view, self.seal(view)["csid"])
         self.settled(view, decided)
         return decided
 
-    def settled(self, view, decided, timeout_s=30.0) -> None:
-        if decided.get("outcome") != "applied":
-            return
-        deadline = time.monotonic() + timeout_s
-        while self.ask("status", view=view)["base"].get("generation") != decided["generation"]:
-            self.assertLess(time.monotonic(), deadline, "%s's store never moved to generation %s" % (view, decided["generation"]))
-            time.sleep(0.05)
+    def settled(self, view, decided) -> None:
+        """The view a `done` changeset was published from is already on its generation: no wait."""
+        if decided.get("outcome") == "applied":
+            self.assertEqual(self.ask("status", view=view)["base"].get("generation"), decided["generation"],
+                             "a publish reported done is settled in its view")
 
     def rebase(self, view) -> dict:
         return self.type_edit("", view, kind="rebase")
@@ -327,14 +319,10 @@ class FakeViewLeak(LeakChecks, ExeWorld, unittest.TestCase):
         self.assert_no_leak(self.daemon.orphans(), note)
 
     def let_go_by_use(self, address, view, note=""):
-        """The process that reads VIEW lets go of a copy the publish worker (another process) retired, at a use of the view once
-        the worker has written the view's state: within a few uses, never a copy more per cycle."""
-        deadline = time.monotonic() + 10
-        while True:
-            name = self.name_of(address, view)
-            if not self.daemon.orphans() or time.monotonic() > deadline:
-                break
-            time.sleep(0.2)
+        """The copy a publish retired is let go when the publish is reported `done` to the process that reads VIEW (its status poll
+        settles the view and closes the superseded copies it holds): none is left before the next use, and none after it."""
+        self.assertEqual(self.daemon.orphans(), [], "drained at retire: " + note)
+        name = self.name_of(address, view)
         self.assertEqual(self.daemon.orphans(), [], note)
         return name
 
@@ -562,14 +550,9 @@ class RealEngine:
         return self.ask("status", who=who)["view_revision"]
 
     def retried(self, address, who, **options):
-        """A type_edit at the view's current revision, asked again while the publish worker's finalization moves that revision
-        (`overlay revision changed` right after a publish was decided: an executable finding, reported)."""
-        for _ in range(50):
-            answer = self.ask("type_edit", address, who, expect_revision=self.revision(who), **options)
-            if "conflict" not in answer and "busy" not in json.dumps(answer):
-                return answer
-            time.sleep(0.2)
-        return answer
+        """A type_edit at the view's current revision, asked once: a publish reported `done` is settled, so the revision just read
+        holds."""
+        return self.ask("type_edit", address, who, expect_revision=self.revision(who), **options)
 
     def edit(self, who, address, name):
         answer = self.retried(address, who, kind="rename", name=name, source="gate 9.17 soak test")
