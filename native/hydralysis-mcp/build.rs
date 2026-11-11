@@ -21,6 +21,22 @@ fn main() {
         Some(folder) => embedded(Path::new(&folder)),
     };
     std::fs::write(out.join("agents.rs"), source).expect("write agents.rs");
+    delay_load();
+}
+
+/// The system libraries that only some commands use are loaded on their first call, not when the process starts: WinHTTP (an
+/// engine download), Winsock (the engine connection), PSAPI, USERENV and BCRYPT. `--version`, `help` and the MCP server up to its
+/// first engine call never load them (24 to 32% fewer CPU cycles to the first reply, measured in `_logs/h8/opt3`). They are
+/// Windows' own libraries, always present, so a delayed load cannot fail where the import would have.
+fn delay_load() {
+    let target = std::env::var("TARGET").unwrap_or_default();
+    if !target.ends_with("-windows-msvc") {
+        return;
+    }
+    for library in ["winhttp.dll", "WS2_32.dll", "psapi.dll", "USERENV.dll", "bcrypt.dll"] {
+        println!("cargo:rustc-link-arg-bin=hydralysis=/DELAYLOAD:{library}");
+    }
+    println!("cargo:rustc-link-arg-bin=hydralysis=delayimp.lib");
 }
 
 fn embedded(folder: &Path) -> String {
