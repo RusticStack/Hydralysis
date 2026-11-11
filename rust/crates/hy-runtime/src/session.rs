@@ -573,7 +573,13 @@ impl Session {
                         tries += 1;
                         std::thread::sleep(Duration::from_millis(50));
                     }
-                    Err(e) => return Err(ctx("running hy_agent_init", e)),
+                    Err(e) => {
+                        if inject::still_running(&e) {
+                            // hy_agent_init may still read the tag: the block stays in the target.
+                            parameter.leak();
+                        }
+                        return Err(ctx("running hy_agent_init", e));
+                    }
                 }
             };
             drop(parameter);

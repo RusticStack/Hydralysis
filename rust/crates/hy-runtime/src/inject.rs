@@ -68,6 +68,7 @@ pub unsafe fn load_library(process: HANDLE, pid: u32, dll: &Path) -> io::Result<
         }
         let k32 = GetModuleHandleW(wide("kernel32.dll").as_ptr());
         let ll = GetProcAddress(k32, c"LoadLibraryW".as_ptr().cast()).ok_or_else(last)? as usize;
+        // On a timeout the thread may still read the path: the block is left in the target (the `?` returns before the free).
         let code = run_remote(process, ll, remote, 10_000)?;
         VirtualFreeEx(process, remote, 0, MEM_RELEASE);
         if code == 0 {
@@ -127,6 +128,17 @@ impl RemoteBlock {
     pub fn address(&self) -> *const core::ffi::c_void {
         self.address
     }
+
+    /// Give up the block without freeing it: a remote thread that did not finish in time may still read it, and freeing it under
+    /// that thread would fault in the target. A few bytes leaked in the target is the safe outcome.
+    pub fn leak(mut self) {
+        self.owned = false;
+    }
+}
+
+/// Whether `run_remote` failed because its thread is still running (it may still use what it was given).
+pub fn still_running(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::TimedOut
 }
 
 impl Drop for RemoteBlock {
@@ -154,7 +166,13 @@ unsafe fn run_32bit_loader(process: HANDLE) -> io::Result<()> {
         if VirtualProtectEx(process, block.address(), EMPTY_THREAD_X86.len(), PAGE_EXECUTE_READ, &mut old) == 0 {
             return Err(at("VirtualProtectEx"));
         }
-        run_remote(process, block.address() as usize, core::ptr::null(), 10_000)?;
+        if let Err(e) = run_remote(process, block.address() as usize, core::ptr::null(), 10_000) {
+            if still_running(&e) {
+                // The thread has yet to run the code: freeing it now would make it execute freed memory.
+                block.leak();
+            }
+            return Err(e);
+        }
         Ok(())
     }
 }
@@ -207,7 +225,16 @@ pub unsafe fn load_library_wow64(process: HANDLE, pid: u32, dll: &Path) -> io::R
         let path: Vec<u16> = dll.as_os_str().encode_wide().chain(Some(0)).collect();
         let bytes: Vec<u8> = path.iter().flat_map(|unit| unit.to_le_bytes()).collect();
         let remote = RemoteBlock::write(process, &bytes)?;
-        let code = run_remote(process, kernel32 + rva as usize, remote.address(), 10_000)?;
+        let code = match run_remote(process, kernel32 + rva as usize, remote.address(), 10_000) {
+            Ok(code) => code,
+            Err(e) => {
+                if still_running(&e) {
+                    // LoadLibraryW may not have read the path yet.
+                    remote.leak();
+                }
+                return Err(e);
+            }
+        };
         drop(remote);
         if code == 0 {
             return Err(io::Error::other("LoadLibraryW failed in the target"));
