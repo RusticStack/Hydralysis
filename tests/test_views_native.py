@@ -263,21 +263,47 @@ class Publish(ViewWorld):
     def test_a_changeset_with_a_conflict_and_a_clean_record_publishes_the_clean_one_and_reports_the_conflict(self):
         """Not a case of the old file: what Python's `drain` did (b8dd152 views.py, `accepted` holds every changeset with a record to
         apply, whatever its outcome), held here so that the executable keeps doing it. The clean record goes into a generation, the
-        changeset's outcome is `conflict` with that generation, and the job's refusal carries Python's words and no conflict rows
-        (Python's done record of an accepted changeset has none); the rebase lists the conflict."""
+        changeset's outcome is `conflict` with that generation, and the rebase lists the conflict. Intended difference from Python:
+        Python's refusal said "nothing was published" with no conflict rows (its done record of an accepted changeset kept none); the
+        executable's refusal names the generation, the published record and the conflicting one."""
         self.edit("Theirs", A, view="one")
-        self.edit("Mine", A, view="two")
-        self.edit("Other", B, view="two")
+        mine = self.edit("Mine", A, view="two")["overlay_id"]
+        other = self.edit("Other", B, view="two")["overlay_id"]
         self.publish("one")
         sealed = self.seal("two")
         job = self.job(sealed)
-        self.assertEqual((job["state"], job["error_payload"]["error"], job["error_payload"]["conflicts"]), ("failed", "publish_conflict", []))
+        refusal = job["error_payload"]
+        self.assertEqual((job["state"], refusal["error"], refusal["generation"], refusal["published"]), ("failed", "publish_conflict", 2, [other]))
+        self.assertEqual([(row["id"], row["subject"]) for row in refusal["conflicts"]], [(mine, "address:" + A)])
+        self.assertIn("published in generation 2", refusal["message"])
+        self.assertNotIn("nothing was published", refusal["message"])
         changeset = self.ok("status", view="two", show="queue", csid=sealed["csid"])["changeset"]
         self.assertEqual((changeset["outcome"], changeset["generation"]), ("conflict", 2))
         self.assertEqual(self.names([A, B]), {A: "Theirs", B: "Other"})
         self.assertEqual([(change["address"], change["state"]) for change in self.changes("two")], [(A, "pending"), (B, "committed")])
         error, rebased = self.rebase("two")
         self.assertEqual((rebased["outcome"], [item["subject"] for item in rebased["conflicts"]]), ("conflict", ["address:" + A]))
+
+    def test_done_means_settled_a_read_and_an_edit_right_after_it_need_no_wait(self):
+        """`status show=queue` reports a changeset `done` only once it is final in the view that sealed it: the view is on the new
+        generation, a read is answered, and the revision read then is the one the next edit is checked against (nothing finalizes
+        the view after `done`)."""
+        for cycle in range(5):
+            self.edit("Mine%d" % cycle, A, view="one")
+            sealed = self.seal("one")
+            deadline = time.monotonic() + 60
+            while True:
+                changeset = self.ok("status", view="one", show="queue", csid=sealed["csid"])["changeset"]
+                if changeset["state"] == "done":
+                    break
+                self.assertLess(time.monotonic(), deadline, changeset)
+            self.assertEqual(changeset["outcome"], "applied")
+            status = self.status("one")
+            self.assertEqual(status["base"]["generation"], changeset["generation"], cycle)
+            revision = status["overlays"]["revision"]
+            self.assertEqual(self.name_of(A, "one"), "Mine%d" % cycle)
+            self.ok("type_edit", B, kind="rename", name="Next%d" % cycle, source="cited test evidence", view="one", expect_revision=revision)
+            self.assertEqual(self.revision("one"), revision + 1, "only the edit moved the revision")
 
     def test_values_the_master_already_holds_converge_and_the_records_leave_the_view(self):
         self.edit("Same", A, view="one")

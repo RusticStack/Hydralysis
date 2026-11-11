@@ -54,6 +54,8 @@ fn register_agents() {}
 
 fn main() {
     register_agents();
+    // a dead publish worker whose changeset was decided ends its job `done` (or with its conflict), not `interrupted`
+    let _ = hy_orch::jobs::DECIDED_PUBLISH.set(hy_host::jobs::reconcile_decided_publish);
     let first = std::env::args().nth(1);
     match first.as_deref() {
         Some("--version") | Some("-V") => {

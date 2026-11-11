@@ -2,6 +2,7 @@
 //! Starting those jobs is not here: a record any worker wrote is read natively.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use hy_query::decompile_job::{self, JobError, Processes, Store};
 use hy_store::config::{py_str, read_json, root_path, unix_now, write_json};
@@ -146,6 +147,14 @@ fn overlay_update(path: &Path, changes: Vec<(&str, Value)>) -> Res<Map<String, V
     merge(path, &path.with_extension("lock"), "overlay job", changes)
 }
 
+/// The record of a publish job whose worker exited after its changeset was decided, ended as the worker would have ended it
+/// (`hy_host::jobs::decided_publish`; this crate cannot reach the host's view settling). Set once by the binary; `None` from it, or
+/// no hook, leaves the job `interrupted`.
+pub static DECIDED_PUBLISH: OnceLock<DecidedPublish> = OnceLock::new();
+
+/// What [`DECIDED_PUBLISH`] holds: the job file in, the ended record out.
+pub type DecidedPublish = fn(&Path) -> Option<Map<String, Value>>;
+
 /// `overlayjobs.status`.
 ///
 /// # Errors
@@ -160,14 +169,17 @@ pub fn overlay_status(settings: &Value, job_id: &str) -> Res<Map<String, Value>>
     if is_active(&record) && unix_now() - created.unwrap_or(0.0) > 10.0 {
         let pid = u32::try_from(int_field(&record, "worker_pid")?).unwrap_or(0);
         if !hy_query::proc::identity(pid, int_field(&record, "worker_started_ms")?) {
-            record = overlay_update(
-                &path,
-                vec![
-                    ("state", json!("interrupted")),
-                    ("error", json!("worker exited; the engine rolled back its uncommitted work")),
-                    ("finished_at", json!(unix_now())),
-                ],
-            )?;
+            record = match DECIDED_PUBLISH.get().and_then(|reconcile| reconcile(&path)) {
+                Some(ended) => ended,
+                None => overlay_update(
+                    &path,
+                    vec![
+                        ("state", json!("interrupted")),
+                        ("error", json!("worker exited; the engine rolled back its uncommitted work")),
+                        ("finished_at", json!(unix_now())),
+                    ],
+                )?,
+            };
         }
     }
     let created = created.ok_or_else(|| Fail::delegate("an overlay record without created_at"))?;

@@ -753,10 +753,13 @@ pub fn wait_decision(settings: &Settings, lineage_id: &str, csid: &str, timeout_
 
 /// The job of a decided changeset settles it in its own view before it reports the view's revision. Idempotent by csid.
 fn settle_own(host: &dyn Host, settings: &Settings, lineage_id: &str, csid: &str, result: &Map<String, Value>) -> Result<bool> {
-    if matches!(result.get("outcome").and_then(Value::as_str), Some("conflict" | "candidate_failed" | "corrupt_changeset")) {
-        return Ok(false);
-    }
     let generation = result.get("generation").and_then(Value::as_i64);
+    // A conflict with a generation published its clean records (the leader settles them too): those settle here as well.
+    match result.get("outcome").and_then(Value::as_str) {
+        Some("candidate_failed" | "corrupt_changeset") => return Ok(false),
+        Some("conflict") if generation.is_none() => return Ok(false),
+        _ => {}
+    }
     let ids: Vec<String> = if generation.is_some() {
         let mut ids: Vec<String> = result
             .get("record_outcomes")
@@ -789,6 +792,17 @@ fn settle_own(host: &dyn Host, settings: &Settings, lineage_id: &str, csid: &str
     settle_one(host, settings, lineage_id, &cs, generation, &ids, None, subjects.as_deref())
 }
 
+/// A decided changeset, settled in the view that sealed it: its result once the view's store holds it, or `None` while it is
+/// undecided. `status show=queue` of the sealing view and the `job` record of a publish worker that exited after the decision
+/// answer through this, so that a changeset they report `done` is final in its view (no later finalization moves the view).
+pub fn settle_decided(host: &dyn Host, settings: &Settings, lineage_id: &str, csid: &str) -> Result<Option<Map<String, Value>>> {
+    let Some(result) = read_done(settings, lineage_id, csid)? else {
+        return Ok(None);
+    };
+    settle_own(host, settings, lineage_id, csid, &result)?;
+    Ok(Some(result))
+}
+
 fn revision_of(settings: &Settings, selected: &Target) -> Option<i64> {
     load_store(settings, selected).ok().and_then(|s| s.get("revision").and_then(Value::as_i64))
 }
@@ -804,7 +818,19 @@ pub fn outcome_of(result: &Map<String, Value>, revision: Option<i64>) -> Result<
         if let Some(r) = revision {
             options.insert("expect_revision".into(), json!(r));
         }
-        let conflicts = result.get("conflicts").cloned().unwrap_or_else(|| json!([]));
+        let records = result.get("record_outcomes").and_then(Value::as_object);
+        let conflicts = match result.get("conflicts").filter(|c| c.as_array().is_some_and(|a| !a.is_empty())) {
+            Some(listed) => listed.clone(),
+            // a result written before the conflicts were part of it: the conflicting records by id
+            None => Value::Array(
+                records
+                    .into_iter()
+                    .flatten()
+                    .filter(|(_, kind)| kind.as_str() == Some("conflict"))
+                    .map(|(id, _)| json!({"id": id}))
+                    .collect(),
+            ),
+        };
         let resolve: Map<String, Value> = conflicts
             .as_array()
             .into_iter()
@@ -813,10 +839,29 @@ pub fn outcome_of(result: &Map<String, Value>, revision: Option<i64>) -> Result<
             .map(|s| (s.to_string(), json!("take_mine | keep")))
             .collect();
         options.insert("resolve".into(), Value::Object(resolve));
-        return Err(ViewError::new(
-            "publish_conflict",
-            "the master holds other values where this changeset rests on older ones; nothing was published and the records stay pending in the view",
-        )
+        let generation = result.get("generation").filter(|g| !g.is_null()).cloned();
+        let mut published: Vec<String> =
+            records.into_iter().flatten().filter(|(_, kind)| kind.as_str() != Some("conflict")).map(|(id, _)| id.clone()).collect();
+        published.sort();
+        let error = match &generation {
+            // the clean records of the changeset went into a generation; only the conflicting ones stay pending
+            Some(generation) if !published.is_empty() => ViewError::new(
+                "publish_conflict",
+                format!(
+                    "{} record(s) were published in generation {generation}; {} record(s) conflict, where the master holds other values \
+                     than the ones they rest on, and stay pending in the view",
+                    published.len(),
+                    conflicts.as_array().map_or(0, Vec::len)
+                ),
+            )
+            .with("generation", generation.clone())
+            .with("published", json!(published)),
+            _ => ViewError::new(
+                "publish_conflict",
+                "the master holds other values where this changeset rests on older ones; nothing was published and the records stay pending in the view",
+            ),
+        };
+        return Err(error
         .with("csid", csid)
         .with("conflicts", conflicts)
         .with("next", json!({"tool": "ghidra_query", "action": "type_edit", "options": options}))
@@ -929,5 +974,51 @@ pub fn run_publish_job(
         if let Some(w) = &watch {
             w.rearm(); // before the next look: a result written from here on signals the next wait at once
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn conflict_of(error: Error) -> crate::error::ViewError {
+        match error {
+            Error::View(view) => view,
+            other => panic!("not a view error: {other}"),
+        }
+    }
+
+    #[test]
+    fn a_conflict_that_published_its_clean_records_says_what_went_into_the_generation_and_what_conflicted() {
+        let result = json!({"csid": "c-0123", "outcome": "conflict", "generation": 2,
+                            "record_outcomes": {"r-b": "applied", "r-a": "conflict"},
+                            "conflicts": [{"id": "r-a", "subject": "address:0x140001000"}]});
+        let error = conflict_of(outcome_of(result.as_object().unwrap(), Some(7)).unwrap_err());
+        assert_eq!(error.code, "publish_conflict");
+        assert!(error.message.starts_with("1 record(s) were published in generation 2; 1 record(s) conflict"), "{}", error.message);
+        assert!(!error.message.contains("nothing was published"), "{}", error.message);
+        assert_eq!(error.detail["generation"], json!(2));
+        assert_eq!(error.detail["published"], json!(["r-b"]));
+        assert_eq!(error.detail["conflicts"], json!([{"id": "r-a", "subject": "address:0x140001000"}]));
+        assert_eq!(error.detail["next"]["options"]["resolve"], json!({"address:0x140001000": "take_mine | keep"}));
+        assert_eq!(error.detail["next"]["options"]["expect_revision"], json!(7));
+    }
+
+    #[test]
+    fn a_conflict_that_published_nothing_keeps_its_words() {
+        let result = json!({"csid": "c-0123", "outcome": "conflict", "generation": null, "record_outcomes": {"r-a": "conflict"},
+                            "conflicts": [{"id": "r-a", "subject": "address:0x140001000"}]});
+        let error = conflict_of(outcome_of(result.as_object().unwrap(), None).unwrap_err());
+        assert!(error.message.contains("nothing was published"), "{}", error.message);
+        assert!(error.detail.get("published").is_none());
+    }
+
+    #[test]
+    fn a_result_without_conflict_rows_names_the_conflicting_records_by_id() {
+        let result = json!({"csid": "c-0123", "outcome": "conflict", "generation": 3,
+                            "record_outcomes": {"r-a": "conflict", "r-b": "applied", "r-c": "rebased"}});
+        let error = conflict_of(outcome_of(result.as_object().unwrap(), None).unwrap_err());
+        assert_eq!(error.detail["conflicts"], json!([{"id": "r-a"}]));
+        assert_eq!(error.detail["published"], json!(["r-b", "r-c"]));
     }
 }

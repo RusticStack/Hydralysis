@@ -663,16 +663,21 @@ class Processes(AgentsWorld):
             time.sleep(0.05)
         self.assertFalse(pid and alive(pid), "the faulted worker did not end")
         first = self.job_in(faulty, sealed)
-        self.assertNotEqual(first.get("state"), "done", (point, first))
-        again = self.seal("one")  # the next leader: a host without the fault
-        result = self.job(again).get("result") or {}
-        if again["csid"] == sealed["csid"]:
-            self.assertEqual(result.get("outcome"), "applied", (point, result))
+        if point == "after_done":
+            # the generation is committed and its done record written before the worker exited: the job is done (not
+            # `interrupted`), and reading it settles the view, so nothing is left to seal again
+            self.assertEqual((first.get("state"), (first.get("result") or {}).get("outcome")), ("done", "applied"), first)
         else:
-            # the first leader decided the changeset before it exited, but did not finalize the view: its records are still pending,
-            # sealed again as a new changeset, which the next leader finds already in the master (by record id) and skips
-            self.assertIn(point, ("after_append", "after_done"), (point, result))
-            self.assertEqual((result.get("outcome"), result.get("generation")), ("skipped", None), (point, result))
+            self.assertNotEqual(first.get("state"), "done", (point, first))
+            again = self.seal("one")  # the next leader: a host without the fault
+            result = self.job(again).get("result") or {}
+            if again["csid"] == sealed["csid"]:
+                self.assertEqual(result.get("outcome"), "applied", (point, result))
+            else:
+                # the first leader decided the changeset before it exited, but did not finalize the view: its records are still
+                # pending, sealed again as a new changeset, which the next leader finds already in the master (by record id) and skips
+                self.assertEqual(point, "after_append", (point, result))
+                self.assertEqual((result.get("outcome"), result.get("generation")), ("skipped", None), (point, result))
         self.assertEqual([[item["csid"] for item in row["changesets"]] for row in self.rows() if row.get("changesets")],
                          [[sealed["csid"]]], point)
         self.assertEqual(self.outcome("one", sealed["csid"]), "applied", point)
