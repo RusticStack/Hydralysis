@@ -1,12 +1,12 @@
 //! x86-64: a 5-byte `jmp rel32` at the site into a per-site stub near it that saves the argument registers, calls `on_hit`,
 //! restores, runs the relocated stolen prologue and jumps back. Arguments are read by the Windows x64 convention; the stack is
 //! walked with the unwind tables.
+use super::stolen::{read_code, stolen_instructions};
 use crate::hook::{self, Hook, Prepared, enc};
 use crate::ring::{self, Entry, Shadow};
 use core::sync::atomic::Ordering;
 use hy_agent_proto as p;
 use iced_x86::code_asm::*;
-use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction};
 use windows_sys::Win32::System::Diagnostics::Debug::*;
 use windows_sys::Win32::System::Memory::*;
 
@@ -155,26 +155,10 @@ fn alloc_near(site: usize, size: usize) -> Option<usize> {
 pub unsafe fn prepare(site: u16, cfg: *mut u8, addr: usize) -> Result<Prepared, u32> {
     unsafe {
         let flags = (cfg.add(p::S_FLAGS) as *const u32).read_unaligned();
-        let code = core::slice::from_raw_parts(addr as *const u8, 32);
-        let mut dec = Decoder::with_ip(64, code, addr as u64, DecoderOptions::NONE);
-        let mut stolen: Vec<Instruction> = Vec::new();
-        let mut len = 0usize;
-        while len < 5 {
-            let i = dec.decode();
-            if i.is_invalid() {
-                return Err(p::ERR_DECODE);
-            }
-            len += i.len();
-            stolen.push(i);
-        }
-        for i in &stolen {
-            if matches!(i.flow_control(), FlowControl::ConditionalBranch | FlowControl::UnconditionalBranch) {
-                let t = i.near_branch_target() as usize;
-                if t > addr && t < addr + len {
-                    return Err(p::ERR_DECODE);
-                }
-            }
-        }
+        // Read through the kernel: the site may be the last bytes before an unmapped page. The checks refuse a function that ends
+        // inside the 5 bytes (the jump would overwrite the next one) and a branch back into them from the code that follows.
+        let (code, got) = read_code(addr);
+        let (stolen, len) = stolen_instructions(64, &code[..got], addr, false)?;
         let mem = alloc_near(addr, 4096).ok_or(p::ERR_NO_STUB_ROOM)?;
         let hook = Box::leak(Box::new(Hook { site, cfg, addr })) as *const Hook as u64;
         let stack = flags & p::F_STACK != 0;
@@ -234,8 +218,10 @@ pub unsafe fn prepare(site: u16, cfg: *mut u8, addr: usize) -> Result<Prepared, 
         FlushInstructionCache(-1isize as _, mem as *const _, code.len());
 
         let rel = i32::try_from(mem as i64 - (addr as i64 + 5)).map_err(|_| p::ERR_NO_STUB_ROOM)?;
+        // Only the bytes read are kept, and only the stolen ones are ever written.
         let mut orig = [0u8; 16];
-        core::ptr::copy_nonoverlapping(addr as *const u8, orig.as_mut_ptr(), 16);
+        let kept = got.min(16);
+        orig[..kept].copy_from_slice(&code[..kept]);
         Ok(hook::patch_from(addr, len, orig, rel))
     }
 }

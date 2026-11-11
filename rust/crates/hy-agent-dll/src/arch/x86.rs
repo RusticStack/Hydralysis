@@ -7,12 +7,12 @@
 //!   the entry that is returning is found by position, not by an exact slot: see `on_return`.
 //! - There are no unwind tables. The stack walk follows the EBP chain, which frame-pointer-less code does not keep up: see `walk`.
 //! - No 8-byte integer store: the patch goes through `movq`.
+use super::stolen::{read_code, stolen_instructions};
 use crate::hook::{self, Hook, Prepared, enc};
 use crate::ring::{self, Shadow};
 use core::sync::atomic::Ordering;
 use hy_agent_proto as p;
 use iced_x86::code_asm::*;
-use iced_x86::{Code, Decoder, DecoderOptions, FlowControl, Instruction};
 use windows_sys::Win32::System::Diagnostics::Debug::*;
 use windows_sys::Win32::System::Memory::*;
 
@@ -38,8 +38,6 @@ const RET_FRAME_WORDS: usize = 10;
 
 /// xmm0..7 are all volatile and any of them may hold an argument (`vectorcall`, or a compiler's private convention).
 const XMM_SAVE: i32 = 8 * 16;
-/// How far past the stolen bytes a branch back into them is looked for.
-const SCAN_BYTES: usize = 256;
 /// Where the TLS slots start in the 32-bit TEB.
 const TEB_TLS_SLOTS: u32 = 0xE10;
 
@@ -218,78 +216,13 @@ pub(crate) unsafe fn store_qword(addr: usize, value: u64) {
     }
 }
 
-/// Bytes of code from `addr`: as many of `SCAN_BYTES` as are mapped. The site may be the last bytes of a section.
-unsafe fn read_code(addr: usize) -> ([u8; SCAN_BYTES], usize) {
-    let mut code = [0u8; SCAN_BYTES];
-    let mut got = 0usize;
-    let to_page_end = 4096 - (addr & 4095);
-    // SAFETY: a kernel-checked read of this process into the local buffer; a page that is not mapped makes it fail, not fault.
-    unsafe {
-        ReadProcessMemory(-1isize as _, addr as *const _, code.as_mut_ptr().cast(), to_page_end.min(SCAN_BYTES), &mut got);
-        if got == to_page_end && got < SCAN_BYTES {
-            let mut more = 0usize;
-            ReadProcessMemory(-1isize as _, (addr + got) as *const _, code.as_mut_ptr().add(got).cast(), SCAN_BYTES - got, &mut more);
-            got += more;
-        }
-    }
-    (code, got)
-}
-
-fn is_padding(i: &Instruction) -> bool {
-    matches!(i.code(), Code::Int3 | Code::Nopd | Code::Nopw | Code::Nop_rm32 | Code::Nop_rm16)
-}
-
-/// The instructions a 5-byte jump replaces, and their length.
-///
-/// Refused (`ERR_DECODE`), because each would crash or misbehave in the target:
-/// - a function that ends inside the 5 bytes with something other than padding after it: the jump would overwrite the next function;
-/// - a call: the callee may read its return address (`call $+5; pop eax`, `__SEH_prolog4`), which would be the stub's;
-/// - a branch, in the bytes or in the code after them up to its first `ret`, whose target is inside the bytes.
-fn stolen_instructions(code: &[u8], addr: usize) -> Result<(Vec<Instruction>, usize), u32> {
-    let mut dec = Decoder::with_ip(32, code, addr as u64, DecoderOptions::NONE);
-    let mut stolen: Vec<Instruction> = Vec::new();
-    let mut len = 0usize;
-    let mut ended = false;
-    while len < 5 {
-        let i = dec.decode();
-        if i.is_invalid() || (ended && !is_padding(&i)) {
-            return Err(p::ERR_DECODE);
-        }
-        let flow = i.flow_control();
-        if matches!(flow, FlowControl::Call | FlowControl::IndirectCall) {
-            return Err(p::ERR_DECODE);
-        }
-        ended |= matches!(flow, FlowControl::Return | FlowControl::UnconditionalBranch | FlowControl::IndirectBranch);
-        len += i.len();
-        stolen.push(i);
-    }
-    let into_the_bytes = |i: &Instruction| {
-        matches!(i.flow_control(), FlowControl::ConditionalBranch | FlowControl::UnconditionalBranch) && {
-            let t = i.near_branch_target() as usize;
-            t > addr && t < addr + len
-        }
-    };
-    if stolen.iter().any(into_the_bytes) {
-        return Err(p::ERR_DECODE);
-    }
-    while !ended && dec.can_decode() {
-        let i = dec.decode();
-        if i.is_invalid() || i.flow_control() == FlowControl::Return {
-            break;
-        }
-        if into_the_bytes(&i) {
-            return Err(p::ERR_DECODE);
-        }
-    }
-    Ok((stolen, len))
-}
-
 /// Decode, relocate and assemble the stub for `addr`. Does not touch the site.
 pub unsafe fn prepare(site: u16, cfg: *mut u8, addr: usize) -> Result<Prepared, u32> {
     // SAFETY: `cfg` is the site's row; the stub is written to memory allocated here and only then reachable.
     unsafe {
         let (code, got) = read_code(addr);
-        let (stolen, len) = stolen_instructions(&code[..got], addr)?;
+        // A call in the bytes is refused: 32-bit code reads its own return address (`call $+5; pop eax`, `__SEH_prolog4`).
+        let (stolen, len) = stolen_instructions(32, &code[..got], addr, true)?;
         let mem = VirtualAlloc(core::ptr::null(), 4096, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE) as usize;
         if mem == 0 {
             return Err(p::ERR_NO_STUB_ROOM);
@@ -541,77 +474,6 @@ pub unsafe fn pause_event_data(fr: *const usize) -> [u64; 5] {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const ADDR: usize = 0x40_0000;
-
-    fn check(code: &[u8]) -> Result<usize, u32> {
-        stolen_instructions(code, ADDR).map(|(_, len)| len)
-    }
-
-    #[test]
-    fn a_hotpatch_prologue_takes_exactly_five_bytes() {
-        assert_eq!(check(&[0x8B, 0xFF, 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0xC3]), Ok(5));
-    }
-
-    #[test]
-    fn instructions_are_taken_whole() {
-        // push ebp; mov ebp, esp; sub esp, 0x100 (a 6-byte instruction across the fifth byte)
-        assert_eq!(check(&[0x55, 0x8B, 0xEC, 0x81, 0xEC, 0, 1, 0, 0, 0xC3]), Ok(9));
-    }
-
-    #[test]
-    fn a_short_function_needs_padding_after_it() {
-        // xor eax, eax; ret; then padding: the jump fits.
-        assert_eq!(check(&[0x33, 0xC0, 0xC3, 0xCC, 0xCC, 0xCC]), Ok(5));
-        assert_eq!(check(&[0xC3, 0x90, 0x90, 0x90, 0x90, 0x90]), Ok(5));
-        // Another function starts right after it: refused.
-        assert_eq!(check(&[0x33, 0xC0, 0xC3, 0x55, 0x8B, 0xEC]), Err(p::ERR_DECODE));
-        // Code that runs out before 5 bytes (the end of a section): refused.
-        assert_eq!(check(&[0x33, 0xC0, 0xC3]), Err(p::ERR_DECODE));
-    }
-
-    #[test]
-    fn a_relative_jump_may_be_the_whole_prologue() {
-        assert_eq!(check(&[0xE9, 0x10, 0x20, 0, 0, 0xCC]), Ok(5));
-        assert_eq!(check(&[0xEB, 0x20, 0xCC, 0xCC, 0xCC, 0xCC]), Ok(5));
-        // A short jump over code that is not padding: the code it skips may be another function's.
-        assert_eq!(check(&[0xEB, 0x20, 0x55, 0x8B, 0xEC, 0xCC]), Err(p::ERR_DECODE));
-    }
-
-    #[test]
-    fn an_import_thunk_is_taken() {
-        // jmp dword ptr [abs]: absolute, so it runs as well from the stub.
-        assert_eq!(check(&[0xFF, 0x25, 0, 0x20, 0x40, 0, 0xCC]), Ok(6));
-    }
-
-    #[test]
-    fn a_call_in_the_bytes_is_refused() {
-        assert_eq!(check(&[0xE8, 0, 0, 0, 0, 0x58, 0xC3]), Err(p::ERR_DECODE));
-        assert_eq!(check(&[0x55, 0xFF, 0x15, 0, 0x20, 0x40, 0, 0xC3]), Err(p::ERR_DECODE));
-    }
-
-    #[test]
-    fn a_branch_into_the_bytes_is_refused() {
-        // test ecx, ecx; jz to the last stolen byte.
-        assert_eq!(check(&[0x85, 0xC9, 0x74, 0x00, 0x90, 0x90, 0xC3]), Err(p::ERR_DECODE));
-        // A later loop whose back edge lands inside the first five bytes:
-        // push ebp; mov ebp, esp; nop; nop; nop; dec ecx; jnz to ADDR + 1; pop ebp; ret
-        assert_eq!(check(&[0x55, 0x8B, 0xEC, 0x90, 0x90, 0x90, 0x49, 0x75, 0xF8, 0x5D, 0xC3]), Err(p::ERR_DECODE));
-        // The same loop going back to the start itself reruns the hook and is taken.
-        assert_eq!(check(&[0x55, 0x8B, 0xEC, 0x90, 0x90, 0x90, 0x49, 0x75, 0xF7, 0x5D, 0xC3]), Ok(5));
-    }
-
-    #[test]
-    fn a_forward_branch_past_the_bytes_is_taken() {
-        // test ecx, ecx; jz over the bytes; nops; ret
-        assert_eq!(check(&[0x85, 0xC9, 0x74, 0x05, 0x90, 0x90, 0x90, 0x90, 0x90, 0xC3]), Ok(5));
-    }
-
-    #[test]
-    fn the_scan_stops_at_the_first_return() {
-        // What follows a `ret` belongs to something else: a branch there is not this function's.
-        assert_eq!(check(&[0x55, 0x8B, 0xEC, 0x90, 0x90, 0xC3, 0x75, 0xFA]), Ok(5));
-    }
 
     #[test]
     fn the_teb_describes_this_thread() {
