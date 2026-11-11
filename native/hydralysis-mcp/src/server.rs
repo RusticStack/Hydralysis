@@ -155,7 +155,7 @@ impl Server {
         let mut out = lock(&self.out);
         if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
             // The client closed the pipe: nothing more can be answered.
-            std::process::exit(0);
+            hy_core::process::exit(0);
         }
     }
 

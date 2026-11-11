@@ -10,6 +10,7 @@
 //! * [`fault`]: the crash-injection test hook.
 //! * [`stat`]: a file's size, write time and kind without opening it.
 //! * [`watch`]: whether a set of folders changed since a moment.
+//! * [`process`]: ending the process (and, in a PGO training build, writing its profile first).
 
 pub mod appendlog;
 pub mod error;
@@ -18,6 +19,7 @@ pub mod fsio;
 pub mod iotrace;
 pub mod json;
 pub mod lock;
+pub mod process;
 pub mod pyint;
 pub mod pyjson;
 pub mod sealed;

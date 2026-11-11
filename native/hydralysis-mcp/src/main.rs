@@ -64,34 +64,34 @@ fn main() {
         }
         Some("publish-job") => {
             let path = std::env::args().nth(2).unwrap_or_default();
-            std::process::exit(hy_host::jobs::publish_main(std::path::Path::new(&path)));
+            hy_core::process::exit(hy_host::jobs::publish_main(std::path::Path::new(&path)));
         }
         Some("overlay-job") => {
             let path = std::env::args().nth(2).unwrap_or_default();
-            std::process::exit(hy_host::jobs::overlay_main(std::path::Path::new(&path)));
+            hy_core::process::exit(hy_host::jobs::overlay_main(std::path::Path::new(&path)));
         }
         Some("decompile-job") => {
             let path = std::env::args().nth(2).unwrap_or_default();
-            std::process::exit(hy_host::jobs::decompile_main(std::path::Path::new(&path)));
+            hy_core::process::exit(hy_host::jobs::decompile_main(std::path::Path::new(&path)));
         }
         // The worker of a `ghidra_query action=export` job (`export_worker.run`).
         #[cfg(windows)]
         Some("export-job") => {
             let path = std::env::args().nth(2).unwrap_or_default();
             let generation = std::env::args().nth(3).unwrap_or_default();
-            std::process::exit(export_job::main(std::path::Path::new(&path), &generation));
+            hy_core::process::exit(export_job::main(std::path::Path::new(&path), &generation));
         }
         // The background worker of a `prepare` or `backend action=install` job, started by this host (hidden).
         #[cfg(windows)]
         Some("--preparation-worker") => {
             let Some(job) = std::env::args_os().nth(2) else {
                 eprintln!("usage: hydralysis-mcp --preparation-worker <job.json>");
-                std::process::exit(2);
+                hy_core::process::exit(2);
             };
             if let Err(failure) = hy_orch::worker::run(std::path::Path::new(&job)) {
                 let (class, message) = failure.parts();
                 eprintln!("{class}: {message}");
-                std::process::exit(1);
+                hy_core::process::exit(1);
             }
             return;
         }
@@ -100,9 +100,9 @@ fn main() {
         Some("--runtime-worker") => {
             let Some(directory) = std::env::args_os().nth(2) else {
                 eprintln!("--runtime-worker needs the session folder");
-                std::process::exit(2);
+                hy_core::process::exit(2);
             };
-            std::process::exit(recorder::worker_main(std::path::Path::new(&directory)));
+            hy_core::process::exit(recorder::worker_main(std::path::Path::new(&directory)));
         }
         // `hydralysis-mcp` alone is the server, for someone who renamed the file to keep a registration; any other name with no arguments
         // prints the help. No such file ships: docs/clients.md says how a registration changes.
@@ -116,7 +116,7 @@ fn main() {
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    std::process::exit(cli::main(&args, &|| {
+    hy_core::process::exit(cli::main(&args, &|| {
         serve();
         0
     }));
