@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -292,6 +293,30 @@ class ExportJob(RunWorld):
                     self.assertEqual((started["id"], True), (again["id"], again.get("reused")))
                     resumed = self.start(host, {"resume": started["id"]})
                     self.assertEqual((started["id"], True), (resumed["id"], resumed.get("reused")))
+
+    def test_a_resume_right_after_the_last_record_waits_for_the_ending_worker(self):
+        """The worker writes `done` and then closes its link and releases its run lock: a resume in between is not refused as
+        "already running". The test fault holds the worker at that point until the resume is waiting."""
+        pause = Path(self.settings["root"]) / "pause-after-last-record"
+        pause.mkdir(parents=True)
+        self.environment = {**self.environment, "HYDRALYSIS_TEST_MODE": "1",
+                            "HYDRALYSIS_TEST_FAULT": "export.after_last_record:pause:%s" % pause}
+        with self.host() as host:
+            started = self.start(host, {"mode": "functions"})
+            deadline = time.monotonic() + 60
+            while not (pause / "reached").exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue((pause / "reached").exists(), "the worker did not reach the point after its last record")
+            record = self.wait(host, started["id"])
+            self.assertEqual(("done", True), (record["state"], record["complete"]), record)
+            self.assertFalse((pause / "go").exists(), "the worker is still held there, with its run lock")
+            release = threading.Timer(1.0, lambda: (pause / "go").touch())
+            release.start()
+            self.addCleanup(release.cancel)
+            begun = time.monotonic()
+            resumed = self.start(host, {"resume": started["id"]})
+            self.assertGreaterEqual(time.monotonic() - begun, 0.9, "the resume did not meet the held lock")
+            self.assertEqual((started["id"], True, "done"), (resumed["id"], resumed.get("reused"), resumed["state"]), resumed)
 
     def test_a_resume_that_changes_the_recorded_limit_is_refused(self):
         with self.host() as host:
