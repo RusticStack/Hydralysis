@@ -780,9 +780,7 @@ impl Tool<'_> {
         let of = |names: [&str; 3]| names.iter().map(|name| get(&spec, name)).collect::<Vec<Value>>();
         let owner_kinds = of(["owner_sync", "truth", "create"]);
         let replica_kinds = of(["replica_sync", "mirror", "extrapolated"]);
-        if !owner_kinds.iter().chain(&replica_kinds).all(Value::is_string) {
-            return Err(UNMODELLED);
-        }
+        // a kind that is not text goes to the engine's query as it is, and matches no row in the report
         let text = |name: &str| spec.get(name).and_then(Value::as_str).ok_or(UNMODELLED);
         let keys = [text("sync_key")?, text("key")?, text("seq")?, text("value")?];
         let owner_events = self.pair_rows(owner, owner_kinds, keys)?;

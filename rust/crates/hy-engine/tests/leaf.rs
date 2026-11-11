@@ -80,8 +80,8 @@ fn the_shape_of_the_file_and_the_row_count_are_bounded() {
     assert_eq!(message(normalise(&vec![b' '; address_map::MAX_BYTES + 1], DIGEST, "f")), "address map exceeds 16 MiB");
     let many: Vec<Value> = (0..100_001).map(|i| json!({"name": format!("n{i}"), "rva": "0x1"})).collect();
     assert_eq!(message(normalise(&file(Value::Array(many), DIGEST, "s"), DIGEST, "f")), "address map requires 1..100000 entries");
-    // UTF-16 and other encodings Python's json.loads sniffs are the original's to read
-    assert!(matches!(normalise(&[0xff, 0xfe, b'{', 0], DIGEST, "f"), Err(Failure::Fallback(_))));
+    // UTF-16 and the other encodings json.loads sniffs are read as Python reads them: here a lone `{`, not JSON
+    assert_eq!(message(normalise(&[0xff, 0xfe, b'{', 0], DIGEST, "f")), "address map must be UTF-8 JSON");
     // a UTF-8 BOM is read as Python reads it
     let mut bom = vec![0xef, 0xbb, 0xbf];
     bom.extend(file(json!([{"name": "a", "rva": "0x1"}]), DIGEST, "s"));

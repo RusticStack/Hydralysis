@@ -86,9 +86,11 @@ fn a_request_file_names_the_action_and_a_missing_one_is_not_an_action() {
 }
 
 #[test]
-fn json_python_reads_but_serde_does_not_is_left_to_the_original() {
-    for body in ["{\"action\": NaN}", "{\"action\": \"x\", \"q\": Infinity}", "{\"action\": \"x\", \"q\": 1e999}"] {
-        assert!(matches!(hydra::script_action(body), Err(Failure::Fallback(_))), "{body}");
+fn json_python_reads_but_serde_does_not_is_read_as_python_reads_it() {
+    // json.loads reads NaN, Infinity and 1e999; the action beside them is still the action
+    assert_eq!(hydra::script_action("{\"action\": NaN}").unwrap(), None);
+    for body in ["{\"action\": \"x\", \"q\": Infinity}", "{\"action\": \"x\", \"q\": 1e999}"] {
+        assert_eq!(hydra::script_action(body).unwrap().as_deref(), Some("x"), "{body}");
     }
 }
 
@@ -185,10 +187,11 @@ fn a_failed_script_shows_the_tail_of_its_output_and_text_stays_unicode() {
     // only a `failed` error has the tail
     let other = text_of("busy", "m", json!({"output": "x"}), "c", None, None, None);
     assert!(!other.contains("output_tail"));
-    // an output that is not text has a `str()` this port does not model
+    // an output that is not text is shown as its str()
     let details = object(json!({"output": {"a": 1}}));
     let parts = ErrorParts { code: "failed", message: "m", details: &details, command: "c", retry_after_ms: None, next: None, queue: None };
-    assert!(matches!(hydra::engine_error_text(&parts), Err(Failure::Fallback(_))));
+    let text = hydra::engine_error_text(&parts).unwrap();
+    assert!(text.contains("{'a': 1}"), "{text}");
 }
 
 #[test]
@@ -363,7 +366,11 @@ fn a_missing_or_malformed_protocol_stamp_prints_what_was_found() {
     assert!(hydra::check_client_text("p", &library("003", "12.3-hydra.6"), false, &pins()).is_ok());
     let huge = "9".repeat(40);
     assert!(refused(hydra::check_client_text("p", &library(&huge, "12.3-hydra.6"), false, &pins())).contains(&huge));
-    assert!(matches!(hydra::check_client_text("p", "PROTOCOL = ٣\n", false, &pins()), Err(Failure::Fallback(_))));
+    // int() reads the digits of every script: an Arabic-Indic 3 is protocol 3, so the check goes on to the release pin
+    assert!(
+        refused(hydra::check_client_text("p", "PROTOCOL = ٣\n", false, &pins()))
+            .starts_with("Hydra client p is release None / client None")
+    );
 }
 
 #[test]
@@ -440,9 +447,9 @@ fn paths_java_and_heap_follow_the_settings() {
     );
     let keys: Vec<&str> = c.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(keys, ["scriptPath", "tmpdir", "idleTimeout", "keepWarm", "java", "vmargs", "maxHeap", "maxLong", "maxQuick"]);
-    // an empty java_home is not set; a number has a str() this port leaves to the original
+    // an empty java_home is not set; a number is its str()
     assert!(config(json!({"java_home": ""})).unwrap().get("java").is_none());
-    assert!(matches!(config(json!({"java_home": 7})), Err(Failure::Fallback(_))));
+    assert_eq!(config(json!({"java_home": 7})).unwrap().get("java"), Some(&json!("7")));
     // int(None) is a TypeError, the error order is idle, keep-warm, then the agent count
     match config(json!({"hydra_idle_s": null, "expected_agents": 0})) {
         Err(Failure::Raise(raise)) => assert_eq!(raise.kind, Kind::TypeError),

@@ -492,12 +492,13 @@ fn calibrate(pairs: &[(&PairEvent, &PairEvent)]) -> Result<Calibration> {
 
 /// The `spec` of `pair_report` after the Python merged it over `DEFAULT_SPEC`.
 struct Spec {
-    owner_sync: String,
-    replica_sync: String,
-    truth: String,
-    mirror: String,
-    extrapolated: String,
-    create: String,
+    /// The event kinds; one that is not text matches no event (`e["kind"] == 3` is never true for a row's text kind).
+    owner_sync: Option<String>,
+    replica_sync: Option<String>,
+    truth: Option<String>,
+    mirror: Option<String>,
+    extrapolated: Option<String>,
+    create: Option<String>,
     gap_factor: f64,
     min_gap_ns: f64,
     max_error: Option<Num>,
@@ -507,9 +508,7 @@ struct Spec {
 impl Spec {
     fn from_value(spec: &Value) -> Result<Spec> {
         let map = spec.as_object().ok_or_else(|| Error::unsupported("a spec that is not an object"))?;
-        let text = |name: &str| -> Result<String> {
-            map.get(name).and_then(Value::as_str).map(str::to_owned).ok_or_else(|| Error::unsupported("a spec field that is not text"))
-        };
+        let text = |name: &str| -> Result<Option<String>> { Ok(map.get(name).and_then(Value::as_str).map(str::to_owned)) };
         let number = |name: &str| -> Result<Num> { Num::from_value(map.get(name).unwrap_or(&NULL)) };
         let max_error = match map.get("max_error") {
             None | Some(Value::Null) => None,
@@ -543,7 +542,10 @@ struct Outage {
     to_event: Value,
 }
 
-fn selected<'a>(events: &'a [PairEvent], kind: &str) -> Vec<&'a PairEvent> {
+fn selected<'a>(events: &'a [PairEvent], kind: Option<&str>) -> Vec<&'a PairEvent> {
+    let Some(kind) = kind else {
+        return Vec::new();
+    };
     events.iter().filter(|event| event.kind.as_deref() == Some(kind)).collect()
 }
 
@@ -562,8 +564,8 @@ fn sort_by_time<'a>(events: &[&'a PairEvent]) -> Result<Vec<&'a PairEvent>> {
 /// Python would raise); the caller then runs the Python.
 pub fn pair_report(owner_events: &[PairEvent], replica_events: &[PairEvent], spec: &Value) -> Result<Value> {
     let spec = Spec::from_value(spec)?;
-    let syncs_owner = selected(owner_events, &spec.owner_sync);
-    let syncs_replica = selected(replica_events, &spec.replica_sync);
+    let syncs_owner = selected(owner_events, spec.owner_sync.as_deref());
+    let syncs_replica = selected(replica_events, spec.replica_sync.as_deref());
     let calibration = calibrate(&correlate(&syncs_owner, &syncs_replica))?;
 
     let uncertainty =
@@ -592,10 +594,10 @@ pub fn pair_report(owner_events: &[PairEvent], replica_events: &[PairEvent], spe
         return Ok(Value::Object(out));
     }
 
-    let truths = selected(owner_events, &spec.truth);
-    let creates = selected(owner_events, &spec.create);
-    let mirrors = selected(replica_events, &spec.mirror);
-    let extrapolated = selected(replica_events, &spec.extrapolated);
+    let truths = selected(owner_events, spec.truth.as_deref());
+    let creates = selected(owner_events, spec.create.as_deref());
+    let mirrors = selected(replica_events, spec.mirror.as_deref());
+    let extrapolated = selected(replica_events, spec.extrapolated.as_deref());
 
     let object_id = |event: &PairEvent| -> String { event.object.py_str() };
     let mut on_owner = std::collections::HashSet::new();

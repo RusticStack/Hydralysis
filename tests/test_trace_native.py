@@ -257,13 +257,9 @@ CORNERS = [
 
 
 # Corners the host refuses where Python answers: label -> the start of the refusal (native/hydralysis-mcp/PORTING.md).
-REFUSED_HERE: dict[str, str] = {
-    # a kind that is not text in options.pair, passed on to the engine's query
-    "pair kinds refused": "NotImplementedError: the native host has no exact answer for a report input",
-    # `damage` needs `json`'s and the schema validator's words; the offline one is lane r/h8-tracelib's
-    "offline import damaged": "NotImplementedError: the native host has no exact answer for an import file that is not clean",
-    "import damaged": "NotImplementedError: the native host has no exact answer for an import file that is not clean",
-}
+# None any more: a non-text pair kind goes to the engine's query as Python sends it, and a damaged import is read up to the
+# damage and worded as Python words it.
+REFUSED_HERE: dict[str, str] = {}
 
 
 def fill(value, root: Path):

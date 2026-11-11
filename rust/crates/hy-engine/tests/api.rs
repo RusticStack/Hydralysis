@@ -200,8 +200,9 @@ fn the_evidence_export_is_an_absolute_md_path() {
     ] {
         assert!(!(api::export_path_ok(bad).unwrap()), "{bad}");
     }
+    // pathlib calls each of these absolute with the suffix .md (Python 3.15)
     for odd in [r"\\server\share\x.md", r"\\?\C:\x.md", "C:\\x:y.md", "C:\\caf\u{e9}.md"] {
-        assert!(matches!(api::export_path_ok(odd), Err(Failure::Fallback(_))), "{odd}");
+        assert!(api::export_path_ok(odd).unwrap(), "{odd}");
     }
 }
 

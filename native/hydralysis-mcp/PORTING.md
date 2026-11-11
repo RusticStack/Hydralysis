@@ -60,8 +60,7 @@ Refused instead of delegated, with what is missing in Rust:
 | --- | --- |
 | `runtime` and `prologue session=` with the test suite's Frida stand-in | `NotImplementedError` (Frida) |
 | `runtime` on a package with no agent library | `RuntimeError: this package has no runtime agent library: ...` |
-| `trace import` of a damaged file (a line that is not JSON, not an object, not schema-valid or not canonical) or one over the event bound: its `damage` needs `json`'s and the schema validator's words. A missing, too large, empty or clean file is native | `NotImplementedError`, naming the input |
-| `trace`: a report input of a shape the builders do not model (a kind that is not text in `options.pair`, a frame that is a float), an install the host cannot read plainly | `NotImplementedError`, naming the input |
+| `trace`: a report input of a shape the builders do not model (a frame that is a float), an install the host cannot read plainly | `NotImplementedError`, naming the input |
 | `backend` and the launch report on a configuration `describe` cannot word | `NotImplementedError`; the launch report says `unavailable` |
 | `prepare`, `job`, `backend`: a record a worker never writes (no `log_path`, a non-numeric `created_at`, `targets.json` holding a non-object) | `NotImplementedError` |
 | A PE that `hy-pe` cannot read at all where pefile can (`PeError::Format`) | `NotImplementedError` |

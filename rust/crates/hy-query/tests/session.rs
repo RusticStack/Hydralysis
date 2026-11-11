@@ -600,6 +600,6 @@ fn max_characters_is_converted_like_python_int() {
     // `repr` of the text, quotes and escapes as Python writes them
     assert!(matches!(py_int(&json!("1'2")), Err(DecompileError::Value(m)) if m == "invalid literal for int() with base 10: \"1'2\""));
     assert!(matches!(py_int(&json!("a\tb")), Err(DecompileError::Value(m)) if m == "invalid literal for int() with base 10: 'a\\tb'"));
-    // a deliberate difference: Python reads the digits of other scripts
-    assert!(matches!(py_int(&json!("\u{663}")), Err(DecompileError::Value(_))));
+    // Python reads the digits of every script
+    assert!(matches!(py_int(&json!("\u{663}")), Ok(3)));
 }
