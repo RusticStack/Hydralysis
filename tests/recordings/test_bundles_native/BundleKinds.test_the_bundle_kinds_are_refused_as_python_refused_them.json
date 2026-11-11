@@ -1,0 +1,18 @@
+{
+ "format": 1,
+ "module": "test_bundles_native",
+ "case": "BundleKinds.test_the_bundle_kinds_are_refused_as_python_refused_them",
+ "reference": "the Python implementation (src/hydralysis) at b8dd152: QueryRunner.query pops view, scope, follow and as, then analysis.validate_options refuses the kind, worded by api.refusal_text; annotations.export_bundle/import_bundle were never reachable from a tool, the CLI or the client",
+ "engine": "none: the refusal comes before any engine call",
+ "relocated": [],
+ "entries": {
+  "{\"kind\": \"export_bundle\", \"source\": \"cited test evidence\"}": "ValueError: unknown type_edit kind\nnext: options.kind is required: backend action=help options={\"topic\":\"type_edit\"}",
+  "{\"kind\": \"export_bundle\", \"path\": \"x.hydralysis-annot.json\", \"source\": \"cited test evidence\"}": "ValueError: unknown type_edit kind\nnext: options.kind is required: backend action=help options={\"topic\":\"type_edit\"}",
+  "{\"kind\": \"export_bundle\", \"path\": \"x.hydralysis-annot.json\", \"source\": \"cited test evidence\", \"view\": \"one\"}": "ValueError: unknown type_edit kind\nnext: options.kind is required: backend action=help options={\"topic\":\"type_edit\"}",
+  "{\"apply\": true, \"bundle\": \"x.hydralysis-annot.json\", \"expect_revision\": 0, \"kind\": \"export_bundle\", \"source\": \"cited test evidence\", \"view\": \"one\"}": "ValueError: unknown type_edit options: apply, bundle",
+  "{\"kind\": \"import_bundle\", \"source\": \"cited test evidence\"}": "ValueError: unknown type_edit kind\nnext: options.kind is required: backend action=help options={\"topic\":\"type_edit\"}",
+  "{\"kind\": \"import_bundle\", \"path\": \"x.hydralysis-annot.json\", \"source\": \"cited test evidence\"}": "ValueError: unknown type_edit kind\nnext: options.kind is required: backend action=help options={\"topic\":\"type_edit\"}",
+  "{\"kind\": \"import_bundle\", \"path\": \"x.hydralysis-annot.json\", \"source\": \"cited test evidence\", \"view\": \"one\"}": "ValueError: unknown type_edit kind\nnext: options.kind is required: backend action=help options={\"topic\":\"type_edit\"}",
+  "{\"apply\": true, \"bundle\": \"x.hydralysis-annot.json\", \"expect_revision\": 0, \"kind\": \"import_bundle\", \"source\": \"cited test evidence\", \"view\": \"one\"}": "ValueError: unknown type_edit options: apply, bundle"
+ }
+}
