@@ -4,6 +4,7 @@
 //! so the pairs come out in the same order with the same methods.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hash, Hasher};
 
 use indexmap::IndexMap;
 use serde_json::Value;
@@ -137,28 +138,158 @@ pub type Rows = IndexMap<String, Row>;
 /// source RVA -> (destination RVA, method), in insertion order.
 pub type Pairs = IndexMap<String, (String, &'static str)>;
 
-/// `_unique`: key -> rva, None for the keys that occur more than once among the rows not excluded.
-fn unique<'r>(rows: &'r Rows, key: &dyn Fn(&Row) -> Option<String>, excluded: &dyn Fn(&str) -> bool) -> IndexMap<String, Option<&'r str>> {
-    let mut seen: IndexMap<String, Option<&'r str>> = IndexMap::with_capacity(rows.len());
+/// The multiply-rotate hash of rustc (`FxHasher`) with a finaliser: the keys here are short texts and integers of one program, hashed millions of
+/// times in one match, and their order never shows (every map that is iterated is an `IndexMap`).
+#[derive(Default, Clone, Copy)]
+struct Fx(u64);
+
+const FX_SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
+
+impl Fx {
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(FX_SEED);
+    }
+}
+
+impl Hasher for Fx {
+    fn write(&mut self, bytes: &[u8]) {
+        let (words, rest) = bytes.as_chunks::<8>();
+        for word in words {
+            self.add(u64::from_le_bytes(*word));
+        }
+        if !rest.is_empty() {
+            let mut word = [0u8; 8];
+            word[..rest.len()].copy_from_slice(rest);
+            self.add(u64::from_le_bytes(word));
+        }
+    }
+
+    fn write_u8(&mut self, value: u8) {
+        self.add(u64::from(value));
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.add(value);
+    }
+
+    fn write_i64(&mut self, value: i64) {
+        self.add(value as u64);
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.add(value as u64);
+    }
+
+    /// The words are mixed in by one multiply each, which leaves the low bits (the bucket a table picks) of a text whose words differ
+    /// only above them (`0x1010`, `0x1030`) alike; MurmurHash3's finaliser spreads every bit over all of them.
+    fn finish(&self) -> u64 {
+        let mut hash = self.0;
+        hash ^= hash >> 33;
+        hash = hash.wrapping_mul(0xff51_afd7_ed55_8ccd);
+        hash ^= hash >> 33;
+        hash = hash.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+        hash ^ (hash >> 33)
+    }
+}
+
+type FxBuild = BuildHasherDefault<Fx>;
+type FxMap<K, V> = HashMap<K, V, FxBuild>;
+type FxSet<K> = HashSet<K, FxBuild>;
+type FxIndex<K, V> = IndexMap<K, V, FxBuild>;
+
+/// A field value as part of a matching key. Two are the same key exactly when their JSON texts are (the Python port matched on
+/// those texts): text and integers compare as themselves, any other value by its text.
+#[derive(Clone, Copy)]
+struct A<'r>(&'r Atom);
+
+impl PartialEq for A<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self.0, other.0) {
+            (Atom::Str(a), Atom::Str(b)) => a == b,
+            (Atom::Int(a), Atom::Int(b)) => a == b,
+            (Atom::Other(_), Atom::Other(_)) => self.0.json() == other.0.json(),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for A<'_> {}
+
+impl Hash for A<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self.0 {
+            Atom::Str(text) => {
+                state.write_u8(0);
+                text.hash(state);
+            }
+            Atom::Int(value) => {
+                state.write_u8(1);
+                state.write_i64(*value);
+            }
+            Atom::Other(_) => {
+                state.write_u8(2);
+                self.0.json().hash(state);
+            }
+        }
+    }
+}
+
+/// A list of field values as part of a key: the same exactly when the JSON arrays' texts are.
+#[derive(Clone, Copy)]
+struct L<'r>(&'r [Atom]);
+
+impl PartialEq for L<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len() && self.0.iter().zip(other.0).all(|(a, b)| A(a) == A(b))
+    }
+}
+
+impl Eq for L<'_> {}
+
+impl Hash for L<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_usize(self.0.len());
+        for atom in self.0 {
+            A(atom).hash(state);
+        }
+    }
+}
+
+/// The key of one phase, borrowed from the rows: the tuple whose JSON text the Python port keyed its dicts on. A phase compares
+/// keys of one shape only.
+#[derive(PartialEq, Eq, Hash)]
+enum Key<'r> {
+    One(A<'r>),
+    BytesAnchors(A<'r>, L<'r>, L<'r>),
+    AtomInt(A<'r>, i64),
+    Anchors(L<'r>, L<'r>),
+    ListInt(L<'r>, i64),
+    List(L<'r>),
+    /// A sorted list of rvas.
+    Names(Vec<&'r str>),
+}
+
+/// The pairs while they are made: borrowed from the rows, owned at the end.
+type Made<'r> = FxIndex<&'r str, (&'r str, &'static str)>;
+
+/// `_unique`: key -> rva, None for the keys that occur more than once among the rows not excluded. The source side is iterated
+/// (in row order); the destination side is only looked up.
+fn unique<'r, M: Default + Extend<(Key<'r>, Option<&'r str>)>>(
+    rows: &'r Rows,
+    key: &dyn Fn(&'r Row) -> Option<Key<'r>>,
+    excluded: &dyn Fn(&str) -> bool,
+    lookup: impl Fn(&mut M, Key<'r>, &'r str),
+) -> M {
+    let mut seen = M::default();
     for (rva, row) in rows {
         if excluded(rva) {
             continue;
         }
         if let Some(value) = key(row) {
-            match seen.get_mut(&value) {
-                Some(slot) => *slot = None,
-                None => {
-                    seen.insert(value, Some(rva));
-                }
-            }
+            lookup(&mut seen, value, rva);
         }
     }
     seen
-}
-
-/// A tuple key as JSON text; the same text a JSON array of these values gives.
-fn tup(values: impl serde::Serialize) -> String {
-    serde_json::to_string(&values).expect("JSON values serialize")
 }
 
 fn floor_div(a: i64, b: i64) -> i64 {
@@ -167,51 +298,73 @@ fn floor_div(a: i64, b: i64) -> i64 {
 
 /// `match(source, destination)`: source RVA -> (destination RVA, method), in Python's insertion order.
 pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
-    let mut pairs: Pairs = IndexMap::new();
-    let mut taken: HashSet<String> = HashSet::new();
+    let pairs = match_borrowed(source, destination);
+    pairs.into_iter().map(|(rva, (other, method))| (rva.to_owned(), (other.to_owned(), method))).collect()
+}
+
+#[allow(clippy::too_many_lines)] // the phases of the Python `match`, in its order
+fn match_borrowed<'r>(source: &'r Rows, destination: &'r Rows) -> Made<'r> {
+    let mut pairs: Made<'r> = FxIndex::default();
+    let mut taken: FxSet<&'r str> = FxSet::default();
 
     // The same code for every phase: `check` compares the two rows of one candidate pair.
     #[allow(clippy::type_complexity, clippy::too_many_arguments)] // mirrors the Python closure `phase`
-    fn phase(
+    fn phase<'r>(
         method: &'static str,
-        source: &Rows,
-        destination: &Rows,
-        pairs: &mut Pairs,
-        taken: &mut HashSet<String>,
-        key: &dyn Fn(&Row, &Pairs) -> Option<String>,
-        right_key: Option<&dyn Fn(&Row, &Pairs) -> Option<String>>,
+        source: &'r Rows,
+        destination: &'r Rows,
+        pairs: &mut Made<'r>,
+        taken: &mut FxSet<&'r str>,
+        key: &dyn Fn(&'r Row, &Made<'r>) -> Option<Key<'r>>,
+        right_key: Option<&dyn Fn(&'r Row, &Made<'r>) -> Option<Key<'r>>>,
         check: Option<&dyn Fn(&Row, &Row) -> bool>,
     ) {
-        let a = {
-            let p: &Pairs = pairs;
-            unique(source, &|r| key(r, p), &|rva| p.contains_key(rva))
-        };
-        let b = {
-            let p: &Pairs = pairs;
-            let t: &HashSet<String> = taken;
+        let a: FxIndex<Key<'r>, Option<&'r str>> =
+            {
+                let p: &Made<'r> = pairs;
+                unique(source, &|r| key(r, p), &|rva| p.contains_key(rva), |seen: &mut FxIndex<Key<'r>, Option<&'r str>>, value, rva| {
+                    match seen.get_mut(&value) {
+                        Some(slot) => *slot = None,
+                        None => {
+                            seen.insert(value, Some(rva));
+                        }
+                    }
+                })
+            };
+        let b: FxMap<Key<'r>, Option<&'r str>> = {
+            let p: &Made<'r> = pairs;
+            let t: &FxSet<&'r str> = taken;
             let rk = right_key.unwrap_or(key);
-            unique(destination, &|r| rk(r, p), &|rva| t.contains(rva))
+            unique(destination, &|r| rk(r, p), &|rva| t.contains(rva), |seen: &mut FxMap<Key<'r>, Option<&'r str>>, value, rva| {
+                seen.entry(value).and_modify(|slot| *slot = None).or_insert(Some(rva));
+            })
         };
         for (value, rva) in &a {
             if let (Some(rva), Some(Some(other))) = (*rva, b.get(value))
                 && !other.is_empty()
                 && check.is_none_or(|c| c(&source[rva], &destination[*other]))
             {
-                pairs.insert(rva.to_owned(), ((*other).to_owned(), method));
-                taken.insert((*other).to_owned());
+                pairs.insert(rva, (other, method));
+                taken.insert(other);
             }
         }
     }
 
-    let k_exact1 = |r: &Row, _: &Pairs| (r.size >= 24 && r.complete() && r.bytes.truthy()).then(|| r.bytes.json());
-    let k_exact2 = |r: &Row, _: &Pairs| {
-        (r.size >= 8 && r.complete() && (!r.strings.is_empty() || !r.imports.is_empty())).then(|| tup((&r.bytes, &r.strings, &r.imports)))
+    let k_exact1 = |r: &'r Row, _: &Made<'r>| (r.size >= 24 && r.complete() && r.bytes.truthy()).then_some(Key::One(A(&r.bytes)));
+    let k_exact2 = |r: &'r Row, _: &Made<'r>| {
+        (r.size >= 8 && r.complete() && (!r.strings.is_empty() || !r.imports.is_empty())).then_some(Key::BytesAnchors(
+            A(&r.bytes),
+            L(&r.strings),
+            L(&r.imports),
+        ))
     };
-    let k_shape1 = |r: &Row, _: &Pairs| (r.instructions >= 6 && r.complete()).then(|| tup((&r.shape, r.size)));
-    let k_anchor1 = |r: &Row, _: &Pairs| (!r.strings.is_empty() || r.imports.len() >= 2).then(|| tup((&r.strings, &r.imports)));
-    let k_anchor2 = |r: &Row, _: &Pairs| (r.constants.len() >= 2).then(|| tup((&r.constants, floor_div(r.instructions, 4))));
-    let k_shape2 = |r: &Row, _: &Pairs| (r.instructions >= 12 && r.complete() && r.shape.truthy()).then(|| r.shape.json());
-    let k_heads = |r: &Row, _: &Pairs| (!r.heads.is_empty()).then(|| tup(&r.heads));
+    let k_shape1 = |r: &'r Row, _: &Made<'r>| (r.instructions >= 6 && r.complete()).then_some(Key::AtomInt(A(&r.shape), r.size));
+    let k_anchor1 =
+        |r: &'r Row, _: &Made<'r>| (!r.strings.is_empty() || r.imports.len() >= 2).then_some(Key::Anchors(L(&r.strings), L(&r.imports)));
+    let k_anchor2 =
+        |r: &'r Row, _: &Made<'r>| (r.constants.len() >= 2).then_some(Key::ListInt(L(&r.constants), floor_div(r.instructions, 4)));
+    let k_shape2 = |r: &'r Row, _: &Made<'r>| (r.instructions >= 12 && r.complete() && r.shape.truthy()).then_some(Key::One(A(&r.shape)));
+    let k_heads = |r: &'r Row, _: &Made<'r>| (!r.heads.is_empty()).then_some(Key::List(L(&r.heads)));
     let sim = |a: &Row, b: &Row| similar(a, b, 0.3);
     let sim9 = |a: &Row, b: &Row| similar(a, b, 0.9);
 
@@ -223,31 +376,35 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
     phase("shape", source, destination, &mut pairs, &mut taken, &k_shape2, None, Some(&sim));
     phase("strings", source, destination, &mut pairs, &mut taken, &k_heads, None, Some(&sim9));
 
-    // Call graph: the k-th callee of a matched pair, when both are unmatched and alike.
+    // Call graph: the k-th callee of a matched pair, when both are unmatched and alike. Each round looks at the pairs there were
+    // when it began; a pair a round has looked at offers nothing to a later one (what skips a callee only grows, and an alike
+    // callee is taken when it is seen), so a round looks only at the pairs the round before it made, in their order.
+    let mut from = 0;
     for _ in 0..8 {
         let mut added = 0;
-        let snapshot: Vec<(String, String)> = pairs.iter().map(|(k, v)| (k.clone(), v.0.clone())).collect();
-        for (rva, other) in snapshot {
-            let (left, right) = (&source[&rva].callees, &destination[&other].callees);
+        let to = pairs.len();
+        for index in from..to {
+            let (rva, other) = pairs.get_index(index).map(|(rva, (other, _))| (*rva, *other)).expect("a pair made before this round");
+            let (left, right) = (&source[rva].callees, &destination[other].callees);
             if left.len() != right.len() {
                 continue;
             }
-            for (callee, counterpart) in left.iter().zip(right) {
-                let (callee, counterpart) = (&**callee, &**counterpart);
-                if pairs.contains_key(callee)
-                    || taken.contains(counterpart)
-                    || !source.contains_key(callee)
-                    || !destination.contains_key(counterpart)
-                {
+            for (callee, counterpart) in left.iter().zip(right.iter()) {
+                let (callee, counterpart): (&'r str, &'r str) = (callee, counterpart);
+                if pairs.contains_key(callee) || taken.contains(counterpart) {
                     continue;
                 }
-                if similar(&source[callee], &destination[counterpart], 0.25) {
-                    pairs.insert(callee.to_owned(), (counterpart.to_owned(), "callgraph"));
-                    taken.insert(counterpart.to_owned());
+                let (Some(left_row), Some(right_row)) = (source.get(callee), destination.get(counterpart)) else {
+                    continue;
+                };
+                if similar(left_row, right_row, 0.25) {
+                    pairs.insert(callee, (counterpart, "callgraph"));
+                    taken.insert(counterpart);
                     added += 1;
                 }
             }
         }
+        from = to;
         if added == 0 {
             break;
         }
@@ -256,22 +413,22 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
     // Callees: two or more direct callees, all matched, map to exactly the callees of one unmatched destination function.
     for _ in 0..4 {
         let before = pairs.len();
-        let translated = |r: &Row, p: &Pairs| {
-            let set: HashSet<&str> = r.callees.iter().map(|c| &**c).collect();
+        let translated = |r: &'r Row, p: &Made<'r>| {
+            let set: FxSet<&'r str> = r.callees.iter().map(|c| &**c).collect();
             if set.len() >= 2 && r.callees.iter().all(|c| p.contains_key(&**c)) {
-                let mut v: Vec<&String> = set.iter().map(|c| &p[*c].0).collect();
-                v.sort();
-                Some(serde_json::to_string(&v).unwrap())
+                let mut v: Vec<&'r str> = set.iter().map(|c| p[c].0).collect();
+                v.sort_unstable();
+                Some(Key::Names(v))
             } else {
                 None
             }
         };
-        let own = |r: &Row, _: &Pairs| {
-            let set: HashSet<&str> = r.callees.iter().map(|c| &**c).collect();
+        let own = |r: &'r Row, _: &Made<'r>| {
+            let set: FxSet<&'r str> = r.callees.iter().map(|c| &**c).collect();
             (set.len() >= 2).then(|| {
-                let mut v: Vec<&str> = set.into_iter().collect();
-                v.sort();
-                serde_json::to_string(&v).unwrap()
+                let mut v: Vec<&'r str> = set.into_iter().collect();
+                v.sort_unstable();
+                Key::Names(v)
             })
         };
         let sim5 = |a: &Row, b: &Row| similar(a, b, 0.5);
@@ -282,32 +439,32 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
     }
 
     // Callers: a function's matched callers narrow its candidates to their unmatched callees; exactly one alike candidate wins.
-    let mut callers_of: HashMap<&str, HashSet<&String>> = HashMap::new();
+    let mut callers_of: FxMap<&'r str, FxSet<&'r str>> = FxMap::default();
     for (rva, row) in source {
         for callee in &row.callees {
             callers_of.entry(&**callee).or_default().insert(rva);
         }
     }
     for _ in 0..4 {
-        let mut proposals: IndexMap<String, Vec<String>> = IndexMap::new();
+        let mut proposals: FxIndex<&'r str, Vec<&'r str>> = FxIndex::default();
         for (rva, row) in source {
-            if pairs.contains_key(rva) {
+            if pairs.contains_key(rva.as_str()) {
                 continue;
             }
-            let known: Vec<&String> = callers_of
+            let known: Vec<&'r str> = callers_of
                 .get(rva.as_str())
-                .map(|set| set.iter().filter(|c| pairs.contains_key(**c)).map(|c| &pairs[*c].0).collect())
+                .map(|set| set.iter().filter_map(|c| pairs.get(c).map(|found| found.0)).collect())
                 .unwrap_or_default();
             if known.is_empty() {
                 continue;
             }
-            let mut candidates: Option<HashSet<&str>> = None;
+            let mut candidates: Option<FxSet<&'r str>> = None;
             for caller in known {
-                let options: HashSet<&str> = destination[caller]
+                let options: FxSet<&'r str> = destination[caller]
                     .callees
                     .iter()
                     .map(|c| &**c)
-                    .filter(|c| destination.contains_key(*c) && !taken.contains(*c) && similar(row, &destination[*c], 0.35))
+                    .filter(|c| !taken.contains(c) && destination.get(*c).is_some_and(|other| similar(row, other, 0.35)))
                     .collect();
                 candidates = Some(match candidates {
                     None => options,
@@ -317,14 +474,14 @@ pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
             if let Some(c) = candidates
                 && c.len() == 1
             {
-                let only = c.into_iter().next().unwrap().to_owned();
-                proposals.entry(only).or_default().push(rva.clone());
+                let only = c.into_iter().next().expect("one candidate");
+                proposals.entry(only).or_default().push(rva);
             }
         }
         let mut added = 0;
         for (other, claimants) in proposals {
             if claimants.len() == 1 {
-                pairs.insert(claimants[0].clone(), (other.clone(), "callers"));
+                pairs.insert(claimants[0], (other, "callers"));
                 taken.insert(other);
                 added += 1;
             }
