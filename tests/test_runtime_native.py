@@ -27,7 +27,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 from recordings import Recording, needs_python, replaying
-from test_mcp_differential import BINARY, INITIALIZE, Pipe, Workspace, _Entry, end_process, is_process, request_line
+from test_mcp_differential import BINARY, INITIALIZE, Pipe, Workspace, _Entry, created_at, end_process, is_process, request_line, started_by
 from test_mcp_native import REPOSITORY, SOURCE
 
 HY_FIXTURE = REPOSITORY / "target" / "release" / "hy-fixture.exe"
@@ -172,12 +172,13 @@ def snapshot_processes() -> list[tuple[int, int, str]]:
 
 
 def descendants(pid: int) -> list[str]:
-    """Every process under PID, by name. A worker outlives nothing here: the tests detach before they ask."""
+    """Every process under PID, by name. A worker outlives nothing here: the tests detach before they ask. A row whose parent id
+    is reused (it started before the process that now has that id) is not under PID (`started_by`)."""
     rows = snapshot_processes()
-    found, frontier = [], {pid}
+    found, frontier = [], {pid: created_at(pid)}
     while frontier:
-        below = [row for row in rows if row[1] in frontier]
-        frontier = {row[0] for row in below}
+        below = [row for row in rows if row[1] in frontier and row[0] not in frontier and started_by(row[0], frontier[row[1]])]
+        frontier = {row[0]: created_at(row[0]) for row in below}
         found += [row[2] for row in below]
     return found
 

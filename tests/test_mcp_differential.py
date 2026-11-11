@@ -728,6 +728,31 @@ class _Entry(ctypes.Structure):
                 ("szExeFile", ctypes.c_wchar * 260)]
 
 
+def created_at(pid: int) -> int | None:
+    """When the process started (FILETIME ticks); None when it cannot be asked (gone, or not ours to open)."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    kernel.GetProcessTimes.argtypes = (ctypes.c_void_p,) + (ctypes.POINTER(ctypes.c_ulonglong),) * 4
+    handle = kernel.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [ctypes.c_ulonglong() for _ in range(4)]
+        return times[0].value if kernel.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]) else None
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def started_by(child: int, parent_created: int | None) -> bool:
+    """A snapshot row's parent id is the id its creator had, and Windows reuses ids: a process that started before the parent
+    (another test's, whose creator has ended and whose id this parent now has) is not its child. Unknown times count as a child."""
+    if parent_created is None:
+        return True
+    child_created = created_at(child)
+    return child_created is None or child_created >= parent_created
+
+
 def children_of(pid: int) -> list[str]:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
@@ -735,9 +760,10 @@ def children_of(pid: int) -> list[str]:
     entry = _Entry()
     entry.dwSize = ctypes.sizeof(entry)
     names = []
+    parent_created = created_at(pid)
     ok = kernel.Process32FirstW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
     while ok:
-        if entry.th32ParentProcessID == pid:
+        if entry.th32ParentProcessID == pid and started_by(entry.th32ProcessID, parent_created):
             names.append(entry.szExeFile)
         ok = kernel.Process32NextW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
     kernel.CloseHandle(wintypes.HANDLE(snapshot))
