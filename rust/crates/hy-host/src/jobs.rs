@@ -72,18 +72,61 @@ pub fn status(path: &Path) -> Result<Map<String, Value>> {
     let created = record.get("created_at").and_then(Value::as_f64).unwrap_or(0.0);
     let active = record.get("state").and_then(Value::as_str).is_some_and(|s| ACTIVE.contains(&s));
     if active && now_f64() - created > 10.0 && !alive(&record) {
-        record = update(
-            path,
-            &[
-                ("state", json!("interrupted")),
-                ("error", json!("worker exited; the engine rolled back its uncommitted work")),
-                ("finished_at", json!(now_f64())),
-            ],
-        )?;
+        if let Some(decided) = decided_publish(path, &record) {
+            record = decided?;
+        } else {
+            record = update(
+                path,
+                &[
+                    ("state", json!("interrupted")),
+                    ("error", json!("worker exited; the engine rolled back its uncommitted work")),
+                    ("finished_at", json!(now_f64())),
+                ],
+            )?;
+        }
     }
     let finished = record.get("finished_at").and_then(Value::as_f64).unwrap_or_else(now_f64);
     record.insert("elapsed_s".into(), json!(((finished - created) * 100.0).round() / 100.0));
     Ok(public(record))
+}
+
+/// [`decided_publish`] for the job file at PATH, as `hy_orch::jobs::DECIDED_PUBLISH` takes it: the ended record, or `None` (not a
+/// decided publish, or the record could not be written).
+pub fn reconcile_decided_publish(path: &Path) -> Option<Map<String, Value>> {
+    let record = read_json(path).ok()?;
+    decided_publish(path, &record)?.ok()
+}
+
+/// A publish job whose worker exited after its changeset was decided (the generation is committed, or the changeset converged or
+/// conflicted): the job ends as the worker would have ended it, settled in its view, and not `interrupted`. `None` for any other job,
+/// and for a changeset that is still undecided (it stays queued for the next leader).
+fn decided_publish(path: &Path, record: &Map<String, Value>) -> Option<Result<Map<String, Value>>> {
+    if record.get("kind").and_then(Value::as_str) != Some("publish") {
+        return None;
+    }
+    let options = record.get("options").and_then(Value::as_object)?;
+    let csid = options.get("csid").and_then(Value::as_str)?;
+    let lineage_id = options.get("lineage").and_then(Value::as_str)?;
+    let settings = read_json(&path.parent()?.join("settings.json")).ok()?;
+    let host = NativeHost::new(&settings);
+    let result = match hy_views::publish::settle_decided(&host, &settings, lineage_id, csid) {
+        Ok(Some(result)) => result,
+        Ok(None) | Err(_) => return None,
+    };
+    // as `run_publish_job` answers: a conflict's `next` names the sealing view's revision
+    let name = record.get("target").and_then(Value::as_str).unwrap_or_default();
+    let view = record.get("view").and_then(Value::as_str).unwrap_or_default();
+    let revision = host
+        .resolve_target(&settings, name)
+        .and_then(|target| with_view(&target, view))
+        .and_then(|selected| hy_views::store::load_store(&settings, &selected))
+        .ok()
+        .and_then(|store| store.get("revision").and_then(Value::as_i64));
+    let finished = json!(now_f64());
+    Some(match hy_views::publish::outcome_of(&result, revision) {
+        Ok(answer) => update(path, &[("state", json!("done")), ("result", answer), ("finished_at", finished)]),
+        Err(error) => record_failure(path, &error).and_then(|()| read_json(path).map_err(Error::Core)),
+    })
 }
 
 fn newest_jobs(settings: &Settings) -> Vec<PathBuf> {
@@ -645,5 +688,62 @@ pub fn publish_main(path: &Path) -> i32 {
             );
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LINEAGE: &str = "L-0123abcd";
+    const CSID: &str = "c-00ff";
+
+    /// A publish job whose worker is gone (pid 0) and whose record is older than the reconcile grace.
+    fn dead_publish_job(root: &Path) -> PathBuf {
+        let folder = root.join("jobs").join("job-1");
+        std::fs::create_dir_all(&folder).unwrap();
+        write_json(&folder.join("settings.json"), &json!({"root": root.to_string_lossy()})).unwrap();
+        let path = folder.join("job.json");
+        let record = json!({"id": "job-1", "kind": "publish", "state": "running", "target": "t", "view": "one",
+                            "options": {"csid": CSID, "lineage": LINEAGE}, "created_at": now_f64() - 60.0, "worker_pid": 0});
+        write_json(&path, &record).unwrap();
+        path
+    }
+
+    fn settings_of(root: &Path) -> Settings {
+        json!({"root": root.to_string_lossy()}).as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn a_worker_that_exited_after_its_generation_was_committed_leaves_the_job_done() {
+        let root = tempfile::tempdir().unwrap();
+        let path = dead_publish_job(root.path());
+        let done = json!({"outcome": "applied", "generation": 4, "record_outcomes": {"r-a": "applied"}});
+        hy_views::queue::write_done(&settings_of(root.path()), LINEAGE, CSID, done.as_object().unwrap()).unwrap();
+        let record = status(&path).unwrap();
+        assert_eq!(record["state"], json!("done"), "{record:?}");
+        assert_eq!(record["result"]["generation"], json!(4), "{record:?}");
+        assert!(record.get("error").is_none(), "{record:?}");
+    }
+
+    #[test]
+    fn a_worker_that_exited_after_its_changeset_conflicted_leaves_the_conflict() {
+        let root = tempfile::tempdir().unwrap();
+        let path = dead_publish_job(root.path());
+        let declined = json!({"outcome": "conflict", "generation": null, "record_outcomes": {"r-a": "conflict"},
+                              "conflicts": [{"id": "r-a", "subject": "address:0x1000"}]});
+        hy_views::queue::write_done(&settings_of(root.path()), LINEAGE, CSID, declined.as_object().unwrap()).unwrap();
+        let record = status(&path).unwrap();
+        assert_eq!(record["state"], json!("failed"), "{record:?}");
+        assert!(record["error"].as_str().is_some_and(|e| e.starts_with("publish_conflict: ")), "{record:?}");
+    }
+
+    #[test]
+    fn a_worker_that_exited_before_its_changeset_was_decided_leaves_the_job_interrupted() {
+        let root = tempfile::tempdir().unwrap();
+        let path = dead_publish_job(root.path());
+        let record = status(&path).unwrap();
+        assert_eq!(record["state"], json!("interrupted"), "{record:?}");
+        assert_eq!(record["error"], json!("worker exited; the engine rolled back its uncommitted work"));
     }
 }

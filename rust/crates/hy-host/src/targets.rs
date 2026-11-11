@@ -21,14 +21,41 @@ fn core<T>(result: hy_core::Result<T>) -> Result<T> {
 }
 
 /// `targets.registry` overridden by explicit configuration.
+///
+/// The settings' `targets` hold the configuration's entries and a copy of the registry taken when the settings were loaded
+/// (`hy_store::config::load`): a long-lived server keeps that copy while the registry moves on. A row of the settings replaces the
+/// registry's row of the same name, except for the registry's `lineage` link, which the registry alone keeps current (the first
+/// edit or publish of a target writes it there). The registry's link wins when it was made for this very project and program (its
+/// `origin_key` is the row's `target_key`), so status, the publish queue and master reads see the lineage and its generations.
+/// (Python replaced the row whole and reloaded its settings per call; a server with settings loaded once lost the link.)
 pub fn configured(settings: &Settings) -> Result<Map<String, Value>> {
     let record = core(read_json(&root_path(settings).join("targets.json")))?;
     let mut found = record.get("targets").and_then(Value::as_object).cloned().unwrap_or_default();
     let explicit = settings.get("targets").filter(|t| hy_views::records::truthy(t)).or_else(|| settings.get("projects"));
     if let Some(explicit) = explicit.and_then(Value::as_object) {
-        found.extend(explicit.clone());
+        for (name, entry) in explicit {
+            let mut entry = entry.clone();
+            if let (Some(row), Some(link)) = (entry.as_object_mut(), found.get(name).and_then(|registered| registered.get("lineage")))
+                && row.get("lineage") != Some(link)
+                && linked_here(row, link)
+            {
+                row.insert("lineage".into(), link.clone());
+            }
+            found.insert(name.clone(), entry);
+        }
     }
     Ok(found)
+}
+
+/// Whether a registry `lineage` link was made for the project and program of a configured entry.
+fn linked_here(row: &Map<String, Value>, link: &Value) -> bool {
+    let Some(origin) = link.get("origin_key").and_then(Value::as_str).filter(|key| !key.is_empty()) else {
+        return false;
+    };
+    let program = row.get("program").and_then(Value::as_str).unwrap_or_default();
+    !program.is_empty()
+        && link.get("id").and_then(Value::as_str).is_some_and(|id| !id.is_empty())
+        && gpr_of(row).is_ok_and(|gpr| target_key(&gpr, program) == origin)
 }
 
 fn stat_of(path: &Path) -> Result<(u64, u128)> {
@@ -222,6 +249,25 @@ mod tests {
         assert_eq!(written(), first, "the same row wrote the file");
         Registered.register(&settings, "x", json!({"gpr": "y.gpr"})).expect("another row");
         assert_ne!(written(), first, "another row must be written");
+    }
+
+    #[test]
+    fn a_configured_target_keeps_the_lineage_link_the_registry_holds_for_it() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let gpr = dir.path().join("p.gpr").to_string_lossy().into_owned();
+        let key = target_key(&gpr, "/a.exe");
+        let registry = json!({"version": 2, "targets": {
+            "t": {"lineage": {"id": "L-1", "origin_key": key}},
+            "moved": {"lineage": {"id": "L-2", "origin_key": "0000000000000000"}},
+            "own": {"lineage": {"id": "L-3", "origin_key": key}}}});
+        fs::write(dir.path().join("targets.json"), registry.to_string()).expect("the registry");
+        let entry = json!({"gpr": gpr, "program": "/a.exe", "sha256": DIGEST});
+        let own = json!({"gpr": gpr, "program": "/a.exe", "sha256": DIGEST, "lineage": {"id": "L-9", "origin_key": key}});
+        let found = configured(&settings(dir.path(), json!({"t": entry, "moved": entry, "own": own}))).expect("configured");
+        assert_eq!(found["t"]["lineage"]["id"], "L-1", "the link of this project and program is kept");
+        assert!(found["moved"].get("lineage").is_none(), "a link made for another project is not");
+        assert_eq!(found["own"]["lineage"]["id"], "L-3", "the registry's link is the current one");
+        assert_eq!(found["t"]["gpr"], json!(gpr), "the configured entry is the row");
     }
 
     #[test]
