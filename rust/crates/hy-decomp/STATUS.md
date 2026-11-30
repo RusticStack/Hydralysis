@@ -88,6 +88,12 @@ External references are two-stage on the wire: `getmappedsymbols` answers a one-
 
 Current regression after data/external symbols: first-60 `exact=28 close=0 diff=32 stuck=0` (up from 24). `FUN_140001000`, `FUN_140001030`, `FUN_140004320` remain byte-exact. Import calls in `FUN_1400010f0` now render as `VirtualProtect`, `GetCurrentProcess`, `FlushInstructionCache`, `GetFileAttributesA` and `Sleep`; remaining differences there are prototype/type/control-flow fidelity rather than missing symbol names.
 
+## Call fixups and result rendering
+
+`CallFixup` property-map entries are now encoded as `<inject XMLcontent="...">` children in function prototypes. The fixture carries `security_check_cookie`, `alloca_probe` and `guard_dispatch_icall` at `0x14000e040`, `0x14000e0f0` and `0x14000e240`.
+
+The decompiler result document echoes the input function metadata beside the clang markup. Both are `<function>` elements; the metadata copy has name/size plus `<localdb>`/`<prototype>`, while the clang copy contains syntax/funcproto/block tokens. The renderer must skip the metadata copy or injection names leak into output as stray text. After this fix `_guard_dispatch_icall` (`0x14000e240`) is byte-exact. Regression controls `0x140001000`, `0x140001030` and `0x140004320` remain byte-exact; first-60 remains `exact=28 diff=32 stuck=0` because the injection-heavy functions are later in the oracle ordering.
+
 ## Diagnostics
 
 `examples/probe_instr.rs` has extra diagnostics: function row ids, parameter/local datatype ids/storage, and `HY_PROBE_TYPES=1` prints low builtin datatype ids. A read-only subagent investigation of exact prototype/local encoding was still running when this note was written; use its output if available, otherwise read `FunctionPrototype.encodePrototype`, `HighSymbol.encode`, `HighFunction.encodeMapSym`, `VariableStorage`, and native `database.cc` decode paths.

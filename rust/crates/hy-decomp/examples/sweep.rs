@@ -361,6 +361,13 @@ fn main() {
                             }
                             let packed = &result[start..end];
                             if let Ok(roots) = ghidra_packed::Decoder::new(packed).document() {
+                                if std::env::var("HY_DUMP_TREE").is_ok() {
+                                    for r in &roots {
+                                        for c in &r.children {
+                                            println!("TREE child={} attrs={:?} kids={:?}", ghidra_packed::ids::element_name(c.id).unwrap_or("?"), c.attributes.iter().map(|(a,_)| ghidra_packed::ids::attribute_name(*a).unwrap_or("?").to_owned()).collect::<Vec<_>>(), c.children.iter().map(|g| ghidra_packed::ids::element_name(g.id).unwrap_or("?").to_owned()).collect::<Vec<_>>());
+                                        }
+                                    }
+                                }
                                 let mut ctext = String::new();
                                 for r in &roots { render_c(r, &mut ctext); }
                                 ctext.push('\n');
@@ -460,6 +467,15 @@ fn main() {
 fn render_c(el: &ghidra_packed::Element, out: &mut String) {
     use ghidra_packed::AttrValue;
     let name = ghidra_packed::ids::element_name(el.id).unwrap_or("");
+    // The result document echoes the input function metadata beside the clang markup. Metadata
+    // functions carry name/size plus localdb/prototype children; clang functions carry syntax and
+    // block tokens. Never render metadata, especially its injection XMLcontent.
+    if name == "function"
+        && el.attributes.iter().any(|(a, _)| ghidra_packed::ids::attribute_name(*a) == Some("name"))
+        && el.children.iter().any(|c| ghidra_packed::ids::element_name(c.id) == Some("localdb"))
+    {
+        return;
+    }
     if name == "break" {
         out.push('\n');
         for (a, v) in &el.attributes {
@@ -1131,6 +1147,20 @@ fn data_containing(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64) -> O
         }
     }
     best
+}
+
+
+/// The stored Ghidra CallFixup string property at a function entry, when present.
+fn callfixup_at(prog: &Program<ghidra_fmt_gbf::BufferFile>, entry_off: u64) -> Option<String> {
+    let map = prog.property_map("CallFixup").ok().flatten()?;
+    for (addr, value) in &map.entries {
+        if let (ghidra_progdb::Address::Space { space, offset, .. }, ghidra_progdb::PropertyValue::String(name)) = (addr, value) {
+            if space.as_str() == "ram" && (*offset as u64) == entry_off && !name.is_empty() {
+                return Some(name.clone());
+            }
+        }
+    }
+    None
 }
 
 /// The datatype-specific prefix used by Ghidra dynamic data labels. Undefined/default types have
@@ -2084,6 +2114,11 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
         encode_undefined_type_child(enc, ret_type_size);
     }
     enc.close_element(172);
+    if let Some(inject) = callfixup_at(prog, entry_off) {
+        enc.open_element(96); // inject
+        enc.attribute(1, &AttrValue::String(inject)); // XMLcontent
+        enc.close_element(96);
+    }
     enc.close_element(169);
     enc.close_element(116);
     // the whole-map entry: the function entry varnode + empty rangelist

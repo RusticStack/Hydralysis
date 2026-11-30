@@ -30,6 +30,12 @@ fn main() {
     let root = std::path::Path::new(r"C:\Users\KellHect\.forge\scratch\Hydra-dbd20c60\h8-int");
     let gbf = root.join(r"rust\crates\hy-static\tests\fixtures\legacy-12.1.4-analysed\legacy.rep\idata\00\~00000000.db\db.1.gbf");
     let prog = Program::open_file_lazy(&gbf, spaces()).expect("open");
+    if std::env::var("HY_PROBE_PROPS").is_ok() {
+        for map in prog.property_maps().unwrap_or(&[]) {
+            println!("property map: {} kind={:?} entries={}", map.name, map.kind, map.entries.len());
+            for (addr, val) in map.entries.iter().take(16) { println!("  {:?} = {:?}", addr, val); }
+        }
+    }
     if std::env::var("HY_PROBE_TYPES").is_ok() {
         for dt in prog.data_types().expect("types").all() {
             if dt.id < 1024 {
