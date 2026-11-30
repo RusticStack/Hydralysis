@@ -74,6 +74,10 @@ Verified results:
 - full sweep: **`exact=197 close=0 diff=208 stuck=0`** (up from 160)
 - regression controls remain byte-exact
 
+Operational note: sweep artifacts are now rewritten for exact and diffing functions alike, so stale exact functions no longer appear as current differences. Sweep snapshots are per-process (`hy-decomp-sweep-<pid>.hysnap`), removing the concurrent-run file-lock conflict.
+
+Best next experiment after this state: rerun the full sweep once with fresh artifacts, then classify the true smallest diffs. The visible one/two-line frontier is guard-dispatch injection recovery inside callers, missing thunk/callee preservation, `undefined` vs `undefined1` type recovery, and string literal triggering.
+
 ## Important wire facts
 
 - x86-64 Sleigh context words are `[0x89000000, 0]`. Do not regress this.
