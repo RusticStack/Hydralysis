@@ -599,11 +599,6 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             out.extend_from_slice(name.as_bytes());
             out.extend_from_slice(&STRING_END);
         }
-        241 => {
-            // command_getcallfixup — injection payloads are not decoded yet. Java's graceful
-            // no-payload answer is an empty optional body; this keeps analysis moving instead of
-            // leaving the query permanently unanswerable.
-        }
         244 => {
             // command_getcodelabel — the primary label name at the queried code address. Ghidra
             // fabricates a dynamic LAB_/SUB_/FUN_ symbol when references exist but no stored symbol
@@ -2119,11 +2114,6 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
         encode_undefined_type_child(enc, ret_type_size);
     }
     enc.close_element(172);
-    if let Some(inject) = callfixup_at(prog, entry_off) {
-        enc.open_element(96); // inject
-        enc.attribute(1, &AttrValue::String(inject)); // XMLcontent
-        enc.close_element(96);
-    }
     enc.close_element(169);
     enc.close_element(116);
     // the whole-map entry: the function entry varnode + empty rangelist
