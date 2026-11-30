@@ -41,6 +41,22 @@ fn scalar_hex(value: u64, width_bytes: i32, padded: bool) -> String {
 
 /// The value text of a defined scalar/pointer/string row, `Data.getDefaultValueRepresentation`.
 /// Composites, arrays and enums render empty.
+/// Typedefs are transparent for rendering and componentization: the chain resolves to the
+/// first non-typedef base (`TypeDefDataType` delegates its Data-instance behavior).
+fn resolve_typedef<'a>(types: &'a DataTypes, t: &'a DataType) -> &'a DataType {
+    let mut cur = t;
+    for _ in 0..8 {
+        if cur.kind != DataTypeKind::TypeDef {
+            break;
+        }
+        match cur.base.and_then(|b| types.get(b)) {
+            Some(next) => cur = next,
+            None => break,
+        }
+    }
+    cur
+}
+
 fn value_repr(
     program: &StaticProgram,
     types: &DataTypes,
@@ -53,6 +69,7 @@ fn value_repr(
         return String::new();
     }
     let len = length as usize;
+    let t = resolve_typedef(types, t);
     match t.kind {
         K::Structure | K::Union | K::FunctionDefinition => return String::new(),
         K::BuiltIn => {
@@ -112,7 +129,11 @@ fn value_repr(
         return enum_repr(types, t, value);
     }
     if class.ends_with("IBO32DataType") || class.ends_with("IBO64DataType") {
-        // Image-base-offset types render the rebased virtual address in lowercase hex.
+        // Image-base-offset types render the rebased virtual address in lowercase hex; a zero
+        // relative offset is not a pointer at all (`PointerDataType` renders `NaP`).
+        if value == 0 {
+            return "NaP".to_owned();
+        }
         let image_base = program.info().image_base;
         return format!("{:x}", image_base.wrapping_add(value));
     }
@@ -151,6 +172,7 @@ fn string_repr(program: &StaticProgram, offset: u64, len: usize, unicode: bool) 
 
 fn escape_char(c: u32) -> String {
     match c {
+        0x22 => "\\\"".to_owned(),
         32..=126 => char::from_u32(c).unwrap().to_string(),
         _ => format!("\\{c:02x}"),
     }
@@ -274,6 +296,7 @@ fn string_label_content(content: &str) -> String {
 /// the stored name directly, a default target its cleaned dynamic name.
 fn pointer_label_prefix(program: &StaticProgram, types: &DataTypes, offset: u64) -> String {
     let plain = "PTR".to_owned();
+    let _ = types;
     let space_addr = program.space_address(offset);
     let Ok(refs) = program.db().references_from_at(&space_addr) else {
         return plain;
@@ -281,25 +304,46 @@ fn pointer_label_prefix(program: &StaticProgram, types: &DataTypes, offset: u64)
     let Some(primary) = refs.iter().find(|r| r.op_index == 0 && r.primary).or_else(|| refs.first()) else {
         return plain;
     };
-    // `SymbolTable.getSymbol(ref)`: the reference carries its target symbol id for external and
-    // symbol-bound references; otherwise the primary symbol at the target address applies.
-    let sym_name: Option<String> = if let Some(id) = primary.symbol_id {
-        program.facade().symbol_table().get(id).map(|s| s.name.clone())
+    let table = program.facade().symbol_table();
+    // `SymbolTable.getSymbol(ref)`: the reference symbol id when it carries one, else the
+    // primary symbol at the target address.
+    let sym: Option<&ghidra_progdb::Symbol> = if let Some(id) = primary.symbol_id {
+        table.get(id)
     } else {
-        None
+        program.facade().symbols_at(&primary.to).into_iter().next()
     };
-    let sym_name = sym_name.or_else(|| {
-        let syms = program.facade().symbols_at(&primary.to);
-        syms.iter().find(|s| !s.name.is_empty()).map(|s| s.name.clone())
-    });
-    let Some(name) = sym_name else {
+    let Some(sym) = sym else {
         return plain;
     };
-    if name.is_empty() {
+    let raw = table.name(sym).filter(|n| !n.is_empty()).unwrap_or_else(|| sym.name.clone());
+    if raw.is_empty() {
         return plain;
     }
-    let _ = types;
-    format!("PTR_{}", name.replace("::", "_"))
+    if sym.source != ghidra_progdb::SourceType::Default {
+        // Non-default symbols use the name verbatim (no delimiter replacement in Java).
+        return format!("PTR_{raw}");
+    }
+    let cleaned = clean_symbol_name(&raw, &primary.to);
+    let cleaned = cleaned.replace("::", "_");
+    format!("PTR_{cleaned}")
+}
+
+/// `SymbolUtilities.getCleanSymbolName`: strips a trailing `@<addr>` or `_<addr>` extension
+/// when it exactly matches the address-string of `address`.
+fn clean_symbol_name(name: &str, address: &Address) -> String {
+    let addr_str = ghidra_address_text(address);
+    let idx_at = name.rfind('@');
+    let idx_us = name.rfind('_');
+    let (idx_at, idx_us) = (idx_at.map(|i| i as i64).unwrap_or(-1), idx_us.map(|i| i as i64).unwrap_or(-1));
+    if idx_at < 1 && idx_us < 1 {
+        return name.to_owned();
+    }
+    let (idx, sep) = if idx_at > idx_us { (idx_at, "@") } else { (idx_us, "_") };
+    let base = &name[..idx as usize];
+    if name == format!("{base}{sep}{addr_str}") {
+        return base.to_owned();
+    }
+    name.to_owned()
 }
 
 /// `Enum` value representation: the entry name when the value matches exactly, otherwise the
@@ -379,12 +423,14 @@ fn type_label_prefix(
             let name = t.name.as_str();
             let class = t.class_name.as_deref().unwrap_or("");
             if name == "string" || name == "TerminatedCString" {
-                let content = string_content(program, offset, length.max(1) as usize, false);
+                let len_read = if length > 0 { length as usize } else { 256 };
+                let content = string_content(program, offset, len_read, false);
                 let clean = string_label_content(&content);
                 return Some(if clean.is_empty() { "s".to_owned() } else { format!("s_{clean}") });
             }
             if name == "unicode" || class.ends_with("UnicodeDataType") {
-                let content = string_content(program, offset, length.max(1) as usize, true);
+                let len_read = if length > 0 { length as usize } else { 512 };
+                let content = string_content(program, offset, len_read, true);
                 let clean = string_label_content(&content);
                 return Some(if clean.is_empty() { "u".to_owned() } else { format!("u_{clean}") });
             }
@@ -545,25 +591,26 @@ pub fn data_answer(
             summary_obj.insert("offset_into_data".into(), json!(address - start));
             let mut fields = Vec::new();
             let mut total_components = 0usize;
-            match t.kind {
+            let layout_t = resolve_typedef(types, t);
+            match layout_t.kind {
                 DataTypeKind::Structure | DataTypeKind::Union => {
-                    let comps = types.components(t.id);
+                    let comps = types.components(layout_t.id);
                     total_components = comps.len();
                     for c in comps.iter().take(limit.min(64)) {
                         if let Some(ct) = types.get(c.datatype_id) {
-                            let offset = if t.kind == DataTypeKind::Union { start } else { start + c.offset as u64 };
+                            let offset = if layout_t.kind == DataTypeKind::Union { start } else { start + c.offset as u64 };
                             fields.push(data_summary(program, types, offset, ct, c.name.as_deref().unwrap_or(""), Some(c.length)));
                         }
                     }
                 }
                 DataTypeKind::Array => {
-                    if let (Some(base_id), Some(n)) = (t.base, t.elements) {
+                    if let (Some(base_id), Some(n)) = (layout_t.base, layout_t.elements) {
                         if let Some(bt) = types.get(base_id) {
                             let stride = bt.size.unwrap_or(0).max(0) as u64;
                             total_components = n.max(0) as usize;
                             if stride > 0 {
                                 for i in 0..(n.max(0) as usize).min(limit.min(64)) {
-                                    fields.push(data_summary(program, types, start + stride * i as u64, bt, "", bt.size));
+                                    fields.push(data_summary(program, types, start + stride * i as u64, bt, &format!("[{i}]"), bt.size));
                                 }
                             }
                         }
