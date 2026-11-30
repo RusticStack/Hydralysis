@@ -579,6 +579,41 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             // command_getcomments — the fixture carries no comments: the empty optional response
             // (response start/end only, exactly what writeOptional emits for an empty encoder)
         }
+        239 => {
+            // command_isnameused — true when a symbol with this name exists in any namespace on
+            // the path from `first` up to (but not including) `last`. Java's conservative
+            // fallback for an overlong collision list is also true.
+            let prog = prog?;
+            let name = root.attribute_string(14)?;
+            let first = root.attribute_integer(27)? as i64;
+            let last = root.attribute_integer(28)? as i64;
+            let namespaces = prog.namespaces().ok()?;
+            let mut path = Vec::new();
+            let mut cur = first;
+            let mut guard = 0;
+            while cur != last && cur != 0 && guard < 256 {
+                path.push(cur);
+                cur = namespaces.iter().find(|n| n.id == cur).map_or(0, |n| n.parent_id);
+                guard += 1;
+            }
+            let mut used = false;
+            let mut count = 0usize;
+            for sym in prog.symbols_by_name(name) {
+                count += 1;
+                if count > 16 {
+                    used = true;
+                    break;
+                }
+                let parent = prog.symbol_table().parent_namespace_id(sym);
+                if parent != 0 && path.contains(&parent) {
+                    used = true;
+                    break;
+                }
+            }
+            out.extend_from_slice(&STRING_START);
+            out.push(if used { b't' } else { b'f' });
+            out.extend_from_slice(&STRING_END);
+        }
         240 => {
             // command_getbytes — a byte-alignment frame containing two ASCII nibble characters
             // per byte, A-based rather than hex (the C++ reader subtracts 'A' from each char).
