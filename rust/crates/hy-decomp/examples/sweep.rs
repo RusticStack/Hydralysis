@@ -599,6 +599,18 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             out.extend_from_slice(name.as_bytes());
             out.extend_from_slice(&STRING_END);
         }
+        241 => {
+            // command_getcallfixup — raw injection pcode for the stock x86-64 Windows payloads.
+            let prog = prog?;
+            let name = root.attribute_string(14)?;
+            let context = root.children.first()?;
+            let base_el = context.children.iter().find(|c| c.id == 11)?;
+            let base_offset = base_el.attribute_integer(16)?;
+            let doc = encode_callfixup_injection(prog, name, base_offset, registers)?;
+            out.extend_from_slice(&STRING_START);
+            out.extend_from_slice(&doc);
+            out.extend_from_slice(&STRING_END);
+        }
         244 => {
             // command_getcodelabel — the primary label name at the queried code address. Ghidra
             // fabricates a dynamic LAB_/SUB_/FUN_ symbol when references exist but no stored symbol
@@ -2114,6 +2126,11 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
         encode_undefined_type_child(enc, ret_type_size);
     }
     enc.close_element(172);
+    if let Some(inject) = callfixup_at(prog, entry_off) {
+        enc.open_element(96); // inject
+        enc.attribute(1, &AttrValue::String(inject)); // XMLcontent
+        enc.close_element(96);
+    }
     enc.close_element(169);
     enc.close_element(116);
     // the whole-map entry: the function entry varnode + empty rangelist
@@ -2127,6 +2144,115 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     enc.close_element(76); // mapsym
 }
 
+
+
+/// Encode one raw pcode varnode address in the positional space numbering understood by the
+/// decompiler: const=0, unique=2, ram=3, register=4; stack is a special-space marker.
+fn encode_pcode_addr(
+    enc: &mut ghidra_packed::Encoder,
+    space: &str,
+    offset: u64,
+    size: i64,
+    with_size: bool,
+) {
+    use ghidra_packed::AttrValue;
+    enc.open_element(11); // addr
+    match space {
+        "const" => { enc.attribute(20, &AttrValue::SpaceIndex(0)); }
+        "unique" => { enc.attribute(20, &AttrValue::SpaceIndex(2)); }
+        "ram" => { enc.attribute(20, &AttrValue::SpaceIndex(3)); }
+        "register" => { enc.attribute(20, &AttrValue::SpaceIndex(4)); }
+        "stack" => { enc.attribute(20, &AttrValue::SpecialSpace(0)); }
+        _ => {}
+    }
+    enc.attribute(16, &AttrValue::Unsigned(offset));
+    if with_size {
+        enc.attribute(19, &AttrValue::Signed(size));
+    }
+    enc.close_element(11);
+}
+
+/// Encode one raw pcode op. `output=None` is the explicit `<void>` output.
+fn encode_pcode_op(
+    enc: &mut ghidra_packed::Encoder,
+    opcode: i64,
+    output: Option<(&str, u64, i64)>,
+    inputs: &[(&str, u64, i64)],
+) {
+    use ghidra_packed::AttrValue;
+    enc.open_element(27); // op
+    enc.attribute(43, &AttrValue::Signed(opcode)); // code
+    enc.attribute(19, &AttrValue::Signed(inputs.len() as i64)); // input count
+    if let Some((space, offset, size)) = output {
+        encode_pcode_addr(enc, space, offset, size, true);
+    } else {
+        enc.open_element(10); // void
+        enc.close_element(10);
+    }
+    for (space, offset, size) in inputs {
+        encode_pcode_addr(enc, space, *offset, *size, true);
+    }
+    enc.close_element(27);
+}
+
+/// Approximate Instruction.getDefaultFallThroughOffset using the next listing instruction start.
+/// The x86 callfixup sites in this language are ordinary non-delay-slot calls, so the difference
+/// is exactly the instruction length. Five is the correct fallback for the normal near-call form.
+fn instruction_fallthrough_offset(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64) -> i64 {
+    let Ok(rows) = prog.db().instructions() else { return 5 };
+    let mut starts: Vec<u64> = rows.iter().filter_map(|row| {
+        if let ghidra_progdb::Address::Space { space, offset: off, .. } = &row.address {
+            if space.as_str() == "ram" { Some(offset as u64) } else { None }
+        } else { None }
+    }).collect();
+    starts.sort_unstable();
+    if let Ok(pos) = starts.binary_search(&offset) {
+        if let Some(next) = starts.get(pos + 1) {
+            let len = next.saturating_sub(offset);
+            if (1..=32).contains(&len) { return len as i64 }
+        }
+    }
+    5
+}
+
+/// Encode the small x86-64 Windows callfixup payloads from the compiler spec as a raw `<inst>`
+/// document. These payloads are intentionally simple in stock Ghidra; implementing them directly
+/// avoids needing a second Sleigh snippet compiler in the harness while preserving the exact
+/// operations the snippet compiler emits.
+fn encode_callfixup_injection(
+    prog: &Program<ghidra_fmt_gbf::BufferFile>,
+    name: &str,
+    base_offset: u64,
+    registers: &[(String, u64, u64, u64)],
+) -> Option<Vec<u8>> {
+    use ghidra_packed::AttrValue;
+    let reg = |nm: &str| registers.iter().find(|(n, ..)| n == nm).map(|(_, _, off, sz)| (*off, *sz));
+    let fallthru = instruction_fallthrough_offset(prog, base_offset);
+    let mut enc = ghidra_packed::Encoder::new();
+    enc.open_element(98); // inst
+    enc.attribute(16, &AttrValue::Signed(fallthru)); // offset
+    encode_pcode_addr(&mut enc, "ram", base_offset, 0, false);
+    match name {
+        "security_check_cookie" => {
+            // tmpzero:4 = 0;  — the first injection temporary is uniqbase+0x200. The x86-64 sla's
+            // uniqbase is 0x361300, hence 0x361500. Being dead scratch, only uniqueness matters.
+            encode_pcode_op(&mut enc, 1, Some(("unique", 0x361500, 4)), &[("const", 0, 4)]); // COPY
+        }
+        "alloca_probe" => {
+            // RSP = RSP + 8;
+            let (rsp, rspsz) = reg("RSP")?;
+            encode_pcode_op(&mut enc, 19, Some(("register", rsp, rspsz as i64)), &[("register", rsp, rspsz as i64), ("const", 8, rspsz as i64)]); // INT_ADD
+        }
+        "guard_dispatch_icall" => {
+            // call [RAX];
+            let (rax, raxsz) = reg("RAX")?;
+            encode_pcode_op(&mut enc, 8, None, &[("register", rax, raxsz as i64)]); // CALLIND
+        }
+        _ => return None,
+    }
+    enc.close_element(98);
+    Some(enc.finish())
+}
 
 /// Encode the function-shell document for a command_getexternalref query. In production this is
 /// how imported APIs become callable symbols even when no body exists in the program.
