@@ -29,3 +29,10 @@ oracle output and the real engine, not against this code).
 
 To refresh: `git -C <engine> archive <commit> Ghidra/Framework/HydraFormats`, copy the same seven crates, update the
 commit above and the row in `THIRD_PARTY.md`, keep the manifest changes above, rerun `cargo test -p hy-static`.
+
+2026-11-30: `symbols.rs`, `externals.rs` and the version lines of `lib.rs` of `ghidra-progdb` were taken from the
+engine at `9e1749ea4e` (the `r/progdb-v34` lane): database version 34 / GP-7111 symbol schema v6 support, validated
+byte-identical against the Java engine on the engine's `progdb-synth-34.gbf` oracle. The rest of the crate is still
+the `13e7458cc3` snapshot and is behind the engine in other ways (`memory.rs`, `memread.rs`, `references.rs`,
+`addrmap.rs`, `query.rs` evolved there); a full re-vendor, re-applying the three HYDRALYSIS ADDITIONs, is a follow-up
+lane.
