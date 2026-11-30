@@ -50,6 +50,19 @@ Odd-width builtins are absent from the analyzed program database, so their low i
 
 Dynamic pointer labels now implement the `PointerDataType.getLabelString` cleanup rule: default target symbols are reduced to their prefix at the target address, producing `PTR_DAT_`, `PTR_LAB_`, deep-pointer `PTR_PTR_`, and named-target forms such as `PTR__guard_dispatch_icall_`. Representative diffs now carry oracle-identical names including `PTR_DAT_14001a610`, `PTR_PTR_14001a768` and `PTR_DAT_14001a770`; full sweep remains zero-stuck. After sanitizing decompiler-visible function names by replacing `@` with `_`, `Unwind@1400021b0` became byte-exact and the full sweep is `exact=141 diff=264 stuck=0`.
 
+## Dynamic label and string-frame milestone
+
+The label fallback now implements the Java `SymbolManager.getPrimarySymbol` dynamic-symbol rule: when no stored symbol exists but a memory address has references, fabricate the same dynamic `DAT_`/`LAB_`/subroutine label rather than a hole. This is the major missing global-symbol path for undefined bytes. The string-data byte frame was also corrected to match Java exactly: the encoded size includes a terminating NUL and the payload ends with encoded `AA`.
+
+Verified results:
+
+- first-60 sweep: **`exact=40 close=0 diff=20 stuck=0`** (up from 32)
+- full sweep: **`exact=160 close=0 diff=245 stuck=0`** (up from 141)
+- `0x140001870` became byte-exact through `&DAT_14001ab10`
+- regression controls remain byte-exact
+
+Remaining high-frequency semantic gaps are external API prototypes, indirect-call/injection recovery, structure/local type propagation, string literal triggering, and small control-flow/thunk differences.
+
 ## Important wire facts
 
 - x86-64 Sleigh context words are `[0x89000000, 0]`. Do not regress this.

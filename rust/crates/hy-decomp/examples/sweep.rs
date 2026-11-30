@@ -785,7 +785,9 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             const BYTES_START: [u8; 4] = [0, 0, 1, 12];
             const BYTES_END: [u8; 4] = [0, 0, 1, 13];
             out.extend_from_slice(&BYTES_START);
-            let size = utf8.len();
+            // Java includes a terminating NUL in the byte count and appends it as the final
+            // encoded byte ("AA") after the UTF-8 payload.
+            let size = utf8.len() + 1;
             out.push(0x20 + (size & 0x3f) as u8);
             out.push(0x20 + ((size >> 6) & 0x3f) as u8);
             out.push(if truncated { 1 } else { 0 });
@@ -793,6 +795,7 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
                 out.push(b'A' + (b >> 4));
                 out.push(b'A' + (b & 0xf));
             }
+            out.extend_from_slice(b"AA");
             out.extend_from_slice(&BYTES_END);
         }
         256 => {
@@ -1425,13 +1428,28 @@ fn encode_label_symbol(
     use ghidra_packed::AttrValue;
     let Ok(addr) = prog.parse_address(&format!("{offset:#x}")) else { return None };
     let symbols = prog.symbols_at(&addr);
-    let Some(sym) = symbols.iter().find(|s| s.is_primary()).copied().or_else(|| symbols.first().copied()) else { return None };
-    // Only global labels participate in this lookup path.
-    if matches!(sym.symbol_type, 5 | 6 | 7 | 8) { return None }
-    let Some(name) = prog.symbol_table().name(sym).filter(|n| !n.is_empty()) else { return None };
+    let sym = symbols.iter().find(|s| s.is_primary()).copied().or_else(|| symbols.first().copied());
+    // Only global labels participate in this lookup path. When no stored symbol exists, Java's
+    // SymbolManager fabricates a dynamic symbol for any referenced memory address; this is how
+    // otherwise undefined bytes become DAT_/LAB_ globals in decompiler output.
+    let (name, parent_id) = if let Some(sym) = sym {
+        if matches!(sym.symbol_type, 5 | 6 | 7 | 8) { return None }
+        let Some(name) = prog.symbol_table().name(sym).filter(|n| !n.is_empty()) else { return None };
+        (name, sym.parent_id)
+    } else {
+        if prog.xrefs_to(&addr).is_empty() { return None }
+        let level = prog.db().reference_level_at(&addr).ok().flatten().unwrap_or(0);
+        let prefix = if instruction_at(prog, offset) {
+            match level { 3 => "SUB", 5 => "EXT", 6 => "FUN", _ => "LAB" }
+        } else {
+            match level { 1 => "DAT", 2 => "LAB", 3 => "SUB", 5 => "EXT", 6 => "FUN", _ => "UNK" }
+        };
+        (format!("{prefix}_{offset:x}"), 0)
+    };
+    let name = name.replace('@', "_");
     let mut enc = ghidra_packed::Encoder::new();
     enc.open_element(229); // doc
-    enc.attribute(9, &AttrValue::Unsigned(sym.parent_id as u64));
+    enc.attribute(9, &AttrValue::Unsigned(parent_id as u64));
     enc.open_element(76); // mapsym
     enc.open_element(75); // labelsym
     enc.attribute(14, &AttrValue::String(name));
