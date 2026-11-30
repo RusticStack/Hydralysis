@@ -171,6 +171,107 @@ fn data_summary(
     })
 }
 
+
+/// Ghidra's on-demand default label for defined data with no stored symbol. The rules follow
+/// the datatype classes' `getDefaultLabelPrefix`: composites use the type name verbatim,
+/// integers the uppercased name, undefined DAT, strings their sanitized content, pointers the
+/// resolved target. `None` where the class generates no label.
+fn dynamic_label(
+    program: &StaticProgram,
+    types: &DataTypes,
+    t: &DataType,
+    offset: u64,
+    length: i32,
+) -> Option<String> {
+    use DataTypeKind as K;
+    let hexpart = format!("{offset:x}");
+    let base_name = t.path.rsplit('/').next().unwrap_or(&t.name);
+    // Type-specific class overrides seen in PE programs.
+    if base_name == "PEx64_UnwindInfo" {
+        return Some(format!("UNWIND_INFO_{hexpart}"));
+    }
+    match t.kind {
+        K::Structure | K::Union | K::Enum | K::FunctionDefinition => Some(format!("{base_name}_{hexpart}")),
+        K::Pointer => {
+            let len = length.max(1) as usize;
+            let bytes = program.read_bytes(offset, len.min(8)).ok()?;
+            let target = uint_le(&bytes);
+            // Resolve the target through symbols and functions; fall back to the hex value.
+            let target_addr = program.space_address(target);
+            let named = program
+                .facade()
+                .symbols_at(&target_addr)
+                .iter()
+                .find(|s| !s.name.is_empty())
+                .map(|s| s.name.clone());
+            let target_name = named.unwrap_or_else(|| format!("{target:x}"));
+            Some(format!("PTR_{target_name}_{hexpart}"))
+        }
+        K::Array => Some(format!("{base_name}_{hexpart}")),
+        _ => {
+            let name = t.name.as_str();
+            if name == "string" || name == "TerminatedCString" {
+                let content = string_content(program, offset, length.max(1) as usize, false);
+                let clean = sanitize_label(&content);
+                if clean.is_empty() { None } else { Some(format!("s_{clean}_{hexpart}")) }
+            } else if name == "unicode" {
+                let content = string_content(program, offset, length.max(1) as usize, true);
+                let clean = sanitize_label(&content);
+                if clean.is_empty() { None } else { Some(format!("u_{clean}_{hexpart}")) }
+            } else if name.starts_with("undefined") {
+                Some(format!("DAT_{hexpart}"))
+            } else if t.class_name.as_deref().map(|c| c.contains("Integer") || c.contains("Char")).unwrap_or(false)
+                || matches!(name, "word" | "dword" | "qword" | "uint" | "int" | "long" | "ulong" | "short" | "ushort" | "byte" | "char" | "longlong" | "ulonglong")
+            {
+                Some(format!("{}_{hexpart}", name.to_uppercase()))
+            } else {
+                Some(format!("{base_name}_{hexpart}"))
+            }
+        }
+    }
+}
+
+/// The raw string content at `offset` (without quotes), used for label generation.
+fn string_content(program: &StaticProgram, offset: u64, len: usize, unicode: bool) -> String {
+    let read_len = len.min(1024).max(1);
+    let Ok(bytes) = program.read_bytes(offset, read_len) else {
+        return String::new();
+    };
+    let mut content = String::new();
+    if unicode {
+        for pair in bytes.chunks_exact(2) {
+            let c = u16::from_le_bytes([pair[0], pair[1]]);
+            if c == 0 { break; }
+            if (32..=126).contains(&(c as u32)) { content.push(c as u8 as char); }
+        }
+    } else {
+        for b in bytes.iter().copied() {
+            if b == 0 { break; }
+            if (32..=126).contains(&b) { content.push(b as char); }
+        }
+    }
+    content
+}
+
+
+/// The data row starting exactly at `address`, if any (rows are key-ordered).
+fn containing_data_start(program: &StaticProgram, address: u64) -> Option<(i64, u64)> {
+    let rows = program.db().data().ok()?;
+    for row in &rows {
+        let start = match &row.address {
+            Address::Space { space, offset } if space == "ram" => *offset,
+            _ => continue,
+        };
+        if start > address {
+            break;
+        }
+        if start == address {
+            return Some((row.datatype_id, start));
+        }
+    }
+    None
+}
+
 /// `RusticQuery.data` for the request's address.
 pub fn data_answer(
     program: &StaticProgram,
@@ -192,6 +293,18 @@ pub fn data_answer(
             "source": sym.source.name(),
             "primary": sym.is_primary(),
         }));
+    }
+    // Ghidra adds the on-demand default label for defined data starting exactly here when no
+    // stored symbol exists at the address.
+    if labels.is_empty() {
+        if let Some((datatype_id, start)) = containing_data_start(program, address) {
+            let dtypes = facade.data_types().map_err(Error::from)?;
+            if let Some(t) = dtypes.get(datatype_id) {
+                if let Some(name) = dynamic_label(program, dtypes, t, start, t.size.unwrap_or(0)) {
+                    labels.push(json!({"name": clip(&name, 512), "source": "DEFAULT", "primary": true}));
+                }
+            }
+        }
     }
     out.insert("labels".into(), Value::Array(labels));
     out.insert("labels_truncated".into(), json!(symbols.len() > 64));

@@ -77,6 +77,12 @@ fn head(info: &ProgramInfo, request: &Value) -> Result<(Map<String, Value>, usiz
 pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
     let (mut out, limit) = head(program.info(), request)?;
     let action = text(request, "action");
+    if action == "data" {
+        let address = parse_address(program.info(), text(request, "address"))?;
+        crate::data::data_answer(program, address, limit, &mut out)?;
+        out.insert("ok".into(), json!(true));
+        return Ok(Value::Object(out));
+    }
     if action == "type" {
         let path = request
             .get("options")
