@@ -579,6 +579,51 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             // command_getcomments — the fixture carries no comments: the empty optional response
             // (response start/end only, exactly what writeOptional emits for an empty encoder)
         }
+        240 => {
+            // command_getbytes — a byte-alignment frame containing two ASCII nibble characters
+            // per byte, A-based rather than hex (the C++ reader subtracts 'A' from each char).
+            let prog = prog?;
+            let addr_el = root.children.iter().find(|c| c.id == 11)?;
+            let space = match addr_el.attribute(20)? {
+                ghidra_packed::AttrValue::SpaceIndex(s) => *s,
+                _ => return None,
+            };
+            let offset = addr_el.attribute_integer(16)?;
+            let size = addr_el.attribute_integer(19)? as usize;
+            // Java returns null when memory does not cover the request; the protocol then sends
+            // an empty optional response and the decompiler treats it as unavailable data. Do not
+            // zero-fill failures: bogus zero pointers send analysis down an endless chase.
+            let mut bytes: Option<Vec<u8>> = None;
+            if space == 3 {
+                if let Ok(addr) = prog.parse_address(&format!("{offset:#x}")) {
+                    if let Ok(got) = prog.read_bytes(&addr, size) {
+                        if got.len() == size {
+                            bytes = Some(got);
+                        }
+                    }
+                }
+            }
+            if let Some(bytes) = bytes {
+                const BYTES_START: [u8; 4] = [0, 0, 1, 12];
+                const BYTES_END: [u8; 4] = [0, 0, 1, 13];
+                out.extend_from_slice(&BYTES_START);
+                for b in bytes {
+                    out.push(b'A' + (b >> 4));
+                    out.push(b'A' + (b & 0xf));
+                }
+                out.extend_from_slice(&BYTES_END);
+            }
+        }
+        250 => {
+            // command_getnamespacepath — a packed <parent> document naming every namespace from
+            // the (anonymous) global root down to the requested namespace.
+            let prog = prog?;
+            let id = root.attribute_integer(9)?;
+            let doc = encode_namespace_path(prog, id)?;
+            out.extend_from_slice(&STRING_START);
+            out.extend_from_slice(&doc);
+            out.extend_from_slice(&STRING_END);
+        }
         251 => {
             // command_getpcode — native Sleigh answers every real instruction in the decode table.
             // The fallback query appears for padding fall-through after terminal calls; those
@@ -651,6 +696,41 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
     }
     out.extend_from_slice(&QUERY_RESPONSE_END);
     Some(out)
+}
+
+/// The getnamespacepath answer document: `<parent>` with an empty global `<val>`, then one
+/// `<val id=name>` per namespace from the outermost child of global down to `id`.
+fn encode_namespace_path(prog: &Program<ghidra_fmt_gbf::BufferFile>, id: u64) -> Option<Vec<u8>> {
+    use ghidra_packed::{AttrValue, Encoder};
+    let namespaces = prog.namespaces().ok()?;
+    let mut chain = Vec::new();
+    let mut cur = id as i64;
+    let mut guard = 0;
+    while cur != 0 && guard < 256 {
+        let ns = namespaces.iter().find(|n| n.id == cur)?;
+        chain.push(ns.clone());
+        cur = ns.parent_id;
+        guard += 1;
+    }
+    chain.reverse();
+    let leaf_names: Vec<&str> = if chain.is_empty() {
+        Vec::new()
+    } else {
+        chain.last()?.path.split("::").collect()
+    };
+    let mut enc = Encoder::new();
+    enc.open_element(77); // parent
+    enc.open_element(8); // val — the global root, deliberately empty
+    enc.close_element(8);
+    for (depth, ns) in chain.iter().enumerate() {
+        let name = leaf_names.get(depth).copied().unwrap_or_else(|| ns.path.rsplit("::").next().unwrap_or(&ns.path));
+        enc.open_element(8); // val
+        enc.attribute(9, &AttrValue::Unsigned(ns.id as u64)); // id
+        enc.attribute(1, &AttrValue::String(name.to_owned())); // XMLcontent
+        enc.close_element(8);
+    }
+    enc.close_element(77);
+    Some(enc.finish())
 }
 
 /// True when `offset` is the exact start of a listing instruction in the program database.
