@@ -1,0 +1,17 @@
+[package]
+name = "ghidra-packed"
+description = "PackedFormat binary document codec (.sla language specs, decompiler wire protocol)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+miniz_oxide = { version = "0.8", optional = true }
+
+[features]
+sla = ["dep:miniz_oxide"]
+
+[lints]
+workspace = true
