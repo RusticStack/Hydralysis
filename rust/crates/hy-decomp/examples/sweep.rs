@@ -1060,6 +1060,24 @@ fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_index
     Some(enc.finish())
 }
 
+/// The decompiler-side `(name,id,size)` for a stored scalar/builtin datatype id. Program-specific
+/// composite types deliberately return None for now: encoding a typeref to a type we cannot yet
+/// answer is worse than letting the decompiler infer an unknown type.
+fn typeref_for_id(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> Option<(String, u64, i64)> {
+    if dtid == 0 {
+        return Some(("undefined".to_owned(), 0xC000000000000000u64, 1));
+    }
+    if !(0..1024).contains(&dtid) {
+        return None;
+    }
+    let dt = prog.data_type(dtid).ok().flatten()?;
+    if !matches!(dt.kind, ghidra_progdb::DataTypeKind::BuiltIn) {
+        return None;
+    }
+    let size = dt.size.unwrap_or(1).max(1) as i64;
+    Some((dt.name.clone(), 0xC000000000000000u64 | dtid as u64, size))
+}
+
 /// The function document inside the mapsym: prototype, empty local db, entry mapping — the
 /// default-function shape of DecompileCallback.encodeFunction for an unanalysed FUN_ function.
 fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_gbf::BufferFile>, f: &ghidra_progdb::query::FunctionInfo, entry_off: u64) {
@@ -1120,14 +1138,21 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     enc.attribute(6, &AttrValue::Signed(8)); // extrapop
     enc.attribute(13, &AttrValue::String("__fastcall".to_owned())); // model
     enc.open_element(172); // returnsym
-    enc.open_element(11); // addr — RAX: register space 4, offset 0, size 8 (fastcall return)
-    enc.attribute(20, &AttrValue::SpaceIndex(4));
-    enc.attribute(16, &AttrValue::Unsigned(0));
-    enc.attribute(19, &AttrValue::Signed(8));
+    let ret_dtid = f.return_datatype_id;
+    let (ret_name, ret_id, ret_size) = typeref_for_id(prog, ret_dtid).unwrap_or_else(|| ("undefined".to_owned(), 0xC000000000000000u64, 1));
+    // Void/default-model returns deliberately carry an empty addr; scalar returns use the fastcall
+    // integer return register. This is the common x86-64 Windows shape; full custom storage is
+    // still future work.
+    enc.open_element(11); // addr
+    if ret_dtid != 111 {
+        enc.attribute(20, &AttrValue::SpaceIndex(4));
+        enc.attribute(16, &AttrValue::Unsigned(0));
+        enc.attribute(19, &AttrValue::Signed(ret_size.max(8)));
+    }
     enc.close_element(11);
-    enc.open_element(63); // typeref undefined
-    enc.attribute(14, &AttrValue::String("undefined".to_owned()));
-    enc.attribute(9, &AttrValue::Unsigned(0xC000000000000000));
+    enc.open_element(63); // typeref
+    enc.attribute(14, &AttrValue::String(ret_name));
+    enc.attribute(9, &AttrValue::Unsigned(ret_id));
     enc.close_element(63);
     enc.close_element(172);
     enc.close_element(169);
