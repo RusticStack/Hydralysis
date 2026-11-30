@@ -1,0 +1,12 @@
+[package]
+name = "hy-decomp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The hydra-decomp-host driver: dlopen binding, snapshot stores, decompile jobs"
+
+[dependencies]
+libloading = "0.8"
+
+[lints]
+workspace = true
