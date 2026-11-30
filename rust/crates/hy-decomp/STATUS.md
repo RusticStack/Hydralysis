@@ -4,9 +4,9 @@
 
 Full 405-function oracle sweep after the namespace/byte/isnameused/coretypes fixes:
 
-`exact=24 close=0 diff=381 stuck=0 of 405`
+`exact=65 close=0 diff=340 stuck=0 of 405`
 
-This is the first sweep with **zero protocol-stuck functions**. `FUN_140001000` remains byte-exact after the corrected coretypes table. The sweep artifacts are in `sweep_out/`; logs are local scratch files and are not authoritative source state.
+This is the current zero-stuck baseline after production-shaped localdb/program-datatype encoding, function-definition datatypes, and string-data answers. `FUN_140001000` remains byte-exact after the corrected coretypes table. The sweep artifacts are in `sweep_out/`; logs are local scratch files and are not authoritative source state.
 
 Recent committed states:
 
@@ -31,6 +31,16 @@ Recent committed states:
 Builtin ids are `(0xC000000000000000 | stable_builtin_low_id)`, never ordinals. `undefined` owns bare `0xC000000000000000`; internal `code` owns `0xE000000000000001`. Low ids read from the fixture include: char 100, word 101, dword 102, byte 103, qword 106, uint 109, int 110, void 111, uchar 112, wchar16 113, ushort 115, undefined4 116, undefined8 117, undefined1 118, ulong 121, ulonglong 122, longlong 123, long 124, wchar_t 125, bool 126, short 127, float 128, undefined2 129.
 
 `coretypes_xml` in `examples/sweep.rs` now uses these ids. Missing builtins such as double/longdouble still need exact ids before being added; do not guess by contiguous allocation.
+
+## Latest zero-stuck semantic baseline
+
+After adding function-definition datatype encoding and `command_getstringdata` answers, the full sweep is:
+
+`exact=65 close=0 diff=340 stuck=0 of 405`
+
+Regression checks: first-60 remains `exact=24 close=0 diff=36 stuck=0`; `FUN_140001000`, `FUN_140001030`, and `FUN_140004320` are byte-exact. The former hardware-exception cluster around `0x140009710..0x140009c24` was caused by malformed/incomplete datatype answers for typedefs bottoms in function definitions; encoding function-definition datatypes removed the crashes. `FUN_140004320` became exact once string data was answerable.
+
+String-data wire facts: the response is a byte-alignment burst `[0,0,1,12]` / `[0,0,1,13]`; after the start marker are two size bytes (`0x20 + low6`, `0x20 + next6`), one raw truncation byte, then two A-based nibble characters per UTF-8 byte. The current implementation scans raw memory as char/wchar_t/wchar32 null-terminated strings; listing-defined string instances and translations remain future fidelity work.
 
 ## Latest semantic prototype/localdb progress (uncommitted until this lane commit)
 

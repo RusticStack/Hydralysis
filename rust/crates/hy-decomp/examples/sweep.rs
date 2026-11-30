@@ -692,6 +692,64 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
                 return None;
             }
         }
+        255 => {
+            // command_getstringdata — byte-alignment frame: two base-32-ish size bytes, a raw
+            // truncation byte, then two A-based nibble characters per UTF-8 byte.
+            let prog = prog?;
+            let max_chars = root.attribute_integer(120)? as usize; // maxsize
+            let type_name = root.attribute_string(22)?; // type
+            let addr_el = root.children.iter().find(|c| c.id == 11)?;
+            let space = match addr_el.attribute(20)? {
+                ghidra_packed::AttrValue::SpaceIndex(s) => *s,
+                _ => return None,
+            };
+            if space != 3 { return None }
+            let offset = addr_el.attribute_integer(16)?;
+            let width = match type_name {
+                "wchar_t" | "wchar16" => 2usize,
+                "wchar32" => 4usize,
+                _ => 1usize,
+            };
+            let read_len = (max_chars.saturating_add(1)).saturating_mul(width).min(8192);
+            let Ok(addr) = prog.parse_address(&format!("{offset:#x}")) else { return None };
+            let Ok(bytes) = prog.read_bytes(&addr, read_len) else { return None };
+            let mut units = Vec::new();
+            let mut terminated = false;
+            for chunk in bytes.chunks_exact(width) {
+                if chunk.iter().all(|b| *b == 0) {
+                    terminated = true;
+                    break;
+                }
+                if units.len() >= max_chars { break; }
+                units.push(match width {
+                    1 => chunk[0] as u32,
+                    2 => u16::from_le_bytes([chunk[0], chunk[1]]) as u32,
+                    _ => u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]),
+                });
+            }
+            if units.is_empty() && !terminated { return None }
+            let mut text = String::new();
+            for unit in units {
+                let Some(ch) = char::from_u32(unit) else { return None };
+                if ch == '\u{fffd}' { return None }
+                text.push(ch);
+            }
+            if text.len() > max_chars { return None }
+            let truncated = !terminated && text.len() >= max_chars;
+            let utf8 = text.as_bytes();
+            const BYTES_START: [u8; 4] = [0, 0, 1, 12];
+            const BYTES_END: [u8; 4] = [0, 0, 1, 13];
+            out.extend_from_slice(&BYTES_START);
+            let size = utf8.len();
+            out.push(0x20 + (size & 0x3f) as u8);
+            out.push(0x20 + ((size >> 6) & 0x3f) as u8);
+            out.push(if truncated { 1 } else { 0 });
+            for b in utf8 {
+                out.push(b'A' + (b >> 4));
+                out.push(b'A' + (b & 0xf));
+            }
+            out.extend_from_slice(&BYTES_END);
+        }
         256 => {
             // command_gettrackedregisters — tracked_pointset with the pspec tracked_set values
             // (DF=0 for x86-64), the register varnode pulled from the sla register table
@@ -1290,7 +1348,8 @@ fn datatype_wire_supported(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64
     let Ok(Some(dt)) = prog.data_type(dtid) else { return false };
     matches!(dt.kind, ghidra_progdb::DataTypeKind::TypeDef | ghidra_progdb::DataTypeKind::Pointer |
         ghidra_progdb::DataTypeKind::Array | ghidra_progdb::DataTypeKind::Structure |
-        ghidra_progdb::DataTypeKind::Union | ghidra_progdb::DataTypeKind::Enum)
+        ghidra_progdb::DataTypeKind::Union | ghidra_progdb::DataTypeKind::Enum |
+        ghidra_progdb::DataTypeKind::FunctionDefinition)
 }
 
 /// Write a type name/id pair exactly as `encodeNameIdAttributes` does for database types.
@@ -1404,6 +1463,45 @@ fn encode_type_full_any(
             enc.close_element(60);
             true
         }
+        ghidra_progdb::DataTypeKind::FunctionDefinition => {
+            let Ok(Some(fdef)) = prog.function_definition(dtid) else { return false };
+            enc.open_element(60); // type
+            encode_name_id(enc, &dt.name, dtid);
+            enc.attribute(12, &AttrValue::Signed(11)); // code
+            enc.attribute(19, &AttrValue::Signed(1));
+            enc.open_element(169); // prototype
+            enc.attribute(6, &AttrValue::Signed(8)); // fastcall extrapop
+            enc.attribute(13, &AttrValue::String(fdef.calling_convention.clone()));
+            if fdef.calling_convention != "unknown" {
+                enc.attribute(122, &AttrValue::Bool(true));
+            }
+            if fdef.var_args { enc.attribute(115, &AttrValue::Bool(true)); }
+            if fdef.no_return { enc.attribute(123, &AttrValue::Bool(true)); }
+            if fdef.parameters.is_empty() { enc.attribute(129, &AttrValue::Bool(true)); }
+            enc.open_element(172); // returnsym
+            enc.attribute(23, &AttrValue::Bool(true));
+            enc.open_element(11); // model-assigned return storage
+            enc.close_element(11);
+            encode_type_ref_any(enc, prog, fdef.return_type, datatype_size(prog, fdef.return_type), depth + 1);
+            enc.close_element(172);
+            enc.open_element(161); // internallist
+            for param in &fdef.parameters {
+                enc.open_element(166); // param
+                if let Some(pname) = &param.name {
+                    if !pname.is_empty() { enc.attribute(14, &AttrValue::String(pname.clone())); }
+                }
+                enc.attribute(23, &AttrValue::Bool(true));
+                enc.attribute(15, &AttrValue::Bool(param.name.as_ref().is_some_and(|n| !n.is_empty())));
+                enc.open_element(11); // blank address: prototype assigns storage
+                enc.close_element(11);
+                encode_type_ref_any(enc, prog, param.datatype_id, datatype_size(prog, param.datatype_id), depth + 1);
+                enc.close_element(166);
+            }
+            enc.close_element(161);
+            enc.close_element(169);
+            enc.close_element(60);
+            true
+        }
         _ => false,
     }
 }
@@ -1433,7 +1531,8 @@ fn encode_type_ref_any(
         ghidra_progdb::DataTypeKind::Pointer | ghidra_progdb::DataTypeKind::Array =>
             encode_type_full_any(enc, prog, dtid, size_hint, depth),
         ghidra_progdb::DataTypeKind::TypeDef | ghidra_progdb::DataTypeKind::Structure |
-        ghidra_progdb::DataTypeKind::Union | ghidra_progdb::DataTypeKind::Enum => {
+        ghidra_progdb::DataTypeKind::Union | ghidra_progdb::DataTypeKind::Enum |
+        ghidra_progdb::DataTypeKind::FunctionDefinition => {
             enc.open_element(63); // typeref
             encode_name_id(enc, &dt.name, dtid);
             if dt.size.unwrap_or(0) <= 0 && size_hint > 0 {
