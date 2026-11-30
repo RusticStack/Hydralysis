@@ -205,6 +205,34 @@ pub(crate) fn decode_list(
     Ok(out)
 }
 
+/// HYDRALYSIS ADDITION (not in the engine): the stored reference level of an address
+/// (`ReferenceManager.getReferenceLevel`), the "Ref Level" byte of its "TO REFS" row, or `None`
+/// when nothing references it. Levels: 0 UNK, 1 DAT, 2 LAB, 3 SUB, 5 EXT, 6 FUN; -1 means the
+/// row predates the column and the level recomputes from the references.
+pub(crate) fn reference_level_at<S: BufferStore>(
+    db: &Database<S>,
+    map: &AddressMap,
+    to: &Address,
+) -> Result<Option<i8>> {
+    let Ok(table) = db.table("TO REFS") else {
+        return Ok(None);
+    };
+    let Address::Space { offset, .. } = to else {
+        return Ok(None);
+    };
+    let Some(key) = map.encode_default(*offset) else {
+        return Ok(None);
+    };
+    let Some(rec) = table.get(&ghidra_fmt_field::Field::Long(key))? else {
+        return Ok(None);
+    };
+    let c = Cols::new(table.schema());
+    match c.byte(&rec, "Ref Level")? {
+        Some(level) => Ok(Some(level)),
+        None => Ok(Some(-1)),
+    }
+}
+
 /// Every reference list of one table, keyed by the decoded owner address, in key order.
 pub(crate) fn read_table<S: BufferStore>(
     db: &Database<S>,

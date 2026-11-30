@@ -64,6 +64,30 @@ pub(crate) fn read_instructions<S: BufferStore>(
     Ok(out)
 }
 
+/// HYDRALYSIS ADDITION (not in the engine): the stored dynamic length of the data at an
+/// address (`CodeManager.getLength`), the "Value" int of its "Property Map - Lengths" row.
+/// `Ok(None)` when no length is stored (fixed-size types compute theirs from the datatype).
+pub(crate) fn length_at<S: BufferStore>(
+    db: &Database<S>,
+    map: &AddressMap,
+    address: &Address,
+) -> Result<Option<i32>> {
+    let Ok(table) = db.table("Property Map - Lengths") else {
+        return Ok(None);
+    };
+    let Address::Space { offset, .. } = address else {
+        return Ok(None);
+    };
+    let Some(key) = map.encode_default(*offset) else {
+        return Ok(None);
+    };
+    let Some(rec) = table.get(&ghidra_fmt_field::Field::Long(key))? else {
+        return Ok(None);
+    };
+    let c = Cols::new(table.schema());
+    c.int(&rec, "Value")
+}
+
 pub(crate) fn read_data<S: BufferStore>(
     db: &Database<S>,
     map: &AddressMap,

@@ -15,7 +15,7 @@ use crate::index::FunctionData;
 use crate::program::{ProgramInfo, StaticProgram, address_text};
 
 /// The actions [`answer`] can answer. Everything else goes to the engine.
-pub const ACTIONS: &[&str] = &["xrefs", "function", "functions", "types", "type"];
+pub const ACTIONS: &[&str] = &["xrefs", "function", "functions", "types", "type", "data"];
 
 /// The largest database file whose function rows the plane builds (once per program version, then cached).
 pub const INDEX_FILE_MAX: u64 = 48 << 20;
@@ -79,7 +79,24 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
     let action = text(request, "action");
     if action == "data" {
         let address = parse_address(program.info(), text(request, "address"))?;
-        crate::data::data_answer(program, address, limit, &mut out)?;
+        let mut probe = Map::new();
+        crate::data::data_answer(program, address, limit, &mut probe)?;
+        if probe.get("data") == Some(&Value::Null) {
+            // The engine's answer here is its IllegalArgumentException envelope; the plane knows
+            // the same fact from the stored rows and answers it instead of declining.
+            let mut err = Map::new();
+            err.insert("id".into(), Value::String(text(request, "id").to_owned()));
+            err.insert("program".into(), Value::String(program.info().name.clone()));
+            err.insert("sha256".into(), Value::String(program.info().sha256.clone()));
+            err.insert("image_base".into(), json!(format!("0x{}", program.info().image_base)));
+            err.insert("address_kind".into(), json!("VA"));
+            err.insert("error".into(), json!("java.lang.IllegalArgumentException: no defined data contains this address; table=true requests raw pointer candidates"));
+            err.insert("error_kind".into(), json!("not_found"));
+            err.insert("recoverable".into(), json!(true));
+            err.insert("ok".into(), json!(false));
+            return Ok(Value::Object(err));
+        }
+        out.extend(probe);
         out.insert("ok".into(), json!(true));
         return Ok(Value::Object(out));
     }

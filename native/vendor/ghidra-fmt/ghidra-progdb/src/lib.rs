@@ -294,6 +294,36 @@ impl<S: BufferStore> ProgramDb<S> {
         references::read_table(&self.db, &self.address_map, "TO REFS", false)
     }
 
+    /// HYDRALYSIS ADDITION (not in the engine): the stored dynamic length of the data at one
+    /// default-space address (`CodeManager.getLength`); `None` when none is stored.
+    pub fn data_length_at(&self, address: &Address) -> Result<Option<i32>> {
+        listing::length_at(&self.db, &self.address_map, address)
+    }
+
+    /// HYDRALYSIS ADDITION (not in the engine): table names with their column names, for tooling.
+    pub fn all_tables_verbose(&self) -> Vec<(String, Vec<String>)> {
+        self.db
+            .tables()
+            .map(|t| {
+                (
+                    t.table_record().name.clone(),
+                    t.schema().field_names().to_vec(),
+                )
+            })
+            .collect()
+    }
+
+    /// HYDRALYSIS ADDITION (not in the engine): the names of every table in the database.
+    pub fn table_names(&self) -> Vec<String> {
+        self.db.tables().map(|t| t.table_record().name.clone()).collect()
+    }
+
+    /// HYDRALYSIS ADDITION (not in the engine): the stored reference level of one default-space
+    /// address (`ReferenceManager.getReferenceLevel`); `None` when nothing references it.
+    pub fn reference_level_at(&self, to: &Address) -> Result<Option<i8>> {
+        references::reference_level_at(&self.db, &self.address_map, to)
+    }
+
     /// HYDRALYSIS ADDITION (not in the engine): the references to one default-space address
     /// (`ReferenceManager.getReferencesTo(Address)`), in stored order, by key lookup.
     pub fn references_to_at(&self, to: &Address) -> Result<Vec<Reference>> {
