@@ -791,6 +791,18 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             out.extend_from_slice(&doc);
             out.extend_from_slice(&STRING_END);
         }
+        248 => {
+            // command_getexternalref — resolve the RAM reference cell to its external-location
+            // shell. This is the detailed function answer that follows the externrefsymbol stub.
+            let prog = prog?;
+            let addr_el = root.children.iter().find(|c| c.id == 11)?;
+            let offset = addr_el.attribute_integer(16)?;
+            let loc = external_location_at(prog, offset)?;
+            let doc = encode_externalref_document(&loc, offset);
+            out.extend_from_slice(&STRING_START);
+            out.extend_from_slice(&doc);
+            out.extend_from_slice(&STRING_END);
+        }
         249 => {
             // command_getmappedsymbols — the address child; function or one-byte hole document
             let prog = prog?;
@@ -818,6 +830,23 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
 fn encode_namespace_path(prog: &Program<ghidra_fmt_gbf::BufferFile>, id: u64) -> Option<Vec<u8>> {
     use ghidra_packed::{AttrValue, Encoder};
     let namespaces = prog.namespaces().ok()?;
+    // External-library symbols are namespaces in the JVM model but are not returned by the
+    // ordinary namespace query in progdb. The decompiler asks for their paths whenever an
+    // external function shell is scoped beneath a library, so answer that one-level case here.
+    if id != 0 && !namespaces.iter().any(|n| n.id as u64 == id) {
+        let libraries = prog.external_libraries().ok()?;
+        let library = libraries.iter().find(|lib| lib.id as u64 == id)?;
+        let mut enc = Encoder::new();
+        enc.open_element(77); // parent
+        enc.open_element(8); // val — global root
+        enc.close_element(8);
+        enc.open_element(8); // val — external library namespace
+        enc.attribute(9, &AttrValue::Unsigned(library.id as u64));
+        enc.attribute(1, &AttrValue::String(library.name.clone()));
+        enc.close_element(8);
+        enc.close_element(77);
+        return Some(enc.finish());
+    }
     let mut chain = Vec::new();
     let mut cur = id as i64;
     let mut guard = 0;
@@ -1064,6 +1093,265 @@ fn sla_packed(sla: &[u8]) -> Option<Vec<u8>> {
 /// is within [entry, entry+8) of a function whose body range contains its entry, otherwise the
 /// one-byte hole DecompileCallback.encodeHole writes. The queried space is preserved: register
 /// and other non-memory spaces are holes too, never reinterpreted as ram.
+/// A defined data row containing a queried RAM address.
+#[derive(Clone)]
+struct DataHit {
+    start: u64,
+    datatype_id: i64,
+    length: i64,
+}
+
+fn ram_offset(addr: &ghidra_progdb::Address) -> Option<u64> {
+    match addr {
+        ghidra_progdb::Address::Space { space, offset, .. } if space.as_str() == "ram" => Some(*offset as u64),
+        _ => None,
+    }
+}
+
+/// Find the defined data containing `offset`. Data rows store only their start and datatype;
+/// fixed lengths come from the datatype and dynamic lengths from the listing length property.
+fn data_containing(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64) -> Option<DataHit> {
+    let rows = prog.db().data().ok()?;
+    let mut best: Option<DataHit> = None;
+    for row in &rows {
+        let Some(start) = ram_offset(&row.address) else { continue };
+        let dynamic = prog.db().data_length_at(&row.address).ok().flatten().unwrap_or(0) as i64;
+        let fixed = datatype_size(prog, row.datatype_id);
+        let length = if dynamic > 0 { dynamic } else { fixed.max(1) };
+        if start <= offset && offset < start + length as u64 {
+            let hit = DataHit { start, datatype_id: row.datatype_id, length };
+            // Exact starts win over broad containing rows; otherwise the longest definition wins.
+            let replace = match &best {
+                None => true,
+                Some(cur) if start == offset => true,
+                Some(cur) if cur.start == offset => false,
+                Some(cur) => length > cur.length,
+            };
+            if replace { best = Some(hit); }
+        }
+    }
+    best
+}
+
+/// The datatype-specific prefix used by Ghidra dynamic data labels. Undefined/default types have
+/// no prefix and fall back to the reference-level DAT/LAB/UNK naming path.
+fn datatype_label_prefix(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> Option<String> {
+    let mut cur = dtid;
+    for _ in 0..6 {
+        let dt = prog.data_type(cur).ok().flatten()?;
+        match dt.kind {
+            ghidra_progdb::DataTypeKind::TypeDef => {
+                cur = dt.base?;
+            }
+            ghidra_progdb::DataTypeKind::BuiltIn => {
+                let info = builtin_type_wire(prog, cur)?;
+                if info.undefined || info.void { return None }
+                return Some(info.name.to_uppercase());
+            }
+            ghidra_progdb::DataTypeKind::Pointer => return Some("PTR".to_owned()),
+            ghidra_progdb::DataTypeKind::Array => {
+                let base = dt.base.and_then(|b| datatype_label_prefix(prog, b));
+                return Some(match base {
+                    Some(p) => format!("{p}_ARRAY"),
+                    None => "ARRAY".to_owned(),
+                });
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Ghidra's dynamic data label for a defined row. Reference level 1 is DAT; the fixture's data
+/// rows normally carry that level. datatype-specific prefixes supersede it when present.
+fn dynamic_data_name(prog: &Program<ghidra_fmt_gbf::BufferFile>, row: &DataHit) -> String {
+    let addr_text = format!("{:x}", row.start);
+    if let Some(prefix) = datatype_label_prefix(prog, row.datatype_id) {
+        return format!("{prefix}_{addr_text}");
+    }
+    let level = prog.db().reference_level_at(&prog.parse_address(&format!("{:#x}", row.start)).unwrap())
+        .ok().flatten().unwrap_or(1);
+    let prefix = match level {
+        1 => "DAT",
+        2 => "LAB",
+        3 => "SUB",
+        5 => "EXT",
+        6 => "FUN",
+        _ => "UNK",
+    };
+    format!("{prefix}_{addr_text}")
+}
+
+/// Whether a data symbol is readonly or volatile. Data-instance settings are not exposed yet;
+/// this implements the memory-block fallback exactly and treats any write reference as mutable.
+fn data_mutability(prog: &Program<ghidra_fmt_gbf::BufferFile>, start: u64) -> (bool, bool) {
+    let mut readonly = false;
+    let mut volatile = false;
+    if let Ok(blocks) = prog.db().memory_blocks() {
+        for block in &blocks {
+            if let ghidra_progdb::Address::Space { space, offset: bstart, .. } = &block.start {
+                if space.as_str() == "ram" && (*bstart as u64) <= start && start < (*bstart as u64) + block.length as u64 {
+                    volatile = block.is_volatile();
+                    readonly = !block.is_write();
+                    break;
+                }
+            }
+        }
+    }
+    if readonly {
+        if let Ok(addr) = prog.parse_address(&format!("{start:#x}")) {
+            // RefType WRITE is 100 in the stored numbering used by this fixture family.
+            if prog.xrefs_to(&addr).iter().take(100).any(|r| r.ref_type_name().contains("WRITE")) {
+                readonly = false;
+            }
+        }
+    }
+    (readonly, volatile)
+}
+
+/// Encode a HighCodeSymbol document for a defined global data row.
+fn encode_data_symbol(
+    prog: &Program<ghidra_fmt_gbf::BufferFile>,
+    hit: &DataHit,
+) -> Option<Vec<u8>> {
+    use ghidra_packed::AttrValue;
+    let Ok(addr) = prog.parse_address(&format!("{:#x}", hit.start)) else { return None };
+    let symbols = prog.symbols_at(&addr);
+    let primary = symbols.iter().find(|s| s.is_primary()).copied().or_else(|| symbols.first().copied());
+    let name = primary
+        .and_then(|s| prog.symbol_table().name(s))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| dynamic_data_name(prog, hit));
+    let namespace_id = primary.map_or(0, |s| s.parent_id);
+    let (readonly, volatile) = data_mutability(prog, hit.start);
+
+    // Java declines a completely default/mutable dynamic data symbol; the hole then lets the
+    // decompiler synthesize its own global. Typed rows and readonly rows are always encoded.
+    if hit.datatype_id == 0 && !readonly && !volatile && primary.is_none() {
+        return None;
+    }
+
+    let mut enc = ghidra_packed::Encoder::new();
+    enc.open_element(229); // doc
+    enc.attribute(9, &AttrValue::Unsigned(namespace_id as u64));
+    enc.open_element(76); // mapsym
+    enc.open_element(6); // symbol
+    if let Some(sym) = primary {
+        if sym.id != 0 && (sym.id >> 56) != 0x40 {
+            enc.attribute(9, &AttrValue::Unsigned(sym.id as u64));
+        }
+    }
+    enc.attribute(14, &AttrValue::String(name));
+    enc.attribute(23, &AttrValue::Bool(true));
+    enc.attribute(15, &AttrValue::Bool(true));
+    if readonly { enc.attribute(17, &AttrValue::Bool(true)); }
+    if volatile { enc.attribute(65, &AttrValue::Bool(true)); }
+    enc.attribute(61, &AttrValue::Signed(-1));
+    if !encode_type_ref_any(&mut enc, prog, hit.datatype_id, hit.length, 0) {
+        enc.close_element(6);
+        enc.close_element(76);
+        enc.close_element(229);
+        return None;
+    }
+    enc.close_element(6);
+    enc.open_element(11); // addr — the whole data storage, not merely the queried byte
+    enc.attribute(20, &AttrValue::SpaceIndex(3));
+    enc.attribute(16, &AttrValue::Unsigned(hit.start));
+    enc.attribute(19, &AttrValue::Signed(hit.length));
+    enc.close_element(11);
+    encode_first_use_rangelist(&mut enc, None);
+    enc.close_element(76);
+    enc.close_element(229);
+    Some(enc.finish())
+}
+
+/// Encode a HighLabelSymbol document for a primary global label without data/function backing.
+fn encode_label_symbol(
+    prog: &Program<ghidra_fmt_gbf::BufferFile>,
+    offset: u64,
+) -> Option<Vec<u8>> {
+    use ghidra_packed::AttrValue;
+    let Ok(addr) = prog.parse_address(&format!("{offset:#x}")) else { return None };
+    let symbols = prog.symbols_at(&addr);
+    let Some(sym) = symbols.iter().find(|s| s.is_primary()).copied().or_else(|| symbols.first().copied()) else { return None };
+    // Only global labels participate in this lookup path.
+    if matches!(sym.symbol_type, 5 | 6 | 7 | 8) { return None }
+    let Some(name) = prog.symbol_table().name(sym).filter(|n| !n.is_empty()) else { return None };
+    let mut enc = ghidra_packed::Encoder::new();
+    enc.open_element(229); // doc
+    enc.attribute(9, &AttrValue::Unsigned(sym.parent_id as u64));
+    enc.open_element(76); // mapsym
+    enc.open_element(75); // labelsym
+    enc.attribute(14, &AttrValue::String(name));
+    enc.attribute(23, &AttrValue::Bool(true));
+    enc.attribute(15, &AttrValue::Bool(true));
+    enc.attribute(61, &AttrValue::Signed(-1));
+    enc.close_element(75);
+    enc.open_element(11); // addr
+    enc.attribute(20, &AttrValue::SpaceIndex(3));
+    enc.attribute(16, &AttrValue::Unsigned(offset));
+    enc.attribute(19, &AttrValue::Signed(1));
+    enc.close_element(11);
+    encode_first_use_rangelist(&mut enc, None);
+    enc.close_element(76);
+    enc.close_element(229);
+    Some(enc.finish())
+}
+
+
+/// The external location referenced by a memory cell, normally an import-address-table entry.
+fn external_location_at(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64) -> Option<ghidra_progdb::ExternalLocation> {
+    let addr = prog.parse_address(&format!("{offset:#x}")).ok()?;
+    let ext_ref = prog.xrefs_from(&addr).iter().find(|r| matches!(r.kind, ghidra_progdb::RefKind::External))?;
+    let (ext_space, ext_offset) = match &ext_ref.to {
+        ghidra_progdb::Address::Space { space, offset, .. } => (space.as_str(), *offset as u64),
+        _ => return None,
+    };
+    if ext_space != "EXTERNAL" { return None }
+    let libraries = prog.external_libraries().ok()?;
+    for library in &libraries {
+        if let Ok(locations) = prog.external_locations(&library.name) {
+            for loc in locations {
+                if let ghidra_progdb::Address::Space { space, offset: loff, .. } = &loc.external_address {
+                    if space.as_str() == "EXTERNAL" && (*loff as u64) == ext_offset {
+                        return Some(loc);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Encode a HighExternalSymbol document for an import/external reference cell. Java deliberately
+/// hangs the pseudo-function on the reference cell address rather than the non-physical EXTERNAL
+/// address; the decompiler never reads instructions there.
+fn encode_external_symbol(label: &str, offset: u64) -> Vec<u8> {
+    use ghidra_packed::AttrValue;
+    let mut enc = ghidra_packed::Encoder::new();
+    enc.open_element(229); // doc — external symbols are global
+    enc.attribute(9, &AttrValue::Unsigned(0));
+    enc.open_element(76); // mapsym
+    enc.open_element(70); // externrefsymbol
+    if !label.is_empty() {
+        enc.attribute(14, &AttrValue::String(format!("{label}_exref")));
+    }
+    enc.open_element(11); // resolve addr inside externrefsymbol
+    enc.attribute(20, &AttrValue::SpaceIndex(3));
+    enc.attribute(16, &AttrValue::Unsigned(offset));
+    enc.close_element(11);
+    enc.close_element(70);
+    enc.open_element(11); // mapped one-byte storage at the reference cell
+    enc.attribute(20, &AttrValue::SpaceIndex(3));
+    enc.attribute(16, &AttrValue::Unsigned(offset));
+    enc.attribute(19, &AttrValue::Signed(1));
+    enc.close_element(11);
+    encode_first_use_rangelist(&mut enc, None);
+    enc.close_element(76);
+    enc.close_element(229);
+    enc.finish()
+}
+
 fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_index: u64, offset: u64, registers: &[(String, u64, u64, u64)]) -> Option<Vec<u8>> {
     use ghidra_packed::{AttrValue, Encoder};
     use ghidra_progdb::Address;
@@ -1083,7 +1371,25 @@ fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_index
             }
         }
     }
+    let external_doc = if is_ram && !is_func {
+        external_location_at(prog, offset).map(|loc| encode_external_symbol(&loc.label, offset))
+    } else {
+        None
+    };
+    let data_doc = if is_ram && !is_func && external_doc.is_none() {
+        data_containing(prog, offset).and_then(|hit| encode_data_symbol(prog, &hit))
+    } else {
+        None
+    };
+    let label_doc = if is_ram && !is_func && external_doc.is_none() && data_doc.is_none() {
+        encode_label_symbol(prog, offset)
+    } else {
+        None
+    };
     let mut enc = Encoder::new();
+    if let Some(doc) = external_doc.or(data_doc).or(label_doc) {
+        return Some(doc);
+    }
     if is_func {
         let f = func?;
         enc.open_element(229); // doc — symbol answers are doc-wrapped
@@ -1400,7 +1706,9 @@ fn encode_type_full_any(
             true
         }
         ghidra_progdb::DataTypeKind::Pointer => {
-            let Some(base) = dt.base else { return false };
+            // A generic database pointer stores -1 for "no pointed-to type". Java sees a null
+            // pointer target and references DataType.DEFAULT (id 0), not a negative database id.
+            let base = dt.base.unwrap_or(0).max(0);
             enc.open_element(60); // type
             enc.attribute(14, &AttrValue::String(String::new()));
             enc.attribute(12, &AttrValue::Signed(9)); // ptr
@@ -1787,6 +2095,40 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     enc.open_element(13); // rangelist
     enc.close_element(13);
     enc.close_element(76); // mapsym
+}
+
+
+/// Encode the function-shell document for a command_getexternalref query. In production this is
+/// how imported APIs become callable symbols even when no body exists in the program.
+fn encode_externalref_document(
+    loc: &ghidra_progdb::ExternalLocation,
+    cell_offset: u64,
+) -> Vec<u8> {
+    use ghidra_packed::AttrValue;
+    // Java deliberately passes null as the namespace for external shells, so the document scope
+    // is global even though the backing external-location symbol belongs to a library namespace.
+    let mut enc = ghidra_packed::Encoder::new();
+    enc.open_element(229); // doc
+    enc.attribute(9, &AttrValue::Unsigned(0));
+    enc.open_element(76); // mapsym
+    enc.open_element(116); // function — HighFunctionShellSymbol
+    enc.attribute(9, &AttrValue::Unsigned(loc.symbol_id as u64));
+    enc.attribute(14, &AttrValue::String(loc.label.clone()));
+    enc.attribute(19, &AttrValue::Signed(1));
+    enc.open_element(11); // shell storage address (the reference cell, per Java)
+    enc.attribute(20, &AttrValue::SpaceIndex(3));
+    enc.attribute(16, &AttrValue::Unsigned(cell_offset));
+    enc.close_element(11);
+    enc.close_element(116);
+    enc.open_element(11); // mapped one-byte entry at the same cell
+    enc.attribute(20, &AttrValue::SpaceIndex(3));
+    enc.attribute(16, &AttrValue::Unsigned(cell_offset));
+    enc.attribute(19, &AttrValue::Signed(1));
+    enc.close_element(11);
+    encode_first_use_rangelist(&mut enc, None);
+    enc.close_element(76);
+    enc.close_element(229);
+    enc.finish()
 }
 
 /// The getdatatype answer document for builtin types, as encodeOpaqueDataType/encodeType write

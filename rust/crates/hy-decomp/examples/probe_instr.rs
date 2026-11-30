@@ -110,6 +110,32 @@ fn main() {
                 }
             }
         }
+        if let Ok(Some(dt)) = prog.data_type_at(&addr) {
+            println!("  data type: id={} kind={} name={} path={} size={:?} base={:?} elements={:?} ptrlen={:?}", dt.id, dt.kind.name(), dt.name, dt.path, dt.size, dt.base, dt.elements, dt.pointer_length);
+        }
+        if let Ok(len) = prog.db().data_length_at(&addr) {
+            println!("  data dynamic length: {:?}", len);
+        }
+        let xfrom = prog.xrefs_from(&addr);
+        println!("  xrefs from: {}", xfrom.len());
+        for r in xfrom.iter().take(8) {
+            println!("    to {:?} type={}({}) op={} kind={:?}", r.to, r.ref_type, r.ref_type_name(), r.op_index, r.kind);
+        }
+        if let Some(r) = xfrom.iter().find(|r| matches!(r.kind, ghidra_progdb::RefKind::External)) {
+            if let ghidra_progdb::Address::Space { offset: extoff, .. } = r.to {
+                for lib in prog.external_libraries().unwrap_or_default() {
+                    println!("  external library id={} name={}", lib.id, lib.name);
+                    for loc in prog.external_locations(&lib.name).unwrap_or_default() {
+                        if let ghidra_progdb::Address::Space { offset: loff, .. } = loc.external_address {
+                            if loff == extoff {
+                                let parent = prog.symbol_table().get(loc.symbol_id).map(|sym| prog.symbol_table().parent_namespace_id(sym));
+                                println!("  external loc sym={} label={} lib={} parent={:?} func={} nspath={}", loc.symbol_id, loc.label, loc.library, parent, loc.is_function, loc.namespace_path);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let syms = prog.symbols_at(&addr);
         println!("  symbols: {}", syms.len());
         for sym in syms {
