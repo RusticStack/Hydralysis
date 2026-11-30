@@ -155,3 +155,35 @@ fn types_pages_equal_the_engine_or_are_declined() {
     eprintln!("types pages: {equal} equal, {declined} declined");
     assert!(equal >= 1, "no page answered natively");
 }
+
+#[test]
+fn type_details_equal_the_engine_or_are_declined() {
+    let p = program();
+    let entries = truth("type.json");
+    let (mut equal, mut declined) = (0, 0);
+    let mut mismatches = 0;
+    for (path, want) in entries.as_object().unwrap() {
+        let mut req = request("type", "", 200, "", "");
+        req["options"] = json!({"path": path});
+        match answer(&p, &req) {
+            Ok(got) => {
+                if got["type"] != want["type"] {
+                    if mismatches < 4 {
+                        eprintln!("MISMATCH {path}:");
+                        eprintln!("  want {}", serde_json::to_string(&want["type"]).unwrap());
+                        eprintln!("  have {}", serde_json::to_string(&got["type"]).unwrap());
+                    }
+                    mismatches += 1;
+                    continue;
+                }
+                same(&got, want, &["program", "sha256", "image_base", "address_kind", "overlay_state"]);
+                equal += 1;
+            }
+            Err(Error::Unsupported(_)) => declined += 1,
+            Err(other) => panic!("{path}: {other}"),
+        }
+    }
+    eprintln!("type details: {equal} equal, {declined} declined, {mismatches} mismatched");
+    assert_eq!(mismatches, 0, "{mismatches} type rows differ");
+    assert!(equal > 250, "only {equal} answered natively");
+}

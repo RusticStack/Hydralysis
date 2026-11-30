@@ -219,3 +219,108 @@ pub fn types_list(
     }
     Ok(())
 }
+
+/// `RusticQuery.inspectType` for a path-resolved type: the summary plus the kind-specific rows
+/// (composite fields, enum values, pointer/array/typedef targets). The address-based lookup
+/// (defined data containing) and `DataTypeParser`-only names are declined.
+pub fn type_detail(
+    prog: &Program<BufferFile>,
+    path: &str,
+    limit: usize,
+    out: &mut serde_json::Map<String, Value>,
+) -> Result<()> {
+    if path.is_empty() {
+        return Err(Error::unsupported("type by containing address needs the engine"));
+    }
+    let types = prog.data_types().map_err(Error::from)?;
+    let t = types
+        .all()
+        .find(|t| t.path == path)
+        .ok_or_else(|| Error::unsupported(format!("unknown type: {path}")))?;
+    let t = t.clone();
+    let mut row = summary(types, &t);
+    let row = row.as_object_mut().expect("summary is an object");
+    use DataTypeKind as K;
+    match t.kind {
+        K::Structure | K::Union => {
+            let components = types.components(t.id);
+            let mut fields = Vec::new();
+            for c in components.iter().take(limit) {
+                let mut field = match types.get(c.datatype_id) {
+                    Some(ct) => summary(types, ct),
+                    None => json!({"path": "unknown", "name": "unknown", "length": -1, "alignment": 1, "kind": "unknown"}),
+                };
+                let bitfield = types
+                    .get(c.datatype_id)
+                    .map(|ct| ct.kind == K::BitField)
+                    .unwrap_or(false);
+                let field = field.as_object_mut().expect("summary is an object");
+                field.insert("offset".into(), json!(c.offset));
+                field.insert("length".into(), json!(c.length));
+                field.insert("field".into(), json!(clip(c.name.as_deref().unwrap_or(""), 512)));
+                field.insert("bitfield".into(), json!(bitfield));
+                field.insert("comment".into(), json!(clip(c.comment.as_deref().unwrap_or(""), 1024)));
+                fields.push(Value::Object(field.clone()));
+            }
+            row.insert("fields".into(), Value::Array(fields));
+            row.insert("truncated".into(), json!(components.len() > limit));
+            row.insert("defined_components".into(), json!(components.len()));
+        }
+        K::Enum => {
+            let values = types.enum_values(t.id);
+            let mut rows = Vec::new();
+            for v in values.iter().take(limit) {
+                rows.push(json!({"name": clip(&v.name, 512), "value": v.value.to_string()}));
+            }
+            row.insert("values".into(), Value::Array(rows));
+            row.insert("truncated".into(), json!(values.len() > limit));
+        }
+        K::Pointer => {
+            let pointee = t
+                .base
+                .filter(|b| *b >= 0)
+                .and_then(|b| types.get(b))
+                .map(|b| b.path.clone())
+                .unwrap_or_else(|| "unknown".to_owned());
+            row.insert("pointee".into(), json!(pointee));
+        }
+        K::Array => {
+            let element = t.base.and_then(|b| types.get(b)).map(|b| b.path.clone());
+            if let Some(path) = element {
+                row.insert("element_type".into(), json!(path));
+            }
+            if let Some(n) = t.elements {
+                row.insert("elements".into(), json!(n));
+            }
+        }
+        K::TypeDef => {
+            // TypedefDB.getBaseDataType resolves through intermediate typedefs to the
+            // underlying type.
+            let mut base = t.base.and_then(|b| types.get(b));
+            for _ in 0..16 {
+                match base {
+                    Some(b) if b.kind == K::TypeDef => base = b.base.and_then(|x| types.get(x)),
+                    _ => break,
+                }
+            }
+            if let Some(path) = base.map(|b| b.path.clone()) {
+                row.insert("base_type".into(), json!(path));
+            }
+        }
+        K::BuiltIn => {
+            // IBO32DataType is a TypeDef subclass in Java (base the pointer32 built-in);
+            // progdb stores it as a plain built-in, so the target is class-driven here.
+            if t.class_name.as_deref().and_then(|c| c.rsplit('.').next()) == Some("IBO32DataType") {
+                row.insert("base_type".into(), json!("/pointer32"));
+            }
+        }
+        _ => {}
+    }
+    row.insert(
+        "authority".into(),
+        json!("saved analysis or explicitly cited user overlay; original source layout is not established"),
+    );
+    out.insert("type".into(), Value::Object(row.clone()));
+    out.insert("overlay_state".into(), json!(""));
+    Ok(())
+}
