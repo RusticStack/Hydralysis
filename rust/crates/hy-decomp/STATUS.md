@@ -118,6 +118,29 @@ Major new diagnosis: the harness passes an empty options document, so the native
 this likely explains missing constant propagation through read-only pointer cells, including some
 wide-string and guard-dispatch recovery.
 
+## Readonly propagation milestone
+
+The harness now emits the production baseline `<optionslist>` document:
+
+- `<readonly>on</readonly>`
+- `<setlanguage>c-language</setlanguage>`
+
+This is essential because the native default is `readonlypropagate=false`, while production enables
+it. Enabling it lets the decompiler replace reads from read-only pointer cells with their pointed-to
+constants. This immediately made guard-dispatch repro `140001a10` and readonly-switch repro
+`14000cfbc` byte-exact.
+
+A newly exposed malformed-type failure was also fixed: unsupported builtin/pointer-typedef field
+forms inside structures now emit explicit size-matched undefined types rather than omitting the
+mandatory field type child. This prevents the native `Marshalling error: Attribute metatype is not
+present` result at `140001640`.
+
+Verified results:
+
+- regression controls `140001000`, `140001030`, `140004320` remain byte-exact
+- first-60: **`exact=53 close=0 diff=7 stuck=0`** (up from 47)
+- full sweep: **`exact=295 close=0 diff=110 stuck=0`** (up from 283)
+
 ## Important wire facts
 
 - x86-64 Sleigh context words are `[0x89000000, 0]`. Do not regress this.

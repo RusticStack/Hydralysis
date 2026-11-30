@@ -189,6 +189,27 @@ fn coretypes_xml() -> String {
     x
 }
 
+/// The production decompiler always sends two baseline options before feature-specific ones:
+/// respect read-only memory as constants, and emit the C output language. The native default for
+/// readonly propagation is false, so omitting this document materially changes analysis.
+fn options_packed() -> Vec<u8> {
+    use ghidra_packed::AttrValue;
+    let mut enc = ghidra_packed::Encoder::new();
+    enc.open_element(201); // optionslist
+    enc.open_element(151); // readonly
+    enc.open_element(202); // param1
+    enc.attribute(1, &AttrValue::String("on".to_owned()));
+    enc.close_element(202);
+    enc.close_element(151);
+    enc.open_element(207); // setlanguage
+    enc.open_element(202); // param1
+    enc.attribute(1, &AttrValue::String("c-language".to_owned()));
+    enc.close_element(202);
+    enc.close_element(207);
+    enc.close_element(201);
+    enc.finish()
+}
+
 fn main() {
     let root = Path::new(r"C:\Users\KellHect\.forge\scratch\Hydra-dbd20c60\h8-int");
     let gbf = root.join(r"rust\crates\hy-static\tests\fixtures\legacy-12.1.4-analysed\legacy.rep\idata\00\~00000000.db\db.1.gbf");
@@ -215,7 +236,7 @@ fn main() {
     println!("== loading host");
     let lib = hy_decomp::Library::load(&dll, 1).expect("load host");
 
-    let options: Vec<u8> = Vec::new();
+    let options: Vec<u8> = options_packed();
     let make_store = || {
         let s = lib.store_new(&pspec, &cspec, tspec.as_bytes(), coretypes.as_bytes(), &options, &snap_path_str, &sla_path_str)
             .expect("store");
@@ -2054,7 +2075,13 @@ fn encode_type_full_any(
                     enc.attribute(14, &AttrValue::String(fname));
                     enc.attribute(16, &AttrValue::Signed(comp.offset as i64));
                     if union { enc.attribute(9, &AttrValue::Signed(comp.ordinal as i64)); }
-                    encode_type_ref_any(enc, prog, comp.datatype_id, comp.length as i64, depth + 1);
+                    if !encode_type_ref_any(enc, prog, comp.datatype_id, comp.length as i64, depth + 1) {
+                        // A malformed missing field type is far worse than an explicit unknown:
+                        // the native decoder reports "Attribute metatype is not present" and
+                        // discards the whole decompilation. Unsupported builtin/pointer-typedef
+                        // forms still preserve their byte extent here.
+                        encode_undefined_type_child(enc, comp.length as i64);
+                    }
                     enc.close_element(49);
                 }
             }
@@ -2171,7 +2198,11 @@ fn encode_datatype_document(prog: &Program<ghidra_fmt_gbf::BufferFile>, raw_id: 
     let dtid = if raw_id & builtin_mask != 0 { (raw_id & !builtin_mask) as i64 } else { raw_id as i64 };
     let mut enc = ghidra_packed::Encoder::new();
     if encode_type_full_any(&mut enc, prog, dtid, 0, 0) {
-        return Some(enc.finish());
+        let doc = enc.finish();
+        if std::env::var("HY_DEBUG_DATATYPE").is_ok_and(|v| v == name) {
+            eprintln!("datatype {name} id={raw_id:#x}: {}", describe_packed(&doc).replace(char::is_whitespace, " "));
+        }
+        return Some(doc);
     }
     encode_datatype(name, raw_id)
 }
