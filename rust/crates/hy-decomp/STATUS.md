@@ -16,6 +16,26 @@ Recent committed states:
 - `35bf1ed` real builtin type ids in coretypes; `FUN_140001000` still exact.
 - `18a277c` stored scalar return typerefs in prototypes; empty return storage for stored void. First-60 remains exact=16 diff=44 stuck=0 and `FUN_140001000` remains exact.
 
+## Callfixup injection milestone
+
+`2d87404` implements root-241 `command_getcallfixup` answers for the three stock x86-64 Windows payloads and re-enables prototype `<inject>` metadata. The implementation directly encodes the fixed raw pcode payload documents:
+
+- `security_check_cookie`: COPY constant zero into a unique 4-byte scratch temporary (`uniqbase+0x200`; x86-64 fixture `0x361500`)
+- `alloca_probe`: `RSP = RSP + 8`
+- `guard_dispatch_icall`: indirect call through RAX
+
+Packed address spaces in raw pcode use the decompiler positional table: const=0, unique=2, ram=3, register=4, with stack as the special-space marker. `<inst>` carries the base call instruction address and a fall-through offset derived from the next listing instruction start.
+
+Verified state after the implementation:
+
+- full 405 sweep: **`exact=87 close=0 diff=318 stuck=0`**
+- first-60 sweep: `exact=28 close=0 diff=32 stuck=0`
+- regression controls `0x140001000`, `0x140001030`, `0x140004320`: byte-exact
+- `0x14000e240` (`_guard_dispatch_icall`): byte-exact in a fresh targeted run
+- `0x140002910` and `0x14000b794`: complete with correct injection warnings, no root-241 misses; remaining differences are semantic type/local recovery
+
+This preserves the hard zero-stuck invariant while matching the earlier experimental exact=87 ceiling. The next lane is classifying the remaining 318 output diffs by frequency: structure/field type propagation, stack-local recovery, integer width/sign fidelity, data/global expressions, indirect-control-flow recovery, and prototype details.
+
 ## Important wire facts
 
 - x86-64 Sleigh context words are `[0x89000000, 0]`. Do not regress this.
@@ -76,7 +96,7 @@ Useful repros:
 - `HY_SWEEP_ONLY=140001030` — simple locals/type repro; oracle has four named stack locals and two direct calls.
 - `HY_SWEEP_ONLY=140001350` — semantic prototype/control-flow repro; oracle returns void and calls `FUN_1400019a0`, `FUN_140001840`, `FUN_140005360`.
 - `HY_SWEEP_LIMIT=60` — quick regression sweep.
-- full sweep — currently exact 24, diff 381, stuck 0.
+- full sweep — currently exact 87, diff 318, stuck 0.
 
 ## Data, label and external mapped symbols
 
