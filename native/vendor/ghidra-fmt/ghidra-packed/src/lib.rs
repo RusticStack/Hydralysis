@@ -437,3 +437,5 @@ mod tests {
         assert!(Decoder::new(&[ELEMENT_START | 1]).element().is_err());
     }
 }
+
+pub mod framing;
