@@ -1221,10 +1221,103 @@ fn datatype_label_prefix(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) 
     None
 }
 
+
+/// True when a datatype id resolves through typedefs to a pointer.
+fn datatype_is_pointer(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> bool {
+    let mut cur = dtid;
+    for _ in 0..6 {
+        let Ok(Some(dt)) = prog.data_type(cur) else { return false };
+        match dt.kind {
+            ghidra_progdb::DataTypeKind::TypeDef => {
+                let Some(base) = dt.base else { return false };
+                cur = base;
+            }
+            ghidra_progdb::DataTypeKind::Pointer => return true,
+            _ => return false,
+        }
+    }
+    false
+}
+
+fn ram_space_offset(addr: &ghidra_progdb::Address) -> Option<u64> {
+    if let ghidra_progdb::Address::Space { space, offset, .. } = addr {
+        if space.as_str() == "ram" { return Some(*offset as u64) }
+    }
+    None
+}
+
+/// PointerDataType.getLabelString for a defined pointer cell. The returned string is the prefix
+/// before SymbolUtilities appends the cell's own address. In particular, a default target symbol
+/// such as DAT_140011e10 is first cleaned back to its base DAT at the target address, producing
+/// the characteristic PTR_DAT_<cell> form.
+fn pointer_label_prefix_at(prog: &Program<ghidra_fmt_gbf::BufferFile>, start: u64) -> String {
+    let Ok(addr) = prog.parse_address(&format!("{start:#x}")) else { return "PTR".to_owned() };
+    let refs = prog.xrefs_from(&addr);
+    let Some(reference) = refs.iter().find(|r| r.primary && matches!(r.kind, ghidra_progdb::RefKind::Memory))
+        .or_else(|| refs.iter().find(|r| matches!(r.kind, ghidra_progdb::RefKind::Memory))) else {
+        return "PTR".to_owned();
+    };
+    let Some(target) = ram_space_offset(&reference.to) else { return "PTR".to_owned() };
+
+    if target == start {
+        return "PTR_LOOP".to_owned();
+    }
+
+    if let Ok(taddr) = prog.parse_address(&format!("{target:#x}")) {
+        let symbols = prog.symbols_at(&taddr);
+        if let Some(sym) = symbols.iter().find(|s| s.is_primary()).or_else(|| symbols.first()) {
+            if !sym.name.is_empty() {
+                let clean = sym.name.replace("::", "_");
+                return format!("PTR_{clean}");
+            }
+        }
+
+        // A pointer-to-pointer chain is already DEEP under the upstream depth counter: depth is
+        // incremented before examining the next reference, so the second link crosses depth 2.
+        let target_refs = prog.xrefs_from(&taddr);
+        if datatype_is_pointer(prog, prog.data_type_at(&taddr).ok().flatten().map(|dt| dt.id).unwrap_or(0))
+            && target_refs.iter().any(|r| matches!(r.kind, ghidra_progdb::RefKind::Memory)) {
+            return "PTR_PTR".to_owned();
+        }
+    }
+
+    // Default target symbols are cleaned at the target address, leaving only their prefix.
+    let base = if instruction_at(prog, target) {
+        if prog.function_at(&prog.parse_address(&format!("{target:#x}")).unwrap()).is_some() { "FUN" } else { "LAB" }
+    } else if let Some(hit) = data_containing(prog, target).filter(|h| h.start == target) {
+        if datatype_is_pointer(prog, hit.datatype_id) {
+            "PTR"
+        } else {
+            // Use the reference-level family for ordinary data. Type-specific primitive prefixes
+            // are rare in the fixture and the cleanup rule keeps only their uppercase base.
+            match prog.db().reference_level_at(&prog.parse_address(&format!("{target:#x}")).unwrap()).ok().flatten().unwrap_or(1) {
+                2 => "LAB",
+                3 => "SUB",
+                5 => "EXT",
+                6 => "FUN",
+                _ => "DAT",
+            }
+        }
+    } else {
+        match prog.db().reference_level_at(&prog.parse_address(&format!("{target:#x}")).unwrap()).ok().flatten().unwrap_or(1) {
+            2 => "LAB",
+            3 => "SUB",
+            5 => "EXT",
+            6 => "FUN",
+            _ => "DAT",
+        }
+    };
+    format!("PTR_{base}")
+}
+
 /// Ghidra's dynamic data label for a defined row. Reference level 1 is DAT; the fixture's data
 /// rows normally carry that level. datatype-specific prefixes supersede it when present.
 fn dynamic_data_name(prog: &Program<ghidra_fmt_gbf::BufferFile>, row: &DataHit) -> String {
     let addr_text = format!("{:x}", row.start);
+    if datatype_is_pointer(prog, row.datatype_id) {
+        let prefix = pointer_label_prefix_at(prog, row.start);
+        return format!("{prefix}_{addr_text}");
+    }
     if let Some(prefix) = datatype_label_prefix(prog, row.datatype_id) {
         return format!("{prefix}_{addr_text}");
     }

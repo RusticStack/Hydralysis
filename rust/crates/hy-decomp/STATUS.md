@@ -48,6 +48,8 @@ The critical correction is that the data organization replaces machine-width ali
 
 Odd-width builtins are absent from the analyzed program database, so their low ids currently use stable harness-local values 200+. This is internally consistent and does not collide with fixture builtin ids 100-129, but exact Ghidra built-in archive ids remain a fidelity follow-up if those types ever appear as stored program datatype references.
 
+Dynamic pointer labels now implement the `PointerDataType.getLabelString` cleanup rule: default target symbols are reduced to their prefix at the target address, producing `PTR_DAT_`, `PTR_LAB_`, deep-pointer `PTR_PTR_`, and named-target forms such as `PTR__guard_dispatch_icall_`. Representative diffs now carry oracle-identical names including `PTR_DAT_14001a610`, `PTR_PTR_14001a768` and `PTR_DAT_14001a770`; full sweep remains `exact=140 diff=265 stuck=0`.
+
 ## Important wire facts
 
 - x86-64 Sleigh context words are `[0x89000000, 0]`. Do not regress this.
