@@ -63,6 +63,17 @@ Verified results:
 
 Remaining high-frequency semantic gaps are external API prototypes, indirect-call/injection recovery, structure/local type propagation, string literal triggering, and small control-flow/thunk differences.
 
+## External function prototype milestone
+
+`command_getexternalref` now follows the Java lookup order: resolve the external location to a real external function when one exists and encode that prototype, anchored at the RAM reference cell because the harness space table has no `EXTERNAL` space; otherwise fall back to the one-byte function shell. The external function is rooted in global scope, matching the shell behavior and avoiding unresolved library-scope ids. Probe support (`HY_PROBE_EXTERNALS=1`) confirms external functions exist in progdb even though their program addresses are not memory functions.
+
+Verified results:
+
+- `0x1400024a0` became byte-exact, including the `LPCRITICAL_SECTION` cast
+- first-60 sweep: **`exact=42 close=0 diff=18 stuck=0`** (up from 40)
+- full sweep: **`exact=197 close=0 diff=208 stuck=0`** (up from 160)
+- regression controls remain byte-exact
+
 ## Important wire facts
 
 - x86-64 Sleigh context words are `[0x89000000, 0]`. Do not regress this.

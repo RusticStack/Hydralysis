@@ -70,6 +70,27 @@ fn main() {
         println!("  {:?}", row.address);
     }
 
+
+    if std::env::var("HY_PROBE_EXTERNALS").is_ok() {
+        println!("== externals");
+        if let Ok(libs) = prog.external_libraries() {
+            for lib in &libs {
+                if let Ok(locs) = prog.external_locations(&lib.name) {
+                    for loc in locs.iter().take(80) {
+                        let sym = prog.symbol_table().get(loc.symbol_id);
+                        println!("{} symdt={:?} prog={:?} funcprog={} funcext={}",
+                            loc.label,
+                            sym.and_then(|s| s.datatype_id),
+                            loc.program_address,
+                            loc.program_address.as_ref().and_then(|a| prog.function_at(a)).is_some(),
+                            prog.function_at(&loc.external_address).is_some());
+                    }
+                }
+            }
+        }
+        return;
+    }
+
     let targets: Vec<u64> = std::env::args()
         .skip(1)
         .filter_map(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok())

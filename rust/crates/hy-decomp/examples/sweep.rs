@@ -846,7 +846,7 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             let addr_el = root.children.iter().find(|c| c.id == 11)?;
             let offset = addr_el.attribute_integer(16)?;
             let loc = external_location_at(prog, offset)?;
-            let doc = encode_externalref_document(&loc, offset);
+            let doc = encode_externalref_document(prog, &loc, offset, registers);
             out.extend_from_slice(&STRING_START);
             out.extend_from_slice(&doc);
             out.extend_from_slice(&STRING_END);
@@ -2382,10 +2382,29 @@ fn encode_callfixup_injection(
 /// Encode the function-shell document for a command_getexternalref query. In production this is
 /// how imported APIs become callable symbols even when no body exists in the program.
 fn encode_externalref_document(
+    prog: &Program<ghidra_fmt_gbf::BufferFile>,
     loc: &ghidra_progdb::ExternalLocation,
     cell_offset: u64,
+    registers: &[(String, u64, u64, u64)],
 ) -> Vec<u8> {
     use ghidra_packed::AttrValue;
+    // Java first resolves the external location to a real external function. Encode that
+    // function's prototype, but anchor it at the RAM reference cell because this harness's
+    // decompiler space table has no EXTERNAL space. Without a function, fall back to the
+    // production one-byte HighFunctionShellSymbol.
+    if let Some(f) = prog.function_at(&loc.external_address) {
+        let mut f = f.clone();
+        // The shell is deliberately rooted in the decompiler's global scope. Encoding the
+        // external library as a parent before the namespace path is established makes the
+        // native database reject the answer with "Could not find scope matching id".
+        f.namespace_id = 0;
+        let mut enc = ghidra_packed::Encoder::new();
+        enc.open_element(229); // doc
+        enc.attribute(9, &AttrValue::Unsigned(0));
+        encode_function(&mut enc, prog, &f, cell_offset, registers);
+        enc.close_element(229);
+        return enc.finish();
+    }
     // Java deliberately passes null as the namespace for external shells, so the document scope
     // is global even though the backing external-location symbol belongs to a library namespace.
     let mut enc = ghidra_packed::Encoder::new();
