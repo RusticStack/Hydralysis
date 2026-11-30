@@ -407,20 +407,54 @@ fn pointer_label_prefix(program: &StaticProgram, types: &DataTypes, offset: u64)
     } else {
         program.facade().symbols_at(&primary.to).into_iter().next()
     };
-    let Some(sym) = sym else {
-        return plain;
+    let (raw, default_source) = match sym {
+        Some(sym) => {
+            let raw = table.name(sym).filter(|n| !n.is_empty()).unwrap_or_else(|| sym.name.clone());
+            (raw, sym.source == ghidra_progdb::SourceType::Default)
+        }
+        None => {
+            // `SymbolTable.getSymbol(ref)` materializes the dynamic symbol at the target when
+            // nothing is stored: LAB for code, the data-driven label for data, DAT otherwise.
+            match dynamic_target_name(program, types, &primary.to) {
+                Some(name) => (name, true),
+                None => return plain,
+            }
+        }
     };
-    let raw = table.name(sym).filter(|n| !n.is_empty()).unwrap_or_else(|| sym.name.clone());
     if raw.is_empty() {
         return plain;
     }
-    if sym.source != ghidra_progdb::SourceType::Default {
+    if !default_source {
         // Non-default symbols use the name verbatim (no delimiter replacement in Java).
         return format!("PTR_{raw}");
     }
     let cleaned = clean_symbol_name(&raw, &primary.to);
     let cleaned = cleaned.replace("::", "_");
     format!("PTR_{cleaned}")
+}
+
+/// The name the engine's dynamic symbol generation gives a referenced location with no stored
+/// symbol: `LAB_<addr>` inside function bodies, the data-driven label for data rows, plain
+/// `DAT_<addr>` otherwise.
+fn dynamic_target_name(program: &StaticProgram, types: &DataTypes, target: &Address) -> Option<String> {
+    let ghidra_progdb::Address::Space { space, offset } = target else {
+        return None;
+    };
+    if space != "ram" {
+        return None;
+    }
+    let toff = *offset;
+    if program.facade().function_containing(target).is_some() {
+        return Some(format!("LAB_{}", address_label_hex(toff)));
+    }
+    if let Some((datatype_id, start)) = containing_data_start(program, toff) {
+        if let Some(t) = types.get(datatype_id) {
+            if let Some(label) = dynamic_data_label(program, types, t, start, t.size.unwrap_or(0)) {
+                return Some(label);
+            }
+        }
+    }
+    Some(format!("DAT_{}", address_label_hex(toff)))
 }
 
 /// `SymbolUtilities.getCleanSymbolName`: strips a trailing `@<addr>` or `_<addr>` extension
