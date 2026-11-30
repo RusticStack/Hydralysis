@@ -2053,10 +2053,7 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
         }
         let _ = ea;
     }
-    if entry_off == 0x140001000 {
-        println!("DBG size encode: size={} body={:?}", size, f.body.iter().map(|r| format!("{:#x}-{:#x} min-type max-type", r.min, r.max)).collect::<Vec<_>>());
-    }
-    let name = f.name.clone().unwrap_or_else(|| format!("FUN_{entry_off:08x}"));
+    let name = f.name.clone().unwrap_or_else(|| format!("FUN_{entry_off:08x}")).replace('@', "_");
     // the function symbol id: the scope unique id of the function — the program symbol at the entry
     let entry_addr2 = prog.parse_address(&format!("{entry_off:#x}"));
     let _ = entry_addr2;
