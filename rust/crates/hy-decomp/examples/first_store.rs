@@ -163,14 +163,16 @@ fn main() {
     println!("tspec: {}", &tspec[..200.min(tspec.len())]);
 
     println!("== loading host");
-    let lib = hy_decomp::Library::load(&dll, 2).expect("load host");
+    let lib = hy_decomp::Library::load(&dll, 1).expect("load host");
     println!("threads {} cap {}", lib.threads, lib.queue_capacity());
 
     println!("== creating store");
     let options: Vec<u8> = Vec::new();
     let make_store = || {
-        lib.store_new(&pspec, &cspec, tspec.as_bytes(), coretypes.as_bytes(), &options, &snap_path_str, &sla_path_str)
-            .expect("store")
+        let s = lib.store_new(&pspec, &cspec, tspec.as_bytes(), coretypes.as_bytes(), &options, &snap_path_str, &sla_path_str)
+            .expect("store");
+        s.set_program(b"flow-fixture"); // stable key: generations share the snapshot-bearing Architecture
+        s
     };
     let mut store = make_store();
     println!("store created");
@@ -345,6 +347,11 @@ fn main() {
             let query = &pair[0];
             if query.is_empty() {
                 continue;
+            }
+            {
+                let mut dec0 = ghidra_packed::Decoder::new(query);
+                let rid = dec0.document().ok().and_then(|d| d.first().map(|e| e.id)).unwrap_or(0);
+                println!("  miss query root id {rid}");
             }
             match answer_query(query, &userops, &registers, Some(&prog)) {
                 Some(resp) => {

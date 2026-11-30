@@ -48,6 +48,7 @@ type StorePutBulkFn = unsafe extern "C" fn(*mut c_void, *const c_char, usize) ->
 type StorePutContextFn = unsafe extern "C" fn(*mut c_void, *const c_char, usize) -> c_int;
 type StorePutDecodeFn = unsafe extern "C" fn(*mut c_void, *const c_char, usize) -> c_int;
 type StoreNativeFn = unsafe extern "C" fn(*mut c_void, *mut *mut c_char, *mut usize) -> c_int;
+type StoreProgramFn = unsafe extern "C" fn(*mut c_void, *const c_char, usize) -> c_int;
 type StoreCloseFn = unsafe extern "C" fn(*mut c_void);
 type DecompileFn = unsafe extern "C" fn(
     *mut c_void, *const c_char, c_longlong, *mut *mut c_void, *mut c_longlong,
@@ -70,6 +71,7 @@ struct Raw {
     store_put_context: StorePutContextFn,
     store_put_decode: StorePutDecodeFn,
     store_native: StoreNativeFn,
+    store_program: StoreProgramFn,
     store_close: StoreCloseFn,
     decompile: DecompileFn,
     free: FreeFn,
@@ -104,6 +106,7 @@ impl Library {
                 store_put_context: sym!("hydra_dhost_store_put_context", StorePutContextFn),
                 store_put_decode: sym!("hydra_dhost_store_put_decode", StorePutDecodeFn),
                 store_native: sym!("hydra_dhost_store_native", StoreNativeFn),
+                store_program: sym!("hydra_dhost_store_program", StoreProgramFn),
                 store_close: sym!("hydra_dhost_store_close", StoreCloseFn),
                 decompile: sym!("hydra_dhost_decompile", DecompileFn),
                 free: sym!("hydra_dhost_free", FreeFn),
@@ -214,6 +217,15 @@ impl Store {
             let mut finds = 0u64;
             sym(&mut zero, &mut zero, &mut zero, &mut zero, &mut decodes, &mut finds, &mut zero, &mut zero, &mut zero);
             Some((decodes, finds))
+        }
+    }
+
+    /// Set the program identity of the generation. Stores of one program share a worker's
+    /// Architecture across generations; the reuse path (rebind) is what loads the byte snapshot,
+    /// so a stable key is what lets a fresh store reach the snapshot-bearing architecture.
+    pub fn set_program(&self, key: &[u8]) {
+        unsafe {
+            (self.raw.store_program)(self.handle, key.as_ptr() as *const c_char, key.len());
         }
     }
 
