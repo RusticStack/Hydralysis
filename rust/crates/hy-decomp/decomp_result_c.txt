@@ -1,0 +1,11 @@
+
+void FUN_140001000(unkint8 param_1)
+
+{
+  if (*(unkint4 *)(param_1 + 4) < 0x65) {
+    *(unkint4 *)(param_1 + 4) = *(unkint4 *)(param_1 + 4) + 1;
+    return;
+  }
+  *(unkbyte4 *)(param_1 + 4) = 100;
+  return;
+}

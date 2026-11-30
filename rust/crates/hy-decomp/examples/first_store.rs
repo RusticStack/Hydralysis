@@ -344,7 +344,11 @@ fn main() {
                             for r in &roots { dump(r, 0, &mut tree); }
                             std::fs::write("decomp_result_tree.txt", &tree).ok();
                             println!("result tree written ({} lines)", tree.lines().count());
-                            for line in tree.lines().take(40) { println!("  {}", line); }
+                            let mut ctext = String::new();
+                            for r in &roots { render_c(r, &mut ctext); }
+                            std::fs::write("decomp_result_c.txt", &ctext).ok();
+                            println!("== rendered C:");
+                            println!("{}", ctext);
                         } else {
                             println!("packed decode failed");
                         }
@@ -414,6 +418,35 @@ fn main() {
         println!("added answers, rerunning on a fresh store ({} answer bytes)", all_answers.len());
     }
 
+}
+
+
+/// Render the clang markup token stream into C text the way production does:
+/// tokens with XMLcontent contribute their text; `break` elements emit a newline
+/// followed by `indent` spaces.
+fn render_c(el: &ghidra_packed::Element, out: &mut String) {
+    use ghidra_packed::AttrValue;
+    let name = ghidra_packed::ids::element_name(el.id).unwrap_or("");
+    if name == "break" {
+        out.push('\n');
+        for (a, v) in &el.attributes {
+            if ghidra_packed::ids::attribute_name(*a) == Some("indent") {
+                if let AttrValue::Signed(n) = v {
+                    for _ in 0..*n { out.push(' '); }
+                }
+            }
+        }
+    }
+    for (a, v) in &el.attributes {
+        if ghidra_packed::ids::attribute_name(*a) == Some("XMLcontent") {
+            if let AttrValue::String(s) = v {
+                out.push_str(s);
+            }
+        }
+    }
+    for c in &el.children {
+        render_c(c, out);
+    }
 }
 
 /// Decode a packed query payload into a readable tree using the protocol-scope registry.
