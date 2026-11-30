@@ -71,6 +71,24 @@ fn main() {
     }
 
 
+
+    if let Ok(hex) = std::env::var("HY_PROBE_FUNCTION") {
+        let want = u64::from_str_radix(hex.trim_start_matches("0x"), 16).expect("hex");
+        for f in prog.functions() {
+            let Some(eoff) = offset(&f.entry) else { continue };
+            if eoff == want {
+                println!("function {:?} name={:?} ns={} sigsrc={:?} custom={} params={} locals={} body={:?}", f.entry, f.name, f.namespace_id, f.signature_source(), f.has_custom_storage(), f.parameters.len(), f.locals.len(), f.body);
+                for (i,p) in f.parameters.iter().enumerate() {
+                    println!("  param{} name={:?} dt={:?} storage={:?} symid={}", i, p.name, p.datatype_id, p.storage, p.symbol_id);
+                }
+                for v in f.locals.iter().take(8) {
+                    println!("  local name={:?} dt={:?} storage={:?} symid={}", v.name, v.datatype_id, v.storage, v.symbol_id);
+                }
+            }
+        }
+        return;
+    }
+
     if std::env::var("HY_PROBE_EXTERNALS").is_ok() {
         println!("== externals");
         if let Ok(libs) = prog.external_libraries() {
@@ -142,6 +160,17 @@ fn main() {
         }
         if let Ok(len) = prog.db().data_length_at(&addr) {
             println!("  data dynamic length: {:?}", len);
+        }
+        if std::env::var("HY_PROBE_DATA_ROWS").is_ok() {
+            if let Ok(rows) = prog.db().data() {
+                for row in rows.iter() {
+                    let Some(st) = offset(&row.address) else { continue };
+                    if st >= target.saturating_sub(32) && st <= target + 64 {
+                        let dl = prog.db().data_length_at(&row.address).ok().flatten();
+                        println!("    data row start={st:#x} dt={} dyn={:?}", row.datatype_id, dl);
+                    }
+                }
+            }
         }
         let xfrom = prog.xrefs_from(&addr);
         println!("  xrefs from: {}", xfrom.len());

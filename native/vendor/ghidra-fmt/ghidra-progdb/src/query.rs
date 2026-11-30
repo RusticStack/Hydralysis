@@ -43,7 +43,7 @@ use std::sync::OnceLock;
 use ghidra_fmt_gbf::{BufferFile, BufferStore};
 
 use crate::{
-    Address, AddressRange, AddressSpaces, Bookmark, Component, DataType, DataTypes, EnumValue,
+    Address, AddressRange, AddressSpaces, Bookmark, Comments, Component, DataType, DataTypes, EnumValue,
     Equate, ExternalLibrary, ExternalLocation, Function, FunctionDef, NamespaceInfo, ProgError,
     ProgramDb, ProgramOption, PropertyMap, Reference, RegisterValueRange, Relocation, Result,
     Symbol, SymbolTable, Variable,
@@ -427,6 +427,15 @@ impl<S: BufferStore> Program<S> {
             .binary_search_by_key(&id, |f| f.function.id)
             .ok()
             .map(|i| &functions[i])
+    }
+
+    /// Rows of the listing "Comments" table in key order.
+    ///
+    /// # Errors
+    ///
+    /// The error reading the comments table.
+    pub fn comments(&self) -> Result<Vec<(Address, Comments)>> {
+        self.db.comments()
     }
 
     /// Symbols with this name (`SymbolManager.getSymbols(String)`).

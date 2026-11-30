@@ -175,7 +175,6 @@ fn coretypes_xml() -> String {
         ("uchar", "uint", 1, 112, false, false),
         ("ulong", "uint", 4, 121, false, false),
         ("long", "int", 4, 124, false, false),
-        ("word", "uint", 2, 101, false, false),
         ("float", "float", 4, 128, false, false),
         ("wchar_t", "int", 2, 125, false, true),
     ];    for (name, meta, size, low, is_char, is_utf) in types {
@@ -609,9 +608,10 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             let offset = addr.attribute_integer(16)?;
             let size = addr.attribute_integer(19)?;
             // non-register varnodes are answered with the empty string — never unanswerable
+            // RegisterManager.getRegister is an exact (space,offset,size) lookup. Partial-width
+            // aliases must not leak into wider anonymous slices: RAX+1..8 is not AH.
             let hit = registers.iter().find(|(_, sp, off, sz)| *sp == space && *off == offset && *sz == size);
-            let fallback = registers.iter().find(|(_, sp, off, sz)| *sp == space && *off == offset);
-            let name = hit.or(fallback).map(|(n, ..)| n.clone()).unwrap_or_default();
+            let name = hit.map(|(n, ..)| n.clone()).unwrap_or_default();
             out.extend_from_slice(&STRING_START);
             out.extend_from_slice(name.as_bytes());
             out.extend_from_slice(&STRING_END);
@@ -642,8 +642,15 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             out.extend_from_slice(&STRING_END);
         }
         245 => {
-            // command_getcomments — the fixture carries no comments: the empty optional response
-            // (response start/end only, exactly what writeOptional emits for an empty encoder)
+            // command_getcomments — a packed <commentdb> document for the queried function.
+            let prog = prog?;
+            let types = root.attribute_integer(22)?;
+            let addr_el = root.children.iter().find(|c| c.id == 11)?;
+            let offset = addr_el.attribute_integer(16)?;
+            let doc = encode_comments_document(prog, offset, types);
+            out.extend_from_slice(&STRING_START);
+            out.extend_from_slice(&doc);
+            out.extend_from_slice(&STRING_END);
         }
         239 => {
             // command_isnameused — true when a symbol with this name exists in any namespace on
@@ -871,6 +878,83 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
     }
     out.extend_from_slice(&QUERY_RESPONSE_END);
     Some(out)
+}
+
+/// Encode the `<commentdb>` answer for one function. This mirrors DecompileCallback: the plate
+/// comment at the entry is emitted once as the header, then requested comment types anywhere in
+/// the function body are emitted in address order.
+fn encode_comments_document(
+    prog: &Program<ghidra_fmt_gbf::BufferFile>,
+    entry_off: u64,
+    types: u64,
+) -> Vec<u8> {
+    use ghidra_packed::AttrValue;
+    let mut enc = ghidra_packed::Encoder::new();
+    enc.open_element(87); // commentdb
+    let Ok(entry_addr) = prog.parse_address(&format!("{entry_off:#x}")) else {
+        enc.close_element(87);
+        return enc.finish();
+    };
+    let Some(func) = prog.function_at(&entry_addr) else {
+        enc.close_element(87);
+        return enc.finish();
+    };
+    let Ok(rows) = prog.comments() else {
+        enc.close_element(87);
+        return enc.finish();
+    };
+    let mut in_body: Vec<(u64, &ghidra_progdb::Comments)> = Vec::new();
+    for (addr, comments) in &rows {
+        let Some(off) = ram_space_offset(addr) else { continue };
+        let inside = func.body.iter().any(|r| r.min <= off && off <= r.max);
+        if inside {
+            in_body.push((off, comments));
+        }
+    }
+    in_body.sort_by_key(|(off, _)| *off);
+
+    let mut emit = |enc: &mut ghidra_packed::Encoder, typename: &str, comm_off: u64, text: &str| {
+        enc.open_element(86); // comment
+        enc.attribute(22, &AttrValue::String(typename.to_owned()));
+        enc.open_element(11); // function entry addr
+        enc.attribute(20, &AttrValue::SpaceIndex(3));
+        enc.attribute(16, &AttrValue::Unsigned(entry_off));
+        enc.close_element(11);
+        enc.open_element(11); // comment addr
+        enc.attribute(20, &AttrValue::SpaceIndex(3));
+        enc.attribute(16, &AttrValue::Unsigned(comm_off));
+        enc.close_element(11);
+        enc.open_element(88); // text
+        enc.attribute(1, &AttrValue::String(text.to_owned()));
+        enc.close_element(88);
+        enc.close_element(86);
+    };
+
+    if types & 8 != 0 {
+        if let Some((_, comments)) = in_body.iter().find(|(off, _)| *off == entry_off) {
+            if let Some(text) = &comments.plate {
+                emit(&mut enc, "header", entry_off, text);
+            }
+        }
+    }
+    for (off, comments) in &in_body {
+        let off = *off;
+        if types & 1 != 0 {
+            if let Some(text) = &comments.eol { emit(&mut enc, "user1", off, text); }
+        }
+        if types & 2 != 0 {
+            if let Some(text) = &comments.pre { emit(&mut enc, "user2", off, text); }
+        }
+        if types & 4 != 0 {
+            if let Some(text) = &comments.post { emit(&mut enc, "user3", off, text); }
+        }
+        // Plate comments at the entry are header-only in the type scan.
+        if types & 8 != 0 && off != entry_off {
+            if let Some(text) = &comments.plate { emit(&mut enc, "header", off, text); }
+        }
+    }
+    enc.close_element(87);
+    enc.finish()
 }
 
 /// The getnamespacepath answer document: `<parent>` with an empty global `<val>`, then one
@@ -1835,6 +1919,28 @@ fn encode_name_id(enc: &mut ghidra_packed::Encoder, name: &str, id: i64) {
     enc.attribute(9, &AttrValue::Unsigned(id as u64));
 }
 
+/// Encode Ghidra's variable-length string datatype exactly as `encodeStringDataType`: an
+/// array of the platform character type whose contextual length is the defined data length.
+fn encode_string_type(enc: &mut ghidra_packed::Encoder, size: i64) {
+    use ghidra_packed::AttrValue;
+    let size = size.max(1);
+    enc.open_element(60); // type
+    enc.attribute(14, &AttrValue::String(String::new()));
+    enc.attribute(12, &AttrValue::Signed(7)); // array
+    enc.attribute(19, &AttrValue::Signed(size));
+    enc.attribute(48, &AttrValue::Signed(size)); // arraysize: one-byte chars
+    enc.open_element(63); // typeref — the platform char coretype
+    enc.attribute(14, &AttrValue::String("char".to_owned()));
+    enc.attribute(9, &AttrValue::Unsigned(0xC000000000000000u64 | 100));
+    enc.close_element(63);
+    enc.close_element(60);
+}
+
+fn datatype_is_string(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> bool {
+    let Ok(Some(dt)) = prog.data_type(dtid) else { return false };
+    matches!(dt.kind, ghidra_progdb::DataTypeKind::BuiltIn) && matches!(dt.name.as_str(), "string" | "TerminatedString" | "string-utf8")
+}
+
 /// Full `<type>` encoding for the datatype forms represented in the progdb. This follows
 /// `PcodeDataTypeManager.encodeType`; temporary non-database ids are not needed here because the
 /// ids already come from the program database.
@@ -1847,6 +1953,10 @@ fn encode_type_full_any(
 ) -> bool {
     use ghidra_packed::AttrValue;
     if depth > 12 { return false }
+    if datatype_is_string(prog, dtid) {
+        encode_string_type(enc, size_hint);
+        return true;
+    }
     if let Some(info) = builtin_type_wire(prog, dtid) {
         if info.void {
             enc.open_element(10); enc.close_element(10); return true;
@@ -1995,6 +2105,10 @@ fn encode_type_ref_any(
 ) -> bool {
     use ghidra_packed::AttrValue;
     if depth > 12 { return false }
+    if datatype_is_string(prog, dtid) {
+        encode_string_type(enc, size_hint);
+        return true;
+    }
     if let Some(info) = builtin_type_wire(prog, dtid) {
         if info.void || info.integer {
             return encode_type_full_any(enc, prog, dtid, size_hint, depth);
@@ -2102,10 +2216,19 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     enc.close_element(13);
     enc.open_element(81); // symbollist
 
-    let sig_nondefault = !matches!(f.signature_source(), Ok(ghidra_progdb::SourceType::Default));
+    // FunctionDB delegates signature/prototype queries through thunk links while keeping the
+    // thunk's own name, body, and empty local list. Resolve that effective prototype owner here.
+    let mut proto_f = f;
+    for _ in 0..8 {
+        let Some(target_id) = proto_f.thunk_target else { break };
+        let Some(target) = prog.function_by_id(target_id) else { break };
+        proto_f = target;
+    }
+    let sig_nondefault = !matches!(proto_f.signature_source(), Ok(ghidra_progdb::SourceType::Default));
     let custom_storage = f.has_custom_storage();
+    let proto_params = if f.is_thunk() { proto_f.parameters.as_slice() } else { f.parameters.as_slice() };
     let mut param_storages = Vec::new();
-    for (ordinal, param) in f.parameters.iter().enumerate() {
+    for (ordinal, param) in proto_params.iter().enumerate() {
         let dtid = param.datatype_id.unwrap_or(0);
         let storage = if custom_storage {
             parse_simple_storage(param.storage.as_deref()).unwrap_or(SimpleStorage::Empty)
@@ -2118,9 +2241,9 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     // Java typelocks every parameter for a non-default signature. Until recursive program
     // datatypes are encoded, a mixed locked/unlocked parameter set is not a production-shaped
     // input and can drive the native prototype recovery into inconsistent partial state.
-    let all_param_types_supported = f.parameters.iter().all(|p| datatype_wire_supported(prog, p.datatype_id.unwrap_or(0)));
+    let all_param_types_supported = proto_params.iter().all(|p| datatype_wire_supported(prog, p.datatype_id.unwrap_or(0)));
 
-    for (ordinal, (param, storage)) in f.parameters.iter().zip(param_storages.iter()).enumerate() {
+    for (ordinal, (param, storage)) in proto_params.iter().zip(param_storages.iter()).enumerate() {
         let dtid = param.datatype_id.unwrap_or(0);
         let type_size = datatype_size(prog, dtid).max(match storage {
             SimpleStorage::Stack { size, .. } | SimpleStorage::Register { size, .. } => *size,
@@ -2210,23 +2333,23 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
 
     // prototype — symbol-backed program function: no internallist; parameters live in localdb.
     enc.open_element(169); // prototype
-    let purge = f.stack_purge;
+    let purge = proto_f.stack_purge;
     let extrapop = if purge == 0x7fffffff || purge == 0x7ffffffe { 8 } else { purge + 8 };
     enc.attribute(6, &AttrValue::Signed(extrapop as i64)); // extrapop
-    enc.attribute(13, &AttrValue::String(f.calling_convention.clone())); // model
-    if f.calling_convention != "unknown" {
+    enc.attribute(13, &AttrValue::String(proto_f.calling_convention.clone())); // model
+    if proto_f.calling_convention != "unknown" {
         enc.attribute(122, &AttrValue::Bool(true)); // modellock
     }
-    if f.has_var_args() {
+    if proto_f.has_var_args() {
         enc.attribute(115, &AttrValue::Bool(true)); // dotdotdot
     }
-    if sig_nondefault && f.parameters.is_empty() {
+    if sig_nondefault && proto_params.is_empty() {
         enc.attribute(129, &AttrValue::Bool(true)); // voidlock
     }
-    if f.is_inline() {
+    if proto_f.is_inline() {
         enc.attribute(118, &AttrValue::Bool(true)); // inline
     }
-    if f.has_no_return() {
+    if proto_f.has_no_return() {
         enc.attribute(123, &AttrValue::Bool(true)); // noreturn
     }
     if custom_storage {
@@ -2234,10 +2357,10 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     }
 
     enc.open_element(172); // returnsym
-    let ret_dtid = f.return_datatype_id;
+    let ret_dtid = proto_f.return_datatype_id;
     let ret_type_size = datatype_size(prog, ret_dtid);
     let ret_storage = if custom_storage {
-        parse_simple_storage(f.return_storage.as_deref()).unwrap_or_else(|| synthesize_x64_return_storage(prog, ret_dtid, registers))
+        parse_simple_storage(proto_f.return_storage.as_deref()).unwrap_or_else(|| synthesize_x64_return_storage(prog, ret_dtid, registers))
     } else {
         synthesize_x64_return_storage(prog, ret_dtid, registers)
     };

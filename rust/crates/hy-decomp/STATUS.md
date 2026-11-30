@@ -78,6 +78,23 @@ Operational note: sweep artifacts are now rewritten for exact and diffing functi
 
 Best next experiment after this state: rerun the full sweep once with fresh artifacts, then classify the true smallest diffs. The visible one/two-line frontier is guard-dispatch injection recovery inside callers, missing thunk/callee preservation, `undefined` vs `undefined1` type recovery, and string literal triggering.
 
+## Prototype/comment/string/register milestone
+
+Several independent production-fidelity gaps are now closed:
+
+- thunk functions resolve their effective prototype through `thunk_target`, matching `FunctionDB` delegation
+- exact register reverse lookups no longer leak narrow aliases such as `AH` into wider anonymous slices
+- `word` is no longer exposed as a competing x86-64 Windows core alias; `ushort` is selected as in production
+- variable-length string data is encoded as Ghidra's contextual char array, enabling string-literal recovery
+- listing comments are encoded in `command_getcomments`, including plate/header comments
+
+Verified results:
+
+- first-60 sweep: **`exact=47 close=0 diff=13 stuck=0`** (up from 42)
+- full sweep: **`exact=274 close=0 diff=131 stuck=0`** (up from 197)
+- regression controls remain byte-exact
+- targeted fixes include thunk argument counts, `"bad exception"`, `"Unknown exception"`, `extraout_var`, and `ushort`
+
 ## Important wire facts
 
 - x86-64 Sleigh context words are `[0x89000000, 0]`. Do not regress this.
