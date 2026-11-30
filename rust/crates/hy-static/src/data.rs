@@ -99,6 +99,9 @@ fn unwind_info_components(program: &StaticProgram, start: u64, limit: usize) -> 
     const UNW_FLAG_EHANDLER: u64 = 1;
     const UNW_FLAG_UHANDLER: u64 = 2;
     const UNW_FLAG_CHAININFO: u64 = 4;
+    // The structure packs with datatype alignment: the IBO32 tail aligns to four bytes, so
+    // odd unwind-code counts pad before the handler fields.
+    cursor = (cursor + 3) & !3;
     if flags & UNW_FLAG_EHANDLER == UNW_FLAG_EHANDLER || flags & UNW_FLAG_UHANDLER == UNW_FLAG_UHANDLER {
         all.push(comp(cursor, "ExceptionHandler", 4, "/ImageBaseOffset32", ibo(cursor)));
         cursor += 4;
