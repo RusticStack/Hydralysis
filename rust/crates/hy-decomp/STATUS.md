@@ -14,6 +14,7 @@ Recent committed states:
 - `aea0bc9` namespace paths and strict byte answers: `command_getnamespacepath`; `command_getbytes` only when the image covers the entire request. Former stuck functions `0x140003c60` and `0x14000de50` complete.
 - `d939a13` `command_isnameused`; before this fix the full sweep had exactly seven root-239 stuck functions, after it a representative one completes.
 - `35bf1ed` real builtin type ids in coretypes; `FUN_140001000` still exact.
+- `18a277c` stored scalar return typerefs in prototypes; empty return storage for stored void. First-60 remains exact=16 diff=44 stuck=0 and `FUN_140001000` remains exact.
 
 ## Important wire facts
 
@@ -35,7 +36,7 @@ Builtin ids are `(0xC000000000000000 | stable_builtin_low_id)`, never ordinals. 
 
 The protocol no longer stalls; almost all remaining work is answer content. Highest-value gaps:
 
-1. Real function prototypes in `encode_function`: return datatype/storage, locked/unlocked parameters, model/extrapop/no-return flags. The current default fastcall/undefined prototype causes wrong signatures, wrong return inference, tailcall conversion differences, and wrong caller cleanup.
+1. Finish real function prototypes in `encode_function`: parameter typerefs/storage/model assignment, locked/unlocked parameters, extrapop/no-return flags and custom/nonstandard return storage. Scalar return typerefs are now encoded; `FUN_140001350` still diverges because oracle treats it as void with a different recovered body.
 2. Real localdb symbols: parameters/locals with typerefs, storage addresses, first-use ranges, name/type locks. Example `FUN_140001030` should recover `local_28`, `local_20`, `local_18[2]`, `local_10` instead of unnamed stack expressions.
 3. Program datatype answers: recursive encoding of arrays, pointers, typedefs, structures, enums and function definitions, using positive program database ids. This is required before real typerefs can resolve.
 4. Data/external/symbol mappedsymbols cases. Current path is essentially function-or-hole; Java has distinct data, external-reference and label encodings. This drives output names such as `PTR_DAT_...`, imports, thunks, strings and jump tables.
