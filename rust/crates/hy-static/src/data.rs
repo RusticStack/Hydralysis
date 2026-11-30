@@ -55,6 +55,21 @@ fn value_repr(
     let len = length as usize;
     match t.kind {
         K::Structure | K::Union | K::FunctionDefinition => return String::new(),
+        K::BuiltIn => {
+            // Builtins render only when their class is a scalar/pointer/string family; the
+            // dynamic structure-like builtins (PE rich tables and friends) render empty.
+            let class = t.class_name.as_deref().unwrap_or("");
+            let scalar = class.contains("DataType") && !class.contains("rich") && !class.contains("Rich")
+                && (class.contains("Word") || class.contains("Integer") || class.contains("Char")
+                    || class.contains("Long") || class.contains("Short") || class.contains("Byte")
+                    || class.contains("IBO") || class.contains("Float") || class.contains("Double")
+                    || class.contains("Boolean") || class.ends_with("UndefinedDataType"));
+            let is_stringy = class.ends_with("StringDataType") || class.ends_with("UnicodeDataType")
+                || t.name == "string" || t.name == "unicode" || t.name == "TerminatedCString";
+            if !scalar && !is_stringy && !t.name.starts_with("undefined") {
+                return String::new();
+            }
+        }
         K::Array => {
             // Arrays of char render as the quoted string when the content is printable.
             if let Some(base_id) = t.base {
@@ -207,6 +222,18 @@ fn string_content(program: &StaticProgram, offset: u64, len: usize, unicode: boo
     content
 }
 
+/// `Address.toString` as ghidra prints endpoints: bare lowercase hex for memory spaces,
+/// `EXTERNAL:` followed by eight hex digits for the external space, `Entry Point` for the
+/// synthetic entry-from address.
+fn ghidra_address_text(addr: &Address) -> String {
+    match addr {
+        Address::Space { space, offset } if space == "EXTERNAL" => format!("EXTERNAL:{offset:08x}"),
+        Address::Space { offset, .. } => format!("{offset:x}"),
+        Address::ExtFrom => "Entry Point".to_owned(),
+        _ => format!("{addr:?}"),
+    }
+}
+
 /// `SymbolUtilities.getAddressString`: lowercase hex, at least four digits.
 fn address_label_hex(offset: u64) -> String {
     let text = format!("{offset:x}");
@@ -247,28 +274,32 @@ fn string_label_content(content: &str) -> String {
 /// the stored name directly, a default target its cleaned dynamic name.
 fn pointer_label_prefix(program: &StaticProgram, types: &DataTypes, offset: u64) -> String {
     let plain = "PTR".to_owned();
-    let Ok(refs) = program.xrefs_from(offset) else {
+    let space_addr = program.space_address(offset);
+    let Ok(refs) = program.db().references_from_at(&space_addr) else {
         return plain;
     };
     let Some(primary) = refs.iter().find(|r| r.op_index == 0 && r.primary).or_else(|| refs.first()) else {
         return plain;
     };
-    let target = primary.to;
-    let target_addr = program.space_address(target);
-    let symbols = program.facade().symbols_at(&target_addr);
-    let named = symbols.iter().find(|s| !s.name.is_empty()).or_else(|| symbols.first());
-    let Some(sym) = named else {
+    // `SymbolTable.getSymbol(ref)`: the reference carries its target symbol id for external and
+    // symbol-bound references; otherwise the primary symbol at the target address applies.
+    let sym_name: Option<String> = if let Some(id) = primary.symbol_id {
+        program.facade().symbol_table().get(id).map(|s| s.name.clone())
+    } else {
+        None
+    };
+    let sym_name = sym_name.or_else(|| {
+        let syms = program.facade().symbols_at(&primary.to);
+        syms.iter().find(|s| !s.name.is_empty()).map(|s| s.name.clone())
+    });
+    let Some(name) = sym_name else {
         return plain;
     };
-    if sym.source != ghidra_progdb::SourceType::Default {
-        return format!("PTR_{}", sym.name);
-    }
-    if sym.name.is_empty() {
+    if name.is_empty() {
         return plain;
     }
-    let cleaned = sym.name.replace("::", "_");
     let _ = types;
-    format!("PTR_{cleaned}")
+    format!("PTR_{}", name.replace("::", "_"))
 }
 
 /// `Enum` value representation: the entry name when the value matches exactly, otherwise the
@@ -546,16 +577,18 @@ pub fn data_answer(
         }
     }
 
-    // References to and from the address.
-    let incoming_all = program.xrefs_to(address)?;
+    // References to and from the address, in stored order, formatted as ghidra prints the
+    // endpoints (`EXTERNAL:00000001` for the external space, bare hex for ram).
+    let space_addr = program.space_address(address);
+    let incoming_all = program.db().references_to_at(&space_addr).map_err(Error::from)?;
     let mut incoming = Vec::new();
     for r in incoming_all.iter().take(limit) {
-        incoming.push(json!({"from": format!("0x{}", r.from_text()), "type": r.ref_type}));
+        incoming.push(json!({"from": format!("0x{}", ghidra_address_text(&r.from)), "type": r.ref_type_name()}));
     }
-    let outgoing_all = program.xrefs_from(address)?;
+    let outgoing_all = program.db().references_from_at(&space_addr).map_err(Error::from)?;
     let mut outgoing = Vec::new();
     for r in outgoing_all.iter().take(limit) {
-        outgoing.push(json!({"to": format!("0x{}", r.to_text()), "type": r.ref_type}));
+        outgoing.push(json!({"to": format!("0x{}", ghidra_address_text(&r.to)), "type": r.ref_type_name()}));
     }
     out.insert("references_to".into(), Value::Array(incoming));
     out.insert("references_from".into(), Value::Array(outgoing));
