@@ -1,0 +1,167 @@
+{
+"address_kind": "VA",
+"agent": "cli@78225726b8e8e204",
+"base": null,
+"coverage": "decoded instructions in the saved listing that no function contains; bytes the analysis never decoded are not listed. A run is evidence for function_create (exact entry bytes and ranges), not a proof of a function.",
+"engine": {
+"mode": "contained",
+"program": "p1:/flow_fixture.exe",
+"script_s": 0.000105
+},
+"id": "fc73fd6d2b62d8837f8f4c42e8649257",
+"image_base": "0x140000000",
+"instructions_scanned": 15014,
+"ok": true,
+"orphans": [
+{
+"called": false,
+"data_referenced": true,
+"end": "0x140002285",
+"entry_bytes": "48 85 C9 74 10 48 8D 05 D4 88 01 00 48 3B C8 0F",
+"instructions": 6,
+"references": [
+{
+"from": "0x140002374",
+"function": "FUN_140002370",
+"type": "DATA"
+}
+],
+"references_to_start": 1,
+"rva": "0x2270",
+"start": "0x140002270"
+},
+{
+"called": false,
+"data_referenced": false,
+"end": "0x140002faf",
+"entry_bytes": "90",
+"instructions": 1,
+"references": [],
+"references_to_start": 0,
+"rva": "0x2faf",
+"start": "0x140002faf"
+},
+{
+"called": false,
+"data_referenced": false,
+"end": "0x140004158",
+"entry_bytes": "90",
+"instructions": 1,
+"references": [],
+"references_to_start": 0,
+"rva": "0x4158",
+"start": "0x140004158"
+},
+{
+"called": false,
+"data_referenced": true,
+"end": "0x1400057a8",
+"entry_bytes": "48 8D 05 71 4E 01 00 48 89 05 C2 5C 01 00 B0 01",
+"instructions": 4,
+"references": [
+{
+"from": "0x1400113c0",
+"type": "DATA"
+}
+],
+"references_to_start": 1,
+"rva": "0x5798",
+"start": "0x140005798"
+},
+{
+"called": false,
+"data_referenced": true,
+"end": "0x140005826",
+"entry_bytes": "33 C9 E9 99 C7 FF FF",
+"instructions": 2,
+"references": [
+{
+"from": "0x140011428",
+"type": "DATA"
+}
+],
+"references_to_start": 1,
+"rva": "0x5820",
+"start": "0x140005820"
+},
+{
+"called": false,
+"data_referenced": true,
+"end": "0x140006759",
+"entry_bytes": "48 3B CA 73 04 83 C8 FF C3 33 C0 48 3B CA 0F 97",
+"instructions": 8,
+"references": [
+{
+"from": "0x14000714c",
+"function": "FUN_140006e68",
+"type": "DATA"
+}
+],
+"references_to_start": 1,
+"rva": "0x6748",
+"start": "0x140006748"
+},
+{
+"called": false,
+"data_referenced": false,
+"end": "0x140007cb3",
+"entry_bytes": "90",
+"instructions": 1,
+"references": [],
+"references_to_start": 0,
+"rva": "0x7cb3",
+"start": "0x140007cb3"
+},
+{
+"called": false,
+"data_referenced": true,
+"end": "0x140008b9d",
+"entry_bytes": "83 3D CD 24 01 00 00 75 0A C7 05 C1 24 01 00 00",
+"instructions": 5,
+"references": [
+{
+"from": "0x1400102c0",
+"type": "DATA"
+}
+],
+"references_to_start": 1,
+"rva": "0x8b88",
+"start": "0x140008b88"
+},
+{
+"called": false,
+"data_referenced": true,
+"end": "0x140009daa",
+"entry_bytes": "48 83 25 88 17 01 00 00 B0 01 C3",
+"instructions": 3,
+"references": [
+{
+"from": "0x140011418",
+"type": "DATA"
+}
+],
+"references_to_start": 1,
+"rva": "0x9da0",
+"start": "0x140009da0"
+},
+{
+"called": false,
+"data_referenced": false,
+"end": "0x14000ee5f",
+"entry_bytes": "90",
+"instructions": 1,
+"references": [],
+"references_to_start": 0,
+"rva": "0xee5f",
+"start": "0x14000ee5f"
+}
+],
+"overlay_state": "",
+"program": "flow_fixture.exe",
+"query_s": 0.017,
+"runs_seen": 10,
+"sha256": "d105b8ad8a5f549a8a2c205e95f71e1b84bcc7ec183f63ea9804442be855179b",
+"target": "flowrec",
+"truncated": false,
+"view": "master"
+}
