@@ -38,6 +38,26 @@ fn main() {
         }
         return;
     }
+    if std::env::var("HY_PROBE_STORAGE").is_ok() {
+        let mut forms = std::collections::BTreeMap::<String, usize>::new();
+        for f in prog.functions() {
+            for v in f.locals.iter().chain(f.parameters.iter()) {
+                let s = v.storage.as_deref().unwrap_or("<none>");
+                let key = if s.starts_with("Stack[") {
+                    "Stack[...]".to_owned()
+                } else if s.starts_with("register:") {
+                    format!("register:{}", s.split(':').nth(1).unwrap_or("?"))
+                } else {
+                    s.to_owned()
+                };
+                *forms.entry(key).or_insert(0) += 1;
+            }
+        }
+        for (k, n) in forms {
+            println!("{n:6} {k}");
+        }
+        return;
+    }
     let rows = prog.db().instructions().expect("instructions");
     println!("total {}", rows.len());
     for row in rows.iter().take(4) {

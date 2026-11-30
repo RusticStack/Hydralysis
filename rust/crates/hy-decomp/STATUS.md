@@ -32,6 +32,24 @@ Builtin ids are `(0xC000000000000000 | stable_builtin_low_id)`, never ordinals. 
 
 `coretypes_xml` in `examples/sweep.rs` now uses these ids. Missing builtins such as double/longdouble still need exact ids before being added; do not guess by contiguous allocation.
 
+## Latest semantic prototype/localdb progress (uncommitted until this lane commit)
+
+The harness now encodes production-shaped `<localdb>` parameter and valid stack-local symbols, storage addresses, first-use ranges, prototype flags/model/extrapop, and scalar/compound-aware type references. It also recursively encodes typedefs, pointers, arrays, structures, unions and enums for `getdatatype` answers.
+
+Verified regressions/repros:
+
+- `FUN_140001000` byte-exact.
+- `FUN_140001030` byte-exact (previously a locals diff).
+- first-60 sweep: `exact=24 close=0 diff=36 stuck=0`, up from the pre-localdb `exact=16 diff=44 stuck=0` baseline.
+
+Important datatype caveats:
+
+- Char and wide-char builtins are not `AbstractIntegerDataType`; they must remain typerefs in `encodeTypeRef`. Encoding a full char type collides with immutable coretypes (`Trying to alter definition of type: char`).
+- Pointer rows with stored length <= 0 must inherit the contextual/pointer size (8 on x86-64). Treating them as size 1 produces CONCAT high-byte artifacts in parameter use.
+- Mixed locked/unlocked parameter sets are not production-shaped. Until every parameter type is supported, typelock must remain off for the whole set; recursive program type support now covers the common typedef/pointer/array/composite/enum cases.
+
+Remaining semantic frontier is unchanged but narrower: external/data/import mapped symbols, exact datatype edge cases (enum signedness, function definitions, bitfields/pointer typedef settings), custom/compound storage, callfixup injection and indirect control-flow recovery.
+
 ## Active frontier: semantic diff fidelity
 
 The protocol no longer stalls; almost all remaining work is answer content. Highest-value gaps:

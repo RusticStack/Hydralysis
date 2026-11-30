@@ -346,6 +346,9 @@ fn main() {
                 println!("{entry_off:#x} round {_round}: rc={} answered={} result={} misses={}", outcome.rc, outcome.answered, outcome.result.as_ref().map(|r| r.len()).unwrap_or(0), outcome.misses.len());
             }
             if outcome.rc == 0 {
+                if debug {
+                    if let Some(result) = &outcome.result { println!("  rc0 hex: {}", result.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join("")); }
+                }
                 if let Some(result) = &outcome.result {
                     let mut i = 0usize;
                     while i + 4 <= result.len() {
@@ -716,13 +719,14 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
         }
         247 => {
             // command_getdatatype — name + id attributes; answer is the packed <type> document
+            let prog = prog?;
             let name = root.attribute_string(14)?.to_owned();
             let id = match root.attribute(9)? {
                 ghidra_packed::AttrValue::Signed(v) => *v as u64,
                 ghidra_packed::AttrValue::Unsigned(v) => *v,
                 _ => return None,
             };
-            let doc = encode_datatype(&name, id)?;
+            let doc = encode_datatype_document(prog, id, &name)?;
             const STRING_START: [u8; 4] = [0, 0, 1, 14];
             const STRING_END: [u8; 4] = [0, 0, 1, 15];
             out.extend_from_slice(&STRING_START);
@@ -738,7 +742,7 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
                 _ => return None,
             };
             let offset = addr_el.attribute_integer(16)?;
-            let doc = encode_mapped_symbols(prog, space, offset)?;
+            let doc = encode_mapped_symbols(prog, space, offset, registers)?;
             const STRING_START: [u8; 4] = [0, 0, 1, 14];
             const STRING_END: [u8; 4] = [0, 0, 1, 15];
             out.extend_from_slice(&STRING_START);
@@ -1002,7 +1006,7 @@ fn sla_packed(sla: &[u8]) -> Option<Vec<u8>> {
 /// is within [entry, entry+8) of a function whose body range contains its entry, otherwise the
 /// one-byte hole DecompileCallback.encodeHole writes. The queried space is preserved: register
 /// and other non-memory spaces are holes too, never reinterpreted as ram.
-fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_index: u64, offset: u64) -> Option<Vec<u8>> {
+fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_index: u64, offset: u64, registers: &[(String, u64, u64, u64)]) -> Option<Vec<u8>> {
     use ghidra_packed::{AttrValue, Encoder};
     use ghidra_progdb::Address;
     let is_ram = space_index == 3;
@@ -1026,7 +1030,7 @@ fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_index
         let f = func?;
         enc.open_element(229); // doc — symbol answers are doc-wrapped
         enc.attribute(9, &AttrValue::Unsigned(f.namespace_id as u64)); // id
-        encode_function(&mut enc, prog, f, entry_off);
+        encode_function(&mut enc, prog, f, entry_off, registers);
         enc.close_element(229);
     } else {
         // Java deliberately answers one byte, not the containing block: large holes hide symbols
@@ -1060,6 +1064,399 @@ fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_index
     Some(enc.finish())
 }
 
+/// Wire information for a scalar builtin datatype. `integer` selects Java's full `<type>`
+/// encoding rather than `<typeref>`; undefined types and other scalar builtins use `<typeref>`.
+#[derive(Clone)]
+struct BuiltinTypeWire {
+    name: String,
+    id: u64,
+    size: i64,
+    metatype: i64,
+    integer: bool,
+    undefined: bool,
+    void: bool,
+    float: bool,
+}
+
+/// Resolve a stored datatype id when it is `undefined` or one of the scalar builtins for which
+/// the harness has a verified stable builtin id. Composite/program types deliberately return
+/// `None` until recursive program datatype encoding is implemented.
+fn builtin_type_wire(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> Option<BuiltinTypeWire> {
+    if dtid == 0 {
+        return Some(BuiltinTypeWire {
+            name: "undefined".to_owned(),
+            id: 0xC000000000000000,
+            size: 1,
+            metatype: 15,
+            integer: false,
+            undefined: true,
+            void: false,
+            float: false,
+        });
+    }
+    if !(0..1024).contains(&dtid) {
+        return None;
+    }
+    let dt = prog.data_type(dtid).ok().flatten()?;
+    if !matches!(dt.kind, ghidra_progdb::DataTypeKind::BuiltIn) {
+        return None;
+    }
+    let (metatype, integer, undefined, void, float) = match dt.name.as_str() {
+        "undefined" | "undefined1" | "undefined2" | "undefined3" | "undefined4" |
+        "undefined5" | "undefined6" | "undefined7" | "undefined8" => (15, false, true, false, false),
+        "void" => (17, false, false, true, false),
+        "bool" => (12, false, false, false, false),
+        "float" | "double" | "longdouble" | "float10" => (10, false, false, false, true),
+        "byte" | "word" | "dword" | "qword" | "uchar" | "ushort" | "uint" | "ulong" |
+        "ulonglong" => (13, true, false, false, false),
+        "short" | "int" | "long" | "longlong" | "sbyte" | "sword" | "sdword" | "sqword" =>
+            (14, true, false, false, false),
+        // Char/wide-char builtins are deliberately not AbstractIntegerDataType in Java.
+        // encodeTypeRef therefore sends them as typerefs; a full type here collides with the
+        // immutable coretypes definition ("Trying to alter definition of type: char").
+        "char" | "wchar_t" | "wchar16" | "wchar32" => (14, false, false, false, false),
+        _ => return None,
+    };
+    Some(BuiltinTypeWire {
+        name: dt.name.clone(),
+        id: 0xC000000000000000 | dtid as u64,
+        size: dt.size.unwrap_or(1).max(1) as i64,
+        metatype,
+        integer,
+        undefined,
+        void,
+        float,
+    })
+}
+
+/// Encode the datatype child of a symbol/returnsym following `PcodeDataTypeManager.encodeTypeRef`.
+/// Returns false when the type is outside the currently supported scalar builtin subset.
+fn encode_type_child(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> bool {
+    encode_type_ref_any(enc, prog, dtid, datatype_size(prog, dtid), 0)
+}
+
+/// Encode a size-matched undefined fallback without pretending that an unsupported program type
+/// is known. This preserves storage/shape information while leaving type recovery to analysis.
+fn encode_undefined_type_child(enc: &mut ghidra_packed::Encoder, size: i64) {
+    use ghidra_packed::AttrValue;
+    let (name, low) = match size {
+        1 => ("undefined1", 118),
+        2 => ("undefined2", 129),
+        4 => ("undefined4", 116),
+        8 => ("undefined8", 117),
+        _ => ("undefined", 0),
+    };
+    enc.open_element(63); // typeref
+    enc.attribute(14, &AttrValue::String(name.to_owned()));
+    enc.attribute(9, &AttrValue::Unsigned(0xC000000000000000u64 + low));
+    enc.close_element(63);
+}
+
+/// A single-part storage location sufficient for the fixture's scalar stack/register variables.
+#[derive(Clone, Debug)]
+enum SimpleStorage {
+    Empty,
+    Stack { offset: i64, size: i64 },
+    Register { offset: u64, size: i64 },
+}
+
+/// Parse the canonical single-part `VariableStorage` serializations used by this program. Compound
+/// join storage is intentionally not guessed yet.
+fn parse_simple_storage(text: Option<&str>) -> Option<SimpleStorage> {
+    let text = text?;
+    if text == "<UNASSIGNED>" || text == "<VOID>" || text == "<BAD>" {
+        return Some(SimpleStorage::Empty);
+    }
+    if let Some(rest) = text.strip_prefix("Stack[") {
+        let close = rest.find(']')?;
+        let sign_hex = &rest[..close];
+        let size_text = rest.get(close + 2..)?;
+        let negative = sign_hex.starts_with("-0x");
+        let digits = sign_hex.trim_start_matches(['+', '-']).strip_prefix("0x")?;
+        let magnitude = i64::from_str_radix(digits, 16).ok()?;
+        let offset = if negative { -magnitude } else { magnitude };
+        let size = size_text.parse::<i64>().ok()?;
+        return Some(SimpleStorage::Stack { offset, size });
+    }
+    if let Some(rest) = text.strip_prefix("register:") {
+        let (off_text, size_text) = rest.rsplit_once(':')?;
+        let offset = u64::from_str_radix(off_text.trim_start_matches("0x"), 16).ok()?;
+        let size = size_text.parse::<i64>().ok()?;
+        return Some(SimpleStorage::Register { offset, size });
+    }
+    None
+}
+
+/// Write the `<addr>` storage element for a single-part storage location.
+fn encode_simple_storage_addr(enc: &mut ghidra_packed::Encoder, storage: &SimpleStorage) {
+    use ghidra_packed::AttrValue;
+    enc.open_element(11); // addr
+    match storage {
+        SimpleStorage::Empty => {}
+        SimpleStorage::Stack { offset, size } => {
+            enc.attribute(20, &AttrValue::SpecialSpace(0)); // stack
+            enc.attribute(16, &AttrValue::Unsigned(*offset as u64));
+            enc.attribute(19, &AttrValue::Signed(*size));
+        }
+        SimpleStorage::Register { offset, size } => {
+            enc.attribute(20, &AttrValue::SpaceIndex(4)); // register
+            enc.attribute(16, &AttrValue::Unsigned(*offset));
+            enc.attribute(19, &AttrValue::Signed(*size));
+        }
+    }
+    enc.close_element(11);
+}
+
+/// Write an empty first-use rangelist or the single degenerate range Java writes.
+fn encode_first_use_rangelist(enc: &mut ghidra_packed::Encoder, first_use: Option<u64>) {
+    use ghidra_packed::AttrValue;
+    enc.open_element(13); // rangelist
+    if let Some(addr) = first_use {
+        enc.open_element(12); // range
+        enc.attribute(20, &AttrValue::SpaceIndex(3)); // ram
+        enc.attribute(27, &AttrValue::Unsigned(addr));
+        enc.attribute(28, &AttrValue::Unsigned(addr));
+        enc.close_element(12);
+    }
+    enc.close_element(13);
+}
+
+fn register_offset(registers: &[(String, u64, u64, u64)], name: &str) -> Option<u64> {
+    registers.iter().find(|(n, _, _, _)| n == name).map(|(_, _, off, _)| *off)
+}
+
+fn datatype_size(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> i64 {
+    if dtid == 0 { return 1 }
+    prog.data_type(dtid).ok().flatten().and_then(|dt| dt.size).unwrap_or(1).max(1) as i64
+}
+
+/// Synthesize the simple scalar input assignment of the x86-64 Windows fastcall prototype model.
+fn synthesize_x64_param_storage(
+    prog: &Program<ghidra_fmt_gbf::BufferFile>,
+    dtid: i64,
+    ordinal: usize,
+    registers: &[(String, u64, u64, u64)],
+) -> SimpleStorage {
+    let info = builtin_type_wire(prog, dtid);
+    let size = info.as_ref().map_or_else(|| datatype_size(prog, dtid), |i| i.size).clamp(1, 8);
+    if ordinal < 4 {
+        let reg = if info.as_ref().is_some_and(|i| i.float) {
+            ["XMM0_Qa", "XMM1_Qa", "XMM2_Qa", "XMM3_Qa"][ordinal]
+        } else {
+            ["RCX", "RDX", "R8", "R9"][ordinal]
+        };
+        if let Some(offset) = register_offset(registers, reg) {
+            return SimpleStorage::Register { offset, size };
+        }
+    }
+    let stack_index = ordinal.saturating_sub(4) as i64;
+    SimpleStorage::Stack { offset: 0x28 + 8 * stack_index, size }
+}
+
+/// Synthesize the simple scalar output assignment of x86-64 Windows fastcall.
+fn synthesize_x64_return_storage(
+    prog: &Program<ghidra_fmt_gbf::BufferFile>,
+    dtid: i64,
+    registers: &[(String, u64, u64, u64)],
+) -> SimpleStorage {
+    let Some(info) = builtin_type_wire(prog, dtid) else {
+        return SimpleStorage::Register { offset: register_offset(registers, "RAX").unwrap_or(0), size: 8 };
+    };
+    if info.void {
+        return SimpleStorage::Empty;
+    }
+    let reg = if info.float { "XMM0_Qa" } else { "RAX" };
+    let size = if info.undefined { 8 } else { info.size.clamp(1, 8) };
+    SimpleStorage::Register { offset: register_offset(registers, reg).unwrap_or(0), size }
+}
+
+/// Java's default stack-local name for x86's negative-growing stack.
+fn default_stack_local_name(offset: i64, first_use: i32) -> String {
+    let reserved = offset >= 0;
+    let mut name = format!("{}{:x}", if reserved { "local_res" } else { "local_" }, offset.abs());
+    if first_use != 0 {
+        name.push_str(&format!("_{first_use}"));
+    }
+    name
+}
+
+fn is_generated_param_or_local_name(name: &str) -> bool {
+    name.starts_with("param_") || name.starts_with("local_")
+}
+
+/// Whether recursive datatype encoding currently supports this stored type.
+fn datatype_wire_supported(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> bool {
+    if builtin_type_wire(prog, dtid).is_some() { return true; }
+    let Ok(Some(dt)) = prog.data_type(dtid) else { return false };
+    matches!(dt.kind, ghidra_progdb::DataTypeKind::TypeDef | ghidra_progdb::DataTypeKind::Pointer |
+        ghidra_progdb::DataTypeKind::Array | ghidra_progdb::DataTypeKind::Structure |
+        ghidra_progdb::DataTypeKind::Union | ghidra_progdb::DataTypeKind::Enum)
+}
+
+/// Write a type name/id pair exactly as `encodeNameIdAttributes` does for database types.
+fn encode_name_id(enc: &mut ghidra_packed::Encoder, name: &str, id: i64) {
+    use ghidra_packed::AttrValue;
+    enc.attribute(14, &AttrValue::String(name.to_owned()));
+    enc.attribute(9, &AttrValue::Unsigned(id as u64));
+}
+
+/// Full `<type>` encoding for the datatype forms represented in the progdb. This follows
+/// `PcodeDataTypeManager.encodeType`; temporary non-database ids are not needed here because the
+/// ids already come from the program database.
+fn encode_type_full_any(
+    enc: &mut ghidra_packed::Encoder,
+    prog: &Program<ghidra_fmt_gbf::BufferFile>,
+    dtid: i64,
+    size_hint: i64,
+    depth: u32,
+) -> bool {
+    use ghidra_packed::AttrValue;
+    if depth > 12 { return false }
+    if let Some(info) = builtin_type_wire(prog, dtid) {
+        if info.void {
+            enc.open_element(10); enc.close_element(10); return true;
+        }
+        enc.open_element(60); // type
+        encode_name_id(enc, &info.name, info.id as i64);
+        enc.attribute(12, &AttrValue::Signed(info.metatype));
+        enc.attribute(19, &AttrValue::Signed(info.size.max(size_hint)));
+        if info.name == "char" {
+            enc.attribute(49, &AttrValue::Bool(true));
+        }
+        if info.name.starts_with("wchar") {
+            enc.attribute(59, &AttrValue::Bool(true));
+        }
+        enc.close_element(60);
+        return true;
+    }
+    let Ok(Some(dt)) = prog.data_type(dtid) else { return false };
+    let size = dt.size.unwrap_or(size_hint as i32).max(1) as i64;
+    match dt.kind {
+        ghidra_progdb::DataTypeKind::TypeDef => {
+            let Some(base) = dt.base else { return false };
+            enc.open_element(43); // def
+            encode_name_id(enc, &dt.name, dtid);
+            encode_type_ref_any(enc, prog, base, size, depth + 1);
+            enc.close_element(43);
+            true
+        }
+        ghidra_progdb::DataTypeKind::Pointer => {
+            let Some(base) = dt.base else { return false };
+            enc.open_element(60); // type
+            enc.attribute(14, &AttrValue::String(String::new()));
+            enc.attribute(12, &AttrValue::Signed(9)); // ptr
+            let mut ptr_len = dt.pointer_length.unwrap_or(0) as i64;
+            if ptr_len <= 0 { ptr_len = size_hint.max(8); }
+            enc.attribute(19, &AttrValue::Signed(ptr_len));
+            encode_type_ref_any(enc, prog, base, datatype_size(prog, base), depth + 1);
+            enc.close_element(60);
+            true
+        }
+        ghidra_progdb::DataTypeKind::Array => {
+            let (Some(base), Some(elements)) = (dt.base, dt.elements) else { return false };
+            enc.open_element(60); // type
+            enc.attribute(14, &AttrValue::String(String::new()));
+            enc.attribute(12, &AttrValue::Signed(7)); // array
+            enc.attribute(19, &AttrValue::Signed(size));
+            enc.attribute(48, &AttrValue::Signed(elements as i64)); // arraysize
+            let elem_size = if elements > 0 { size / elements as i64 } else { datatype_size(prog, base) };
+            encode_type_ref_any(enc, prog, base, elem_size, depth + 1);
+            enc.close_element(60);
+            true
+        }
+        ghidra_progdb::DataTypeKind::Structure | ghidra_progdb::DataTypeKind::Union => {
+            enc.open_element(60); // type
+            encode_name_id(enc, &dt.name, dtid);
+            let union = matches!(dt.kind, ghidra_progdb::DataTypeKind::Union);
+            enc.attribute(12, &AttrValue::Signed(if union { 3 } else { 4 }));
+            enc.attribute(19, &AttrValue::Signed(size));
+            enc.attribute(47, &AttrValue::Signed(dt.composite_alignment.unwrap_or(1) as i64));
+            if let Ok(comps) = prog.components(dtid) {
+                for comp in comps {
+                    if comp.length == 0 { continue }
+                    enc.open_element(49); // field
+                    let fname = comp.name.clone().unwrap_or_else(|| format!("field_{:x}", comp.offset));
+                    enc.attribute(14, &AttrValue::String(fname));
+                    enc.attribute(16, &AttrValue::Signed(comp.offset as i64));
+                    if union { enc.attribute(9, &AttrValue::Signed(comp.ordinal as i64)); }
+                    encode_type_ref_any(enc, prog, comp.datatype_id, comp.length as i64, depth + 1);
+                    enc.close_element(49);
+                }
+            }
+            enc.close_element(60);
+            true
+        }
+        ghidra_progdb::DataTypeKind::Enum => {
+            enc.open_element(60); // type
+            encode_name_id(enc, &dt.name, dtid);
+            // The progdb facade does not yet expose enum signedness independently. Most Windows
+            // enums in this fixture are signed int-like values; enum_uint is refined in a later pass.
+            enc.attribute(12, &AttrValue::Signed(5)); // enum_int
+            enc.attribute(19, &AttrValue::Signed(size));
+            if let Ok(values) = prog.enum_values(dtid) {
+                for val in values {
+                    enc.open_element(8); // val
+                    enc.attribute(14, &AttrValue::String(val.name.clone()));
+                    enc.attribute(25, &AttrValue::Signed(val.value));
+                    enc.close_element(8);
+                }
+            }
+            enc.close_element(60);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// `encodeTypeRef`: integer builtins, pointers, arrays and void are full types; positive-length
+/// program database types are references whose full definition arrives through `getdatatype`.
+fn encode_type_ref_any(
+    enc: &mut ghidra_packed::Encoder,
+    prog: &Program<ghidra_fmt_gbf::BufferFile>,
+    dtid: i64,
+    size_hint: i64,
+    depth: u32,
+) -> bool {
+    use ghidra_packed::AttrValue;
+    if depth > 12 { return false }
+    if let Some(info) = builtin_type_wire(prog, dtid) {
+        if info.void || info.integer {
+            return encode_type_full_any(enc, prog, dtid, size_hint, depth);
+        }
+        enc.open_element(63); // typeref
+        encode_name_id(enc, &info.name, info.id as i64);
+        enc.close_element(63);
+        return true;
+    }
+    let Ok(Some(dt)) = prog.data_type(dtid) else { return false };
+    match dt.kind {
+        ghidra_progdb::DataTypeKind::Pointer | ghidra_progdb::DataTypeKind::Array =>
+            encode_type_full_any(enc, prog, dtid, size_hint, depth),
+        ghidra_progdb::DataTypeKind::TypeDef | ghidra_progdb::DataTypeKind::Structure |
+        ghidra_progdb::DataTypeKind::Union | ghidra_progdb::DataTypeKind::Enum => {
+            enc.open_element(63); // typeref
+            encode_name_id(enc, &dt.name, dtid);
+            if dt.size.unwrap_or(0) <= 0 && size_hint > 0 {
+                enc.attribute(19, &AttrValue::Signed(size_hint));
+            }
+            enc.close_element(63);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Produce the complete datatype document answered to `command_getdatatype`.
+fn encode_datatype_document(prog: &Program<ghidra_fmt_gbf::BufferFile>, raw_id: u64, name: &str) -> Option<Vec<u8>> {
+    let builtin_mask = 0x8000000000000000u64;
+    let dtid = if raw_id & builtin_mask != 0 { (raw_id & !builtin_mask) as i64 } else { raw_id as i64 };
+    let mut enc = ghidra_packed::Encoder::new();
+    if encode_type_full_any(&mut enc, prog, dtid, 0, 0) {
+        return Some(enc.finish());
+    }
+    encode_datatype(name, raw_id)
+}
+
 /// The decompiler-side `(name,id,size)` for a stored scalar/builtin datatype id. Program-specific
 /// composite types deliberately return None for now: encoding a typeref to a type we cannot yet
 /// answer is worse than letting the decompiler infer an unknown type.
@@ -1080,7 +1477,7 @@ fn typeref_for_id(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> Opti
 
 /// The function document inside the mapsym: prototype, empty local db, entry mapping — the
 /// default-function shape of DecompileCallback.encodeFunction for an unanalysed FUN_ function.
-fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_gbf::BufferFile>, f: &ghidra_progdb::query::FunctionInfo, entry_off: u64) {
+fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_gbf::BufferFile>, f: &ghidra_progdb::query::FunctionInfo, entry_off: u64, registers: &[(String, u64, u64, u64)]) {
     use ghidra_packed::AttrValue;
     use ghidra_progdb::Address;
     // size: the contiguous body range containing the entry
@@ -1116,7 +1513,7 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     enc.attribute(20, &AttrValue::SpaceIndex(3));
     enc.attribute(16, &AttrValue::Unsigned(entry_off));
     enc.close_element(11);
-    // localdb — empty, main = the stack special space
+    // localdb — parameters and valid stack locals, main = the stack special space
     enc.open_element(228); // localdb
     enc.attribute(133, &AttrValue::Bool(false)); // lock
     enc.attribute(134, &AttrValue::SpecialSpace(0)); // main = stack
@@ -1130,30 +1527,155 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     enc.open_element(13); // rangelist — empty
     enc.close_element(13);
     enc.open_element(81); // symbollist
+
+    let sig_nondefault = !matches!(f.signature_source(), Ok(ghidra_progdb::SourceType::Default));
+    let custom_storage = f.has_custom_storage();
+    let mut param_storages = Vec::new();
+    for (ordinal, param) in f.parameters.iter().enumerate() {
+        let dtid = param.datatype_id.unwrap_or(0);
+        let storage = if custom_storage {
+            parse_simple_storage(param.storage.as_deref()).unwrap_or(SimpleStorage::Empty)
+        } else {
+            synthesize_x64_param_storage(prog, dtid, ordinal, registers)
+        };
+        param_storages.push(storage);
+    }
+    let all_param_storage_valid = param_storages.iter().all(|s| !matches!(s, SimpleStorage::Empty));
+    // Java typelocks every parameter for a non-default signature. Until recursive program
+    // datatypes are encoded, a mixed locked/unlocked parameter set is not a production-shaped
+    // input and can drive the native prototype recovery into inconsistent partial state.
+    let all_param_types_supported = f.parameters.iter().all(|p| datatype_wire_supported(prog, p.datatype_id.unwrap_or(0)));
+
+    for (ordinal, (param, storage)) in f.parameters.iter().zip(param_storages.iter()).enumerate() {
+        let dtid = param.datatype_id.unwrap_or(0);
+        let type_size = datatype_size(prog, dtid).max(match storage {
+            SimpleStorage::Stack { size, .. } | SimpleStorage::Register { size, .. } => *size,
+            SimpleStorage::Empty => 1,
+        });
+        let type_supported = datatype_wire_supported(prog, dtid);
+        let typelock = sig_nondefault && all_param_storage_valid && all_param_types_supported && type_supported;
+        let pname = if param.name.is_empty() {
+            format!("param_{}", ordinal + 1)
+        } else {
+            param.name.clone()
+        };
+        let namelock = !is_generated_param_or_local_name(&pname);
+        enc.open_element(76); // mapsym
+        enc.open_element(6); // symbol
+        if param.symbol_id != 0 {
+            enc.attribute(9, &AttrValue::Unsigned(param.symbol_id as u64));
+        }
+        enc.attribute(14, &AttrValue::String(pname));
+        enc.attribute(23, &AttrValue::Bool(typelock));
+        enc.attribute(15, &AttrValue::Bool(namelock));
+        if typelock {
+            enc.attribute(63, &AttrValue::Bool(false)); // merge
+        }
+        enc.attribute(61, &AttrValue::Signed(0)); // cat = parameter
+        enc.attribute(10, &AttrValue::Unsigned(ordinal as u64)); // index
+        if !encode_type_child(enc, prog, dtid) {
+            encode_undefined_type_child(enc, type_size);
+        }
+        enc.close_element(6);
+        encode_simple_storage_addr(enc, storage);
+        let first_use = match storage {
+            SimpleStorage::Register { .. } => Some(entry_off.wrapping_sub(1)),
+            _ => None,
+        };
+        encode_first_use_rangelist(enc, first_use);
+        enc.close_element(76);
+    }
+
+    for local in &f.locals {
+        let Some(storage) = parse_simple_storage(local.storage.as_deref()) else { continue };
+        if matches!(storage, SimpleStorage::Empty) {
+            continue;
+        }
+        let dtid = local.datatype_id.unwrap_or(0);
+        let storage_size = match &storage {
+            SimpleStorage::Stack { size, .. } | SimpleStorage::Register { size, .. } => *size,
+            SimpleStorage::Empty => 1,
+        };
+        let type_size = datatype_size(prog, dtid).max(storage_size);
+        let type_info = builtin_type_wire(prog, dtid);
+        let type_supported = datatype_wire_supported(prog, dtid);
+        let typelock = type_supported && type_info.as_ref().is_none_or(|i| !i.undefined);
+        let lname = if !local.name.is_empty() {
+            local.name.clone()
+        } else if let SimpleStorage::Stack { offset, .. } = storage {
+            default_stack_local_name(offset, local.first_use_offset.unwrap_or(0))
+        } else {
+            format!("local_{:x}", local.symbol_id.abs() as u64)
+        };
+        enc.open_element(76); // mapsym
+        enc.open_element(6); // symbol
+        if local.symbol_id != 0 {
+            enc.attribute(9, &AttrValue::Unsigned(local.symbol_id as u64));
+        }
+        enc.attribute(14, &AttrValue::String(lname));
+        enc.attribute(23, &AttrValue::Bool(typelock));
+        enc.attribute(15, &AttrValue::Bool(true)); // namelock
+        if typelock {
+            enc.attribute(63, &AttrValue::Bool(false)); // merge
+        }
+        enc.attribute(61, &AttrValue::Signed(-1)); // cat = no category
+        if type_supported {
+            encode_type_child(enc, prog, dtid);
+        } else {
+            encode_undefined_type_child(enc, type_size);
+        }
+        enc.close_element(6);
+        encode_simple_storage_addr(enc, &storage);
+        encode_first_use_rangelist(enc, None);
+        enc.close_element(76);
+    }
+
     enc.close_element(81);
     enc.close_element(80);
     enc.close_element(228);
-    // prototype — __fastcall extrapop 8, undefined return
+
+    // prototype — symbol-backed program function: no internallist; parameters live in localdb.
     enc.open_element(169); // prototype
-    enc.attribute(6, &AttrValue::Signed(8)); // extrapop
-    enc.attribute(13, &AttrValue::String("__fastcall".to_owned())); // model
+    let purge = f.stack_purge;
+    let extrapop = if purge == 0x7fffffff || purge == 0x7ffffffe { 8 } else { purge + 8 };
+    enc.attribute(6, &AttrValue::Signed(extrapop as i64)); // extrapop
+    enc.attribute(13, &AttrValue::String(f.calling_convention.clone())); // model
+    if f.calling_convention != "unknown" {
+        enc.attribute(122, &AttrValue::Bool(true)); // modellock
+    }
+    if f.has_var_args() {
+        enc.attribute(115, &AttrValue::Bool(true)); // dotdotdot
+    }
+    if sig_nondefault && f.parameters.is_empty() {
+        enc.attribute(129, &AttrValue::Bool(true)); // voidlock
+    }
+    if f.is_inline() {
+        enc.attribute(118, &AttrValue::Bool(true)); // inline
+    }
+    if f.has_no_return() {
+        enc.attribute(123, &AttrValue::Bool(true)); // noreturn
+    }
+    if custom_storage {
+        enc.attribute(114, &AttrValue::Bool(true)); // custom
+    }
+
     enc.open_element(172); // returnsym
     let ret_dtid = f.return_datatype_id;
-    let (ret_name, ret_id, ret_size) = typeref_for_id(prog, ret_dtid).unwrap_or_else(|| ("undefined".to_owned(), 0xC000000000000000u64, 1));
-    // Void/default-model returns deliberately carry an empty addr; scalar returns use the fastcall
-    // integer return register. This is the common x86-64 Windows shape; full custom storage is
-    // still future work.
-    enc.open_element(11); // addr
-    if ret_dtid != 111 {
-        enc.attribute(20, &AttrValue::SpaceIndex(4));
-        enc.attribute(16, &AttrValue::Unsigned(0));
-        enc.attribute(19, &AttrValue::Signed(ret_size.max(8)));
+    let ret_type_size = datatype_size(prog, ret_dtid);
+    let ret_storage = if custom_storage {
+        parse_simple_storage(f.return_storage.as_deref()).unwrap_or_else(|| synthesize_x64_return_storage(prog, ret_dtid, registers))
+    } else {
+        synthesize_x64_return_storage(prog, ret_dtid, registers)
+    };
+    let ret_storage_valid = !matches!(ret_storage, SimpleStorage::Empty);
+    let outputlock = sig_nondefault && ret_dtid != 0 && (ret_storage_valid || ret_dtid == 111);
+    if outputlock {
+        enc.attribute(23, &AttrValue::Bool(true)); // typelock
     }
-    enc.close_element(11);
-    enc.open_element(63); // typeref
-    enc.attribute(14, &AttrValue::String(ret_name));
-    enc.attribute(9, &AttrValue::Unsigned(ret_id));
-    enc.close_element(63);
+    encode_simple_storage_addr(enc, &ret_storage);
+    if !encode_type_child(enc, prog, ret_dtid) {
+        encode_undefined_type_child(enc, ret_type_size);
+    }
     enc.close_element(172);
     enc.close_element(169);
     enc.close_element(116);
