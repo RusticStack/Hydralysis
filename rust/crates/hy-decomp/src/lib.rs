@@ -45,6 +45,9 @@ type StoreNewFn = unsafe extern "C" fn(
     *const c_char, usize, *const c_char, usize, *const c_char, usize,
 ) -> *mut c_void;
 type StorePutBulkFn = unsafe extern "C" fn(*mut c_void, *const c_char, usize) -> c_int;
+type StorePutContextFn = unsafe extern "C" fn(*mut c_void, *const c_char, usize) -> c_int;
+type StorePutDecodeFn = unsafe extern "C" fn(*mut c_void, *const c_char, usize) -> c_int;
+type StoreNativeFn = unsafe extern "C" fn(*mut c_void, *mut *mut c_char, *mut usize) -> c_int;
 type StoreCloseFn = unsafe extern "C" fn(*mut c_void);
 type DecompileFn = unsafe extern "C" fn(
     *mut c_void, *const c_char, c_longlong, *mut *mut c_void, *mut c_longlong,
@@ -64,6 +67,9 @@ struct Raw {
     queue_capacity: QueueCapacityFn,
     store_new: StoreNewFn,
     store_put_bulk: StorePutBulkFn,
+    store_put_context: StorePutContextFn,
+    store_put_decode: StorePutDecodeFn,
+    store_native: StoreNativeFn,
     store_close: StoreCloseFn,
     decompile: DecompileFn,
     free: FreeFn,
@@ -95,6 +101,9 @@ impl Library {
                 queue_capacity: sym!("hydra_dhost_queue_capacity", QueueCapacityFn),
                 store_new: sym!("hydra_dhost_store_new", StoreNewFn),
                 store_put_bulk: sym!("hydra_dhost_store_put_bulk", StorePutBulkFn),
+                store_put_context: sym!("hydra_dhost_store_put_context", StorePutContextFn),
+                store_put_decode: sym!("hydra_dhost_store_put_decode", StorePutDecodeFn),
+                store_native: sym!("hydra_dhost_store_native", StoreNativeFn),
                 store_close: sym!("hydra_dhost_store_close", StoreCloseFn),
                 decompile: sym!("hydra_dhost_decompile", DecompileFn),
                 free: sym!("hydra_dhost_free", FreeFn),
@@ -168,6 +177,67 @@ impl Store {
             }
             Ok(())
         }
+    }
+
+    /// Export the generation's instruction context (`u32 words, words x u32 default, u32 ranges,
+    /// per range u32 namelen + space, u64 first, u64 last, words x u32 value`, little-endian).
+    pub fn put_context(&self, blob: &[u8]) -> Result<(), DecompError> {
+        unsafe {
+            let rc = (self.raw.store_put_context)(self.handle, blob.as_ptr() as *const c_char, blob.len());
+            if rc != OK {
+                return Err(DecompError(format!("store_put_context: {rc}")));
+            }
+            Ok(())
+        }
+    }
+
+    /// Register the instruction start offsets the host decodes natively (`u32 namelen + space,
+    /// u32 count, count x u64 offset`, little-endian).
+    pub fn put_decode(&self, blob: &[u8]) -> Result<(), DecompError> {
+        unsafe {
+            let rc = (self.raw.store_put_decode)(self.handle, blob.as_ptr() as *const c_char, blob.len());
+            if rc != OK {
+                return Err(DecompError(format!("store_put_decode: {rc}")));
+            }
+            Ok(())
+        }
+    }
+
+    /// The host profile counters (HYDRA_HOST_PROFILE): native decode attempts and store lookups.
+    /// Returns (decodes, finds) or None when the export is absent.
+    pub fn profile_counts(&self) -> Option<(u64, u64)> {
+        type ProfileFn = unsafe extern "C" fn(*mut u64, *mut u64, *mut u64, *mut u64, *mut u64, *mut u64, *mut u64, *mut u64, *mut u64);
+        unsafe {
+            let sym = self.raw.lib.get::<ProfileFn>(b"hydra_snapshot_profile").ok()?;
+            let mut zero = 0u64;
+            let mut decodes = 0u64;
+            let mut finds = 0u64;
+            sym(&mut zero, &mut zero, &mut zero, &mut zero, &mut decodes, &mut finds, &mut zero, &mut zero, &mut zero);
+            Some((decodes, finds))
+        }
+    }
+
+    /// The native decode state of the store: negative means disabled (the reason is the string),
+    /// zero or positive means the native sleigh decode path is live.
+    pub fn native_state(&self) -> (i32, Option<String>) {
+        unsafe {
+            let mut msg: *mut c_char = std::ptr::null_mut();
+            let mut len: usize = 0;
+            let state = (self.raw.store_native)(self.handle, &mut msg, &mut len);
+            let reason = if msg.is_null() || len == 0 {
+                None
+            } else {
+                let bytes = std::slice::from_raw_parts(msg as *const u8, len).to_vec();
+                (self.raw.free)(msg as *mut c_void);
+                String::from_utf8(bytes).ok()
+            };
+            (state, reason)
+        }
+    }
+
+    /// The native decode state of the store: the disable reason when native sleigh decode is off.
+    pub fn native_reason(&self) -> Option<String> {
+        self.native_state().1
     }
 
     /// Decompile the function whose packed entry address is `entry`. On success the returned

@@ -284,13 +284,51 @@ fn main() {
         );
         if outcome.rc == 0 {
             println!("DECOMPILE OK");
+            println!("native state: {:?}", store.native_state());
+            println!("profile (decodes, finds): {:?}", store.profile_counts());
             if let Some(result) = &outcome.result {
                 println!("result raw: {:02x?}", &result[..result.len().min(96)]);
                 println!("result as text: {}", String::from_utf8_lossy(&result[..result.len().min(400)]));
+                // extract the packed document embedded in the string frame and dump the tree
+                let mut i = 0usize;
+                while i + 4 <= result.len() {
+                    if result[i] == 0 && result[i+1] == 0 && result[i+2] == 1 && result[i+3] == 14 {
+                        let start = i + 4;
+                        let mut end = start;
+                        while end + 4 <= result.len() {
+                            if result[end] == 0 && result[end+1] == 0 && result[end+2] == 1 { break; }
+                            end += 1;
+                        }
+                        let packed = &result[start..end];
+                        if let Ok(roots) = ghidra_packed::Decoder::new(packed).document() {
+                            fn dump(el: &ghidra_packed::Element, depth: usize, out: &mut String) {
+                                use ghidra_packed::ids;
+                                let name = ids::element_name(el.id).map(|s| s.to_owned()).unwrap_or(format!("el{}", el.id));
+                                out.push_str(&"  ".repeat(depth));
+                                out.push_str(&name);
+                                for (a, v) in &el.attributes {
+                                    let an = ids::attribute_name(*a).map(|s| s.to_owned()).unwrap_or(format!("at{}", a));
+                                    out.push_str(&format!(" {}={:?}", an, v));
+                                }
+                                out.push('\n');
+                                for c in &el.children { dump(c, depth+1, out); }
+                            }
+                            let mut tree = String::new();
+                            for r in &roots { dump(r, 0, &mut tree); }
+                            std::fs::write("decomp_result_tree.txt", &tree).ok();
+                            println!("result tree written ({} lines)", tree.lines().count());
+                            for line in tree.lines().take(40) { println!("  {}", line); }
+                        } else {
+                            println!("packed decode failed");
+                        }
+                        break;
+                    }
+                    i += 1;
+                }
             }
             break;
         }
-        if let Some(reason) = store.native_reason() {
+        if let Some(reason) = store.native_state().1 {
             println!("native decode disabled: {reason}");
         }
         if outcome.rc != 1 {
@@ -701,7 +739,14 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     enc.open_element(77); // parent
     enc.attribute(9, &AttrValue::Unsigned(0));
     enc.close_element(77);
-    enc.open_element(13); // rangelist
+    enc.open_element(13); // rangelist — the function body extents, in ram
+    for r in &f.body {
+        enc.open_element(12); // range
+        enc.attribute(20, &AttrValue::SpaceIndex(3)); // ram
+        enc.attribute(27, &AttrValue::Unsigned(r.min as u64)); // first
+        enc.attribute(28, &AttrValue::Unsigned(r.max as u64)); // last (inclusive)
+        enc.close_element(12);
+    }
     enc.close_element(13);
     enc.open_element(81); // symbollist
     enc.close_element(81);
