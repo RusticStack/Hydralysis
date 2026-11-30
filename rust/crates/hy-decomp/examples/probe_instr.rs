@@ -30,6 +30,14 @@ fn main() {
     let root = std::path::Path::new(r"C:\Users\KellHect\.forge\scratch\Hydra-dbd20c60\h8-int");
     let gbf = root.join(r"rust\crates\hy-static\tests\fixtures\legacy-12.1.4-analysed\legacy.rep\idata\00\~00000000.db\db.1.gbf");
     let prog = Program::open_file_lazy(&gbf, spaces()).expect("open");
+    if std::env::var("HY_PROBE_TYPES").is_ok() {
+        for dt in prog.data_types().expect("types").all() {
+            if dt.id < 1024 {
+                println!("type id={} kind={:?} name={} class={:?} size={:?}", dt.id, dt.kind, dt.name, dt.class_name, dt.size);
+            }
+        }
+        return;
+    }
     let rows = prog.db().instructions().expect("instructions");
     println!("total {}", rows.len());
     for row in rows.iter().take(4) {

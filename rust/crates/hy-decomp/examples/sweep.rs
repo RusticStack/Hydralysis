@@ -128,29 +128,47 @@ fn tspec_xml(uniqbase: u64) -> String {
 /// A first-pass coretypes XML: the builtin type table. Iterated empirically — the decompiler
 /// complains about anything it needs that is missing.
 fn coretypes_xml() -> String {
-    // (name, size, metatype, id, char, utf) — metatypes: void=1? unknown; iterated empirically.
-    // ids are the ghidra builtin ids (BUILTIN_ID_HEADER | ordinal), iterated empirically.
-    // The builtin type table, mirroring what the Java exporter writes for x86-64-win:
-    // <type name metatype size/> entries inside <coretypes>. ids are ghidra builtin
-    // type ids (negative space); exactness of ids matters only for typeref answers.
+    // Builtin ids are (BUILTIN_ID_HEADER | the stable built-in-manager id), not ordinals.
+    // The low ids below are read directly from the analyzed fixture's builtin type table;
+    // undefined itself owns the bare header and the internal code type has its documented id.
+    let h = 0xC000000000000000u64;
+    let code_id = 0xE000000000000001u64;
     let mut x = String::from("<coretypes>");
-    // (name, metatype, size)
-    let types: &[(&str, &str, i32)] = &[
-        ("void", "void", 0),
-        ("bool", "bool", 1),
-        ("byte", "uint", 1), ("word", "uint", 2), ("dword", "uint", 4), ("qword", "uint", 8),
-        ("char", "int", 1),
-        ("short", "int", 2), ("int", "int", 4), ("long", "int", 4), ("longlong", "int", 8),
-        ("sbyte", "int", 1), ("sword", "int", 2), ("sdword", "int", 4), ("sqword", "int", 8),
-        ("uchar", "uint", 1), ("ushort", "uint", 2), ("uint", "uint", 4), ("ulong", "uint", 4), ("ulonglong", "uint", 8),
-        ("float", "float", 4), ("double", "float", 8), ("longdouble", "float", 10),
-        ("undefined", "unknown", 1), ("undefined1", "unknown", 1), ("undefined2", "unknown", 2),
-        ("undefined4", "unknown", 4), ("undefined8", "unknown", 8),
-        ("code", "code", 1), ("wchar", "int", 2),
+    // (name, metatype, size, low builtin id; 0 means the special raw id in the fourth tuple slot)
+    let types: &[(&str, &str, i32, u64, bool, bool)] = &[
+        ("undefined", "unknown", 1, 0, false, false),
+        ("undefined1", "unknown", 1, 118, false, false),
+        ("undefined2", "unknown", 2, 129, false, false),
+        ("undefined4", "unknown", 4, 116, false, false),
+        ("undefined8", "unknown", 8, 117, false, false),
+        ("void", "void", 0, 111, false, false),
+        ("bool", "bool", 1, 126, false, false),
+        ("char", "int", 1, 100, true, false),
+        ("short", "int", 2, 127, false, false),
+        ("int", "int", 4, 110, false, false),
+        ("long", "int", 4, 124, false, false),
+        ("longlong", "int", 8, 123, false, false),
+        ("uchar", "uint", 1, 112, false, false),
+        ("ushort", "uint", 2, 115, false, false),
+        ("uint", "uint", 4, 109, false, false),
+        ("ulong", "uint", 4, 121, false, false),
+        ("ulonglong", "uint", 8, 122, false, false),
+        ("byte", "uint", 1, 103, false, false),
+        ("word", "uint", 2, 101, false, false),
+        ("dword", "uint", 4, 102, false, false),
+        ("qword", "uint", 8, 106, false, false),
+        ("float", "float", 4, 128, false, false),
+        ("wchar_t", "int", 2, 125, false, true),
+        ("wchar16", "int", 2, 113, false, true),
     ];
-    for (i, (name, meta, size)) in types.iter().enumerate() {
-        x.push_str(&format!("<type name=\"{}\" metatype=\"{}\" size=\"{}\" id=\"{}\"/>", name, meta, size, 0xC000000000000000u64 + i as u64));
+    for (name, meta, size, low, is_char, is_utf) in types {
+        let id = if *low == 0 { h } else { h + low };
+        x.push_str(&format!("<type name=\"{}\" metatype=\"{}\" size=\"{}\" id=\"{}\"", name, meta, size, id));
+        if *is_char { x.push_str(" char=\"true\""); }
+        if *is_utf { x.push_str(" utf=\"true\""); }
+        x.push_str("/>");
     }
+    x.push_str(&format!("<type name=\"code\" metatype=\"code\" size=\"1\" id=\"{}\"/>", code_id));
     x.push_str("</coretypes>");
     x
 }
