@@ -141,6 +141,21 @@ Verified results:
 - first-60: **`exact=53 close=0 diff=7 stuck=0`** (up from 47)
 - full sweep: **`exact=295 close=0 diff=110 stuck=0`** (up from 283)
 
+## External library scope milestone
+
+ProgramDB represents external-library parents as namespace ids, but the JVM decompiler model does
+not display those libraries as C++ namespace qualifiers. Functions whose parent namespace is an
+external library are now rooted in the decompiler global scope, and external reference pseudo-symbols
+use leaf names. This removes incorrect output forms such as `KERNEL32.DLL::FlsGetValue` while
+preserving real prototypes.
+
+Verified results:
+
+- `140005fc0` and `140005e40` became byte-exact
+- regression controls `140001000`, `140001030`, `140004320` remain byte-exact
+- first-60 remains `exact=53 close=0 diff=7 stuck=0`
+- full sweep: **`exact=308 close=0 diff=97 stuck=0`** (up from 295)
+
 ## Important wire facts
 
 - x86-64 Sleigh context words are `[0x89000000, 0]`. Do not regress this.

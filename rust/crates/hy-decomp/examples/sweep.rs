@@ -1609,7 +1609,11 @@ fn encode_external_symbol(label: &str, offset: u64) -> Vec<u8> {
     enc.open_element(76); // mapsym
     enc.open_element(70); // externrefsymbol
     if !label.is_empty() {
-        enc.attribute(14, &AttrValue::String(format!("{label}_exref")));
+        // External-location labels can be library-qualified in the program database. Java names
+        // the pseudo-reference symbol by its leaf external label; retaining `::` in the encoded
+        // name makes the native symbol database interpret it as a namespace path.
+        let leaf = label.rsplit_once("::").map_or(label, |(_, leaf)| leaf);
+        enc.attribute(14, &AttrValue::String(format!("{leaf}_exref")));
     }
     enc.open_element(11); // resolve addr inside externrefsymbol
     enc.attribute(20, &AttrValue::SpaceIndex(3));
@@ -1624,7 +1628,11 @@ fn encode_external_symbol(label: &str, offset: u64) -> Vec<u8> {
     encode_first_use_rangelist(&mut enc, None);
     enc.close_element(76);
     enc.close_element(229);
-    enc.finish()
+    let doc = enc.finish();
+    if std::env::var("HY_DEBUG_EXTERNAL").is_ok() {
+        eprintln!("externsym cell={offset:#x}: {}", describe_packed(&doc).replace(char::is_whitespace, " "));
+    }
+    doc
 }
 
 fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_index: u64, offset: u64, registers: &[(String, u64, u64, u64)]) -> Option<Vec<u8>> {
@@ -1668,7 +1676,7 @@ fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_index
     if is_func {
         let f = func?;
         enc.open_element(229); // doc — symbol answers are doc-wrapped
-        enc.attribute(9, &AttrValue::Unsigned(f.namespace_id as u64)); // id
+        enc.attribute(9, &AttrValue::Unsigned(effective_function_namespace(prog, f.namespace_id) as u64)); // id
         encode_function(&mut enc, prog, f, entry_off, registers);
         enc.close_element(229);
     } else {
@@ -2227,6 +2235,21 @@ fn typeref_for_id(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> Opti
 
 /// The function document inside the mapsym: prototype, empty local db, entry mapping — the
 /// default-function shape of DecompileCallback.encodeFunction for an unanalysed FUN_ function.
+/// External-library ids are represented as namespace parents in the program database, but the
+/// JVM decompiler model does not treat those libraries as C++ namespaces for display scoping.
+/// Root such functions in the global scope; otherwise the native printer emits prefixes such as
+/// KERNEL32.DLL::FlsGetValue that the oracle does not produce.
+fn effective_function_namespace(prog: &Program<ghidra_fmt_gbf::BufferFile>, namespace_id: i64) -> i64 {
+    if namespace_id != 0 {
+        if let Ok(libs) = prog.external_libraries() {
+            if libs.iter().any(|lib| lib.id == namespace_id) {
+                return 0;
+            }
+        }
+    }
+    namespace_id
+}
+
 fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_gbf::BufferFile>, f: &ghidra_progdb::query::FunctionInfo, entry_off: u64, registers: &[(String, u64, u64, u64)]) {
     use ghidra_packed::AttrValue;
     use ghidra_progdb::Address;
@@ -2244,7 +2267,11 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
         }
         let _ = ea;
     }
-    let name = f.name.clone().unwrap_or_else(|| format!("FUN_{entry_off:08x}")).replace('@', "_");
+    let raw_name = f.name.clone().unwrap_or_else(|| format!("FUN_{entry_off:08x}"));
+    if std::env::var("HY_DEBUG_FUNCTION").is_ok_and(|v| raw_name.contains(&v)) {
+        eprintln!("encode_function raw={raw_name:?} ns={} entry={entry_off:#x}", f.namespace_id);
+    }
+    let name = raw_name.replace('@', "_");
     // the function symbol id: the scope unique id of the function — the program symbol at the entry
     let entry_addr2 = prog.parse_address(&format!("{entry_off:#x}"));
     let _ = entry_addr2;
@@ -2267,7 +2294,7 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     enc.open_element(80); // scope
     enc.attribute(14, &AttrValue::String(name.clone()));
     enc.open_element(77); // parent
-    enc.attribute(9, &AttrValue::Unsigned(f.namespace_id as u64));
+    enc.attribute(9, &AttrValue::Unsigned(effective_function_namespace(prog, f.namespace_id) as u64));
     enc.close_element(77);
     // LocalSymbolMap.encodeLocalDb deliberately writes an empty scope rangelist. The function
     // body is not encoded here; scope ranges are variable-use ranges, not control-flow bounds.
@@ -2582,12 +2609,25 @@ fn encode_externalref_document(
         // external library as a parent before the namespace path is established makes the
         // native database reject the answer with "Could not find scope matching id".
         f.namespace_id = 0;
+        // ProgramDB exposes library-qualified external names such as KERNEL32.DLL::FlsGetValue.
+        // In Java the function object itself is the leaf symbol inside the library scope, so its
+        // display name is only the leaf. The shell here is intentionally rooted in global scope;
+        // retaining the qualification would make the native printer emit the unwanted prefix.
+        if let Some(name) = &mut f.name {
+            if let Some((_, leaf)) = name.rsplit_once("::") {
+                *name = leaf.to_owned();
+            }
+        }
         let mut enc = ghidra_packed::Encoder::new();
         enc.open_element(229); // doc
         enc.attribute(9, &AttrValue::Unsigned(0));
         encode_function(&mut enc, prog, &f, cell_offset, registers);
         enc.close_element(229);
-        return enc.finish();
+        let doc = enc.finish();
+        if std::env::var("HY_DEBUG_EXTERNAL").is_ok() {
+            eprintln!("externalref cell={cell_offset:#x}: {}", describe_packed(&doc).replace(char::is_whitespace, " "));
+        }
+        return doc;
     }
     // Java deliberately passes null as the namespace for external shells, so the document scope
     // is global even though the backing external-location symbol belongs to a library namespace.
