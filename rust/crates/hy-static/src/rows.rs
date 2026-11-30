@@ -73,18 +73,19 @@ fn classify(types: &ghidra_progdb::DataTypes, mut id: i64) -> Option<ghidra_lang
 ///
 /// A thunk prints its own name with the thunked function's return type and parameters.
 pub fn signature(prog: &Program<BufferFile>, f: &FunctionInfo, name: &str, default_space: &str) -> Result<String> {
+    // A thunk prints the thunked function's return type and parameters. Thunked external
+    // functions (the import table) carry their signature as stored rows like any function,
+    // so they render through the same path; only the chain depth is a decline reason.
     let mut source = f;
     for _ in 0..16 {
         match source.thunk_target {
             Some(id) => {
                 source = prog.function_by_id(id).ok_or_else(|| Error::unsupported("thunk target not found"))?;
-                if !is_internal(source, default_space) {
-                    return Err(Error::unsupported("thunk of an external function"));
-                }
             }
             None => break,
         }
     }
+    let _ = default_space;
     if source.thunk_target.is_some() {
         return Err(Error::unsupported("thunk chain too deep"));
     }

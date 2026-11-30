@@ -357,6 +357,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ghidra-lang"
+version = "0.1.0"
+
+[[package]]
 name = "ghidra-progdb"
 version = "0.1.0"
 dependencies = [
@@ -571,6 +575,7 @@ dependencies = [
  "ghidra-fmt-db",
  "ghidra-fmt-field",
  "ghidra-fmt-gbf",
+ "ghidra-lang",
  "ghidra-progdb",
  "hy-core",
  "serde_json",

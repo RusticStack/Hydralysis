@@ -13,3 +13,4 @@ rusticre.local.json
 native/hydralysis-mcp/target/
 native/target/
 /target/
+targettmp/

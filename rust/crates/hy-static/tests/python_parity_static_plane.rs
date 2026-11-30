@@ -129,14 +129,15 @@ fn paging_matches_one_big_page() {
 }
 
 #[test]
-fn a_thiscall_function_is_declined_with_its_reason() {
+fn a_thiscall_function_is_answered_with_its_auto_parameters() {
     let gpr = project().join("legacy.gpr").to_string_lossy().into_owned();
     let reply = call_json("answer", &[json!(gpr), json!("/flow_fixture.exe"), request("function", "0x140003c60", 40, "")]);
-    // staticplane.reasons() keyed it "<kind>: <reason>"
-    let fallback = &reply["fallback"];
+    // thiscall inserts the auto `this` parameter typed as a pointer to the class structure;
+    // the answer equals the engine's byte for byte (engine_truth.rs covers all rows).
+    let answer = &reply["ok"];
     assert_eq!(
-        format!("{}: {}", fallback["kind"].as_str().unwrap(), fallback["reason"].as_str().unwrap()),
-        "unsupported: calling convention that may add automatic parameters",
+        answer["function"]["signature"],
+        json!("undefined exception(exception * this, exception * param_1)"),
         "{reply}"
     );
     for action in ["decompile", "types", "data"] {

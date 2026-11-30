@@ -6,6 +6,8 @@ Source commit: `13e7458cc3` (`Merge branch 'r/engine-fmt' into h7/integration`; 
 snapshot is the committed tree, not the moving working tree of the lane.
 
 Kept: `ghidra-fmt-bytes`, `-gbf`, `-chain`, `-field`, `-btree`, `-db` and `ghidra-progdb` with their `PORTING.md`.
+`ghidra-lang` (compiler-spec/prototype assignment, byte-perfect against the Java engine in the engine repo) joined at
+engine commit `6d550f5536` for the automatic-parameter work in `hy-static`; it is a pristine copy, no additions.
 Dropped: `ghidra-fmt-pack` (packed `.pdb` import/export, not needed to read a project in place), every crate's `tests/`
 directory and the engine's `testdata/` and `oracle/` (they need the engine's fixtures; Hydralysis checks the same
 reader through `rust/crates/hy-static/tests`, against its own copies of the fixtures and of the Java oracle output).
