@@ -7,6 +7,7 @@
 //! (RT_VERSION only) and `parse_version_information`, without the warnings pefile collects.
 
 use crate::{Export, Image, Import, Section, u16_at, u32_at, u64_at};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -42,6 +43,8 @@ enum ImportStop {
 }
 
 const MAX_IMPORT_SYMBOLS: u32 = 0x2000;
+/// Bytes the version-resource walk may fetch for one image: a real resource is a few KiB.
+const VERSION_READ_BUDGET: u64 = 16 << 20;
 const MAX_NAME: u64 = 0x200;
 const MAX_SECTIONS_MODELLED: usize = 96;
 /// pefile's defaults for `max_symbol_exports` and `max_repeated_symbol`.
@@ -591,7 +594,8 @@ impl Image {
             return Ok(None);
         }
         let mut versions: Vec<(String, String)> = Vec::new();
-        for resource in self.version_resources(u64::from(directory))? {
+        let budget = Cell::new(VERSION_READ_BUDGET);
+        for resource in self.version_resources(u64::from(directory), &budget)? {
             for (key, value) in resource {
                 let lower = key.to_lowercase();
                 if lower == "fileversion" || lower == "productversion" {
@@ -625,7 +629,7 @@ impl Image {
     }
 
     /// For each RT_VERSION data entry, its string-table entries in table order.
-    fn version_resources(&self, base: u64) -> Checked<Vec<Vec<(String, String)>>> {
+    fn version_resources(&self, base: u64, budget: &Cell<u64>) -> Checked<Vec<Vec<(String, String)>>> {
         const WHY: Unsure = Unsure("a version resource pefile reads differently");
         let root = self.resource_directory(base)?;
         let mut found = root.iter().filter(|(name, _)| name & 0xFFFF == 16);
@@ -651,14 +655,23 @@ impl Image {
             if entry.len() < 16 {
                 return Err(WHY);
             }
-            out.push(self.version_information(u64::from(u32_at(entry, 0).ok_or(WHY)?), u64::from(u32_at(entry, 4).ok_or(WHY)?))?);
+            out.push(self.version_information(u64::from(u32_at(entry, 0).ok_or(WHY)?), u64::from(u32_at(entry, 4).ok_or(WHY)?), budget)?);
         }
         Ok(out)
     }
 
     /// `pe.get_string_u_at_rva`: the characters up to the first aligned UTF-16 NUL, as UTF-8 bytes.
-    fn wide_string(&self, rva: u64, max_length: u64) -> Checked<Vec<u8>> {
+    ///
+    /// Every byte fetched is charged to `budget`; when it runs out the answer is [`Unsure`] (the lenient reading takes over). A
+    /// crafted resource can otherwise make thousands of entries each scan 128 KiB, for every one of 131070 language entries.
+    fn wide_string(&self, rva: u64, max_length: u64, budget: &Cell<u64>) -> Checked<Vec<u8>> {
         const WHY: Unsure = Unsure("a version string pefile reads differently");
+        const SPENT: Unsure = Unsure("a version resource larger than any real one");
+        let charge = |bytes: usize| -> Checked<()> {
+            let left = budget.get().checked_sub(bytes as u64).ok_or(SPENT)?;
+            budget.set(left);
+            Ok(())
+        };
         if max_length == 0 {
             return Ok(Vec::new());
         }
@@ -666,6 +679,7 @@ impl Image {
         let max_bytes = (max_length << 1) as usize;
         let mut requested = max_bytes.min(256);
         let mut data = self.get_data(rva, requested as u64).map_err(|_| WHY)?.to_vec();
+        charge(data.len())?;
         let mut from = 0usize;
         let characters;
         loop {
@@ -676,8 +690,9 @@ impl Image {
                         characters = data.len() >> 1;
                         break;
                     }
-                    let more = self.get_data(rva + data.len() as u64, (max_bytes - data.len()) as u64).map_err(|_| WHY)?.to_vec();
-                    data.extend_from_slice(&more);
+                    let more = self.get_data(rva + data.len() as u64, (max_bytes - data.len()) as u64).map_err(|_| WHY)?;
+                    charge(more.len())?;
+                    data.extend_from_slice(more);
                     from = requested;
                     requested = max_bytes;
                 }
@@ -700,7 +715,7 @@ impl Image {
     }
 
     /// `pe.parse_version_information`, down to the string-table entries.
-    fn version_information(&self, to_data: u64, size: u64) -> Checked<Vec<(String, String)>> {
+    fn version_information(&self, to_data: u64, size: u64, budget: &Cell<u64>) -> Checked<Vec<(String, String)>> {
         const WHY: Unsure = Unsure("a version resource pefile reads differently");
         if !to_data.is_multiple_of(4) {
             return Err(WHY);
@@ -721,7 +736,7 @@ impl Image {
         if key_at >= section_end {
             return Err(WHY);
         }
-        let name = self.wide_string(key_at, (section_end - key_at) >> 1)?;
+        let name = self.wide_string(key_at, (section_end - key_at) >> 1, budget)?;
         if name != b"VS_VERSION_INFO" {
             return Ok(Vec::new());
         }
@@ -735,19 +750,19 @@ impl Image {
             let Some((length, value_length, kind)) = header(offset) else {
                 return Ok(Vec::new());
             };
-            let key = self.wide_string(to_data + offset as u64 + 6, 1 << 16)?;
+            let key = self.wide_string(to_data + offset as u64 + 6, 1 << 16, budget)?;
             if key.starts_with(b"StringFileInfo") && (kind == 0 || kind == 1) && value_length == 0 {
                 let mut table = align(offset + 6 + 2 * (key.len() as i64 + 1));
                 while let Some((table_length, _, _)) = header(table) {
-                    let language = self.wide_string(to_data + table as u64 + 6, 1 << 16)?;
+                    let language = self.wide_string(to_data + table as u64 + 6, 1 << 16, budget)?;
                     let mut entry = align(table + 6 + 2 * (language.len() as i64 + 1));
                     while entry < table + i64::from(table_length) {
                         let Some((string_length, string_value_length, _)) = header(entry) else {
                             break;
                         };
-                        let name = self.wide_string(to_data + entry as u64 + 6, 1 << 16)?;
+                        let name = self.wide_string(to_data + entry as u64 + 6, 1 << 16, budget)?;
                         let value_at = align(2 * (name.len() as i64 + 1) + entry + 6);
-                        let value = self.wide_string(to_data + value_at as u64, u64::from(string_value_length))?;
+                        let value = self.wide_string(to_data + value_at as u64, u64::from(string_value_length), budget)?;
                         entry = if string_length == 0 { table + i64::from(table_length) } else { align(i64::from(string_length) + entry) };
                         let name = String::from_utf8(name).map_err(|_| WHY)?;
                         let value = String::from_utf8(value).map_err(|_| WHY)?;

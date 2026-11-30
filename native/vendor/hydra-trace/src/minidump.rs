@@ -322,7 +322,8 @@ fn scan_stack(
     }
     let start = rsp.saturating_sub(base) as usize;
     let mut off = start & !7;
-    while off + 8 <= stack.len() && frames.len() < MAX_FRAMES {
+    // `rsp` and the stack base come from the dump: `off + 8` must not wrap past a huge offset.
+    while off.checked_add(8).is_some_and(|end| end <= stack.len()) && frames.len() < MAX_FRAMES {
         let v = u64::from_le_bytes(stack[off..off + 8].try_into().unwrap_or([0; 8]));
         if in_module(modules, v) {
             frames.push(v);
@@ -855,6 +856,13 @@ pub(crate) mod fixtures {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stack_pointer_far_past_the_stack_scans_nothing() {
+        let stack = [0u8; 64];
+        assert!(super::scan_stack(&stack, 0x1000, u64::MAX - 3, None, &[]).is_empty());
+        assert!(super::scan_stack(&stack, 0, u64::MAX, None, &[]).is_empty());
+    }
+
     use super::fixtures::Builder;
     use super::*;
     use crate::symbolize::{FunctionRange, ModuleTable, TableSymbolizer};

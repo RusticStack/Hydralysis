@@ -165,6 +165,14 @@ fn read_manifest(dir: &Path) -> Vec<Batch> {
     out
 }
 
+/// The records `[first_n, first_n + count)` of a scanned segment, as a manifest line names them; `None` when the numbers (read from
+/// a file that may be damaged) overflow or reach past what the segment holds.
+fn manifest_records<T>(records: &[T], first_n: u64, count: u64) -> Option<&[T]> {
+    let from = usize::try_from(first_n).ok()?;
+    let to = usize::try_from(first_n.checked_add(count)?).ok()?;
+    records.get(from..to)
+}
+
 /// `session.json` of the session directory `dir` (null when absent).
 pub fn read_session_json(dir: &Path) -> Value {
     read_meta(dir)
@@ -411,18 +419,14 @@ impl Session {
                     batch.source_id
                 )));
             };
-            let (from, to) = (
-                batch.first_n as usize,
-                (batch.first_n + batch.count) as usize,
-            );
-            if to > scan.records.len() {
+            let Some(records) = manifest_records(&scan.records, batch.first_n, batch.count) else {
                 return Err(Error::Segment(format!(
                     "segment {} is shorter than its manifest",
                     batch.source_id
                 )));
-            }
+            };
             self.store
-                .ingest(&batch.source_id, batch.first_n, &scan.records[from..to])?;
+                .ingest(&batch.source_id, batch.first_n, records)?;
             report.replayed_batches += 1;
         }
         // 2. Segment records no batch covers (the crash came before the manifest line).
@@ -869,11 +873,14 @@ pub fn rebuild(root: &Path, id: &str, options: &Options) -> Result<String> {
             .find(|(s, _)| *s == batch.source_id)
             .ok_or_else(|| Error::Segment(format!("missing segment {}", batch.source_id)))?;
         let scan = raw::scan(&seg.1, &seg.0);
-        let (from, to) = (
-            batch.first_n as usize,
-            (batch.first_n + batch.count) as usize,
-        );
-        store.ingest(&batch.source_id, batch.first_n, &scan.records[from..to])?;
+        let records =
+            manifest_records(&scan.records, batch.first_n, batch.count).ok_or_else(|| {
+                Error::Segment(format!(
+                    "segment {} is shorter than its manifest",
+                    batch.source_id
+                ))
+            })?;
+        store.ingest(&batch.source_id, batch.first_n, records)?;
     }
     crate::interp::journal_replay(
         &mut store,
@@ -902,6 +909,19 @@ pub fn rebuild(root: &Path, id: &str, options: &Options) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn manifest_numbers_that_overflow_or_overrun_select_nothing() {
+        let records = [1, 2, 3, 4];
+        assert_eq!(
+            super::manifest_records(&records, 1, 2),
+            Some(&records[1..3])
+        );
+        assert_eq!(super::manifest_records(&records, 0, 4), Some(&records[..]));
+        assert_eq!(super::manifest_records(&records, 3, 2), None);
+        assert_eq!(super::manifest_records(&records, u64::MAX, 2), None);
+        assert_eq!(super::manifest_records(&records, 2, u64::MAX), None);
+    }
+
     use super::*;
     use crate::synth::{self, Recipe};
 

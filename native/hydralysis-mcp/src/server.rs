@@ -451,13 +451,28 @@ impl Server {
             }
             *lock(&self.accepted.0) += 1;
             let server = Arc::clone(self);
+            let id = message.get("id").cloned().unwrap_or(Value::Null);
+            let undo_key = key.clone();
             let spawned = self.pool.run("call", move || {
                 server.run_call(message, framed, lane, state, key);
             });
-            if spawned.is_err() {
-                // Out of threads: undo the admission and say so.
+            if let Err(error) = spawned {
+                // Out of threads: undo the admission and say so. Without a reply the client would wait for this call forever.
                 self.admitted[lane.index()].fetch_sub(1, Ordering::SeqCst);
                 *lock(&self.accepted.0) -= 1;
+                if let Some(key) = &undo_key {
+                    lock(&self.inflight).remove(key);
+                }
+                let retry = self.catalog.retry_after_ms;
+                let text = format!(
+                    "Server busy: no thread could be started for this call ({error}). Retry this call in about {retry} ms (retryAfterMs={retry})."
+                );
+                let structured =
+                    json!({"error": "busy", "lane": lane.name(), "retryAfterMs": retry});
+                self.write(
+                    &ok(&id, self.result_of(&text, true, Some(structured))),
+                    framed,
+                );
             }
         }
         let (count, signal) = &self.accepted;

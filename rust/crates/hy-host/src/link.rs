@@ -88,9 +88,7 @@ pub fn sync_scripts(settings: &Settings) -> std::io::Result<()> {
     for (name, data) in [("RusticQuery.java", RUSTIC_QUERY), ("RusticSetup.java", RUSTIC_SETUP)] {
         let destination = own.join(name);
         if std::fs::read(&destination).ok().as_deref() != Some(data) {
-            let temporary = own.join(format!("{name}.{}.tmp", std::process::id()));
-            std::fs::write(&temporary, data)?;
-            std::fs::rename(&temporary, &destination)?;
+            write_atomically(&destination, data)?;
         }
     }
     Ok(())
@@ -622,4 +620,13 @@ impl Engine for Link {
         }
         info.get("capabilities").and_then(Value::as_object).and_then(|found| found.get(name)).is_some_and(|value| value.as_i64().is_some())
     }
+}
+
+/// [`hy_core::fsio::atomic_write`] as an `io::Error`: a unique temporary per writer, so writers in several processes (or threads)
+/// never truncate each other's temporary or rename it away from under each other.
+fn write_atomically(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    hy_core::fsio::atomic_write(path, data).map_err(|error| match error {
+        hy_core::Error::Io(error) => error,
+        other => std::io::Error::other(other.to_string()),
+    })
 }

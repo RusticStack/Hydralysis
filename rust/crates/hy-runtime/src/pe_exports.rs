@@ -24,8 +24,8 @@ pub fn find_export(image: &[u8], name: &str) -> Option<(u32, bool)> {
         for i in 0..nsec {
             let s = sec + i * 40;
             let (vsize, va, raw_size, raw) = (u32at(image, s + 8)?, u32at(image, s + 12)?, u32at(image, s + 16)?, u32at(image, s + 20)?);
-            if rva >= va && rva < va + vsize.max(raw_size) {
-                return Some((rva - va + raw) as usize);
+            if rva >= va && u64::from(rva) < u64::from(va) + u64::from(vsize.max(raw_size)) {
+                return ((rva - va) as usize).checked_add(raw as usize);
             }
         }
         None
@@ -36,7 +36,7 @@ pub fn find_export(image: &[u8], name: &str) -> Option<(u32, bool)> {
     let (f_off, n_off, o_off) = (to_off(funcs)?, to_off(names)?, to_off(ords)?);
     for i in 0..nnames {
         let no = to_off(u32at(image, n_off + 4 * i)?)?;
-        let end = image[no..].iter().position(|&c| c == 0)? + no;
+        let end = image.get(no..)?.iter().position(|&c| c == 0)? + no;
         if &image[no..end] == name.as_bytes() {
             let ord = u16at(image, o_off + 2 * i)? as usize;
             return Some((u32at(image, f_off + 4 * ord)?, is64));
@@ -53,8 +53,8 @@ pub fn rva_to_offset(image: &[u8], rva: u32) -> Option<usize> {
     for i in 0..nsec {
         let s = sec + i * 40;
         let (vsize, va, raw_size, raw) = (u32at(image, s + 8)?, u32at(image, s + 12)?, u32at(image, s + 16)?, u32at(image, s + 20)?);
-        if rva >= va && rva < va + vsize.max(raw_size) {
-            return Some((rva - va + raw) as usize);
+        if rva >= va && u64::from(rva) < u64::from(va) + u64::from(vsize.max(raw_size)) {
+            return ((rva - va) as usize).checked_add(raw as usize);
         }
     }
     None

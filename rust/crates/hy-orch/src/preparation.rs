@@ -80,8 +80,25 @@ pub fn job_path(settings: &Value, job_id: &str) -> Res<PathBuf> {
 
 /// `record.update(changes, updated_at=now)` written back atomically under LOCK.
 pub(crate) fn merge(path: &Path, lock: &Path, what: &str, changes: Vec<(&str, Value)>) -> Res<Map<String, Value>> {
+    merge_if(path, lock, what, |_| true, changes)
+}
+
+/// As [`merge`], but only while `still` holds for the record as it is under the lock; otherwise that record, unchanged.
+///
+/// A decision taken on an unlocked read ("the worker is gone, the job is interrupted") is stale by the time it is written: the
+/// worker may have written its terminal state in between. The lock orders the two writers; `still` re-checks the decision.
+pub(crate) fn merge_if(
+    path: &Path,
+    lock: &Path,
+    what: &str,
+    still: impl FnOnce(&Map<String, Value>) -> bool,
+    changes: Vec<(&str, Value)>,
+) -> Res<Map<String, Value>> {
     let _guard = lock_file(lock, 5.0, what)?;
     let mut record = read_json(path)?;
+    if !still(&record) {
+        return Ok(record);
+    }
     for (key, value) in changes {
         record.insert(key.to_owned(), value);
     }
@@ -96,6 +113,12 @@ pub(crate) fn merge(path: &Path, lock: &Path, what: &str, changes: Vec<(&str, Va
 /// `LockBusy`, a record that cannot be read or written.
 pub fn update_job(path: &Path, changes: Vec<(&str, Value)>) -> Res<Map<String, Value>> {
     merge(path, &path.with_extension("lock"), "job/target registry", changes)
+}
+
+/// True while `current` is still active and run by the worker `seen` named: the condition under which a job judged dead from
+/// `seen` may be marked so.
+pub(crate) fn same_active_worker(seen: &Map<String, Value>, current: &Map<String, Value>) -> bool {
+    is_active(current) && ["worker_pid", "worker_started_ms"].iter().all(|key| seen.get(*key) == current.get(*key))
 }
 
 /// The `job.json` files under FOLDER whose folder starts with PREFIX, newest first (`sorted(glob, key=mtime, reverse=True)`).
@@ -132,7 +155,7 @@ fn state_of(record: &Map<String, Value>) -> Option<&str> {
     record.get("state").and_then(Value::as_str)
 }
 
-fn is_active(record: &Map<String, Value>) -> bool {
+pub(crate) fn is_active(record: &Map<String, Value>) -> bool {
     state_of(record).is_some_and(|state| ACTIVE.contains(&state))
 }
 
@@ -153,8 +176,12 @@ pub fn status(settings: &Value, job_id: &str) -> Res<Map<String, Value>> {
         let alive = pid != 0 && started != 0 && u32::try_from(pid).is_ok_and(|pid| process_start_ms(pid) == started);
         if !alive {
             // The engine cancels a request whose client went away; nothing is left running.
-            record = update_job(
+            let seen = record.clone();
+            record = merge_if(
                 &path,
+                &path.with_extension("lock"),
+                "job/target registry",
+                |current| same_active_worker(&seen, current),
                 vec![
                     ("state", json!("interrupted")),
                     ("stage", json!("failed")),

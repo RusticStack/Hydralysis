@@ -145,7 +145,8 @@ impl KeyRing {
                 Ok(text) => {
                     let mut bytes = [0u8; 32];
                     let text = text.trim();
-                    if text.len() != 64 {
+                    // Non-ASCII text of 64 bytes would split a character in the slicing below.
+                    if text.len() != 64 || !text.is_ascii() {
                         return Err(Error::Refused(format!(
                             "key file {} is damaged",
                             path.display()

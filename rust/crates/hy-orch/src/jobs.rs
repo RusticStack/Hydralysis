@@ -11,7 +11,7 @@ use hy_views::locks::{held, locked};
 use serde_json::{Map, Value, json};
 
 use crate::fail::{Fail, round2};
-use crate::preparation::{self, ACTIVE, merge, newest_jobs, tail_of};
+use crate::preparation::{self, ACTIVE, merge, merge_if, newest_jobs, same_active_worker, tail_of};
 
 type Res<T> = Result<T, Fail>;
 
@@ -76,8 +76,12 @@ pub fn export_status(settings: &Value, job_id: &str) -> Res<Map<String, Value>> 
         let alive = start_matches(int_field(&record, "worker_pid")?, int_field(&record, "worker_started_ms")?);
         let folder = path.parent().ok_or_else(|| Fail::delegate("a job path without a folder"))?;
         if !alive && !held(&folder.join(".run.lock")) {
-            record = export_update(
+            let seen = record.clone();
+            record = merge_if(
                 &path,
+                &path.with_extension("meta.lock"),
+                "job/target registry",
+                |current| same_active_worker(&seen, current),
                 vec![
                     ("state", json!("interrupted")),
                     ("stage", json!("interrupted")),
@@ -106,8 +110,12 @@ pub fn export_cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<Str
     let record = export_status(settings, job_id)?;
     let state = record.get("state").and_then(Value::as_str).unwrap_or_default().to_owned();
     if ACTIVE.contains(&state.as_str()) {
-        export_update(
+        // The worker may have finished since the status read: a finished job is not reopened as `cancelling`.
+        merge_if(
             &path,
+            &path.with_extension("meta.lock"),
+            "job/target registry",
+            is_active,
             vec![
                 ("cancel_requested", json!(true)),
                 ("state", json!("cancelling")),
@@ -143,10 +151,6 @@ fn overlay_path(settings: &Value, job_id: &str) -> Res<PathBuf> {
     job_file(settings, job_id, "overlay-", "overlay-jobs", "overlay")
 }
 
-fn overlay_update(path: &Path, changes: Vec<(&str, Value)>) -> Res<Map<String, Value>> {
-    merge(path, &path.with_extension("lock"), "overlay job", changes)
-}
-
 /// The record of a publish job whose worker exited after its changeset was decided, ended as the worker would have ended it
 /// (`hy_host::jobs::decided_publish`; this crate cannot reach the host's view settling). Set once by the binary; `None` from it, or
 /// no hook, leaves the job `interrupted`.
@@ -169,10 +173,14 @@ pub fn overlay_status(settings: &Value, job_id: &str) -> Res<Map<String, Value>>
     if is_active(&record) && unix_now() - created.unwrap_or(0.0) > 10.0 {
         let pid = u32::try_from(int_field(&record, "worker_pid")?).unwrap_or(0);
         if !hy_query::proc::identity(pid, int_field(&record, "worker_started_ms")?) {
+            let seen = record.clone();
             record = match DECIDED_PUBLISH.get().and_then(|reconcile| reconcile(&path)) {
                 Some(ended) => ended,
-                None => overlay_update(
+                None => merge_if(
                     &path,
+                    &path.with_extension("lock"),
+                    "overlay job",
+                    |current| same_active_worker(&seen, current),
                     vec![
                         ("state", json!("interrupted")),
                         ("error", json!("worker exited; the engine rolled back its uncommitted work")),
@@ -202,7 +210,8 @@ pub fn overlay_cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<St
     let folder = path.parent().ok_or_else(|| Fail::delegate("a job path without a folder"))?;
     // written in text mode by Python
     std::fs::write(folder.join("cancel.request"), "cancel\r\n")?;
-    overlay_update(&path, vec![("state", json!("cancelling"))])
+    // The worker may have finished since the status read: a finished job is not reopened as `cancelling`.
+    merge_if(&path, &path.with_extension("lock"), "overlay job", is_active, vec![("state", json!("cancelling"))])
 }
 
 // ---- decompile ---------------------------------------------------------------------------------------------------------

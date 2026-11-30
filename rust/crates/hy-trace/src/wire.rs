@@ -330,7 +330,8 @@ pub fn decode(data: &[u8]) -> Result<(Header, Vec<Rec>), String> {
         read_failed: u64_at(data, 48),
         no_ring: u64_at(data, 56),
     };
-    let mut records = Vec::with_capacity(header.count as usize);
+    // `count` is the target's claim: reserve no more records than the batch can hold.
+    let mut records = Vec::with_capacity((header.count as usize).min((data.len() - HEADER_BYTES) / RECORD_BYTES));
     let mut cursor = HEADER_BYTES;
     for _ in 0..header.count {
         if cursor + RECORD_BYTES > data.len() {
@@ -1028,4 +1029,19 @@ impl SegmentEncoder {
 /// The chain's start for one segment (`trace_wire.genesis_hash`).
 pub fn genesis_hash(segment: &str) -> String {
     Chain::new(segment).head
+}
+
+#[cfg(test)]
+mod decode_tests {
+    use super::*;
+
+    #[test]
+    fn a_batch_claiming_billions_of_records_is_refused_without_reserving_them() {
+        let mut batch = vec![0u8; HEADER_BYTES];
+        batch[..4].copy_from_slice(&MAGIC.to_le_bytes());
+        batch[4..6].copy_from_slice(&1u16.to_le_bytes());
+        batch[6..8].copy_from_slice(&(HEADER_BYTES as u16).to_le_bytes());
+        batch[24..28].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(decode(&batch).err().as_deref(), Some("record runs past the batch"));
+    }
 }

@@ -1002,6 +1002,11 @@ impl Daemon {
         let Some(pid) = pid else {
             return false;
         };
+        // The endpoint outlives a JVM that crashed, and its pid may name another process by now: only a JVM that still holds
+        // the instance lock is the one the endpoint describes.
+        if !self.jvm_alive() {
+            return true;
+        }
         sys::kill_pid(pid);
         let end = deadline_of(30.0);
         while Instant::now() < end && self.jvm_alive() {

@@ -189,6 +189,11 @@ pub fn stage(own_dir: &Path, staged_dir: &Path, source: &Path) -> Result<String>
         return Err(Error::value(format!("{name} is the name of one of Hydralysis's own scripts; rename yours")));
     }
     std::fs::create_dir_all(staged_dir)?;
+    // Two clients staging at once (same name or not) share `owners.json`: its read-modify-write, and the staged file, are
+    // serialised across processes.
+    let lock = staged_dir.join(".stage.lock");
+    let _guard = crate::locks::locked(&lock, 5.0, "staged scripts")
+        .map_err(|busy| hy_core::Error::lock_busy("staged scripts", &lock, busy.waited_s))?;
     let staged = staged_dir.join(&name);
     let data = std::fs::read(source)?;
     let owners_path = staged_dir.join("owners.json");
@@ -207,9 +212,7 @@ pub fn stage(own_dir: &Path, staged_dir: &Path, source: &Path) -> Result<String>
         }
     }
     if differs {
-        let temporary = staged_dir.join(format!("{name}.tmp"));
-        std::fs::write(&temporary, &data)?;
-        hy_core::fsio::replace_file(&temporary, &staged)?;
+        hy_core::fsio::atomic_write(&staged, &data)?;
     }
     let mut owners = read_owners()?;
     owners.insert(name.clone(), Value::String(resolved(source)?));

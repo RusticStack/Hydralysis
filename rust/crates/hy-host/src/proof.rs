@@ -273,6 +273,10 @@ pub fn renames(records: &[Value], listing: &[Value]) -> Vec<(String, String)> {
 }
 
 fn put(mapping: &mut Vec<(String, String)>, from: &str, to: &str, replace: bool) {
+    // `short_name("ns::")` is empty: an empty old name matches everywhere without advancing.
+    if from.is_empty() {
+        return;
+    }
     match mapping.iter_mut().find(|(old, _)| old == from) {
         Some(slot) if replace => slot.1 = to.to_string(),
         Some(_) => {}
@@ -299,7 +303,8 @@ pub fn with_renames(text: &str, mapping: &[(String, String)]) -> String {
         let rest = &text[at..];
         if !previous.is_some_and(word_char) {
             for (old, new) in &names {
-                if rest.starts_with(old.as_str()) && !rest[old.len()..].chars().next().is_some_and(word_char) {
+                // An empty name would match without moving `at`: the loop would never end.
+                if !old.is_empty() && rest.starts_with(old.as_str()) && !rest[old.len()..].chars().next().is_some_and(word_char) {
                     out.push_str(new);
                     previous = old.chars().next_back();
                     at += old.len();
@@ -551,6 +556,16 @@ mod tests {
     fn with_renames_prefers_the_longest_name() {
         let mapping = map(&[("a", "x"), ("a::b", "y")]);
         assert_eq!(with_renames("a::b a", &mapping), "y x");
+    }
+
+    #[test]
+    fn an_empty_old_name_is_never_a_match() {
+        // `short_name("ns::")` is empty; a mapping holding it once looped forever, pushing the new name.
+        let mapping = map(&[("", "x"), ("a", "b")]);
+        assert_eq!(with_renames("a + a", &mapping), "b + b");
+        let mut built = Vec::new();
+        put(&mut built, "", "x", true);
+        assert!(built.is_empty());
     }
 
     #[test]

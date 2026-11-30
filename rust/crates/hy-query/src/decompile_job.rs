@@ -50,7 +50,25 @@ pub fn job_path(root: &Path, job_id: &str) -> Result<PathBuf, JobError> {
 
 /// `_update`: the record with CHANGES applied and `updated_at` stamped.
 pub fn update(store: &dyn Store, path: &Path, now: f64, changes: &[(&str, Value)]) -> Result<Map<String, Value>, JobError> {
+    update_if(store, path, now, |_| true, changes)
+}
+
+/// [`update`] under the job's `.lock`, applied only while `still` holds for the record as read under it; otherwise that record,
+/// unchanged. The parent that spawned the worker, the worker and any MCP process's [`status`] all write the record: without the
+/// lock a write based on an older read put back a state the worker had already replaced (its `failed` and its error lost).
+pub fn update_if(
+    store: &dyn Store,
+    path: &Path,
+    now: f64,
+    still: impl FnOnce(&Map<String, Value>) -> bool,
+    changes: &[(&str, Value)],
+) -> Result<Map<String, Value>, JobError> {
+    let _guard =
+        hy_core::lock::lock(&path.with_extension("lock"), 5.0, "decompile job").map_err(|error| JobError::Store(error.to_string()))?;
     let mut record = store.read(path)?;
+    if !still(&record) {
+        return Ok(record);
+    }
     for (k, v) in changes {
         record.insert((*k).to_string(), v.clone());
     }
@@ -87,10 +105,15 @@ pub fn status(store: &dyn Store, procs: &dyn Processes, root: &Path, job_id: &st
         let pid = int_of(record.get("worker_pid"));
         let created = int_of(record.get("worker_started_ms"));
         if !(pid > 0 && created > 0 && procs.start_ms(pid) == created) {
-            record = update(
+            let seen = record.clone();
+            let same_worker = |current: &Map<String, Value>| {
+                is_active(current) && ["worker_pid", "worker_started_ms"].iter().all(|key| seen.get(*key) == current.get(*key))
+            };
+            record = update_if(
                 store,
                 &path,
                 now,
+                same_worker,
                 &[
                     ("state", json!("failed")),
                     ("stage", json!("interrupted")),

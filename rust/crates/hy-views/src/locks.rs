@@ -301,7 +301,9 @@ pub fn locked(path: &Path, timeout_s: f64, what: &str) -> Result<Guard, LockBusy
         let _ = std::fs::create_dir_all(parent);
     }
     let started = Instant::now();
-    let deadline = started + Duration::from_secs_f64(timeout_s.max(0.0));
+    // An infinite or huge wait is a very long one, not a panic in `from_secs_f64` or in `Instant + Duration`.
+    let wait = Duration::try_from_secs_f64(timeout_s.max(0.0)).unwrap_or(Duration::MAX).min(Duration::from_secs(365 * 86_400));
+    let deadline = started + wait;
     #[cfg(not(windows))]
     let mut lane = LaneLock::new(path);
     loop {

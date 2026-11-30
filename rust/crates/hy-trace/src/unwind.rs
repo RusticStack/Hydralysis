@@ -27,6 +27,8 @@ pub struct Module {
 
 /// The sixteen general registers in `REG_NAMES` order: rax rcx rdx rbx rsp rbp rsi rdi r8..r15.
 pub type Regs = [u64; 16];
+/// The most of an exception directory read: 21M rows, far past the largest image.
+const MAX_EXCEPTION_TABLE: u32 = 256 << 20;
 pub const RSP: usize = 4;
 pub const RBP: usize = 5;
 
@@ -127,6 +129,8 @@ impl<'a, M: Memory> Unwinder<'a, M> {
         if rva == 0 || length == 0 {
             return None;
         }
+        // The length is the target's to claim: an exception table larger than this belongs to no real image.
+        let length = length.min(MAX_EXCEPTION_TABLE);
         let raw = self.memory.read(base + u64::from(rva), length as usize).filter(|r| !r.is_empty())?;
         let mut rows: Vec<Row> = (0..raw.len().saturating_sub(11))
             .step_by(12)

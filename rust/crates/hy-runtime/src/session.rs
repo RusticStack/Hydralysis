@@ -72,7 +72,8 @@ pub struct SiteCounters {
 impl SiteCounters {
     /// Hits the sampling policy skipped: exact, never estimated.
     pub fn skipped(&self) -> u64 {
-        self.hits - self.kept
+        // The two counters are read one after the other while the target runs: `kept` can be a hit ahead of `hits`.
+        self.hits.saturating_sub(self.kept)
     }
 }
 
@@ -633,6 +634,10 @@ impl Session {
 
     /// `(state, error)` of a site as the agent last wrote it.
     pub fn site_status(&self, i: usize) -> (u32, u32) {
+        // An index past the table would read outside the section's site rows (or the view).
+        if i >= proto::MAX_SITES {
+            return (proto::SITE_UNUSED, proto::ERR_BAD_SITE);
+        }
         let c = proto::site_offset(i);
         (self.rd32(c + proto::S_STATE), self.rd32(c + proto::S_ERR))
     }
@@ -644,7 +649,8 @@ impl Session {
             let mb = self.view.add(proto::MAILBOX_OFF);
             (mb.add(proto::MB_CMD) as *mut u32).write_volatile(cmd);
             (mb.add(proto::MB_ARGS) as *mut u64).write_volatile(arg0);
-            self.seq += 1;
+            // Never 0: that is the agent's answered-sequence before the first command.
+            self.seq = self.seq.wrapping_add(1).max(1);
             let seq = self.seq;
             (mb.add(proto::MB_SEQ) as *mut u32).write_volatile(seq);
             SetEvent(self.cmd_ev);
@@ -704,6 +710,10 @@ impl Session {
 
     /// Change the sampling stride of a site at any time (1 = keep every hit).
     pub fn set_stride(&self, idx: usize, stride: u32) {
+        // An index past the table would write into the mailbox, the pause slots or past the view.
+        if idx >= proto::MAX_SITES {
+            return;
+        }
         self.wr32(proto::site_offset(idx) + proto::S_MASK, stride.max(1) - 1);
     }
 
@@ -749,7 +759,8 @@ impl Session {
                     }
                 }
                 self.tails[i] = t;
-                (r.add(proto::R_TAIL) as *mut u32).write_volatile(t);
+                // Release: the records read above are done with before the agent may overwrite them.
+                (*(r.add(proto::R_TAIL) as *const std::sync::atomic::AtomicU32)).store(t, Ordering::Release);
                 if state == proto::RING_RETIRED && t == head {
                     // The owner is gone and everything it wrote is read: hand the ring back.
                     let _ = state_a.compare_exchange(proto::RING_RETIRED, proto::RING_FREE, Ordering::AcqRel, Ordering::Relaxed);
@@ -1076,6 +1087,12 @@ mod tests {
         assert_eq!(line(&[r"C:\dir\"]), r#""C:\x\a b.exe" C:\dir\"#);
         assert_eq!(line(&[r"C:\my dir\"]), r#""C:\x\a b.exe" "C:\my dir\\""#);
         assert_eq!(line(&[r#"a\"b"#]), r#""C:\x\a b.exe" "a\\\"b""#);
+    }
+
+    #[test]
+    fn skipped_never_underflows_on_a_torn_counter_read() {
+        assert_eq!(SiteCounters { hits: 200, kept: 50 }.skipped(), 150);
+        assert_eq!(SiteCounters { hits: 4, kept: 5 }.skipped(), 0);
     }
 
     #[test]

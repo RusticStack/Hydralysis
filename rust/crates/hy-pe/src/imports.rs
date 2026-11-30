@@ -20,6 +20,10 @@ pub struct Export {
 }
 
 const MAX_NAME: usize = 0x200;
+/// Thunks the lenient import walk reads over all descriptors together. pefile caps the symbols it reads (`MAX_IMPORT_SYMBOLS`); the
+/// lenient walk had no cap, so descriptors sharing one long thunk table multiplied into billions of entries and the allocation
+/// aborted the process. Far above any real import table.
+const LENIENT_MAX_THUNKS: u32 = 0x10000;
 
 fn valid_function_name(s: &[u8], relaxed: bool) -> bool {
     let extra: &[u8] = if relaxed { b"!\"#$%&'()*+,-./:<>?[\\]^_`{|}~@" } else { b"._?@$()<>" };
@@ -47,7 +51,11 @@ impl Image {
         let ord_flag: u64 = if self.bits == 64 { 1 << 63 } else { 1 << 31 };
         let mut rva = u64::from(dir_rva);
         let mut errors = 0;
+        let mut budget = LENIENT_MAX_THUNKS;
         while let Some(off) = self.map_rva_loose(rva) {
+            if budget == 0 {
+                break;
+            }
             let Some(desc) = d.get(off..off + 20) else {
                 break;
             };
@@ -60,7 +68,8 @@ impl Image {
             let mut cursor = u64::from(if oft != 0 { oft } else { ft });
             let mut entries: Vec<(Option<String>, Option<u16>, u64)> = Vec::new();
             let mut idx = 0u64;
-            while cursor != 0 {
+            while cursor != 0 && budget > 0 {
+                budget -= 1;
                 let Some(toff) = self.map_rva_loose(cursor) else {
                     break;
                 };
@@ -183,5 +192,64 @@ impl Image {
             out.push(Export { ordinal: base.wrapping_add(idx), address, name: None });
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod lenient_tests {
+    use super::*;
+
+    fn put(d: &mut [u8], at: usize, bytes: &[u8]) {
+        d[at..at + bytes.len()].copy_from_slice(bytes);
+    }
+
+    /// A 32-bit image whose `descriptors` import descriptors all share one table of `thunks` ordinal imports.
+    fn shared_thunk_table(descriptors: usize, thunks: usize) -> Image {
+        let (dir, names, table) = (0x1000usize, 0x1000 + 20 * (descriptors + 1), 0x1000 + 20 * (descriptors + 1) + 0x10);
+        let end = table + 4 * (thunks + 1);
+        let mut d = vec![0u8; 0x200 + end - 0x1000];
+        put(&mut d, 0, b"MZ");
+        put(&mut d, 0x3C, &0x80u32.to_le_bytes());
+        put(&mut d, 0x80, b"PE\0\0");
+        put(&mut d, 0x84, &0x14Cu16.to_le_bytes());
+        put(&mut d, 0x86, &1u16.to_le_bytes());
+        put(&mut d, 0x84 + 16, &224u16.to_le_bytes());
+        let opt = 0x98;
+        put(&mut d, opt, &0x10Bu16.to_le_bytes());
+        put(&mut d, opt + 28, &0x400000u32.to_le_bytes());
+        put(&mut d, opt + 32, &0x1000u32.to_le_bytes());
+        put(&mut d, opt + 36, &0x200u32.to_le_bytes());
+        put(&mut d, opt + 56, &((end + 0xFFF) as u32 & !0xFFF).to_le_bytes());
+        put(&mut d, opt + 60, &0x200u32.to_le_bytes());
+        put(&mut d, opt + 92, &16u32.to_le_bytes());
+        put(&mut d, opt + 96 + 8, &(dir as u32).to_le_bytes());
+        put(&mut d, opt + 96 + 8 + 4, &(20 * descriptors as u32).to_le_bytes());
+        let section = opt + 224;
+        put(&mut d, section, b".idata");
+        for (field, value) in [(8, (end - 0x1000) as u32), (12, 0x1000), (16, (end - 0x1000) as u32), (20, 0x200)] {
+            put(&mut d, section + field, &value.to_le_bytes());
+        }
+        let file = |rva: usize| rva - 0x1000 + 0x200;
+        for i in 0..descriptors {
+            let at = file(dir + 20 * i);
+            put(&mut d, at, &(table as u32).to_le_bytes());
+            put(&mut d, at + 12, &(names as u32).to_le_bytes());
+            put(&mut d, at + 16, &(table as u32).to_le_bytes());
+        }
+        put(&mut d, file(names), b"a.dll\0");
+        for i in 0..thunks {
+            put(&mut d, file(table + 4 * i), &(0x8000_0001u32).to_le_bytes());
+        }
+        Image::from_vec("shared.exe", d).expect("a parsable image")
+    }
+
+    #[test]
+    fn the_lenient_walk_reads_a_bounded_number_of_thunks() {
+        // 400 descriptors over one table of 20000 thunks: 8M imports without a budget.
+        let imports = shared_thunk_table(400, 20_000).imports_lenient();
+        assert!(imports.len() <= LENIENT_MAX_THUNKS as usize, "{} imports", imports.len());
+        assert!(!imports.is_empty());
+        // A small table is read whole.
+        assert_eq!(shared_thunk_table(3, 10).imports_lenient().len(), 30);
     }
 }

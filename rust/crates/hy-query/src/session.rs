@@ -688,7 +688,7 @@ pub fn run_script(
     fields.insert("program".into(), json!(program_key));
     fields.insert("args".into(), json!([argument]));
     fields.insert("maxChars".into(), json!(MAX_CHARS));
-    fields.insert("timeout".into(), json!(timeout_s + 5));
+    fields.insert("timeout".into(), json!(timeout_s.saturating_add(5)));
     fields.insert("wait".into(), json!(if wait_ms != 0 { wait_ms } else { patience_ms(engine, BUSY_WAIT_MS) }));
     if engine.supports("laneHint") {
         fields.insert("lane".into(), json!("quick"));
@@ -855,7 +855,7 @@ pub fn engine_decompile(
         None => 32000,
         Some(v) => py_int(v)?,
     };
-    let timeout = if failed { FALLBACK_TIMEOUT_S } else { timeout_s + 5 };
+    let timeout = if failed { FALLBACK_TIMEOUT_S } else { timeout_s.saturating_add(5) };
     let started = Instant::now();
     let mut fields = Map::new();
     fields.insert("program".into(), json!(program_key));

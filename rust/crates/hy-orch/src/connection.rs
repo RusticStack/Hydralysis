@@ -139,9 +139,7 @@ pub fn sync_scripts(root: &Path) -> std::io::Result<PathBuf> {
     for (name, data) in SCRIPTS {
         let destination = target.join(name);
         if std::fs::read(&destination).ok().as_deref() != Some(data) {
-            let temporary = target.join(format!("{name}.tmp"));
-            std::fs::write(&temporary, data)?;
-            std::fs::rename(&temporary, &destination)?;
+            write_atomically(&destination, data)?;
         }
     }
     Ok(target)
@@ -703,4 +701,13 @@ impl EngineClient for Engine {
     fn supports(&self, name: &str) -> bool {
         self.capabilities().is_ok_and(|found| found.contains_key(name))
     }
+}
+
+/// [`hy_core::fsio::atomic_write`] as an `io::Error`: a unique temporary per writer, so writers in several processes (or threads)
+/// never truncate each other's temporary or rename it away from under each other.
+fn write_atomically(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    hy_core::fsio::atomic_write(path, data).map_err(|error| match error {
+        hy_core::Error::Io(error) => error,
+        other => std::io::Error::other(other.to_string()),
+    })
 }

@@ -118,7 +118,11 @@ impl Process {
 
 impl Memory for Process {
     fn read(&self, address: u64, size: usize) -> Option<Vec<u8>> {
-        let mut buffer = vec![0u8; size];
+        // Sizes come from the target's own headers: a buffer that cannot be had is a failed read, never an abort of this process
+        // (which would leave the target's thread suspended).
+        let mut buffer = Vec::new();
+        buffer.try_reserve_exact(size).ok()?;
+        buffer.resize(size, 0);
         let mut got = 0usize;
         // SAFETY: BUFFER has SIZE bytes and GOT is a valid out-pointer; an unreadable range is reported as a zero return.
         let ok = unsafe { ReadProcessMemory(self.handle.0, address as usize as *const _, buffer.as_mut_ptr().cast(), size, &mut got) };

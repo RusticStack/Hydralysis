@@ -37,9 +37,7 @@ pub fn record(state: &Path, instance: &str) -> io::Result<i64> {
     fs::create_dir_all(state)?;
     let at = now_ms();
     let path = marker(state, instance);
-    let temporary = state.join(format!("{instance}.stopped.{}.tmp", std::process::id()));
-    fs::write(&temporary, json!({"at_ms": at, "pid": std::process::id()}).to_string())?;
-    fs::rename(&temporary, &path)?;
+    write_atomically(&path, json!({"at_ms": at, "pid": std::process::id()}).to_string().as_bytes())?;
     Ok(at)
 }
 
@@ -76,6 +74,15 @@ pub fn refusal(stopped_at_ms: i64, since_ms: i64) -> Option<String> {
 #[must_use]
 pub fn refused_start(state: &Path, instance: &str) -> Option<String> {
     refusal(stopped_at_ms(state, instance)?, background_since_ms()?)
+}
+
+/// [`hy_core::fsio::atomic_write`] as an `io::Error`: a unique temporary per writer, so writers in several processes (or threads)
+/// never truncate each other's temporary or rename it away from under each other.
+fn write_atomically(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    hy_core::fsio::atomic_write(path, data).map_err(|error| match error {
+        hy_core::Error::Io(error) => error,
+        other => std::io::Error::other(other.to_string()),
+    })
 }
 
 #[cfg(test)]

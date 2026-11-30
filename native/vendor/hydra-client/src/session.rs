@@ -480,8 +480,11 @@ impl Session {
         mut watch: Option<(Duration, &mut dyn FnMut())>,
     ) -> Result<String> {
         let end = match deadline {
+            // A deadline too far to represent (Python's `monotonic() + seconds` takes any float) is no deadline, not a panic.
             Some(seconds) if seconds.is_finite() && seconds > 0.0 => {
-                Some(Instant::now() + Duration::from_secs_f64(seconds))
+                Duration::try_from_secs_f64(seconds)
+                    .ok()
+                    .and_then(|span| Instant::now().checked_add(span))
             }
             Some(seconds) => {
                 return Err(Error::Invalid(format!(
@@ -761,10 +764,13 @@ fn handle_line(inner: &Arc<Inner>, line: &str) -> std::result::Result<(), String
         raw: line.to_owned(),
     };
     if let Some(waiter) = state.waiters.remove(&id) {
-        drop(state);
+        // Sent while the state lock is held: a waiter whose deadline passes takes the same lock, then finds the answer with
+        // `try_recv`. Sent after the unlock, the answer could arrive between its empty `try_recv` and its giving up, and an
+        // answer on time would be reported as a missed deadline. The channel is unbounded: the send never blocks.
         if waiter.send(arrival).is_err() {
-            // The waiter gave up between its last check and this line; the answer is unwanted.
+            // The waiter is gone (its receiver dropped); the answer is unwanted.
         }
+        drop(state);
         return Ok(());
     }
     state.arrived.insert(id, arrival);

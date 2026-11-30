@@ -338,8 +338,10 @@ pub fn serde_readable(text: &str, surrogates: bool) -> String {
                         at += if paired { 12 } else { 6 };
                         continue;
                     }
-                    let end = (at + 2).min(bytes.len());
-                    out.push_str(text.get(at..end).unwrap_or(rest));
+                    // The backslash and the whole character after it: a character of several bytes (`"\é"`, invalid JSON
+                    // this function is given to word) must not be cut, or the next `&text[at..]` panics mid-character.
+                    let end = at + 1 + rest[1..].chars().next().map_or(0, char::len_utf8);
+                    out.push_str(&text[at..end]);
                     at = end;
                     continue;
                 }
@@ -477,6 +479,12 @@ fn has_surrogate_utf8(raw: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{decode_error, utf8_error};
+
+    #[test]
+    fn an_escape_before_a_multibyte_character_is_kept_whole() {
+        assert_eq!(super::serde_readable("\"\\\u{e9}x\"", false), "\"\\\u{e9}x\"");
+        assert_eq!(super::serde_readable("\"\\", true), "\"\\");
+    }
 
     /// Each expected text was produced by `json.loads` on Python 3.15 (the differential test in tests/test_rust_pyjson.py
     /// compares thousands of mutated documents; these pin the wording where no Python is at hand).
