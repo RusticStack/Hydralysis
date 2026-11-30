@@ -37,6 +37,7 @@ ghidra-fmt-field = { path = "native/vendor/ghidra-fmt/ghidra-fmt-field" }
 ghidra-fmt-btree = { path = "native/vendor/ghidra-fmt/ghidra-fmt-btree" }
 ghidra-fmt-db = { path = "native/vendor/ghidra-fmt/ghidra-fmt-db" }
 ghidra-progdb = { path = "native/vendor/ghidra-fmt/ghidra-progdb" }
+ghidra-lang = { path = "native/vendor/ghidra-fmt/ghidra-lang" }
 
 [profile.release]
 codegen-units = 1

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 ghidra-progdb = { path = "../../../native/vendor/ghidra-fmt/ghidra-progdb" }
+ghidra-lang = { path = "../../../native/vendor/ghidra-fmt/ghidra-lang" }
 ghidra-fmt-gbf = { path = "../../../native/vendor/ghidra-fmt/ghidra-fmt-gbf" }
 ghidra-fmt-chain = { path = "../../../native/vendor/ghidra-fmt/ghidra-fmt-chain" }
 ghidra-fmt-field = { path = "../../../native/vendor/ghidra-fmt/ghidra-fmt-field" }

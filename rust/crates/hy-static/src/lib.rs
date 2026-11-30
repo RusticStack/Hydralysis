@@ -18,6 +18,7 @@ mod index;
 mod layout;
 mod program;
 mod rows;
+mod specs;
 
 pub use answer::{ACTIONS, INDEX_FILE_MAX, answer, answer_in_project, answer_in_project_with};
 pub use cache::{Cache, Stats};
