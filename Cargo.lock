@@ -452,6 +452,7 @@ dependencies = [
  "ghidra-packed",
  "ghidra-progdb",
  "libloading",
+ "serde_json",
 ]
 
 [[package]]

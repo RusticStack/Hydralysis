@@ -13,6 +13,7 @@ ghidra-progdb = { workspace = true }
 ghidra-packed = { path = "../../../native/vendor/ghidra-fmt/ghidra-packed", features = ["sla"] }
 ghidra-fmt-gbf = { workspace = true }
 flate2 = "1"
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

@@ -368,6 +368,7 @@ fn main() {
                             println!("result tree written ({} lines)", tree.lines().count());
                             let mut ctext = String::new();
                             for r in &roots { render_c(r, &mut ctext); }
+                                ctext.push('\n');
                             std::fs::write("decomp_result_c.txt", &ctext).ok();
                             println!("== rendered C:");
                             println!("{}", ctext);
