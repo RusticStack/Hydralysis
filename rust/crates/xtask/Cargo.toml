@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "Build tasks of the workspace: `cargo xtask dist` makes the single hydralysis.exe with both agent libraries embedded; `cargo xtask dev` the layout the tests drive"
+description = "Build tasks of the workspace: `cargo xtask dist` makes the single hydralysis.exe with both agent libraries embedded (`--pgo`: profile-guided); `cargo xtask dev` the layout the tests drive"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde_json.workspace = true
 sha2.workspace = true
 
 [lints]

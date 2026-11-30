@@ -7,6 +7,10 @@
 //!    `native/hydralysis-mcp/build.rs` embeds them, and `/PDBALTPATH:%_PDB%` so that the image names its PDB without a build path.
 //! 3. `hydralysis.exe`, `hydralysis.pdb` and `hydralysis.exe.sha256` in the output folder (default `<target>/dist`).
 //!
+//! `cargo xtask dist --pgo --engine DIR [--client FILE] [--java-home DIR] [--pgo-binaries A B]`: the same executable built with
+//! profile-guided optimisation: instrumented, trained against a real engine, rebuilt with the merged profile (see `pgo.rs`).
+//! `cargo xtask dist --pgo-profile FILE`: the profile-use build from a kept profile, without training. Plain `dist` is unchanged.
+//!
 //! `cargo xtask dev [--fixtures] [--jobs N] [--offline]`: the development layout the test suites drive, profile `release`.
 //!
 //! * `<target>/release/hydralysis.exe` with no agent embedded, `hy_agent_dll.dll` beside it as cargo leaves it, and
@@ -21,6 +25,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod pgo;
+
 const X86_TARGET: &str = "i686-pc-windows-msvc";
 const PROFILE: &str = "exe";
 
@@ -29,9 +35,12 @@ struct Options {
     jobs: Option<String>,
     offline: bool,
     fixtures: bool,
+    pgo: Option<pgo::Pgo>,
 }
 
 const USAGE: &str = "usage: cargo xtask dist [--out DIR] [--jobs N] [--offline]
+       cargo xtask dist --pgo --engine DIR [--client FILE] [--java-home DIR] [--pgo-binaries A B] [--out DIR] [--jobs N] [--offline]
+       cargo xtask dist --pgo-profile FILE [--out DIR] [--jobs N] [--offline]
        cargo xtask dev [--fixtures] [--jobs N] [--offline]";
 
 fn main() -> ExitCode {
@@ -66,9 +75,19 @@ fn main() -> ExitCode {
 }
 
 fn parse(mut args: impl Iterator<Item = OsString>, task: &str) -> Result<Options, String> {
-    let mut options = Options { out: None, jobs: None, offline: false, fixtures: false };
+    let mut options = Options { out: None, jobs: None, offline: false, fixtures: false, pgo: None };
+    let mut pgo = pgo::Pgo::default();
+    let mut wants_pgo = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
+            Some("--pgo") if task == "dist" => wants_pgo = true,
+            Some("--engine") if task == "dist" => pgo.engine = Some(path(&mut args, "--engine")?),
+            Some("--client") if task == "dist" => pgo.client = Some(path(&mut args, "--client")?),
+            Some("--java-home") if task == "dist" => pgo.java_home = Some(path(&mut args, "--java-home")?),
+            Some("--pgo-profile") if task == "dist" => pgo.profile = Some(path(&mut args, "--pgo-profile")?),
+            Some("--pgo-binaries") if task == "dist" => {
+                pgo.binaries = Some((path(&mut args, "--pgo-binaries")?, path(&mut args, "--pgo-binaries")?));
+            }
             Some("--fixtures") if task == "dev" => options.fixtures = true,
             Some("--out") if task == "dist" => options.out = Some(PathBuf::from(args.next().ok_or("--out needs a folder")?)),
             Some("--jobs") => options.jobs = Some(args.next().and_then(|n| n.into_string().ok()).ok_or("--jobs needs a number")?),
@@ -76,7 +95,19 @@ fn parse(mut args: impl Iterator<Item = OsString>, task: &str) -> Result<Options
             _ => return Err(format!("unknown argument {}", arg.to_string_lossy())),
         }
     }
+    if wants_pgo || pgo.profile.is_some() {
+        if pgo.profile.is_none() && pgo.engine.is_none() {
+            return Err("--pgo trains against a real engine: pass --engine <Hydra Engine install> (or --pgo-profile FILE)".into());
+        }
+        options.pgo = Some(pgo);
+    } else if pgo.engine.is_some() || pgo.client.is_some() || pgo.java_home.is_some() || pgo.binaries.is_some() {
+        return Err("--engine, --client, --java-home and --pgo-binaries go with --pgo".into());
+    }
     Ok(options)
+}
+
+fn path(args: &mut dyn Iterator<Item = OsString>, flag: &str) -> Result<PathBuf, String> {
+    args.next().map(PathBuf::from).ok_or(format!("{flag} needs a path"))
 }
 
 /// The workspace root: this crate is `rust/crates/xtask`.
@@ -107,12 +138,12 @@ fn cargo(root: &Path, subcommand: &str, profile: &str, options: &Options) -> Com
     command
 }
 
-fn run(mut command: Command) -> Result<(), String> {
+pub(crate) fn run(mut command: Command) -> Result<(), String> {
     let status = command.status().map_err(|error| format!("cannot start {command:?}: {error}"))?;
     if status.success() { Ok(()) } else { Err(format!("{command:?} failed: {status}")) }
 }
 
-fn copy(from: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn copy(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::copy(from, to).map(drop).map_err(|error| format!("cannot copy {} to {}: {error}", from.display(), to.display()))
 }
 
@@ -139,14 +170,19 @@ fn dist(options: &Options) -> Result<(), String> {
     copy(&target.join(PROFILE).join("hy_agent_dll.dll"), &staged.join("hy_agent_dll.dll"))?;
     copy(&target.join(X86_TARGET).join(PROFILE).join("hy_agent_dll.dll"), &staged.join("hy_agent_dll32.dll"))?;
 
-    let mut host = cargo(&root, "rustc", PROFILE, options);
-    host.args(["-p", "hydralysis-mcp", "--bin", "hydralysis", "--", "-C", "link-arg=/PDBALTPATH:%_PDB%"])
-        .env("HYDRALYSIS_EMBED_AGENTS", &staged);
-    run(host)?;
+    let built = match &options.pgo {
+        None => {
+            let mut host = cargo(&root, "rustc", PROFILE, options);
+            host.args(["-p", "hydralysis-mcp", "--bin", "hydralysis", "--", "-C", "link-arg=/PDBALTPATH:%_PDB%"])
+                .env("HYDRALYSIS_EMBED_AGENTS", &staged);
+            run(host)?;
+            target.join(PROFILE)
+        }
+        Some(pgo) => dist_pgo(&root, &target, &staged, options, pgo)?,
+    };
 
     let out = options.out.clone().unwrap_or_else(|| target.join("dist"));
     std::fs::create_dir_all(&out).map_err(|error| format!("cannot create {}: {error}", out.display()))?;
-    let built = target.join(PROFILE);
     for name in ["hydralysis.exe", "hydralysis.pdb"] {
         copy(&built.join(name), &out.join(name))?;
     }
@@ -158,6 +194,49 @@ fn dist(options: &Options) -> Result<(), String> {
     println!("{}", exe.display());
     println!("{digest}");
     Ok(())
+}
+
+/// The host with `flag` (`-Cprofile-generate=...` or `-Cprofile-use=...`) on every crate of the target, in its own target folder.
+/// `--target` keeps the flag off the build scripts and proc-macros (they run on the build machine); `--config` adds it to the
+/// target's flags of `.cargo/config.toml` (cargo joins the arrays). Returns the folder that holds `hydralysis.exe` and its PDB.
+fn host_with(root: &Path, folder: &Path, staged: &Path, options: &Options, flag: &str) -> Result<PathBuf, String> {
+    let host_target = "x86_64-pc-windows-msvc";
+    let mut host = cargo(root, "rustc", PROFILE, options);
+    host.args(["--target", host_target, "--config", &format!("target.{host_target}.rustflags=[\"{flag}\"]")])
+        .args(["-p", "hydralysis-mcp", "--bin", "hydralysis", "--", "-C", "link-arg=/PDBALTPATH:%_PDB%"])
+        .env("CARGO_TARGET_DIR", folder)
+        .env("HYDRALYSIS_EMBED_AGENTS", staged)
+        .env_remove("RUSTFLAGS")
+        .env_remove("CARGO_ENCODED_RUSTFLAGS");
+    run(host)?;
+    Ok(folder.join(host_target).join(PROFILE))
+}
+
+/// `dist --pgo`: instrumented host, training, merged profile, profile-use host; or only the last with `--pgo-profile`.
+fn dist_pgo(root: &Path, target: &Path, staged: &Path, options: &Options, pgo: &pgo::Pgo) -> Result<PathBuf, String> {
+    let folder = target.join("pgo");
+    let profile = match &pgo.profile {
+        Some(profile) => std::path::absolute(profile).map_err(|error| format!("{}: {error}", profile.display()))?,
+        None => {
+            let raw = folder.join("raw");
+            let flag = format!("-Cprofile-generate={}", pgo::toml_path(&raw));
+            let instrumented = host_with(root, &folder.join("gen"), staged, options, &flag)?;
+            pgo::fresh_raw(&raw)?;
+            let built = (target.join(PROFILE).join("hy_agent_dll.dll"), target.join(X86_TARGET).join(PROFILE).join("hy_agent_dll.dll"));
+            let binaries = pgo.binaries.clone().unwrap_or(built);
+            pgo::train(&instrumented.join("hydralysis.exe"), pgo, (&binaries.0, &binaries.1), &folder.join("train"), &raw)?;
+            let profile = folder.join("hydralysis.profdata");
+            let merged = pgo::merge(&raw, &profile)?;
+            println!("pgo profile: {merged} raw profiles merged into {}", profile.display());
+            profile
+        }
+    };
+    if !profile.is_file() {
+        return Err(format!("no profile at {}", profile.display()));
+    }
+    println!("pgo profile sha256 {}  {}", sha256_of(&profile)?, profile.display());
+    let flag = format!("-Cprofile-use={}", pgo::toml_path(&profile));
+    host_with(root, &folder.join("use"), staged, options, &flag)
 }
 
 /// `<library>.sha256`: what the runtime checks before it injects a library from an installed folder.
