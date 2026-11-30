@@ -15,7 +15,7 @@ use crate::index::FunctionData;
 use crate::program::{ProgramInfo, StaticProgram, address_text};
 
 /// The actions [`answer`] can answer. Everything else goes to the engine.
-pub const ACTIONS: &[&str] = &["xrefs", "function", "functions"];
+pub const ACTIONS: &[&str] = &["xrefs", "function", "functions", "types"];
 
 /// The largest database file whose function rows the plane builds (once per program version, then cached).
 pub const INDEX_FILE_MAX: u64 = 48 << 20;
@@ -76,7 +76,13 @@ fn head(info: &ProgramInfo, request: &Value) -> Result<(Map<String, Value>, usiz
 /// engine would reject, or anything the program itself does not allow; `Failed` for unreadable files.
 pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
     let (mut out, limit) = head(program.info(), request)?;
-    if text(request, "action") == "xrefs" {
+    let action = text(request, "action");
+    if action == "types" {
+        crate::types::types_list(program.facade(), text(request, "cursor"), text(request, "contains"), limit, &mut out)?;
+        out.insert("ok".into(), json!(true));
+        return Ok(Value::Object(out));
+    }
+    if action == "xrefs" {
         xrefs(program, request, limit, &mut out)?;
     } else {
         index_allowed(program.located().stamp.len)?;

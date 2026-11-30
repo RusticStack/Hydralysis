@@ -140,7 +140,7 @@ fn a_thiscall_function_is_answered_with_its_auto_parameters() {
         json!("undefined exception(exception * this, exception * param_1)"),
         "{reply}"
     );
-    for action in ["decompile", "types", "data"] {
+    for action in ["decompile", "data"] {
         let reply = call_json("answer", &[json!(gpr), json!("/flow_fixture.exe"), request(action, "0x140001030", 40, "")]);
         assert_eq!(reply["fallback"]["kind"], json!("unsupported"), "{action}");
     }

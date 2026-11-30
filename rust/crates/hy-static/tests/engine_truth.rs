@@ -107,3 +107,51 @@ fn functions_pages_equal_the_engine_or_are_declined() {
         Err(other) => panic!("{other}"),
     }
 }
+
+#[test]
+fn types_pages_equal_the_engine_or_are_declined() {
+    let p = program();
+    let pages = truth("types.json");
+    let (mut equal, mut declined) = (0, 0);
+    let mut cursor = String::new();
+    for (page_index, page) in pages.as_array().unwrap().iter().enumerate() {
+        match answer(&p, &request("types", "", 200, &cursor, "")) {
+            Ok(got) => {
+                if got["types"] != page["types"] {
+                    let want = page["types"].as_array().unwrap();
+                    let have = got["types"].as_array().unwrap();
+                    let mut shown = 0;
+                    for i in 0..want.len().max(have.len()) {
+                        let w = want.get(i);
+                        let h = have.get(i);
+                        if w != h {
+                            eprintln!("page {page_index} row {i}:");
+                            eprintln!("  want {}", serde_json::to_string(&w).unwrap());
+                            eprintln!("  have {}", serde_json::to_string(&h).unwrap());
+                            shown += 1;
+                            if shown > 40 { break; }
+                        }
+                    }
+                    eprintln!("page {page_index} total rows want {} have {}", want.len(), have.len());
+                    panic!("types page {page_index} differs");
+                }
+                same(&got, page, &["scanned", "truncated", "program", "sha256"]);
+                if page.get("next_cursor").is_some() {
+                    same(&got, page, &["next_cursor"]);
+                }
+                equal += 1;
+            }
+            Err(Error::Unsupported(why)) => {
+                eprintln!("types page at {cursor:?} declined: {why}");
+                declined += 1;
+            }
+            Err(other) => panic!("{other}"),
+        }
+        match page.get("next_cursor") {
+            Some(next) if page["truncated"] == json!(true) => cursor = next.as_str().unwrap().to_owned(),
+            _ => break,
+        }
+    }
+    eprintln!("types pages: {equal} equal, {declined} declined");
+    assert!(equal >= 1, "no page answered natively");
+}
