@@ -251,6 +251,27 @@ fn main() {
             all_answers.extend_from_slice(&(resp.len() as u32).to_le_bytes());
             all_answers.extend_from_slice(&resp);
         }
+        // Production generations are pre-seeded rather than purely demand-driven. In particular,
+        // every function entry symbol must already be present: tail-call conversion and prototype
+        // recovery query callees without necessarily exposing a miss in the incremental harness.
+        for f in prog.functions() {
+            let ghidra_progdb::Address::Space { space, offset } = &f.entry else { continue };
+            if space != "ram" { continue; }
+            let mut q = Encoder::new();
+            q.open_element(249); // command_getmappedsymbols
+            q.open_element(11); // addr
+            q.attribute(20, &AttrValue::SpaceIndex(3)); // ram
+            q.attribute(16, &AttrValue::Unsigned(*offset as u64));
+            q.close_element(11);
+            q.close_element(249);
+            let query = q.finish();
+            let resp = answer_query(&query, &userops, &registers, Some(&prog)).expect("function mapsym answer");
+            all_answers.extend_from_slice(&0u32.to_le_bytes());
+            all_answers.extend_from_slice(&(query.len() as u32).to_le_bytes());
+            all_answers.extend_from_slice(&query);
+            all_answers.extend_from_slice(&(resp.len() as u32).to_le_bytes());
+            all_answers.extend_from_slice(&resp);
+        }
     }
     println!("seeded {} register answer bytes", all_answers.len());
 
@@ -301,7 +322,7 @@ fn main() {
 
         let mut rendered: Option<String> = None;
         let mut status = "stuck";
-        for _round in 0..12 {
+        for _round in 0..30 {
             let outcome = store.decompile(&entry).expect("decompile call");
             if debug {
                 println!("{entry_off:#x} round {_round}: rc={} answered={} result={} misses={}", outcome.rc, outcome.answered, outcome.result.as_ref().map(|r| r.len()).unwrap_or(0), outcome.misses.len());
@@ -406,7 +427,7 @@ fn main() {
         }
     }
     println!("== sweep done: exact={exact} close={close} diff={failed} stuck={stuck} of {total}");
-    for r in results.iter().take(60) {
+    for r in &results {
         println!("  {r}");
     }
 }
@@ -611,11 +632,15 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             out.extend_from_slice(&STRING_END);
         }
         249 => {
-            // command_getmappedsymbols — the address child; function or hole document
+            // command_getmappedsymbols — the address child; function or one-byte hole document
             let prog = prog?;
             let addr_el = root.children.iter().find(|c| c.id == 11)?;
+            let space = match addr_el.attribute(20)? {
+                ghidra_packed::AttrValue::SpaceIndex(s) => *s,
+                _ => return None,
+            };
             let offset = addr_el.attribute_integer(16)?;
-            let doc = encode_mapped_symbols(prog, offset)?;
+            let doc = encode_mapped_symbols(prog, space, offset)?;
             const STRING_START: [u8; 4] = [0, 0, 1, 14];
             const STRING_END: [u8; 4] = [0, 0, 1, 15];
             out.extend_from_slice(&STRING_START);
@@ -840,14 +865,16 @@ fn sla_packed(sla: &[u8]) -> Option<Vec<u8>> {
     Some(packed)
 }
 
-/// The getmappedsymbols answer document for the ram address `offset`: the function document when
-/// the address is within [entry, entry+8) of a function whose body range contains its entry,
-/// otherwise a hole spanning the rest of the containing memory block.
-fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64) -> Option<Vec<u8>> {
+/// The getmappedsymbols answer document for an address: the function document when a ram address
+/// is within [entry, entry+8) of a function whose body range contains its entry, otherwise the
+/// one-byte hole DecompileCallback.encodeHole writes. The queried space is preserved: register
+/// and other non-memory spaces are holes too, never reinterpreted as ram.
+fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_index: u64, offset: u64) -> Option<Vec<u8>> {
     use ghidra_packed::{AttrValue, Encoder};
     use ghidra_progdb::Address;
-    let addr = prog.parse_address(&format!("{offset:#x}")).ok()?;
-    let func = prog.function_containing(&addr);
+    let is_ram = space_index == 3;
+    let addr = is_ram.then(|| prog.parse_address(&format!("{offset:#x}")).ok()).flatten();
+    let func = addr.as_ref().and_then(|a| prog.function_containing(a));
     let mut is_func = false;
     let mut entry_off = 0u64;
     if let Some(f) = func {
@@ -869,20 +896,32 @@ fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64
         encode_function(&mut enc, prog, f, entry_off);
         enc.close_element(229);
     } else {
-        // hole: from addr to the end of its memory block (best-effort region)
-        let mut last = offset;
-        for block in prog.db().memory_blocks().ok()? {
-            if let Address::Space { space, offset: bstart, .. } = &block.start {
-                if space.as_str() == "ram" && (*bstart as u64) <= offset && offset < (*bstart as u64) + block.length as u64 {
-                    last = (*bstart as u64) + block.length as u64 - 1;
-                    break;
+        // Java deliberately answers one byte, not the containing block: large holes hide symbols
+        // the decompiler should ask about later. Readonly/volatile follow the memory block when
+        // the address is in ram; non-memory spaces get neither flag.
+        let mut readonly = false;
+        let mut volatile = false;
+        if is_ram {
+            for block in prog.db().memory_blocks().ok()? {
+                if let Address::Space { space, offset: bstart, .. } = &block.start {
+                    if space.as_str() == "ram" && (*bstart as u64) <= offset && offset < (*bstart as u64) + block.length as u64 {
+                        readonly = !block.is_write();
+                        volatile = block.is_volatile();
+                        break;
+                    }
                 }
             }
         }
         enc.open_element(74); // hole
-        enc.attribute(20, &AttrValue::SpaceIndex(3)); // ram
+        if readonly {
+            enc.attribute(17, &AttrValue::Bool(true)); // readonly
+        }
+        if volatile {
+            enc.attribute(65, &AttrValue::Bool(true)); // volatile
+        }
+        enc.attribute(20, &AttrValue::SpaceIndex(space_index));
         enc.attribute(27, &AttrValue::Unsigned(offset));
-        enc.attribute(28, &AttrValue::Unsigned(last));
+        enc.attribute(28, &AttrValue::Unsigned(offset));
         enc.close_element(74);
     }
     Some(enc.finish())
@@ -899,7 +938,9 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     if let Ok(ea) = entry_addr {
         for r in &f.body {
             if r.min <= entry_off && entry_off <= r.max {
-                size = r.max - entry_off + 1;
+                // DecompileCallback.MAX_FUNCTION_OFFCUT: the function symbol is only a
+                // pseudo-extent for offcut absorption, never the whole body length.
+                size = (r.max - entry_off + 1).clamp(1, 8);
                 break;
             }
         }
@@ -911,9 +952,8 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     let name = f.name.clone().unwrap_or_else(|| format!("FUN_{entry_off:08x}"));
     // the function symbol id: the scope unique id of the function — the program symbol at the entry
     let entry_addr2 = prog.parse_address(&format!("{entry_off:#x}"));
-    let sym_id = entry_addr2.ok().and_then(|ea| {
-        prog.symbols_at(&ea).into_iter().find(|s| s.parent_id == f.namespace_id || s.name == name).map(|s| s.id)
-    }).unwrap_or(0);
+    let _ = entry_addr2;
+    let sym_id = f.id;
     enc.open_element(76); // mapsym
     enc.open_element(116); // function
     if sym_id != 0 {
@@ -932,16 +972,11 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     enc.open_element(80); // scope
     enc.attribute(14, &AttrValue::String(name.clone()));
     enc.open_element(77); // parent
-    enc.attribute(9, &AttrValue::Unsigned(0));
+    enc.attribute(9, &AttrValue::Unsigned(f.namespace_id as u64));
     enc.close_element(77);
-    enc.open_element(13); // rangelist — the function body extents, in ram
-    for r in &f.body {
-        enc.open_element(12); // range
-        enc.attribute(20, &AttrValue::SpaceIndex(3)); // ram
-        enc.attribute(27, &AttrValue::Unsigned(r.min as u64)); // first
-        enc.attribute(28, &AttrValue::Unsigned(r.max as u64)); // last (inclusive)
-        enc.close_element(12);
-    }
+    // LocalSymbolMap.encodeLocalDb deliberately writes an empty scope rangelist. The function
+    // body is not encoded here; scope ranges are variable-use ranges, not control-flow bounds.
+    enc.open_element(13); // rangelist — empty
     enc.close_element(13);
     enc.open_element(81); // symbollist
     enc.close_element(81);
@@ -1020,7 +1055,7 @@ fn encode_datatype(name: &str, id: u64) -> Option<Vec<u8>> {
     enc.attribute(12, &AttrValue::Signed(metatype)); // metatype
     enc.attribute(19, &AttrValue::Signed(size));
     if name == "char" {
-        enc.attribute(105, &AttrValue::Bool(true)); // char — id uncertain, iterated empirically
+        enc.attribute(49, &AttrValue::Bool(true)); // char
     }
     enc.close_element(60);
     Some(enc.finish())

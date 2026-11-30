@@ -68,6 +68,20 @@ fn main() {
             println!("    from {:?} type={}({}) op={} primary={} kind={:?}", r.from, r.ref_type, r.ref_type_name(), r.op_index, r.primary, r.kind);
         }
         println!("  function at: {:?} containing: {:?}", prog.function_at(&addr).map(|f| f.name.as_deref().unwrap_or("?")), prog.function_containing(&addr).map(|f| f.name.as_deref().unwrap_or("?")));
+        for (label, fun) in [("at", prog.function_at(&addr)), ("containing", prog.function_containing(&addr))] {
+            if let Some(f) = fun {
+                println!("    {label}: id={} entry={} body={} ret_dt={} conv={} purge={} params={} locals={}",
+                    f.id, f.entry,
+                    f.body.iter().map(|r| format!("{r}")).collect::<Vec<_>>().join(","),
+                    f.return_datatype_id, f.calling_convention, f.stack_purge, f.parameters.len(), f.locals.len());
+                for p in &f.parameters {
+                    println!("      param ord={:?} name={} dt={:?} storage={:?}", p.ordinal, p.name, p.datatype_id, p.storage);
+                }
+                for v in f.locals.iter().take(8) {
+                    println!("      local name={} dt={:?} storage={:?}", v.name, v.datatype_id, v.storage);
+                }
+            }
+        }
         let syms = prog.symbols_at(&addr);
         println!("  symbols: {}", syms.len());
         for sym in syms {
