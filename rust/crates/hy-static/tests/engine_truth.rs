@@ -187,3 +187,44 @@ fn type_details_equal_the_engine_or_are_declined() {
     assert_eq!(mismatches, 0, "{mismatches} type rows differ");
     assert!(equal > 250, "only {equal} answered natively");
 }
+
+#[test]
+#[ignore = "data lane in progress: dynamic labels and stored lengths not yet ported"]
+fn data_answers_equal_the_engine_or_are_declined() {
+    let p = program();
+    let entries = truth("data.json");
+    let (mut equal, mut declined, mut mismatches) = (0, 0, 0);
+    for (address, want) in entries.as_object().unwrap() {
+        match answer(&p, &request("data", address, 40, "", "")) {
+            Ok(got) => {
+                let keys = ["selected_address", "labels", "labels_truncated", "data",
+                            "references_to", "references_from", "references_truncated", "provenance"];
+                let mut bad = false;
+                for key in keys {
+                    if got.get(key) != want.get(key) {
+                        if mismatches < 3 {
+                            eprintln!("MISMATCH {address} key {key}:");
+                            eprintln!("  want {}", serde_json::to_string(&want.get(key)).unwrap());
+                            eprintln!("  have {}", serde_json::to_string(&got.get(key)).unwrap());
+                        }
+                        bad = true;
+                    }
+                }
+                if want.get("ok") == Some(&json!(false)) {
+                    for key in ["error", "error_kind", "recoverable", "ok"] {
+                        if got.get(key) != want.get(key) {
+                            if mismatches < 3 { eprintln!("ERRKEY {key}: want {:?} have {:?}", want.get(key), got.get(key)); }
+                            bad = true;
+                        }
+                    }
+                }
+                if bad { mismatches += 1; } else { equal += 1; }
+            }
+            Err(Error::Unsupported(_)) => declined += 1,
+            Err(other) => panic!("{address}: {other}"),
+        }
+    }
+    eprintln!("data: {equal} equal, {declined} declined, {mismatches} mismatched");
+    assert!(equal > 2000, "only {equal} of {} answered exactly", entries.as_object().unwrap().len());
+    assert_eq!(mismatches, 0, "{mismatches} rows differ");
+}
