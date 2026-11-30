@@ -41,6 +41,101 @@ fn scalar_hex(value: u64, width_bytes: i32, padded: bool) -> String {
 
 /// The value text of a defined scalar/pointer/string row, `Data.getDefaultValueRepresentation`.
 /// Composites, arrays and enums render empty.
+/// The component layout `PEx64UnwindInfoDataType` synthesizes at runtime: packed bitfield
+/// pairs, the unwind-code array sized by CountOfUnwindCodes, and flag-dependent tails.
+/// Components are built directly since the bitfield pseudo-types (`/byte:3`) exist nowhere
+/// in the datatype tables.
+fn unwind_info_components(program: &StaticProgram, start: u64, limit: usize) -> (Vec<Value>, usize) {
+    let mut fields = Vec::new();
+    let Some(bytes) = program.read_bytes(start, 4).ok() else {
+        return (fields, 0);
+    };
+    if bytes.len() < 4 {
+        return (fields, 0);
+    }
+    let b0 = bytes[0] as u64;
+    let version = b0 & 7;
+    let flags = (b0 >> 3) & 0x1f;
+    let count = bytes[2] as usize;
+    let frame_reg = (bytes[3] & 0xf) as u64;
+    let frame_off = (bytes[3] >> 4) as u64;
+
+    let comp = |offset: u64, field: &str, length: i32, ty: &str, value: String| {
+        json!({
+            "address": format!("0x{}", address_text(offset)),
+            "type": ty,
+            "length": length,
+            "field": field,
+            "value": value,
+        })
+    };
+    let ibo = |offset: u64| -> String {
+        let Some(b) = program.read_bytes(offset, 4).ok() else {
+            return String::new();
+        };
+        if b.len() < 4 {
+            return String::new();
+        }
+        let v = uint_le(&b);
+        if v == 0 {
+            return "NaP".to_owned();
+        }
+        format!("{:x}", program.info().image_base.wrapping_add(v))
+    };
+
+    let mut all: Vec<Value> = vec![
+        comp(start, "Version", 1, "/byte:3", scalar_hex(version, 1, false)),
+        comp(start, "Flags", 1, "/UNW_FLAGS:5", unw_flags_repr(flags)),
+        comp(start + 1, "SizeOfProlog", 1, "/byte", scalar_hex(bytes[1] as u64, 1, false)),
+        comp(start + 2, "CountOfUnwindCodes", 1, "/byte", scalar_hex(count as u64, 1, false)),
+        comp(start + 3, "FrameRegister", 1, "/byte:4", scalar_hex(frame_reg, 1, false)),
+        comp(start + 3, "FrameOffset", 1, "/byte:4", scalar_hex(frame_off, 1, false)),
+    ];
+    let mut cursor = start + 4;
+    if count > 0 {
+        all.push(comp(cursor, "UnwindCodes", (2 * count) as i32, &format!("/UnwindCode[{count}]"), String::new()));
+        cursor += (2 * count) as u64;
+    }
+    const UNW_FLAG_EHANDLER: u64 = 1;
+    const UNW_FLAG_UHANDLER: u64 = 2;
+    const UNW_FLAG_CHAININFO: u64 = 4;
+    if flags & UNW_FLAG_EHANDLER == UNW_FLAG_EHANDLER || flags & UNW_FLAG_UHANDLER == UNW_FLAG_UHANDLER {
+        all.push(comp(cursor, "ExceptionHandler", 4, "/ImageBaseOffset32", ibo(cursor)));
+        cursor += 4;
+        if flags & UNW_FLAG_UHANDLER == UNW_FLAG_UHANDLER {
+            all.push(comp(cursor, "ExceptionData", 1, "/ulong[0]", String::new()));
+        }
+    } else if flags & UNW_FLAG_CHAININFO == UNW_FLAG_CHAININFO {
+        all.push(comp(cursor, "FunctionStartAddress", 4, "/ImageBaseOffset32", ibo(cursor)));
+        all.push(comp(cursor + 4, "FunctionEndAddress", 4, "/ImageBaseOffset32", ibo(cursor + 4)));
+        all.push(comp(cursor + 8, "FunctionUnwindInfoAddress", 4, "/ImageBaseOffset32", ibo(cursor + 8)));
+    }
+    let total = all.len();
+    fields.extend(all.into_iter().take(limit.min(64)));
+    (fields, total)
+}
+
+/// The synthetic `UNW_FLAGS` enum: zero renders `UNW_FLAG_NHANDLER`, set bits join with ` | `.
+fn unw_flags_repr(flags: u64) -> String {
+    if flags == 0 {
+        return "UNW_FLAG_NHANDLER".to_owned();
+    }
+    let mut names = Vec::new();
+    for (bit, name) in [
+        (1u64, "UNW_FLAG_EHANDLER"),
+        (2, "UNW_FLAG_UHANDLER"),
+        (4, "UNW_FLAG_CHAININFO"),
+    ] {
+        if flags & bit == bit {
+            names.push(name);
+        }
+    }
+    if names.is_empty() {
+        return scalar_hex(flags, 1, false);
+    }
+    names.join(" | ")
+}
+
 /// Typedefs are transparent for rendering and componentization: the chain resolves to the
 /// first non-typedef base (`TypeDefDataType` delegates its Data-instance behavior).
 fn resolve_typedef<'a>(types: &'a DataTypes, t: &'a DataType) -> &'a DataType {
@@ -602,6 +697,13 @@ pub fn data_answer(
                             fields.push(data_summary(program, types, offset, ct, c.name.as_deref().unwrap_or(""), Some(c.length)));
                         }
                     }
+                }
+                DataTypeKind::BuiltIn
+                    if layout_t.class_name.as_deref() == Some("ghidra.app.util.bin.format.pe.PEx64UnwindInfoDataType") =>
+                {
+                    let (f, total) = unwind_info_components(program, start, limit);
+                    total_components = total;
+                    fields = f;
                 }
                 DataTypeKind::Array => {
                     if let (Some(base_id), Some(n)) = (layout_t.base, layout_t.elements) {
