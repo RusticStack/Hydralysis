@@ -162,9 +162,11 @@ fn main() {
 
     println!("== creating store");
     let options: Vec<u8> = Vec::new();
-    let store = lib
-        .store_new(&pspec, &cspec, tspec.as_bytes(), coretypes.as_bytes(), &options, &snap, &sla)
-        .expect("store");
+    let make_store = || {
+        lib.store_new(&pspec, &cspec, tspec.as_bytes(), coretypes.as_bytes(), &options, &snap, &sla)
+            .expect("store")
+    };
+    let mut store = make_store();
     println!("store created");
 
     // entry address of FUN_140001000: packed <addr space ram offset>
@@ -183,7 +185,45 @@ fn main() {
     let registers = sla_registers(&sla);
     println!("registers: {} decoded, sample {:?}", registers.len(), registers.iter().take(2).collect::<Vec<_>>());
 
+    println!("== pre-seeding all register answers");
+    {
+        use ghidra_packed::{AttrValue, Encoder};
+        let mut block: Vec<u8> = Vec::new();
+        for (name, space, offset, size) in &registers {
+            let mut q = Encoder::new();
+            q.open_element(253); // command_getregister
+            q.attribute(14, &AttrValue::String(name.clone()));
+            q.close_element(253);
+            let query = q.finish();
+            let resp = answer_query(&query, &userops, &registers, None).expect("register answer");
+            block.extend_from_slice(&0u32.to_le_bytes());
+            block.extend_from_slice(&(query.len() as u32).to_le_bytes());
+            block.extend_from_slice(&query);
+            block.extend_from_slice(&(resp.len() as u32).to_le_bytes());
+            block.extend_from_slice(&resp);
+        }
+        store.put_bulk(&block).expect("pre-seed registers");
+        println!("pre-seeded {} register answers", registers.len());
+    }
+
     println!("== decompiling with the miss/refill loop");
+    let mut all_answers: Vec<u8> = Vec::new();
+    {
+        use ghidra_packed::{AttrValue, Encoder};
+        for (name, ..) in &registers {
+            let mut q = Encoder::new();
+            q.open_element(253);
+            q.attribute(14, &AttrValue::String(name.clone()));
+            q.close_element(253);
+            let query = q.finish();
+            let resp = answer_query(&query, &userops, &registers, None).expect("register answer");
+            all_answers.extend_from_slice(&0u32.to_le_bytes());
+            all_answers.extend_from_slice(&(query.len() as u32).to_le_bytes());
+            all_answers.extend_from_slice(&query);
+            all_answers.extend_from_slice(&(resp.len() as u32).to_le_bytes());
+            all_answers.extend_from_slice(&resp);
+        }
+    }
     let mut round = 0;
     loop {
         round += 1;
@@ -202,7 +242,8 @@ fn main() {
         if outcome.rc == 0 {
             println!("DECOMPILE OK");
             if let Some(result) = &outcome.result {
-                println!("result decoded: {}", describe_packed(result));
+                println!("result raw: {:02x?}", &result[..result.len().min(96)]);
+                println!("result as text: {}", String::from_utf8_lossy(&result[..result.len().min(400)]));
             }
             break;
         }
@@ -221,7 +262,7 @@ fn main() {
             if query.is_empty() {
                 continue;
             }
-            match answer_query(query, &userops, &registers) {
+            match answer_query(query, &userops, &registers, Some(&prog)) {
                 Some(resp) => {
                     additions.extend_from_slice(&0u32.to_le_bytes()); // global scope: empty
                     additions.extend_from_slice(&(query.len() as u32).to_le_bytes());
@@ -249,8 +290,10 @@ fn main() {
             println!("no progress possible — stopping");
             break;
         }
-        store.put_bulk(&additions).expect("put_bulk");
-        println!("added answers, rerunning");
+        all_answers.extend_from_slice(&additions);
+        store = make_store();
+        store.put_bulk(&all_answers).expect("put_bulk");
+        println!("added answers, rerunning on a fresh store ({} answer bytes)", all_answers.len());
     }
 
 }
@@ -299,7 +342,7 @@ fn describe_element(el: &ghidra_packed::Element, depth: usize, out: &mut String)
 
 /// Encode one framed answer for a query we can serve, as DecompileSnapshot.answer writes it:
 /// QUERY_RESPONSE_START, content frames, QUERY_RESPONSE_END. None when the kind is unimplemented.
-fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64, u64)]) -> Option<Vec<u8>> {
+fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64, u64)], prog: Option<&Program<ghidra_fmt_gbf::BufferFile>>) -> Option<Vec<u8>> {
     use ghidra_packed::Decoder;
     let mut dec = Decoder::new(query);
     let roots = dec.document().ok()?;
@@ -321,7 +364,7 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
         }
         253 => {
             // command_getregister — name attribute; answer is a packed <addr> in a string frame
-            let name = root.attribute_string(1)?;
+            let name = root.attribute_string(14)?; // ATTRIB_NAME protocol id
             let (_, space, offset, size) = registers.iter().find(|(n, ..)| n == name)?;
             use ghidra_packed::{AttrValue, Encoder};
             let mut enc = Encoder::new();
@@ -335,6 +378,33 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             const STRING_END: [u8; 4] = [0, 0, 1, 15];
             out.extend_from_slice(&STRING_START);
             out.extend_from_slice(&packed);
+            out.extend_from_slice(&STRING_END);
+        }
+        247 => {
+            // command_getdatatype — name + id attributes; answer is the packed <type> document
+            let name = root.attribute_string(14)?.to_owned();
+            let id = match root.attribute(9)? {
+                ghidra_packed::AttrValue::Signed(v) => *v as u64,
+                ghidra_packed::AttrValue::Unsigned(v) => *v,
+                _ => return None,
+            };
+            let doc = encode_datatype(&name, id)?;
+            const STRING_START: [u8; 4] = [0, 0, 1, 14];
+            const STRING_END: [u8; 4] = [0, 0, 1, 15];
+            out.extend_from_slice(&STRING_START);
+            out.extend_from_slice(&doc);
+            out.extend_from_slice(&STRING_END);
+        }
+        249 => {
+            // command_getmappedsymbols — the address child; function or hole document
+            let prog = prog?;
+            let addr_el = root.children.iter().find(|c| c.id == 11)?;
+            let offset = addr_el.attribute_integer(16)?;
+            let doc = encode_mapped_symbols(prog, offset)?;
+            const STRING_START: [u8; 4] = [0, 0, 1, 14];
+            const STRING_END: [u8; 4] = [0, 0, 1, 15];
+            out.extend_from_slice(&STRING_START);
+            out.extend_from_slice(&doc);
             out.extend_from_slice(&STRING_END);
         }
         _ => return None,
@@ -461,4 +531,180 @@ fn sla_packed(sla: &[u8]) -> Option<Vec<u8>> {
     use std::io::Read;
     z.read_to_end(&mut packed).ok()?;
     Some(packed)
+}
+
+/// The getmappedsymbols answer document for the ram address `offset`: the function document when
+/// the address is within [entry, entry+8) of a function whose body range contains its entry,
+/// otherwise a hole spanning the rest of the containing memory block.
+fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64) -> Option<Vec<u8>> {
+    use ghidra_packed::{AttrValue, Encoder};
+    use ghidra_progdb::Address;
+    let addr = prog.parse_address(&format!("{offset:#x}")).ok()?;
+    let func = prog.function_containing(&addr);
+    let mut enc = Encoder::new();
+    enc.open_element(229); // doc
+    let namespace_id = func.map(|f| f.namespace_id).unwrap_or(0);
+    if offset == 0x140001000 {
+        if let Some(f) = func {
+            println!("DBG entry func: name {:?} namespace_id {} symbols_at_entry {:?} body {:?}", f.name, f.namespace_id, prog.symbols_at(&prog.parse_address("0x140001000").unwrap()).iter().map(|s| (s.id, s.name.clone(), s.parent_id)).collect::<Vec<_>>(), f.body.iter().take(3).map(|r| format!("{:#x}-{:#x}", r.min, r.max)).collect::<Vec<_>>());
+        }
+    }
+    enc.attribute(9, &AttrValue::Unsigned(namespace_id as u64)); // id
+    let mut is_func = false;
+    if let Some(f) = func {
+        if let Address::Space { offset: entry_off_raw, .. } = &f.entry {
+            let entry_off = *entry_off_raw as u64;
+            let diff = offset.wrapping_sub(entry_off);
+            let entry_addr = prog.parse_address(&format!("{:#x}", entry_off)).ok();
+            let range_ok = f.body.iter().any(|r| r.min <= entry_off && entry_off <= r.max);
+            if range_ok && diff < 8 {
+                is_func = true;
+                encode_function(&mut enc, prog, f, entry_off);
+            }
+        }
+    }
+    if !is_func {
+        // hole: from addr to the end of its memory block (best-effort region)
+        let mut last = offset;
+        for block in prog.db().memory_blocks().ok()? {
+            if let Address::Space { space, offset: bstart, .. } = &block.start {
+                if space.as_str() == "ram" && (*bstart as u64) <= offset && offset < (*bstart as u64) + block.length as u64 {
+                    last = (*bstart as u64) + block.length as u64 - 1;
+                    break;
+                }
+            }
+        }
+        enc.open_element(74); // hole
+        enc.attribute(20, &AttrValue::SpaceIndex(3)); // ram
+        enc.attribute(27, &AttrValue::Unsigned(offset));
+        enc.attribute(28, &AttrValue::Unsigned(last));
+        enc.close_element(74);
+    }
+    enc.close_element(229);
+    Some(enc.finish())
+}
+
+/// The function document inside the mapsym: prototype, empty local db, entry mapping — the
+/// default-function shape of DecompileCallback.encodeFunction for an unanalysed FUN_ function.
+fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_gbf::BufferFile>, f: &ghidra_progdb::query::FunctionInfo, entry_off: u64) {
+    use ghidra_packed::AttrValue;
+    use ghidra_progdb::Address;
+    // size: the contiguous body range containing the entry
+    let entry_addr = prog.parse_address(&format!("{entry_off:#x}"));
+    let mut size: u64 = 1;
+    if let Ok(ea) = entry_addr {
+        for r in &f.body {
+            if r.min <= entry_off && entry_off <= r.max {
+                size = r.max - entry_off + 1;
+                break;
+            }
+        }
+        let _ = ea;
+    }
+    let name = f.name.clone().unwrap_or_else(|| format!("FUN_{entry_off:08x}"));
+    // the function symbol id: the scope unique id of the function — the program symbol at the entry
+    let entry_addr2 = prog.parse_address(&format!("{entry_off:#x}"));
+    let sym_id = entry_addr2.ok().and_then(|ea| {
+        prog.symbols_at(&ea).into_iter().find(|s| s.parent_id == f.namespace_id || s.name == name).map(|s| s.id)
+    }).unwrap_or(0);
+    enc.open_element(76); // mapsym
+    enc.open_element(116); // function
+    if sym_id != 0 {
+        enc.attribute(9, &AttrValue::Unsigned(sym_id as u64)); // id
+    }
+    enc.attribute(14, &AttrValue::String(name.clone()));
+    enc.attribute(19, &AttrValue::Signed(size as i64));
+    enc.open_element(11); // addr — entry point
+    enc.attribute(20, &AttrValue::SpaceIndex(3));
+    enc.attribute(16, &AttrValue::Unsigned(entry_off));
+    enc.close_element(11);
+    // localdb — empty, main = the stack special space
+    enc.open_element(228); // localdb
+    enc.attribute(133, &AttrValue::Bool(false)); // lock
+    enc.attribute(134, &AttrValue::SpecialSpace(0)); // main = stack
+    enc.open_element(80); // scope
+    enc.attribute(14, &AttrValue::String(name.clone()));
+    enc.open_element(77); // parent
+    enc.attribute(9, &AttrValue::Unsigned(0));
+    enc.close_element(77);
+    enc.open_element(13); // rangelist
+    enc.close_element(13);
+    enc.open_element(81); // symbollist
+    enc.close_element(81);
+    enc.close_element(80);
+    enc.close_element(228);
+    // prototype — __fastcall extrapop 8, undefined return
+    enc.open_element(169); // prototype
+    enc.attribute(6, &AttrValue::Signed(8)); // extrapop
+    enc.attribute(13, &AttrValue::String("__fastcall".to_owned())); // model
+    enc.open_element(172); // returnsym
+    enc.open_element(11); // addr — empty, model decides storage
+    enc.close_element(11);
+    enc.open_element(63); // typeref undefined
+    enc.attribute(14, &AttrValue::String("undefined".to_owned()));
+    enc.attribute(9, &AttrValue::Unsigned(0xC000000000000000));
+    enc.close_element(63);
+    enc.close_element(172);
+    enc.close_element(169);
+    enc.close_element(116);
+    // the whole-map entry: the function entry varnode + empty rangelist
+    enc.open_element(11); // addr — entry varnode with the function size
+    enc.attribute(20, &AttrValue::SpaceIndex(3));
+    enc.attribute(16, &AttrValue::Unsigned(entry_off));
+    enc.attribute(19, &AttrValue::Signed(size as i64));
+    enc.close_element(11);
+    enc.open_element(13); // rangelist
+    enc.close_element(13);
+    enc.close_element(76); // mapsym
+}
+
+/// The getdatatype answer document for builtin types, as encodeOpaqueDataType/encodeType write
+/// them: `<type name id metatype size/>`. Returns None for ids we cannot resolve yet.
+fn encode_datatype(name: &str, id: u64) -> Option<Vec<u8>> {
+    use ghidra_packed::{AttrValue, Encoder};
+    const TYPE_UNKNOWN: i64 = 15;
+    const TYPE_INT: i64 = 14;
+    const TYPE_UINT: i64 = 13;
+    const TYPE_BOOL: i64 = 12;
+    const TYPE_CODE: i64 = 11;
+    const TYPE_FLOAT: i64 = 10;
+    const TYPE_VOID: i64 = 17;
+    // builtin metatype/size table by name — the ghidra builtin set, iterated empirically
+    let (metatype, size): (i64, i64) = match name {
+        "undefined" => (TYPE_UNKNOWN, 1),
+        "undefined1" => (TYPE_UNKNOWN, 1),
+        "undefined2" => (TYPE_UNKNOWN, 2),
+        "undefined4" => (TYPE_UNKNOWN, 4),
+        "undefined8" => (TYPE_UNKNOWN, 8),
+        "void" => (TYPE_VOID, 0),
+        "char" => (TYPE_INT, 1),
+        "int" => (TYPE_INT, 4),
+        "long" => (TYPE_INT, 4),
+        "longlong" => (TYPE_INT, 8),
+        "uint" => (TYPE_UINT, 4),
+        "ulong" => (TYPE_UINT, 4),
+        "ulonglong" => (TYPE_UINT, 8),
+        "ushort" => (TYPE_UINT, 2),
+        "short" => (TYPE_INT, 2),
+        "uchar" => (TYPE_UINT, 1),
+        "schar" => (TYPE_INT, 1),
+        "bool" => (TYPE_BOOL, 1),
+        "code" => (TYPE_CODE, 1),
+        "float" => (TYPE_FLOAT, 4),
+        "double" => (TYPE_FLOAT, 8),
+        "float8" => (TYPE_FLOAT, 8),
+        "float4" => (TYPE_FLOAT, 4),
+        _ => return None,
+    };
+    let mut enc = Encoder::new();
+    enc.open_element(60); // type
+    enc.attribute(14, &AttrValue::String(name.to_owned()));
+    enc.attribute(9, &AttrValue::Unsigned(id));
+    enc.attribute(12, &AttrValue::Signed(metatype)); // metatype
+    enc.attribute(19, &AttrValue::Signed(size));
+    if name == "char" {
+        enc.attribute(105, &AttrValue::Bool(true)); // char — id uncertain, iterated empirically
+    }
+    enc.close_element(60);
+    Some(enc.finish())
 }

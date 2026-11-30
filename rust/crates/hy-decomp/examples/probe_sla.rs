@@ -1,83 +1,74 @@
-// quick probe: find ZMM0 in the sla decode and print enclosing structure
 fn main() {
-    let sla = std::fs::read(r"C:\dev-overflow\hydra\backends\hydra-12.3-hydra.6\Ghidra\Processors\x86\data\languages\x86-64.sla").unwrap();
+    let sla = std::fs::read("C:/dev-overflow/hydra/backends/hydra-12.3-hydra.6/Ghidra/Processors/x86/data/languages/x86-64.sla").unwrap();
     let mut z = flate2::read::ZlibDecoder::new(&sla[4..]);
     let mut packed = Vec::new();
     use std::io::Read;
     z.read_to_end(&mut packed).unwrap();
     let mut dec = ghidra_packed::Decoder::new(&packed);
     let roots = dec.document().unwrap();
-    fn walk(el: &ghidra_packed::Element, depth: u32, path: &mut Vec<String>) {
-        use ghidra_packed::{ids, AttrValue};
-        let name = ids::sla_element_name(el.id).unwrap_or("?").to_owned();
-        path.push(name.clone());
-        for (aid, val) in &el.attributes {
-            if let AttrValue::String(s) = val {
-                if s == "ZMM0" {
-                    println!("found ZMM0 in <{}> attr {} depth {} path {:?}", name, ids::sla_attribute_name(*aid).unwrap_or("?"), depth, path);
-                    println!("  attrs: {:?}", el.attributes.iter().map(|(a, v)| (ids::sla_attribute_name(*a).unwrap_or("?").to_owned(), format!("{:?}", v))).collect::<Vec<_>>());
-                    for child in &el.children {
-                        println!("  child <{}> attrs {:?}", ids::sla_element_name(child.id).unwrap_or("?"),
-                            child.attributes.iter().map(|(a, v)| (ids::sla_attribute_name(*a).unwrap_or("?").to_owned(), format!("{:?}", v))).collect::<Vec<_>>());
+    use ghidra_packed::{ids, AttrValue};
+    fn num(v: &AttrValue) -> Option<u64> {
+        match v {
+            AttrValue::Unsigned(x) => Some(*x),
+            AttrValue::Signed(x) if *x >= 0 => Some(*x as u64),
+            AttrValue::SpaceIndex(x) => Some(*x),
+            _ => None,
+        }
+    }
+    let mut heads: Vec<(String, u64)> = Vec::new();
+    let mut bodies: Vec<(u64, u64, u64, i64)> = Vec::new(); // id, space, off, size
+    fn walk(el: &ghidra_packed::Element, heads: &mut Vec<(String, u64)>, bodies: &mut Vec<(u64, u64, u64, i64)>) {
+        use ghidra_packed::ids;
+        match ids::sla_element_name(el.id) {
+            Some("varnode_sym_head") => {
+                let mut name = None;
+                let mut id = None;
+                for (aid, val) in &el.attributes {
+                    match ids::sla_attribute_name(*aid) {
+                        Some("name") => if let AttrValue::String(s) = val { name = Some(s.clone()) },
+                        Some("id") => id = num(val),
+                        _ => {}
                     }
                 }
+                if let (Some(n), Some(i)) = (name, id) { heads.push((n, i)); }
             }
-        }
-        for child in &el.children {
-            walk(child, depth + 1, path);
-        }
-        path.pop();
-    }
-    for root in &roots {
-        walk(root, 0, &mut Vec::new());
-    }
-    // count element kinds and dump the first full varnode_sym / register-ish structures
-    fn walk2(el: &ghidra_packed::Element, counts: &mut std::collections::HashMap<String, u32>, dumped: &mut u32) {
-        use ghidra_packed::ids;
-        let name = ids::sla_element_name(el.id).unwrap_or("?").to_owned();
-        *counts.entry(name.clone()).or_insert(0) += 1;
-        if (name == "varnode_sym" || name == "varnode") && *dumped < 4 {
-            *dumped += 1;
-            println!("{} attrs {:?}", name, el.attributes.iter().map(|(a, v)| (ids::sla_attribute_name(*a).unwrap_or("?").to_owned(), format!("{:?}", v))).collect::<Vec<_>>());
-            for child in &el.children {
-                println!("  child <{}> attrs {:?}", ids::sla_element_name(child.id).unwrap_or("?"),
-                    child.attributes.iter().map(|(a, v)| (ids::sla_attribute_name(*a).unwrap_or("?").to_owned(), format!("{:?}", v))).collect::<Vec<_>>());
-            }
-        }
-        for child in &el.children {
-            walk2(child, counts, dumped);
-        }
-    }
-    let mut counts = std::collections::HashMap::new();
-    let mut dumped = 0u32;
-    for root in &roots {
-        walk2(root, &mut counts, &mut dumped);
-    }
-    let mut kinds: Vec<_> = counts.into_iter().collect();
-    kinds.sort_by_key(|(_, c)| std::cmp::Reverse(*c));
-    println!("kinds: {:?}", kinds.iter().take(18).collect::<Vec<_>>());
-    // ZMM0 (head id 1378): find its body and any id>1300 bodies
-    fn walk3(el: &ghidra_packed::Element) {
-        use ghidra_packed::ids;
-        if ids::sla_element_name(el.id) == Some("varnode_sym") {
-            let mut id = None;
-            for (aid, val) in &el.attributes {
-                if ids::sla_attribute_name(*aid) == Some("id") {
-                    id = match val { ghidra_packed::AttrValue::Unsigned(x) => Some(*x), _ => None };
+            Some("varnode_sym") => {
+                let mut id = None; let mut space = None; let mut off = None; let mut size = None;
+                for (aid, val) in &el.attributes {
+                    match ids::sla_attribute_name(*aid) {
+                        Some("id") => id = num(val),
+                        Some("space") => space = num(val),
+                        Some("off") => off = num(val),
+                        Some("size") => size = match val { AttrValue::Signed(x) => Some(*x), AttrValue::Unsigned(x) => Some(*x as i64), _ => None },
+                        _ => {}
+                    }
                 }
+                if let (Some(i), Some(sp), Some(o), Some(sz)) = (id, space, off, size) { bodies.push((i, sp, o, sz)); }
             }
-            if let Some(i) = id {
-                if i == 1378 || (1320..1360).contains(&i) {
-                    println!("varnode_sym id {} attrs {:?}", i, el.attributes.iter().map(|(a, v)| (ids::sla_attribute_name(*a).unwrap_or("?").to_owned(), format!("{:?}", v))).collect::<Vec<_>>());
-                }
-            }
+            _ => {}
         }
-        for child in &el.children {
-            walk3(child);
+        for child in &el.children { walk(child, heads, bodies); }
+    }
+    for root in &roots { walk(root, &mut heads, &mut bodies); }
+    println!("heads {} bodies {}", heads.len(), bodies.len());
+    let maxbody = bodies.iter().map(|(i, ..)| *i).max().unwrap_or(0);
+    let maxhead = heads.iter().map(|(_, i)| *i).max().unwrap_or(0);
+    println!("max body id {} max head id {}", maxbody, maxhead);
+    let sz64: Vec<_> = bodies.iter().filter(|(.., s)| *s == 64).take(4).collect();
+    println!("size-64 bodies: {} sample {:?}", bodies.iter().filter(|(.., s)| *s == 64).count(), sz64);
+    let sz32 = bodies.iter().filter(|(.., s)| *s == 32).count();
+    let sz16 = bodies.iter().filter(|(.., s)| *s == 16).count();
+    println!("size-32 bodies {} size-16 bodies {}", sz32, sz16);
+    // which named heads lack a body?
+    let missing: Vec<_> = heads.iter().filter(|(_, i)| !bodies.iter().any(|(b, ..)| b == i)).map(|(n, i)| (n.clone(), *i)).collect();
+    println!("heads without bodies: {} — first {:?}", missing.len(), missing.iter().take(8).collect::<Vec<_>>());
+    // does ZMM0 have a same-name sibling pattern — check ymm0/xmm0 join results
+    for probe in ["XMM0", "YMM0", "ZMM0", "RAX", "RSP"] {
+        if let Some((n, i)) = heads.iter().find(|(n, _)| n == probe) {
+            let body = bodies.iter().find(|(b, ..)| b == i);
+            println!("{}: head id {} body {:?}", n, i, body);
+        } else {
+            println!("{}: no head", probe);
         }
     }
-    for root in &roots {
-        walk3(root);
-    }
-    println!("probe done");
 }
