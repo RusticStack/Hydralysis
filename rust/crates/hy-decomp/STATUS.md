@@ -36,6 +36,18 @@ Verified state after the implementation:
 
 This preserves the hard zero-stuck invariant while matching the earlier experimental exact=87 ceiling. The next lane is classifying the remaining 318 output diffs by frequency: structure/field type propagation, stack-local recovery, integer width/sign fidelity, data/global expressions, indirect-control-flow recovery, and prototype details.
 
+## Coretypes replacement milestone
+
+After correcting the core builtin table to match `PcodeDataTypeManager.generateCoreTypes` for the x86-64 Windows data organization, the full sweep is:
+
+**`exact=140 close=0 diff=265 stuck=0 of 405`**
+
+First-60 improved to `exact=32 close=0 diff=28 stuck=0`. The regression controls and `_guard_dispatch_icall` remain byte-exact.
+
+The critical correction is that the data organization replaces machine-width aliases rather than adding them alongside the C types: `dword` is replaced by `uint`, `qword` by `ulonglong`, signed dword/qword by `int`/`longlong`, and word-sized signed types by `short`. Encoding the aliases as independent coretypes made the type propagator choose non-oracle names. `DataType.DEFAULT`/`undefined` is likewise not a coretype; the real unknown builtins are `undefined1` through `undefined8`, including odd widths 3/5/6/7. Signed/unsigned odd-width integer builtins (`int3`, `uint3`, etc.) are required for partial-register recovery.
+
+Odd-width builtins are absent from the analyzed program database, so their low ids currently use stable harness-local values 200+. This is internally consistent and does not collide with fixture builtin ids 100-129, but exact Ghidra built-in archive ids remain a fidelity follow-up if those types ever appear as stored program datatype references.
+
 ## Important wire facts
 
 - x86-64 Sleigh context words are `[0x89000000, 0]`. Do not regress this.
@@ -96,7 +108,7 @@ Useful repros:
 - `HY_SWEEP_ONLY=140001030` — simple locals/type repro; oracle has four named stack locals and two direct calls.
 - `HY_SWEEP_ONLY=140001350` — semantic prototype/control-flow repro; oracle returns void and calls `FUN_1400019a0`, `FUN_140001840`, `FUN_140005360`.
 - `HY_SWEEP_LIMIT=60` — quick regression sweep.
-- full sweep — currently exact 87, diff 318, stuck 0.
+- full sweep — currently exact 140, diff 265, stuck 0.
 
 ## Data, label and external mapped symbols
 

@@ -136,32 +136,49 @@ fn coretypes_xml() -> String {
     let mut x = String::from("<coretypes>");
     // (name, metatype, size, low builtin id; 0 means the special raw id in the fourth tuple slot)
     let types: &[(&str, &str, i32, u64, bool, bool)] = &[
-        ("undefined", "unknown", 1, 0, false, false),
+        // PcodeDataTypeManager does not encode DataType.DEFAULT ("undefined") as a coretype;
+        // the decompiler already owns that reserved type. Undefined1..8 are the real builtins.
         ("undefined1", "unknown", 1, 118, false, false),
         ("undefined2", "unknown", 2, 129, false, false),
+        // Odd-width builtins are absent from this program database, so these low ids are
+        // harness-local but stable and noncolliding. Only consistency within the wire matters.
+        ("undefined3", "unknown", 3, 200, false, false),
         ("undefined4", "unknown", 4, 116, false, false),
+        ("undefined5", "unknown", 5, 201, false, false),
+        ("undefined6", "unknown", 6, 202, false, false),
+        ("undefined7", "unknown", 7, 203, false, false),
         ("undefined8", "unknown", 8, 117, false, false),
         ("void", "void", 0, 111, false, false),
         ("bool", "bool", 1, 126, false, false),
         ("char", "int", 1, 100, true, false),
+        // x86-64 Windows data organization replaces the machine-sized aliases: sword->short,
+        // sdword->int, sqword->longlong, dword->uint, qword->ulonglong. The aliases themselves
+        // must not be encoded, or the type propagator selects non-oracle names.
+        ("sbyte", "int", 1, 204, false, false),
         ("short", "int", 2, 127, false, false),
+        ("int3", "int", 3, 205, false, false),
         ("int", "int", 4, 110, false, false),
-        ("long", "int", 4, 124, false, false),
+        ("int5", "int", 5, 206, false, false),
+        ("int6", "int", 6, 207, false, false),
+        ("int7", "int", 7, 208, false, false),
         ("longlong", "int", 8, 123, false, false),
-        ("uchar", "uint", 1, 112, false, false),
-        ("ushort", "uint", 2, 115, false, false),
-        ("uint", "uint", 4, 109, false, false),
-        ("ulong", "uint", 4, 121, false, false),
-        ("ulonglong", "uint", 8, 122, false, false),
+        ("int16", "int", 16, 209, false, false),
         ("byte", "uint", 1, 103, false, false),
+        ("ushort", "uint", 2, 115, false, false),
+        ("uint3", "uint", 3, 210, false, false),
+        ("uint", "uint", 4, 109, false, false),
+        ("uint5", "uint", 5, 211, false, false),
+        ("uint6", "uint", 6, 212, false, false),
+        ("uint7", "uint", 7, 213, false, false),
+        ("ulonglong", "uint", 8, 122, false, false),
+        ("uint16", "uint", 16, 214, false, false),
+        ("uchar", "uint", 1, 112, false, false),
+        ("ulong", "uint", 4, 121, false, false),
+        ("long", "int", 4, 124, false, false),
         ("word", "uint", 2, 101, false, false),
-        ("dword", "uint", 4, 102, false, false),
-        ("qword", "uint", 8, 106, false, false),
         ("float", "float", 4, 128, false, false),
         ("wchar_t", "int", 2, 125, false, true),
-        ("wchar16", "int", 2, 113, false, true),
-    ];
-    for (name, meta, size, low, is_char, is_utf) in types {
+    ];    for (name, meta, size, low, is_char, is_utf) in types {
         let id = if *low == 0 { h } else { h + low };
         x.push_str(&format!("<type name=\"{}\" metatype=\"{}\" size=\"{}\" id=\"{}\"", name, meta, size, id));
         if *is_char { x.push_str(" char=\"true\""); }
