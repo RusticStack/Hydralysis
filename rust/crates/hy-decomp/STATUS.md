@@ -78,6 +78,16 @@ Useful repros:
 - `HY_SWEEP_LIMIT=60` — quick regression sweep.
 - full sweep — currently exact 24, diff 381, stuck 0.
 
+## Data, label and external mapped symbols
+
+`encode_mappedsymbols` now implements the production lookup order for the common RAM cases: external reference, function, containing defined data, global label, then one-byte hole. Defined-data lookup scans all data rows and uses datatype or dynamic lengths rather than exact-start lookup. Dynamic data names use datatype prefixes when available and the reference-level fallback (`DAT_`, `LAB_`, ...). Data storage covers the whole data object and carries the encoded datatype, typelock/namelock, readonly/volatile and empty first-use rangelist.
+
+Generic database pointers store base id -1. Java treats that as a null pointee and encodes `DataType.DEFAULT` (id 0); encoding the negative id directly produced malformed answers and decompiler hardware exceptions. Do not regress this.
+
+External references are two-stage on the wire: `getmappedsymbols` answers a one-byte `<externrefsymbol>` shell at the reference cell, then the decompiler issues `command_getexternalref` and expects the detailed function shell. For unresolved imports Java passes null as the shell namespace, so the document id is global 0 even though the backing `ExternalLocation` belongs to `KERNEL32.DLL` etc. Using the library parent id causes namespace-path queries and downstream crashes.
+
+Current regression after data/external symbols: first-60 `exact=28 close=0 diff=32 stuck=0` (up from 24). `FUN_140001000`, `FUN_140001030`, `FUN_140004320` remain byte-exact. Import calls in `FUN_1400010f0` now render as `VirtualProtect`, `GetCurrentProcess`, `FlushInstructionCache`, `GetFileAttributesA` and `Sleep`; remaining differences there are prototype/type/control-flow fidelity rather than missing symbol names.
+
 ## Diagnostics
 
 `examples/probe_instr.rs` has extra diagnostics: function row ids, parameter/local datatype ids/storage, and `HY_PROBE_TYPES=1` prints low builtin datatype ids. A read-only subagent investigation of exact prototype/local encoding was still running when this note was written; use its output if available, otherwise read `FunctionPrototype.encodePrototype`, `HighSymbol.encode`, `HighFunction.encodeMapSym`, `VariableStorage`, and native `database.cc` decode paths.
