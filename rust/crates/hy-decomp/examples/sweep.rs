@@ -325,7 +325,19 @@ fn main() {
                     answered_any = true;
                 }
             }
-            if !answered_any { break; }
+            if !answered_any {
+                for pair in outcome.misses.chunks(2) {
+                    let query = &pair[0];
+                    if query.is_empty() { continue; }
+                    if answer_query(query, &userops, &registers, Some(&prog)).is_none() {
+                        let mut dec0 = ghidra_packed::Decoder::new(query);
+                        let rid = dec0.document().ok().and_then(|d| d.first().map(|e| e.id)).unwrap_or(0);
+                        results.push(format!("UNANSWERABLE root={rid} at {entry_off:#x}: {}", describe_packed(query).replace(char::is_whitespace, " ")));
+                        break;
+                    }
+                }
+                break;
+            }
             all_answers.extend_from_slice(&additions);
             store = make_store();
             store.put_bulk(&all_answers).expect("put_bulk");
@@ -476,6 +488,25 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             const STRING_END: [u8; 4] = [0, 0, 1, 15];
             out.extend_from_slice(&STRING_START);
             out.extend_from_slice(&packed);
+            out.extend_from_slice(&STRING_END);
+        }
+        254 => {
+            // command_getregistername — the reverse lookup: space/offset attributes on the
+            // command element itself plus ATTRIB_SIZE; the answer is the name string.
+            use ghidra_packed::AttrValue;
+            let addr = root.children.first()?;
+            let space = match addr.attributes.iter().find(|(a, _)| *a == 20).map(|(_, v)| v) {
+                Some(AttrValue::SpaceIndex(s)) => *s,
+                _ => return None,
+            };
+            let offset = addr.attribute_integer(16)?;
+            let size = addr.attribute_integer(19)?;
+            // non-register varnodes are answered with the empty string — never unanswerable
+            let hit = registers.iter().find(|(_, sp, off, sz)| *sp == space && *off == offset && *sz == size);
+            let fallback = registers.iter().find(|(_, sp, off, sz)| *sp == space && *off == offset);
+            let name = hit.or(fallback).map(|(n, ..)| n.clone()).unwrap_or_default();
+            out.extend_from_slice(&STRING_START);
+            out.extend_from_slice(name.as_bytes());
             out.extend_from_slice(&STRING_END);
         }
         245 => {
