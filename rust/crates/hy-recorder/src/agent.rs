@@ -98,7 +98,11 @@ fn carried(kind: AgentLibrary) -> Option<unpack::Embedded> {
 /// How a library's hash record is expected: a packaged library must have one; a library the caller named or a build tree's may lack it.
 fn record_required(kind: AgentLibrary, library: &Path) -> bool {
     let named = std::env::var_os(kind.variable()).is_some_and(|p| !p.is_empty());
-    let build_tree = library.parent().is_some_and(|folder| folder.join(".fingerprint").is_dir());
+    // A cargo build tree: `.fingerprint` up to cargo 1.8x, the `.cargo-lock` family in current cargo, which no
+    // longer writes a fingerprint directory.
+    let build_tree = library.parent().is_some_and(|folder| {
+        folder.join(".fingerprint").is_dir() || folder.join(".cargo-lock").is_file() || folder.join(".cargo-build-lock").is_file()
+    });
     !named && !build_tree
 }
 
