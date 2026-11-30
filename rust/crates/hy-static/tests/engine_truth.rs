@@ -189,7 +189,6 @@ fn type_details_equal_the_engine_or_are_declined() {
 }
 
 #[test]
-#[ignore = "data lane in progress: dynamic labels and stored lengths not yet ported"]
 fn data_answers_equal_the_engine_or_are_declined() {
     let p = program();
     let entries = truth("data.json");

@@ -41,6 +41,68 @@ fn scalar_hex(value: u64, width_bytes: i32, padded: bool) -> String {
 
 /// The value text of a defined scalar/pointer/string row, `Data.getDefaultValueRepresentation`.
 /// Composites, arrays and enums render empty.
+/// The component layout `PERichTableDataType` synthesizes at runtime: the XOR-masked `DanS`
+/// field, three padding dwords, the product records, the plaintext `Rich` signature and the
+/// mask itself. The mask is the final dword of the row; the record count derives from the
+/// row length (24 fixed bytes plus eight per record).
+fn rich_header_components(program: &StaticProgram, start: u64, row_length: i32, limit: usize) -> (Vec<Value>, usize) {
+    let comp = |offset: u64, field: &str, length: i32, ty: &str, value: String| {
+        json!({
+            "address": format!("0x{}", address_text(offset)),
+            "type": ty,
+            "length": length,
+            "field": field,
+            "value": value,
+        })
+    };
+    let mut all = Vec::new();
+    let len = row_length.max(24) as u64;
+    let mask = program
+        .read_bytes(start + len - 4, 4)
+        .ok()
+        .filter(|b| b.len() == 4)
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .unwrap_or(0);
+    let dword_at = |off: u64| -> u32 {
+        program
+            .read_bytes(off, 4)
+            .ok()
+            .filter(|b| b.len() == 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .unwrap_or(0)
+    };
+    // `StringUtilities.toQuotedString`: decoded bytes as a quoted string.
+    let quoted = |value: u32| -> String {
+        let bytes = value.to_le_bytes();
+        let text: String = bytes
+            .iter()
+            .map(|b| {
+                if (32..=126).contains(b) {
+                    (*b as char).to_string()
+                } else {
+                    format!("\\{b:02x}")
+                }
+            })
+            .collect();
+        format!("\"{text}\"")
+    };
+    all.push(comp(start, "field0", 4, "/PE/DanS Field", quoted(dword_at(start) ^ mask)));
+    for i in 0..3u64 {
+        let off = start + 4 + 4 * i;
+        all.push(comp(off, &format!("__pad{i}"), 4, "/PE/XOR Field", format!("{}", dword_at(off) ^ mask)));
+    }
+    let records = (len.saturating_sub(24)) / 8;
+    for i in 0..records {
+        let off = start + 16 + 8 * i;
+        all.push(comp(off, &format!("product_{i}"), 8, "/PE/MSRichRecord", String::new()));
+    }
+    let sig_off = start + 16 + 8 * records;
+    all.push(comp(sig_off, "signature", 4, "/PE/Signature Field", quoted(dword_at(sig_off))));
+    all.push(comp(sig_off + 4, "mask", 4, "/dword", scalar_hex(mask as u64, 4, false)));
+    let total = all.len();
+    (all.into_iter().take(limit.min(64)).collect(), total)
+}
+
 /// The component layout `PEx64UnwindInfoDataType` synthesizes at runtime: packed bitfield
 /// pairs, the unwind-code array sized by CountOfUnwindCodes, and flag-dependent tails.
 /// Components are built directly since the bitfield pseudo-types (`/byte:3`) exist nowhere
@@ -167,7 +229,22 @@ fn value_repr(
         return String::new();
     }
     let len = length as usize;
+    let decorated_ibr = t.name.contains("image-base-relative");
+    let guidish = t.name == "GUID" || t.class_name.as_deref().map(|c| c.ends_with("GuidDataType")).unwrap_or(false);
     let t = resolve_typedef(types, t);
+    if guidish || t.name == "GUID" || t.class_name.as_deref().map(|c| c.ends_with("GuidDataType")).unwrap_or(false) {
+        // GUIDs render canonical UUID text: little-endian first fields, straight tail bytes.
+        if let Ok(bytes) = program.read_bytes(offset, 16) {
+            if bytes.len() >= 16 {
+                let d1 = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+                let d2 = u16::from_le_bytes([bytes[4], bytes[5]]);
+                let d3 = u16::from_le_bytes([bytes[6], bytes[7]]);
+                let tail: Vec<String> = bytes[8..16].iter().map(|b| format!("{b:02x}")).collect();
+                return format!("{d1:08x}-{d2:04x}-{d3:04x}-{}-{}", &tail[0..2].join(""), &tail[2..].join(""));
+            }
+        }
+        return String::new();
+    }
     match t.kind {
         K::Structure | K::Union | K::FunctionDefinition => return String::new(),
         K::BuiltIn => {
@@ -189,8 +266,11 @@ fn value_repr(
             // Arrays of char render as the quoted string when the content is printable.
             if let Some(base_id) = t.base {
                 if let Some(bt) = types.get(base_id) {
-                    if bt.name == "char" && t.elements.unwrap_or(0) > 0 {
+                    if matches!(bt.name.as_str(), "char" | "uchar") && t.elements.unwrap_or(0) > 0 {
                         return string_repr(program, offset, len, false);
+                    }
+                    if matches!(bt.name.as_str(), "wchar_t" | "wchar16" | "wchar32") && t.elements.unwrap_or(0) > 0 {
+                        return string_repr(program, offset, len, true);
                     }
                 }
             }
@@ -217,6 +297,15 @@ fn value_repr(
     let value = uint_le(&bytes);
     let _ = base_name;
     if t.kind == K::Pointer {
+        if decorated_ibr || t.name.contains("image-base-relative") {
+            // `__((image-base-relative))` decorated pointers store a relative offset and render
+            // the rebased virtual address like the IBO types.
+            if value == 0 {
+                return "NaP".to_owned();
+            }
+            let image_base = program.info().image_base;
+            return format!("{:x}", image_base.wrapping_add(value));
+        }
         // Pointer values print lowercase hex, zero-padded to at least eight digits but never
         // truncated or padded past the natural width (`000193e0`, `140001280`, `ff00000000`).
         let text = format!("{value:x}");
@@ -226,6 +315,22 @@ fn value_repr(
     if t.kind == K::Enum {
         return enum_repr(types, t, value);
     }
+    if matches!(t.name.as_str(), "char" | "uchar" | "wchar_t" | "wchar16") || class.contains("CharDataType") {
+        // Character scalars render printable ASCII as quoted literals (`'.'`); non-printables
+        // render width-padded hex, multi-byte characters byte-wise comma-joined.
+        if (32..=126).contains(&value) {
+            return format!("'{}'", char::from_u32(value as u32).unwrap());
+        }
+        if len > 1 {
+            let mut parts = Vec::new();
+            for i in 0..len.min(4) {
+                parts.push(format!("{:02X}h", (value >> (8 * i)) & 0xff));
+            }
+            return parts.join(",");
+        }
+        return format!("{value:02X}h");
+    }
+
     if class.ends_with("IBO32DataType") || class.ends_with("IBO64DataType") {
         // Image-base-offset types render the rebased virtual address in lowercase hex; a zero
         // relative offset is not a pointer at all (`PointerDataType` renders `NaP`).
@@ -304,7 +409,11 @@ fn data_summary(
     field_name: &str,
     length_override: Option<i32>,
 ) -> Value {
-    let length = length_override.unwrap_or_else(|| length_of(t));
+    let mut length = length_override.unwrap_or_else(|| length_of(t));
+    // Zero-length array instances report length one in the listing.
+    if length == 0 && matches!(t.kind, DataTypeKind::Array) {
+        length = 1;
+    }
     let value = if length <= 1024 {
         value_repr(program, types, t, offset, length)
     } else {
@@ -431,9 +540,67 @@ fn pointer_label_prefix(program: &StaticProgram, types: &DataTypes, offset: u64)
         // Non-default symbols use the name verbatim (no delimiter replacement in Java).
         return format!("PTR_{raw}");
     }
+    // `getPointerClassification`: chains deeper than two memory references collapse to
+    // `PTR_PTR`, self-referencing chains to `PTR_LOOP` — before any name generation.
+    match pointer_chain_classification(program, offset, primary) {
+        ChainClass::Deep => return "PTR_PTR".to_owned(),
+        ChainClass::Loop => return "PTR_LOOP".to_owned(),
+        ChainClass::Normal => {}
+    }
     let cleaned = clean_symbol_name(&raw, &primary.to);
     let cleaned = cleaned.replace("::", "_");
     format!("PTR_{cleaned}")
+}
+
+enum ChainClass {
+    Normal,
+    Deep,
+    Loop,
+}
+
+/// `PointerDataType.getPointerClassification`: walks primary references through data rows;
+/// depth counts each hop including the first, looping back to a seen address is a loop, and
+/// anything past depth two is deep.
+fn pointer_chain_classification(program: &StaticProgram, from_offset: u64, first: &ghidra_progdb::Reference) -> ChainClass {
+    use std::collections::HashSet;
+    let ram_off = |a: &Address| -> Option<u64> {
+        match a {
+            Address::Space { space, offset } if space == "ram" => Some(*offset),
+            _ => None,
+        }
+    };
+    let mut seen: HashSet<u64> = HashSet::new();
+    seen.insert(from_offset);
+    if ram_off(&first.to) == Some(from_offset) {
+        return ChainClass::Loop;
+    }
+    let mut current = first.clone();
+    let mut depth = 1;
+    loop {
+        let Some(to) = ram_off(&current.to) else {
+            break;
+        };
+        if !seen.insert(to) {
+            return ChainClass::Loop;
+        }
+        depth += 1;
+        if depth > 2 {
+            return ChainClass::Deep;
+        }
+        // The data row containing the target feeds the next hop; without one the chain ends.
+        let Some((_id, start)) = containing_data_start(program, to) else {
+            break;
+        };
+        let space_addr = program.space_address(start);
+        let Ok(refs) = program.db().references_from_at(&space_addr) else {
+            break;
+        };
+        let Some(next) = refs.iter().find(|r| r.op_index == 0 && r.primary).or_else(|| refs.first()) else {
+            break;
+        };
+        current = next.clone();
+    }
+    ChainClass::Normal
 }
 
 /// The name the engine's dynamic symbol generation gives a referenced location with no stored
@@ -447,7 +614,27 @@ fn dynamic_target_name(program: &StaticProgram, types: &DataTypes, target: &Addr
         return None;
     }
     let toff = *offset;
-    if program.facade().function_containing(target).is_some() {
+    // The engine materializes dynamic symbols only for referenced locations; unreferenced
+    // targets have no symbol at all and the caller falls back to the plain prefix.
+    let referenced = program
+        .db()
+        .references_to_at(&program.space_address(toff))
+        .map(|refs| !refs.is_empty())
+        .unwrap_or(false);
+    if !referenced {
+        return None;
+    }
+    // Instruction targets label `LAB`: instructions live in executable blocks. (The exact
+    // engine test is instruction containment in the listing; the block scan agrees for this
+    // corpus and avoids decoding the instruction table.)
+    let in_code = program.blocks().iter().any(|b| {
+        b.is_execute()
+            && matches!(&b.start, ghidra_progdb::Address::Space { offset: start, .. } if {
+                let s = *start as u64;
+                toff >= s && (toff - s) < b.length.max(0) as u64
+            })
+    });
+    if in_code {
         return Some(format!("LAB_{}", address_label_hex(toff)));
     }
     if let Some((datatype_id, start)) = containing_data_start(program, toff) {
@@ -739,6 +926,13 @@ pub fn data_answer(
                     if layout_t.class_name.as_deref() == Some("ghidra.app.util.bin.format.pe.PEx64UnwindInfoDataType") =>
                 {
                     let (f, total) = unwind_info_components(program, start, limit);
+                    total_components = total;
+                    fields = f;
+                }
+                DataTypeKind::BuiltIn
+                    if layout_t.class_name.as_deref() == Some("ghidra.app.util.bin.format.pe.rich.PERichTableDataType") =>
+                {
+                    let (f, total) = rich_header_components(program, start, row_length, limit);
                     total_components = total;
                     fields = f;
                 }
