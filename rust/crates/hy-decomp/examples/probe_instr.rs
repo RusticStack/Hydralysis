@@ -38,8 +38,9 @@ fn main() {
     }
     if std::env::var("HY_PROBE_TYPES").is_ok() {
         for dt in prog.data_types().expect("types").all() {
-            if dt.id < 1024 {
-                println!("type id={} kind={:?} name={} class={:?} size={:?}", dt.id, dt.kind, dt.name, dt.class_name, dt.size);
+            let filt = std::env::var("HY_PROBE_TYPE_FILTER").unwrap_or_default();
+            if dt.id < 1024 || filt == "*" || (!filt.is_empty() && dt.name.contains(&filt)) {
+                println!("type id={} kind={:?} name={} class={:?} size={:?} base={:?} elems={:?} ptrlen={:?}", dt.id, dt.kind, dt.name, dt.class_name, dt.size, dt.base, dt.elements, dt.pointer_length);
             }
         }
         return;
@@ -160,6 +161,16 @@ fn main() {
         }
         if let Ok(len) = prog.db().data_length_at(&addr) {
             println!("  data dynamic length: {:?}", len);
+        }
+        if std::env::var("HY_PROBE_BLOCK").is_ok() {
+            if let Ok(blocks) = prog.db().memory_blocks() {
+                for b in blocks.iter() {
+                    let ghidra_progdb::Address::Space { space, offset: st, .. } = &b.start else { continue };
+                    if space == "ram" && *st <= target && target < *st + b.length as u64 {
+                        println!("  block {} start={st:#x} len={:#x} read={} write={} exec={} vol={:?}", b.name, b.length, b.is_read(), b.is_write(), b.is_execute(), b.is_volatile());
+                    }
+                }
+            }
         }
         if std::env::var("HY_PROBE_DATA_ROWS").is_ok() {
             if let Ok(rows) = prog.db().data() {

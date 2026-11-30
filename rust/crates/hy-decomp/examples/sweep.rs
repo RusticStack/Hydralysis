@@ -1903,6 +1903,18 @@ fn is_generated_param_or_local_name(name: &str) -> bool {
 }
 
 /// Whether recursive datatype encoding currently supports this stored type.
+/// Java `Undefined.isUndefined`: the default type, any sized undefined builtin, or an array
+/// whose element type is undefined/default. These large placeholders are storage shapes, not
+/// locked type facts.
+fn datatype_is_undefined(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> bool {
+    if dtid == 0 { return true }
+    if builtin_type_wire(prog, dtid).is_some_and(|info| info.undefined) { return true }
+    let Ok(Some(dt)) = prog.data_type(dtid) else { return false };
+    if !matches!(dt.kind, ghidra_progdb::DataTypeKind::Array) { return false }
+    let Some(base) = dt.base else { return false };
+    base == 0 || builtin_type_wire(prog, base).is_some_and(|info| info.undefined)
+}
+
 fn datatype_wire_supported(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> bool {
     if builtin_type_wire(prog, dtid).is_some() { return true; }
     let Ok(Some(dt)) = prog.data_type(dtid) else { return false };
@@ -1921,24 +1933,40 @@ fn encode_name_id(enc: &mut ghidra_packed::Encoder, name: &str, id: i64) {
 
 /// Encode Ghidra's variable-length string datatype exactly as `encodeStringDataType`: an
 /// array of the platform character type whose contextual length is the defined data length.
-fn encode_string_type(enc: &mut ghidra_packed::Encoder, size: i64) {
+fn encode_string_type(enc: &mut ghidra_packed::Encoder, size: i64, width: i64) {
     use ghidra_packed::AttrValue;
-    let size = size.max(1);
+    let size = size.max(width);
     enc.open_element(60); // type
     enc.attribute(14, &AttrValue::String(String::new()));
     enc.attribute(12, &AttrValue::Signed(7)); // array
     enc.attribute(19, &AttrValue::Signed(size));
-    enc.attribute(48, &AttrValue::Signed(size)); // arraysize: one-byte chars
-    enc.open_element(63); // typeref — the platform char coretype
-    enc.attribute(14, &AttrValue::String("char".to_owned()));
-    enc.attribute(9, &AttrValue::Unsigned(0xC000000000000000u64 | 100));
+    enc.attribute(48, &AttrValue::Signed(size / width)); // arraysize in character units
+    enc.open_element(63); // typeref — the platform character coretype
+    let (name, low_id) = match width {
+        2 => ("wchar_t", 125u64),
+        4 => ("wchar32", 215u64),
+        _ => ("char", 100u64),
+    };
+    enc.attribute(14, &AttrValue::String(name.to_owned()));
+    enc.attribute(9, &AttrValue::Unsigned(0xC000000000000000u64 | low_id));
     enc.close_element(63);
     enc.close_element(60);
 }
 
+/// Character-unit width for Ghidra's variable-length string builtins (0 when not a string).
+fn datatype_string_width(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> i64 {
+    let Ok(Some(dt)) = prog.data_type(dtid) else { return 0 };
+    if dt.kind != ghidra_progdb::DataTypeKind::BuiltIn { return 0 }
+    match dt.name.as_str() {
+        "string" | "TerminatedString" | "TerminatedCString" | "string-utf8" => 1,
+        "unicode" | "TerminatedUnicode" => 2,
+        "unicode32" | "TerminatedUnicode32" => 4,
+        _ => 0,
+    }
+}
+
 fn datatype_is_string(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> bool {
-    let Ok(Some(dt)) = prog.data_type(dtid) else { return false };
-    matches!(dt.kind, ghidra_progdb::DataTypeKind::BuiltIn) && matches!(dt.name.as_str(), "string" | "TerminatedString" | "string-utf8")
+    datatype_string_width(prog, dtid) != 0
 }
 
 /// Full `<type>` encoding for the datatype forms represented in the progdb. This follows
@@ -1954,7 +1982,7 @@ fn encode_type_full_any(
     use ghidra_packed::AttrValue;
     if depth > 12 { return false }
     if datatype_is_string(prog, dtid) {
-        encode_string_type(enc, size_hint);
+        encode_string_type(enc, size_hint, datatype_string_width(prog, dtid).max(1));
         return true;
     }
     if let Some(info) = builtin_type_wire(prog, dtid) {
@@ -2106,7 +2134,7 @@ fn encode_type_ref_any(
     use ghidra_packed::AttrValue;
     if depth > 12 { return false }
     if datatype_is_string(prog, dtid) {
-        encode_string_type(enc, size_hint);
+        encode_string_type(enc, size_hint, datatype_string_width(prog, dtid).max(1));
         return true;
     }
     if let Some(info) = builtin_type_wire(prog, dtid) {
@@ -2294,9 +2322,11 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
             SimpleStorage::Empty => 1,
         };
         let type_size = datatype_size(prog, dtid).max(storage_size);
-        let type_info = builtin_type_wire(prog, dtid);
         let type_supported = datatype_wire_supported(prog, dtid);
-        let typelock = type_supported && type_info.as_ref().is_none_or(|i| !i.undefined);
+        // LocalSymbolMap locks every valid local except Undefined.isUndefined(dt). In particular
+        // undefined arrays are only size placeholders: locking them prevents prototype-driven
+        // structure recovery (for example GetCPInfo's LPCPINFO output parameter).
+        let typelock = type_supported && !datatype_is_undefined(prog, dtid);
         let lname = if !local.name.is_empty() {
             local.name.clone()
         } else if let SimpleStorage::Stack { offset, .. } = storage {

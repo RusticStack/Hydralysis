@@ -95,6 +95,29 @@ Verified results:
 - regression controls remain byte-exact
 - targeted fixes include thunk argument counts, `"bad exception"`, `"Unknown exception"`, `extraout_var`, and `ushort`
 
+## String width and undefined-local milestone
+
+Two additional production rules are now encoded:
+
+- Unicode/UTF-16 string data is encoded as an array of the platform `wchar_t` coretype with
+  `arraysize=size/2`, so literals such as `L"CONOUT$"` render correctly.
+- Stored undefined arrays are not typelocked, matching `Undefined.isUndefined`; this permits
+  prototype-driven structure recovery such as `GetCPInfo`'s `_cpinfo` output object.
+
+Verified results:
+
+- `14000d970` and `14000d900` became byte-exact
+- `140007d30` now recovers `_cpinfo`; remaining divergence is pointer-indirected wide strings and
+  unrelated inference details
+- regression controls `140001000`, `140001030`, `140004320` remain byte-exact
+- first-60 remains `exact=47 close=0 diff=13 stuck=0`
+- full sweep: **`exact=283 close=0 diff=122 stuck=0`** (up from 274)
+
+Major new diagnosis: the harness passes an empty options document, so the native default
+`readonlypropagate=false` remains active. Production explicitly sends `<readonly>on</readonly>`;
+this likely explains missing constant propagation through read-only pointer cells, including some
+wide-string and guard-dispatch recovery.
+
 ## Important wire facts
 
 - x86-64 Sleigh context words are `[0x89000000, 0]`. Do not regress this.
