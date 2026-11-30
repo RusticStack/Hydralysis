@@ -130,7 +130,29 @@ fn tspec_xml(uniqbase: u64) -> String {
 fn coretypes_xml() -> String {
     // (name, size, metatype, id, char, utf) — metatypes: void=1? unknown; iterated empirically.
     // ids are the ghidra builtin ids (BUILTIN_ID_HEADER | ordinal), iterated empirically.
-    String::from("<coretypes></coretypes>")
+    // The builtin type table, mirroring what the Java exporter writes for x86-64-win:
+    // <type name metatype size/> entries inside <coretypes>. ids are ghidra builtin
+    // type ids (negative space); exactness of ids matters only for typeref answers.
+    let mut x = String::from("<coretypes>");
+    // (name, metatype, size)
+    let types: &[(&str, &str, i32)] = &[
+        ("void", "void", 0),
+        ("bool", "bool", 1),
+        ("byte", "uint", 1), ("word", "uint", 2), ("dword", "uint", 4), ("qword", "uint", 8),
+        ("char", "int", 1),
+        ("short", "int", 2), ("int", "int", 4), ("long", "int", 4), ("longlong", "int", 8),
+        ("sbyte", "int", 1), ("sword", "int", 2), ("sdword", "int", 4), ("sqword", "int", 8),
+        ("uchar", "uint", 1), ("ushort", "uint", 2), ("uint", "uint", 4), ("ulong", "uint", 4), ("ulonglong", "uint", 8),
+        ("float", "float", 4), ("double", "float", 8), ("longdouble", "float", 10),
+        ("undefined", "unknown", 1), ("undefined1", "unknown", 1), ("undefined2", "unknown", 2),
+        ("undefined4", "unknown", 4), ("undefined8", "unknown", 8),
+        ("code", "code", 1), ("wchar", "int", 2),
+    ];
+    for (i, (name, meta, size)) in types.iter().enumerate() {
+        x.push_str(&format!("<type name=\"{}\" metatype=\"{}\" size=\"{}\" id=\"{}\"/>", name, meta, size, 0xC000000000000000u64 + i as u64));
+    }
+    x.push_str("</coretypes>");
+    x
 }
 
 fn main() {

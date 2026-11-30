@@ -11,7 +11,7 @@ doc
         symbollist
           mapsym
             symbol name=String("param_1") id=Unsigned(4612242371311042560) cat=Signed(0) index=Unsigned(0)
-              type name=String("") size=Signed(8) metatype=Signed(14)
+              typeref name=String("longlong") id=Unsigned(13835058055282163722)
             addr space=SpaceIndex(4) offset=Unsigned(8)
             rangelist
               range space=SpaceIndex(3) first=Unsigned(5368713215) last=Unsigned(5368713215)
@@ -24,7 +24,7 @@ doc
     break indent=Signed(0)
     funcproto
       return_type
-        type color=Unsigned(2) id=Unsigned(13906741287685756879) XMLcontent=String("void")
+        type color=Unsigned(2) id=Unsigned(13835058055282163712) XMLcontent=String("void")
         syntax XMLcontent=String("")
         syntax XMLcontent=String("")
       syntax XMLcontent=String(" ")
@@ -33,7 +33,7 @@ doc
       syntax open=Signed(97) XMLcontent=String("(")
       syntax XMLcontent=String("")
       vardecl symref=Unsigned(4612242371311042560)
-        type color=Unsigned(2) XMLcontent=String("unkint8")
+        type color=Unsigned(2) id=Unsigned(13835058055282163722) XMLcontent=String("longlong")
         syntax XMLcontent=String(" ")
         variable color=Unsigned(6) XMLcontent=String("param_1")
       syntax XMLcontent=String("")
@@ -52,7 +52,7 @@ doc
       syntax XMLcontent=String("")
       syntax open=Signed(106) XMLcontent=String("(")
       syntax XMLcontent=String("")
-      type color=Unsigned(2) XMLcontent=String("unkint4")
+      type color=Unsigned(2) id=Unsigned(13835058055282163720) XMLcontent=String("int")
       syntax XMLcontent=String(" ")
       op XMLcontent=String("*")
       syntax XMLcontent=String("")
@@ -84,7 +84,7 @@ doc
           syntax XMLcontent=String("")
           syntax open=Signed(116) XMLcontent=String("(")
           syntax XMLcontent=String("")
-          type color=Unsigned(2) XMLcontent=String("unkint4")
+          type color=Unsigned(2) id=Unsigned(13835058055282163720) XMLcontent=String("int")
           syntax XMLcontent=String(" ")
           op XMLcontent=String("*")
           syntax XMLcontent=String("")
@@ -108,7 +108,7 @@ doc
           syntax XMLcontent=String("")
           syntax open=Signed(123) XMLcontent=String("(")
           syntax XMLcontent=String("")
-          type color=Unsigned(2) XMLcontent=String("unkint4")
+          type color=Unsigned(2) id=Unsigned(13835058055282163720) XMLcontent=String("int")
           syntax XMLcontent=String(" ")
           op XMLcontent=String("*")
           syntax XMLcontent=String("")
@@ -145,7 +145,7 @@ doc
           syntax XMLcontent=String("")
           syntax open=Signed(133) XMLcontent=String("(")
           syntax XMLcontent=String("")
-          type color=Unsigned(2) XMLcontent=String("unkbyte4")
+          type color=Unsigned(2) id=Unsigned(13835058055282163738) XMLcontent=String("undefined4")
           syntax XMLcontent=String(" ")
           op XMLcontent=String("*")
           syntax XMLcontent=String("")
