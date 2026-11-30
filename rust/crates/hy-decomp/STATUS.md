@@ -1,0 +1,54 @@
+# hy-decomp lane status
+
+## Verified baseline
+
+Full 405-function oracle sweep after the namespace/byte/isnameused/coretypes fixes:
+
+`exact=24 close=0 diff=381 stuck=0 of 405`
+
+This is the first sweep with **zero protocol-stuck functions**. `FUN_140001000` remains byte-exact after the corrected coretypes table. The sweep artifacts are in `sweep_out/`; logs are local scratch files and are not authoritative source state.
+
+Recent committed states:
+
+- `68f5612` production-shaped holes and function mapsyms: one-byte holes in the queried space, entry mapsym preseeding, MAX_FUNCTION_OFFCUT size clamp, empty localdb rangelist, stored function/parent ids.
+- `aea0bc9` namespace paths and strict byte answers: `command_getnamespacepath`; `command_getbytes` only when the image covers the entire request. Former stuck functions `0x140003c60` and `0x14000de50` complete.
+- `d939a13` `command_isnameused`; before this fix the full sweep had exactly seven root-239 stuck functions, after it a representative one completes.
+- `35bf1ed` real builtin type ids in coretypes; `FUN_140001000` still exact.
+
+## Important wire facts
+
+- x86-64 Sleigh context words are `[0x89000000, 0]`. Do not regress this.
+- Miss/refill queries and answers are length-prefixed packed documents inside the answer table. String answers use frames `[0,0,1,14]` / `[0,0,1,15]`; byte answers use `[0,0,1,12]` / `[0,0,1,13]` with two A-based nibble characters per byte.
+- Holes are one byte `[addr,addr]`, carry `readonly`/`volatile` when applicable, and must preserve the queried space. Never expand ordinary holes to the end of a memory block.
+- Function mapsym pseudo-size is clamped to `MAX_FUNCTION_OFFCUT = 8`; localdb scope rangelist is empty.
+- `getbytes` failure must be an empty optional response. Zero-filling out-of-image reads creates false pointers and unbounded indirect analysis.
+- Namespace-path documents are `<parent><val/>...` where the first empty val is global and following vals carry namespace ids/name content.
+- Boolean answers are one-character string streams: `t` or `f`.
+
+## Coretypes facts
+
+Builtin ids are `(0xC000000000000000 | stable_builtin_low_id)`, never ordinals. `undefined` owns bare `0xC000000000000000`; internal `code` owns `0xE000000000000001`. Low ids read from the fixture include: char 100, word 101, dword 102, byte 103, qword 106, uint 109, int 110, void 111, uchar 112, wchar16 113, ushort 115, undefined4 116, undefined8 117, undefined1 118, ulong 121, ulonglong 122, longlong 123, long 124, wchar_t 125, bool 126, short 127, float 128, undefined2 129.
+
+`coretypes_xml` in `examples/sweep.rs` now uses these ids. Missing builtins such as double/longdouble still need exact ids before being added; do not guess by contiguous allocation.
+
+## Active frontier: semantic diff fidelity
+
+The protocol no longer stalls; almost all remaining work is answer content. Highest-value gaps:
+
+1. Real function prototypes in `encode_function`: return datatype/storage, locked/unlocked parameters, model/extrapop/no-return flags. The current default fastcall/undefined prototype causes wrong signatures, wrong return inference, tailcall conversion differences, and wrong caller cleanup.
+2. Real localdb symbols: parameters/locals with typerefs, storage addresses, first-use ranges, name/type locks. Example `FUN_140001030` should recover `local_28`, `local_20`, `local_18[2]`, `local_10` instead of unnamed stack expressions.
+3. Program datatype answers: recursive encoding of arrays, pointers, typedefs, structures, enums and function definitions, using positive program database ids. This is required before real typerefs can resolve.
+4. Data/external/symbol mappedsymbols cases. Current path is essentially function-or-hole; Java has distinct data, external-reference and label encodings. This drives output names such as `PTR_DAT_...`, imports, thunks, strings and jump tables.
+5. Indirect control flow/callfixups: x86 cspec has `alloca_probe`, `guard_dispatch_icall`, `security_check_cookie`; query 241 and injection behavior still need checking after prototype/datatype fidelity improves.
+
+Useful repros:
+
+- `HY_SWEEP_ONLY=140001000` — must remain exact.
+- `HY_SWEEP_ONLY=140001030` — simple locals/type repro; oracle has four named stack locals and two direct calls.
+- `HY_SWEEP_ONLY=140001350` — semantic prototype/control-flow repro; oracle returns void and calls `FUN_1400019a0`, `FUN_140001840`, `FUN_140005360`.
+- `HY_SWEEP_LIMIT=60` — quick regression sweep.
+- full sweep — currently exact 24, diff 381, stuck 0.
+
+## Diagnostics
+
+`examples/probe_instr.rs` has extra diagnostics: function row ids, parameter/local datatype ids/storage, and `HY_PROBE_TYPES=1` prints low builtin datatype ids. A read-only subagent investigation of exact prototype/local encoding was still running when this note was written; use its output if available, otherwise read `FunctionPrototype.encodePrototype`, `HighSymbol.encode`, `HighFunction.encodeMapSym`, `VariableStorage`, and native `database.cc` decode paths.
