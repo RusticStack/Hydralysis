@@ -221,10 +221,23 @@ fn main() {
         }
     }
 
-    // global seed answers: all registers (function-independent)
+    // global seed answers: the userop enumeration plus all registers (function-independent)
     let mut all_answers: Vec<u8> = Vec::new();
     {
         use ghidra_packed::{AttrValue, Encoder};
+        for index in 0..=userops.len() {
+            let mut q = Encoder::new();
+            q.open_element(257);
+            q.attribute(10, &AttrValue::Signed(index as i64));
+            q.close_element(257);
+            let query = q.finish();
+            let resp = answer_query(&query, &userops, &registers, None).expect("userop answer");
+            all_answers.extend_from_slice(&0u32.to_le_bytes());
+            all_answers.extend_from_slice(&(query.len() as u32).to_le_bytes());
+            all_answers.extend_from_slice(&query);
+            all_answers.extend_from_slice(&(resp.len() as u32).to_le_bytes());
+            all_answers.extend_from_slice(&resp);
+        }
         for (name, ..) in &registers {
             let mut q = Encoder::new();
             q.open_element(253);
@@ -257,6 +270,15 @@ fn main() {
     println!("== sweep over {} oracle functions", entries.len());
 
     let limit: usize = std::env::var("HY_SWEEP_LIMIT").ok().and_then(|s| s.parse().ok()).unwrap_or(entries.len());
+    let only: Option<u64> = std::env::var("HY_SWEEP_ONLY").ok()
+        .and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok());
+    let selected: Vec<(u64, &String)> = entries.iter()
+        .filter(|(off, _)| only.is_none_or(|want| *off == want))
+        .take(limit)
+        .map(|(off, c)| (*off, c))
+        .collect();
+    let total = selected.len();
+    let debug = std::env::var("HY_SWEEP_DEBUG").is_ok();
     let mut results: Vec<String> = Vec::new();
     let mut exact = 0usize;
     let mut close = 0usize;
@@ -268,12 +290,12 @@ fn main() {
     store.put_context(&context_blob).expect("put_context");
     store.put_decode(&decode_blob).expect("put_decode");
 
-    for (idx, (entry_off, oracle_c)) in entries.iter().enumerate().take(limit) {
+    for (idx, (entry_off, oracle_c)) in selected.into_iter().enumerate() {
         use ghidra_packed::{AttrValue, Encoder};
         let mut enc = Encoder::new();
         enc.open_element(11);
         enc.attribute(20, &AttrValue::SpaceIndex(3));
-        enc.attribute(16, &AttrValue::Unsigned(*entry_off));
+        enc.attribute(16, &AttrValue::Unsigned(entry_off));
         enc.close_element(11);
         let entry = enc.finish();
 
@@ -281,6 +303,9 @@ fn main() {
         let mut status = "stuck";
         for _round in 0..12 {
             let outcome = store.decompile(&entry).expect("decompile call");
+            if debug {
+                println!("{entry_off:#x} round {_round}: rc={} answered={} result={} misses={}", outcome.rc, outcome.answered, outcome.result.as_ref().map(|r| r.len()).unwrap_or(0), outcome.misses.len());
+            }
             if outcome.rc == 0 {
                 if let Some(result) = &outcome.result {
                     let mut i = 0usize;
@@ -309,6 +334,8 @@ fn main() {
             }
             if outcome.rc != 1 {
                 status = "error";
+                let msg = outcome.result.as_ref().map(|r| String::from_utf8_lossy(r).into_owned()).unwrap_or_default();
+                println!("ERROR detail {entry_off:#x}: rc={} answered={} msg={}", outcome.rc, outcome.answered, msg.trim());
                 break;
             }
             let mut additions: Vec<u8> = Vec::new();
@@ -316,6 +343,11 @@ fn main() {
             for pair in outcome.misses.chunks(2) {
                 let query = &pair[0];
                 if query.is_empty() { continue; }
+                if debug {
+                    let mut dec0 = ghidra_packed::Decoder::new(query);
+                    let rid = dec0.document().ok().and_then(|d| d.first().map(|e| e.id)).unwrap_or(0);
+                    println!("  miss root={rid}: {}", describe_packed(query).replace(char::is_whitespace, " "));
+                }
                 if let Some(resp) = answer_query(query, &userops, &registers, Some(&prog)) {
                     additions.extend_from_slice(&0u32.to_le_bytes());
                     additions.extend_from_slice(&(query.len() as u32).to_le_bytes());
@@ -370,10 +402,10 @@ fn main() {
             }
         }
         if (idx + 1) % 50 == 0 {
-            println!("progress {}/{}: exact={exact} close={close} diff={failed} stuck={stuck}", idx + 1, limit);
+            println!("progress {}/{}: exact={exact} close={close} diff={failed} stuck={stuck}", idx + 1, total);
         }
     }
-    println!("== sweep done: exact={exact} close={close} diff={failed} stuck={stuck} of {limit}");
+    println!("== sweep done: exact={exact} close={close} diff={failed} stuck={stuck} of {total}");
     for r in results.iter().take(60) {
         println!("  {r}");
     }
@@ -509,9 +541,34 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             out.extend_from_slice(name.as_bytes());
             out.extend_from_slice(&STRING_END);
         }
+        244 => {
+            // command_getcodelabel — the primary label name at the queried code address. Ghidra
+            // fabricates a dynamic LAB_/SUB_/FUN_ symbol when references exist but no stored symbol
+            // does; no references at all mean the empty string.
+            let prog = prog?;
+            let addr_el = root.children.iter().find(|c| c.id == 11)?;
+            let offset = addr_el.attribute_integer(16)?;
+            let addr = prog.parse_address(&format!("{offset:#x}")).ok()?;
+            let name = code_label_name(prog, &addr).unwrap_or_default();
+            out.extend_from_slice(&STRING_START);
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(&STRING_END);
+        }
         245 => {
             // command_getcomments — the fixture carries no comments: the empty optional response
             // (response start/end only, exactly what writeOptional emits for an empty encoder)
+        }
+        251 => {
+            // command_getpcode — native Sleigh answers every real instruction in the decode table.
+            // The fallback query appears for padding fall-through after terminal calls; those
+            // addresses have no listing instruction, and Java answers with an empty optional body,
+            // which the decompiler interprets as bad data while continuing the function.
+            let prog = prog?;
+            let addr_el = root.children.iter().find(|c| c.id == 11)?;
+            let offset = addr_el.attribute_integer(16)?;
+            if instruction_at(prog, offset) {
+                return None;
+            }
         }
         256 => {
             // command_gettrackedregisters — tracked_pointset with the pspec tracked_set values
@@ -571,37 +628,129 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
     Some(out)
 }
 
-/// The userop names of the language, in index order, decoded from the compiled .sla.
-fn sla_userops(sla: &[u8]) -> Vec<String> {
-    use ghidra_packed::Decoder;
-    // sla = 'sla' magic + version byte + zlib-packed document
-    if sla.len() < 5 || &sla[..3] != b"sla" {
-        return Vec::new();
-    }
-    let mut z = flate2::read::ZlibDecoder::new(&sla[4..]);
-    let mut packed = Vec::new();
-    use std::io::Read;
-    if z.read_to_end(&mut packed).is_err() {
-        return Vec::new();
-    }
-    let mut dec = Decoder::new(&packed);
-    let Ok(roots) = dec.document() else { return Vec::new() };
-    let mut names = Vec::new();
-    fn walk(el: &ghidra_packed::Element, names: &mut Vec<String>) {
-        // sla-scope userop elements carry the operation name; document order is index order
-        if el.id == 25 {
-            if let Some(name) = el.attribute_string(1) {
-                names.push(name.to_owned());
+/// True when `offset` is the exact start of a listing instruction in the program database.
+fn instruction_at(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64) -> bool {
+    let Ok(rows) = prog.db().instructions() else {
+        return false;
+    };
+    rows.iter().any(|row| matches!(&row.address, ghidra_progdb::Address::Space { space, offset: off } if space == "ram" && *off == offset))
+}
+
+/// `DecompileCallback.getCodeLabel`, including Ghidra's dynamic symbols for referenced but
+/// unnamed code addresses. Only the instruction cases needed for code labels are specialized;
+/// data/offcut dynamic names fall back to the reference-level prefix, which is the same answer
+/// for ordinary branch targets.
+fn code_label_name(prog: &Program<ghidra_fmt_gbf::BufferFile>, addr: &ghidra_progdb::Address) -> Option<String> {
+    let syms = prog.symbols_at(addr);
+    if let Some(sym) = syms.first() {
+        if let Some(name) = prog.symbol_table().name(sym) {
+            if !name.is_empty() {
+                return Some(name);
             }
         }
+    }
+    if prog.xrefs_to(addr).is_empty() {
+        return None;
+    }
+    let ghidra_progdb::Address::Space { offset, .. } = addr else {
+        return None;
+    };
+    let level = prog.db().reference_level_at(addr).ok().flatten().unwrap_or(0);
+    let prefix = if instruction_at(prog, *offset) {
+        if prog.function_at(addr).is_some() {
+            "FUN_"
+        } else if level == 3 {
+            "SUB_"
+        } else if level == 5 {
+            "EXT_"
+        } else {
+            "LAB_"
+        }
+    } else {
+        match level {
+            1 => "DAT_",
+            2 => "LAB_",
+            3 => "SUB_",
+            5 => "EXT_",
+            6 => "FUN_",
+            _ => "UNK_",
+        }
+    };
+    Some(format!("{}{}", prefix, prog.symbol_table().address_string(addr)))
+}
+
+/// The userop names of the language, in userop index order, decoded from the compiled .sla.
+/// Like every Sleigh symbol, the name lives in the `userop_head` record and the payload lives in
+/// the later `userop` record; the two are joined by the symbol id.
+fn sla_userops(sla: &[u8]) -> Vec<String> {
+    use ghidra_packed::{ids, AttrValue};
+    let Some(packed) = sla_packed(sla) else { return Vec::new() };
+    let mut dec = ghidra_packed::Decoder::new(&packed);
+    let Ok(roots) = dec.document() else { return Vec::new() };
+    fn num(v: &AttrValue) -> Option<u64> {
+        match v {
+            AttrValue::Unsigned(x) => Some(*x),
+            AttrValue::Signed(x) if *x >= 0 => Some(*x as u64),
+            _ => None,
+        }
+    }
+    let mut heads: Vec<(String, u64)> = Vec::new(); // (name, symbol id)
+    let mut bodies: Vec<(u64, u64)> = Vec::new(); // (symbol id, userop index)
+    fn walk(el: &ghidra_packed::Element, heads: &mut Vec<(String, u64)>, bodies: &mut Vec<(u64, u64)>) {
+        use ghidra_packed::{ids, AttrValue};
+        fn num(v: &AttrValue) -> Option<u64> {
+            match v {
+                AttrValue::Unsigned(x) => Some(*x),
+                AttrValue::Signed(x) if *x >= 0 => Some(*x as u64),
+                _ => None,
+            }
+        }
+        match ids::sla_element_name(el.id) {
+            Some("userop_head") => {
+                let mut name = None;
+                let mut id = None;
+                for (aid, val) in &el.attributes {
+                    match ids::sla_attribute_name(*aid) {
+                        Some("name") => if let AttrValue::String(s) = val { name = Some(s.clone()) },
+                        Some("id") => id = num(val),
+                        _ => {}
+                    }
+                }
+                if let (Some(n), Some(i)) = (name, id) {
+                    heads.push((n, i));
+                }
+            }
+            Some("userop") => {
+                let mut id = None;
+                let mut index = None;
+                for (aid, val) in &el.attributes {
+                    match ids::sla_attribute_name(*aid) {
+                        Some("id") => id = num(val),
+                        Some("index") => index = num(val),
+                        _ => {}
+                    }
+                }
+                if let (Some(i), Some(x)) = (id, index) {
+                    bodies.push((i, x));
+                }
+            }
+            _ => {}
+        }
         for child in &el.children {
-            walk(child, names);
+            walk(child, heads, bodies);
         }
     }
     for root in &roots {
-        walk(root, &mut names);
+        walk(root, &mut heads, &mut bodies);
     }
-    names
+    let mut indexed: Vec<(u64, String)> = Vec::new();
+    for (name, id) in &heads {
+        if let Some((_, index)) = bodies.iter().find(|(body_id, _)| body_id == id) {
+            indexed.push((*index, name.clone()));
+        }
+    }
+    indexed.sort_unstable();
+    indexed.into_iter().map(|(_, name)| name).collect()
 }
 
 /// The register definitions of the language, as (name, space-index, offset, size), decoded from

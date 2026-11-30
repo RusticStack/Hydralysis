@@ -19,6 +19,13 @@ fn spaces() -> AddressSpaces {
     )
 }
 
+fn offset(addr: &Address) -> Option<u64> {
+    match addr {
+        Address::Space { space, offset } if space == "ram" => Some(*offset),
+        _ => None,
+    }
+}
+
 fn main() {
     let root = std::path::Path::new(r"C:\Users\KellHect\.forge\scratch\Hydra-dbd20c60\h8-int");
     let gbf = root.join(r"rust\crates\hy-static\tests\fixtures\legacy-12.1.4-analysed\legacy.rep\idata\00\~00000000.db\db.1.gbf");
@@ -28,12 +35,53 @@ fn main() {
     for row in rows.iter().take(4) {
         println!("  {:?}", row.address);
     }
-    let mut hits = 0;
-    for r in &rows {
-        if let Address::Space { offset, .. } = &r.address {
-            if (*offset as u64) == 0x140001000 { println!("EXACT full-VA hit at 0x140001000"); hits += 1; }
-            if (*offset as u64) == 0x1000 { println!("image-relative hit at 0x1000"); hits += 1; }
+
+    let targets: Vec<u64> = std::env::args()
+        .skip(1)
+        .filter_map(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok())
+        .collect();
+    let targets = if targets.is_empty() {
+        vec![0x140001000, 0x1400014ee, 0x140001a0a, 0x140001e8b, 0x140002164, 0x1400021b9]
+    } else {
+        targets
+    };
+
+    for target in targets {
+        println!("target {target:#x}");
+        let exact = rows.iter().filter(|r| offset(&r.address) == Some(target)).count();
+        println!("  exact instruction rows: {exact}");
+        let pos = rows.partition_point(|r| offset(&r.address).unwrap_or(0) < target);
+        for row in rows.iter().skip(pos.saturating_sub(4)).take(9) {
+            if let Some(off) = offset(&row.address) {
+                let mark = if off == target { "=>" } else { "  " };
+                println!("  {mark} {off:#x} proto={} flags={:#x}", row.proto_id, row.flags);
+            }
+        }
+        let addr = prog.parse_address(&format!("{target:#x}")).expect("address");
+        match prog.read_bytes(&addr, 16) {
+            Ok(bytes) => println!("  bytes: {}", bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")),
+            Err(e) => println!("  bytes error: {e}"),
+        }
+        println!("  ref level: {:?}", prog.db().reference_level_at(&addr));
+        println!("  xrefs to: {}", prog.xrefs_to(&addr).len());
+        for r in prog.xrefs_to(&addr).iter().take(6) {
+            println!("    from {:?} type={}({}) op={} primary={} kind={:?}", r.from, r.ref_type, r.ref_type_name(), r.op_index, r.primary, r.kind);
+        }
+        println!("  function at: {:?} containing: {:?}", prog.function_at(&addr).map(|f| f.name.as_deref().unwrap_or("?")), prog.function_containing(&addr).map(|f| f.name.as_deref().unwrap_or("?")));
+        let syms = prog.symbols_at(&addr);
+        println!("  symbols: {}", syms.len());
+        for sym in syms {
+            println!(
+                "    id={} type={} stored={:?} name={:?} primary_col={} primary={} source={} parent={}",
+                sym.id,
+                sym.symbol_type,
+                sym.name,
+                prog.symbol_table().name(sym),
+                sym.primary_column,
+                sym.is_primary(),
+                sym.source.name(),
+                sym.parent_id
+            );
         }
     }
-    println!("hits {hits}");
 }
