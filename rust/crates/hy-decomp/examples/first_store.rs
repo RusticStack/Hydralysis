@@ -143,7 +143,18 @@ fn main() {
     println!("== opening progdb");
     let prog = Program::open_file_lazy(&gbf, x86_64_spaces()).expect("open progdb");
     let generation = 1u64; // modification number stand-in: generations only need uniqueness
-    let snap = write_snapshot(&prog, generation);
+    let mut snap = write_snapshot(&prog, generation);
+    // CORRUPTION EXPERIMENT: flip the entry instruction bytes 8b4104 -> ffffff.
+    // If the decompile output changes, the snapshot bytes ARE being read.
+    if std::env::var("HY_CORRUPT_ENTRY").is_ok() {
+        let pat = [0x8bu8, 0x41, 0x04, 0x83, 0xf8, 0x64];
+        if let Some(pos) = snap.windows(pat.len()).position(|w| w == pat) {
+            snap[pos] = 0xff; snap[pos+1] = 0xff; snap[pos+2] = 0xff;
+            println!("CORRUPTED entry bytes at file offset {pos}");
+        } else {
+            println!("WARN: entry pattern not found in snapshot");
+        }
+    }
 
     println!("== reading specs");
     let pspec = std::fs::read(langdir.join("x86-64.pspec")).expect("pspec");
@@ -222,7 +233,7 @@ fn main() {
     // — the pspec context_set values at their sla bit positions), zero ranges for the fixture.
     let mut context_blob: Vec<u8> = Vec::new();
     context_blob.extend_from_slice(&2u32.to_le_bytes()); // words (the x86-64 context register is 64 bits)
-    context_blob.extend_from_slice(&0x61u32.to_le_bytes()); // default value, low word
+    context_blob.extend_from_slice(&0x89000000u32.to_le_bytes()); // x86-64 long mode: longMode=1 (bit31), addrsize=2 (bits4-5), opsize=1 (bits6-7), MSB-first context packing // default value, low word
     context_blob.extend_from_slice(&0u32.to_le_bytes()); // default value, high word
     context_blob.extend_from_slice(&0u32.to_le_bytes()); // range count
     // decode: the instruction start offsets per space (ram), from the progdb listing
@@ -270,6 +281,7 @@ fn main() {
         }
     }
     let mut round = 0;
+    let mut rebind_round = false;
     loop {
         round += 1;
         if round > 40 {
@@ -284,10 +296,23 @@ fn main() {
             outcome.result.as_ref().map(|r| r.len()).unwrap_or(0),
             outcome.misses.len()
         );
+        if outcome.rc == 0 && !rebind_round {
+            println!("DECOMPILE OK (pre-rebind) — architecture survives; running the rebind round");
+            rebind_round = true;
+            store = make_store();
+            store.put_bulk(&all_answers).expect("put_bulk");
+            store.put_context(&context_blob).expect("put_context");
+            store.put_decode(&decode_blob).expect("put_decode");
+            continue;
+        }
         if outcome.rc == 0 {
             println!("DECOMPILE OK");
             println!("native state: {:?}", store.native_state());
             println!("profile (decodes, finds): {:?}", store.profile_counts());
+            if let Some(hits) = store.hits() {
+                let nonzero: Vec<String> = hits.iter().enumerate().filter(|(_, c)| **c > 0).map(|(i, c)| format!("cmd{i}={c}")).collect();
+                println!("hits: {}", nonzero.join(" "));
+            }
             if let Some(result) = &outcome.result {
                 println!("result raw: {:02x?}", &result[..result.len().min(96)]);
                 println!("result as text: {}", String::from_utf8_lossy(&result[..result.len().min(400)]));
@@ -719,6 +744,9 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
             }
         }
         let _ = ea;
+    }
+    if entry_off == 0x140001000 {
+        println!("DBG size encode: size={} body={:?}", size, f.body.iter().map(|r| format!("{:#x}-{:#x} min-type max-type", r.min, r.max)).collect::<Vec<_>>());
     }
     let name = f.name.clone().unwrap_or_else(|| format!("FUN_{entry_off:08x}"));
     // the function symbol id: the scope unique id of the function — the program symbol at the entry

@@ -220,6 +220,18 @@ impl Store {
         }
     }
 
+    /// Per-command hit counters (HYDRA_HOST_PROFILE): out[i] = queries of command i answered.
+    /// Returns the 256-entry table or None when the export is absent.
+    pub fn hits(&self) -> Option<[u64; 256]> {
+        type HitsFn = unsafe extern "C" fn(*mut u64);
+        unsafe {
+            let sym = self.raw.lib.get::<HitsFn>(b"hydra_snapshot_hits").ok()?;
+            let mut out = [0u64; 256];
+            sym(out.as_mut_ptr());
+            Some(out)
+        }
+    }
+
     /// Set the program identity of the generation. Stores of one program share a worker's
     /// Architecture across generations; the reuse path (rebind) is what loads the byte snapshot,
     /// so a stable key is what lets a fresh store reach the snapshot-bearing architecture.

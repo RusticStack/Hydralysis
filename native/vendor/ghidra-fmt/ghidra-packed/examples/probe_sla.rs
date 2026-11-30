@@ -1,15 +1,26 @@
-use ghidra_packed::{decode_sla_file, ids, Decoder};
+use ghidra_packed::{decode_sla_file, ids, Decoder, AttrValue};
 fn main() {
     let bytes = std::fs::read(r"E:\Projects\Hydra\wt\cspec\Ghidra\Processors\x86\data\languages\x86-64.sla").unwrap();
     let (_v, doc) = decode_sla_file(&bytes).unwrap();
     let mut dec = Decoder::new(&doc);
     let root = dec.element().unwrap();
-    println!("root id={} name={:?}", root.id, ids::sla_element_name(root.id));
-    for (aid, val) in root.attributes.iter().take(6) {
-        println!("  attr id={} name={:?} val={:?}", aid, ids::sla_attribute_name(*aid), val);
+    for child in &root.children {
+        let name = ids::sla_element_name(child.id).unwrap_or("?");
+        if name == "spaces" {
+            for sp in &child.children {
+                let mut parts = vec![format!("{} id={}", ids::sla_element_name(sp.id).unwrap_or("?"), sp.id)];
+                for (aid, val) in &sp.attributes {
+                    let an = ids::sla_attribute_name(*aid).unwrap_or("?");
+                    parts.push(format!("{an}={}", match val {
+                        AttrValue::String(s) => s.clone(),
+                        AttrValue::Signed(v) => v.to_string(),
+                        AttrValue::Unsigned(v) => v.to_string(),
+                        AttrValue::Bool(b) => b.to_string(),
+                        other => format!("{other:?}"),
+                    }));
+                }
+                println!("{}", parts.join(" "));
+            }
+        }
     }
-    for child in root.children.iter().take(10) {
-        println!("  child id={} name={:?} nchildren={}", child.id, ids::sla_element_name(child.id), child.children.len());
-    }
-    println!("total root children: {}", root.children.len());
 }
