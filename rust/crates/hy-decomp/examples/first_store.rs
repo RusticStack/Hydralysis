@@ -74,7 +74,7 @@ fn write_snapshot(prog: &Program<ghidra_fmt_gbf::BufferFile>, generation: u64) -
     out.extend_from_slice(&(regions.len() as u32).to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes()); // reserved
     out.extend_from_slice(&generation.to_le_bytes());
-    let table_size = regions.len() * 24;
+    let table_size = regions.len() * 32; // region entries are 32 bytes (u32 space, u32 pad, u64 offset, u64 len, u64 dataoff)
     let names_size: usize = space_names.iter().map(|n| 4 + n.len()).sum();
     let data_base = 32 + table_size + names_size;
     let mut data_off = data_base as u64;
@@ -150,6 +150,12 @@ fn main() {
     let cspec = std::fs::read(langdir.join("x86-64-win.cspec")).expect("cspec");
     let sla = std::fs::read(langdir.join("x86-64.sla")).expect("sla");
     println!("pspec {} cspec {} sla {}", pspec.len(), cspec.len(), sla.len());
+    // the store takes the byte snapshot and the .sla as PATHS, not contents
+    let snap_path = std::env::temp_dir().join("hy-decomp-first.hysnap");
+    std::fs::write(&snap_path, &snap).expect("write snapshot file");
+    let snap_path_str = snap_path.to_string_lossy().as_bytes().to_vec();
+    let sla_path_str = langdir.join("x86-64.sla").to_string_lossy().as_bytes().to_vec();
+    println!("snapshot file {} bytes at {}", snap.len(), snap_path.display());
 
     // uniqbase from the .sla root (x86-64: 3543808)
     let tspec = tspec_xml(3543808);
@@ -163,7 +169,7 @@ fn main() {
     println!("== creating store");
     let options: Vec<u8> = Vec::new();
     let make_store = || {
-        lib.store_new(&pspec, &cspec, tspec.as_bytes(), coretypes.as_bytes(), &options, &snap, &sla)
+        lib.store_new(&pspec, &cspec, tspec.as_bytes(), coretypes.as_bytes(), &options, &snap_path_str, &sla_path_str)
             .expect("store")
     };
     let mut store = make_store();
@@ -206,6 +212,43 @@ fn main() {
         println!("pre-seeded {} register answers", registers.len());
     }
 
+    {
+        // one-time store-wide configuration on the initial store; recreated stores re-export below
+    }
+    println!("== exporting context and decode registrations");
+    // context: one word, the packed default (longMode bit0=1, addrsize bits4-5=2, opsize bits6-7=1
+    // — the pspec context_set values at their sla bit positions), zero ranges for the fixture.
+    let mut context_blob: Vec<u8> = Vec::new();
+    context_blob.extend_from_slice(&2u32.to_le_bytes()); // words (the x86-64 context register is 64 bits)
+    context_blob.extend_from_slice(&0x61u32.to_le_bytes()); // default value, low word
+    context_blob.extend_from_slice(&0u32.to_le_bytes()); // default value, high word
+    context_blob.extend_from_slice(&0u32.to_le_bytes()); // range count
+    // decode: the instruction start offsets per space (ram), from the progdb listing
+    let mut decode_blob: Vec<u8> = Vec::new();
+    {
+        let rows = prog.db().instructions().expect("instructions");
+        let mut offsets: Vec<u64> = Vec::new();
+        for row in &rows {
+            if let ghidra_progdb::Address::Space { space, offset, .. } = &row.address {
+                if space.as_str() == "ram" {
+                    offsets.push(*offset as u64);
+                }
+            }
+        }
+        offsets.sort_unstable();
+        let name = b"ram";
+        decode_blob.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        decode_blob.extend_from_slice(name);
+        decode_blob.extend_from_slice(&(offsets.len() as u32).to_le_bytes());
+        for off in &offsets {
+            decode_blob.extend_from_slice(&off.to_le_bytes());
+        }
+        println!("decode: {} instruction offsets in ram", offsets.len());
+    }
+
+    store.put_context(&context_blob).expect("put_context");
+    store.put_decode(&decode_blob).expect("put_decode");
+    // force one decompile round then read the native state
     println!("== decompiling with the miss/refill loop");
     let mut all_answers: Vec<u8> = Vec::new();
     {
@@ -246,6 +289,9 @@ fn main() {
                 println!("result as text: {}", String::from_utf8_lossy(&result[..result.len().min(400)]));
             }
             break;
+        }
+        if let Some(reason) = store.native_reason() {
+            println!("native decode disabled: {reason}");
         }
         if outcome.rc != 1 {
             if let Some(result) = &outcome.result {
@@ -293,6 +339,8 @@ fn main() {
         all_answers.extend_from_slice(&additions);
         store = make_store();
         store.put_bulk(&all_answers).expect("put_bulk");
+        store.put_context(&context_blob).expect("put_context");
+        store.put_decode(&decode_blob).expect("put_decode");
         println!("added answers, rerunning on a fresh store ({} answer bytes)", all_answers.len());
     }
 
@@ -373,6 +421,35 @@ fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64
             enc.attribute(16, &AttrValue::Unsigned(*offset));
             enc.attribute(19, &AttrValue::Signed(*size as i64));
             enc.close_element(11);
+            let packed = enc.finish();
+            const STRING_START: [u8; 4] = [0, 0, 1, 14];
+            const STRING_END: [u8; 4] = [0, 0, 1, 15];
+            out.extend_from_slice(&STRING_START);
+            out.extend_from_slice(&packed);
+            out.extend_from_slice(&STRING_END);
+        }
+        245 => {
+            // command_getcomments — the fixture carries no comments: the empty optional response
+            // (response start/end only, exactly what writeOptional emits for an empty encoder)
+        }
+        256 => {
+            // command_gettrackedregisters — tracked_pointset with the pspec tracked_set values
+            // (DF=0 for x86-64), the register varnode pulled from the sla register table
+            let (_, dfspace, dfwoffset, dfsize) = registers.iter().find(|(n, ..)| n == "DF")?;
+            let mut enc = ghidra_packed::Encoder::new();
+            use ghidra_packed::AttrValue;
+            enc.open_element(125); // tracked_pointset
+            let addr_el2 = root.children.iter().find(|c| c.id == 11)?;
+            let off2 = addr_el2.attribute_integer(16)?;
+            enc.attribute(20, &AttrValue::SpaceIndex(3));
+            enc.attribute(16, &AttrValue::Unsigned(off2));
+            enc.open_element(124); // set
+            enc.attribute(20, &AttrValue::SpaceIndex(*dfspace));
+            enc.attribute(16, &AttrValue::Unsigned(*dfwoffset));
+            enc.attribute(19, &AttrValue::Signed(*dfsize as i64));
+            enc.attribute(24, &AttrValue::Unsigned(0)); // val — DF=0 per the pspec tracked_set
+            enc.close_element(124);
+            enc.close_element(125);
             let packed = enc.finish();
             const STRING_START: [u8; 4] = [0, 0, 1, 14];
             const STRING_END: [u8; 4] = [0, 0, 1, 15];
@@ -541,29 +618,27 @@ fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64
     use ghidra_progdb::Address;
     let addr = prog.parse_address(&format!("{offset:#x}")).ok()?;
     let func = prog.function_containing(&addr);
-    let mut enc = Encoder::new();
-    enc.open_element(229); // doc
-    let namespace_id = func.map(|f| f.namespace_id).unwrap_or(0);
-    if offset == 0x140001000 {
-        if let Some(f) = func {
-            println!("DBG entry func: name {:?} namespace_id {} symbols_at_entry {:?} body {:?}", f.name, f.namespace_id, prog.symbols_at(&prog.parse_address("0x140001000").unwrap()).iter().map(|s| (s.id, s.name.clone(), s.parent_id)).collect::<Vec<_>>(), f.body.iter().take(3).map(|r| format!("{:#x}-{:#x}", r.min, r.max)).collect::<Vec<_>>());
-        }
-    }
-    enc.attribute(9, &AttrValue::Unsigned(namespace_id as u64)); // id
     let mut is_func = false;
+    let mut entry_off = 0u64;
     if let Some(f) = func {
         if let Address::Space { offset: entry_off_raw, .. } = &f.entry {
-            let entry_off = *entry_off_raw as u64;
-            let diff = offset.wrapping_sub(entry_off);
-            let entry_addr = prog.parse_address(&format!("{:#x}", entry_off)).ok();
-            let range_ok = f.body.iter().any(|r| r.min <= entry_off && entry_off <= r.max);
+            let eo = *entry_off_raw as u64;
+            let diff = offset.wrapping_sub(eo);
+            let range_ok = f.body.iter().any(|r| r.min <= eo && eo <= r.max);
             if range_ok && diff < 8 {
                 is_func = true;
-                encode_function(&mut enc, prog, f, entry_off);
+                entry_off = eo;
             }
         }
     }
-    if !is_func {
+    let mut enc = Encoder::new();
+    if is_func {
+        let f = func?;
+        enc.open_element(229); // doc — symbol answers are doc-wrapped
+        enc.attribute(9, &AttrValue::Unsigned(f.namespace_id as u64)); // id
+        encode_function(&mut enc, prog, f, entry_off);
+        enc.close_element(229);
+    } else {
         // hole: from addr to the end of its memory block (best-effort region)
         let mut last = offset;
         for block in prog.db().memory_blocks().ok()? {
@@ -580,7 +655,6 @@ fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64
         enc.attribute(28, &AttrValue::Unsigned(last));
         enc.close_element(74);
     }
-    enc.close_element(229);
     Some(enc.finish())
 }
 
@@ -638,7 +712,10 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     enc.attribute(6, &AttrValue::Signed(8)); // extrapop
     enc.attribute(13, &AttrValue::String("__fastcall".to_owned())); // model
     enc.open_element(172); // returnsym
-    enc.open_element(11); // addr — empty, model decides storage
+    enc.open_element(11); // addr — RAX: register space 4, offset 0, size 8 (fastcall return)
+    enc.attribute(20, &AttrValue::SpaceIndex(4));
+    enc.attribute(16, &AttrValue::Unsigned(0));
+    enc.attribute(19, &AttrValue::Signed(8));
     enc.close_element(11);
     enc.open_element(63); // typeref undefined
     enc.attribute(14, &AttrValue::String("undefined".to_owned()));
