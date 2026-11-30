@@ -205,7 +205,7 @@ fn main() {
     let pspec = std::fs::read(langdir.join("x86-64.pspec")).expect("pspec");
     let cspec = std::fs::read(langdir.join("x86-64-win.cspec")).expect("cspec");
     let sla = std::fs::read(langdir.join("x86-64.sla")).expect("sla");
-    let snap_path = std::env::temp_dir().join("hy-decomp-sweep.hysnap");
+    let snap_path = std::env::temp_dir().join(format!("hy-decomp-sweep-{}.hysnap", std::process::id()));
     std::fs::write(&snap_path, &snap).expect("write snapshot file");
     let snap_path_str = snap_path.to_string_lossy().as_bytes().to_vec();
     let sla_path_str = langdir.join("x86-64.sla").to_string_lossy().as_bytes().to_vec();
@@ -446,6 +446,9 @@ fn main() {
         match (&rendered, status) {
             (Some(c), "ok") => {
                 let norm = |s: &str| s.replace("\r\n", "\n");
+                std::fs::create_dir_all("sweep_out").ok();
+                std::fs::write(format!("sweep_out/{entry_off:x}.mine.c"), c).ok();
+                std::fs::write(format!("sweep_out/{entry_off:x}.oracle.c"), oracle_c).ok();
                 if norm(c) == norm(oracle_c) {
                     exact += 1;
                 } else {
@@ -456,9 +459,6 @@ fn main() {
                     } else {
                         failed += 1;
                         results.push(format!("DIFF  {entry_off:#x}"));
-                        std::fs::create_dir_all("sweep_out").ok();
-                        std::fs::write(format!("sweep_out/{entry_off:x}.mine.c"), c).ok();
-                        std::fs::write(format!("sweep_out/{entry_off:x}.oracle.c"), oracle_c).ok();
                     }
                 }
             }
