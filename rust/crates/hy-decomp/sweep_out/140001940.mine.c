@@ -2,16 +2,16 @@
 bool FUN_140001940(void)
 
 {
-  short *psVar1;
+  HMODULE pHVar1;
   longlong lVar2;
   
-  psVar1 = (short *)(*pcRam0000000140010060)(0);
-  if ((((psVar1 == (short *)0x0) || (*psVar1 != 0x5a4d)) ||
-      (lVar2 = (longlong)*(int *)(psVar1 + 0x1e), *(int *)(lVar2 + (longlong)psVar1) != 0x4550)) ||
-     ((*(short *)(lVar2 + 0x18 + (longlong)psVar1) != 0x20b ||
-      (*(dword *)(lVar2 + 0x84 + (longlong)psVar1) < 0xf)))) {
+  pHVar1 = GetModuleHandleW((LPCWSTR)0x0);
+  if ((((pHVar1 == (HMODULE)0x0) || ((short)pHVar1->unused != 0x5a4d)) ||
+      (lVar2 = (longlong)pHVar1[0xf].unused, *(int *)((longlong)&pHVar1->unused + lVar2) != 0x4550))
+     || ((*(short *)((longlong)&pHVar1[6].unused + lVar2) != 0x20b ||
+         (*(uint *)((longlong)&pHVar1[0x21].unused + lVar2) < 0xf)))) {
     return false;
   }
-  return *(int *)(lVar2 + 0xf8 + (longlong)psVar1) != 0;
+  return *(int *)((longlong)&pHVar1[0x3e].unused + lVar2) != 0;
 }
 

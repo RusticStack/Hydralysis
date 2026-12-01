@@ -321,6 +321,9 @@ fn main() {
             q.close_element(249);
             let query = q.finish();
             let resp = answer_query(&query, &userops, &registers, Some(&prog)).expect("function mapsym answer");
+            if std::env::var("HY_DEBUG_MAPSYM").is_ok_and(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok() == Some(*offset as u64)) {
+                eprintln!("mapsym {:#x}: {}", offset, describe_packed(&resp).replace(char::is_whitespace, " "));
+            }
             all_answers.extend_from_slice(&0u32.to_le_bytes());
             all_answers.extend_from_slice(&(query.len() as u32).to_le_bytes());
             all_answers.extend_from_slice(&query);
@@ -2462,7 +2465,15 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
         encode_undefined_type_child(enc, ret_type_size);
     }
     enc.close_element(172);
-    if let Some(inject) = callfixup_at(prog, entry_off) {
+    // CallFixup is a property of the effective prototype owner. Jump thunks such as the
+    // compiler-generated _guard_dispatch_icall stubs do not carry the property themselves; Java
+    // resolves the thunked function before encoding the prototype, so the injection survives the
+    // thunk boundary exactly like the signature does.
+    let callfixup_entry = ram_space_offset(&proto_f.entry).unwrap_or(entry_off);
+    if let Some(inject) = callfixup_at(prog, callfixup_entry) {
+        if std::env::var("HY_DEBUG_INJECT").is_ok() {
+            eprintln!("encode inject {inject} at {entry_off:#x} via {callfixup_entry:#x}");
+        }
         enc.open_element(96); // inject
         enc.attribute(1, &AttrValue::String(inject)); // XMLcontent
         enc.close_element(96);

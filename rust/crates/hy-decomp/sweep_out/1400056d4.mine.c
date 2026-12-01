@@ -2,21 +2,21 @@
 void FUN_1400056d4(undefined8 param_1)
 
 {
-  undefined8 uStackX_8;
+  undefined1 *puStackX_8;
   undefined8 uStackX_10;
-  undefined auStackX_18 [8];
-  undefined4 auStackX_20 [2];
-  undefined4 auStack_28 [2];
-  undefined8 *puStack_20;
+  undefined1 auStackX_18 [8];
+  int aiStackX_20 [2];
+  int aiStack_28 [2];
+  undefined1 **ppuStack_20;
   undefined8 *puStack_18;
   
-  uStackX_8 = 0x14001ada0;
-  puStack_20 = &uStackX_8;
+  puStackX_8 = &DAT_14001ada0;
+  ppuStack_20 = &puStackX_8;
   puStack_18 = &uStackX_10;
-  auStackX_20[0] = 2;
-  auStack_28[0] = 2;
+  aiStackX_20[0] = 2;
+  aiStack_28[0] = 2;
   uStackX_10 = param_1;
-  operator()<>(auStackX_18,auStack_28,&puStack_20,auStackX_20);
+  operator()<>(auStackX_18,aiStack_28,&ppuStack_20,aiStackX_20);
   return;
 }
 

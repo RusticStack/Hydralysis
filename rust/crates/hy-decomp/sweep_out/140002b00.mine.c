@@ -2,9 +2,9 @@
 undefined8 FUN_140002b00(void)
 
 {
-  longlong lVar1;
+  PVOID pvVar1;
   
-  lVar1 = FUN_140002290();
-  return *(undefined8 *)(lVar1 + 0x68);
+  pvVar1 = FUN_140002290();
+  return *(undefined8 *)((longlong)pvVar1 + 0x68);
 }
 

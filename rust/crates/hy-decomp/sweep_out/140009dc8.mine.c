@@ -1,31 +1,34 @@
 
-undefined8 FUN_140009dc8(longlong *param_1,longlong *param_2)
+/* WARNING: Function: _guard_dispatch_icall replaced with injection: guard_dispatch_icall */
+
+undefined8 FUN_140009dc8(undefined8 *param_1,undefined8 *param_2)
 
 {
-  longlong *plVar1;
-  char cVar2;
-  longlong *plVar3;
+  undefined8 *in_RAX;
+  undefined8 *puVar1;
   
   if (param_1 != param_2) {
-    plVar3 = param_1;
+    puVar1 = param_1;
     do {
-      if ((*plVar3 != 0) && (cVar2 = _guard_dispatch_icall(), cVar2 == 0)) break;
-      plVar3 = plVar3 + 2;
-    } while (plVar3 != param_2);
-    if (plVar3 != param_2) {
-      if (plVar3 != param_1) {
-        plVar3 = plVar3 + -1;
+      in_RAX = (undefined8 *)0x0;
+      if (((code *)*puVar1 != (code *)0x0) &&
+         (in_RAX = (undefined8 *)(*(code *)*puVar1)(), (char)in_RAX == '\0')) break;
+      puVar1 = puVar1 + 2;
+    } while (puVar1 != param_2);
+    if (puVar1 != param_2) {
+      if (puVar1 != param_1) {
+        puVar1 = puVar1 + -1;
         do {
-          if ((plVar3[-1] != 0) && (*plVar3 != 0)) {
-            _guard_dispatch_icall(0);
+          if ((puVar1[-1] != 0) && ((code *)*puVar1 != (code *)0x0)) {
+            (*(code *)*puVar1)(0);
           }
-          plVar1 = plVar3 + -1;
-          plVar3 = plVar3 + -2;
-        } while (plVar1 != param_1);
+          in_RAX = puVar1 + -1;
+          puVar1 = puVar1 + -2;
+        } while (in_RAX != param_1);
       }
-      return 0;
+      return (ulonglong)in_RAX & 0xffffffffffffff00;
     }
   }
-  return 1;
+  return CONCAT71((int7)((ulonglong)in_RAX >> 8),1);
 }
 

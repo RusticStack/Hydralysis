@@ -1,18 +1,21 @@
 
-qword FUN_14000dd70(longlong param_1)
+ulonglong FUN_14000dd70(longlong param_1)
 
 {
-  qword qVar1;
-  longlong lVar2;
+  bool bVar1;
+  undefined7 extraout_var;
+  ulonglong uVar2;
+  longlong lVar3;
   
-  qVar1 = FUN_14000ddc0(0x140000000);
-  if ((int)qVar1 != 0) {
-    lVar2 = FUN_14000dd20(0x140000000,param_1 + -0x140000000);
-    qVar1 = 0;
-    if (lVar2 != 0) {
-      qVar1 = (qword)(~*(dword *)(lVar2 + 0x24) >> 0x1f);
+  bVar1 = FUN_14000ddc0((short *)&DAT_140000000);
+  uVar2 = CONCAT71(extraout_var,bVar1);
+  if ((int)uVar2 != 0) {
+    lVar3 = FUN_14000dd20(0x140000000,param_1 - 0x140000000);
+    uVar2 = 0;
+    if (lVar3 != 0) {
+      uVar2 = (ulonglong)(~*(uint *)(lVar3 + 0x24) >> 0x1f);
     }
   }
-  return qVar1;
+  return uVar2;
 }
 

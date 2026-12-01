@@ -65,6 +65,14 @@ fn main() {
         }
         return;
     }
+    if let Ok(spec) = std::env::var("HY_PROBE_BYTES") {
+        let mut parts = spec.split(',');
+        let off = u64::from_str_radix(parts.next().unwrap().trim_start_matches("0x"), 16).expect("hex");
+        let len: usize = parts.next().unwrap_or("16").parse().unwrap();
+        let addr = prog.parse_address(&format!("{off:#x}")).expect("addr");
+        let bytes = prog.read_bytes(&addr, len).expect("bytes");
+        println!("bytes {off:#x}: {}", bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "));
+    }
     let rows = prog.db().instructions().expect("instructions");
     println!("total {}", rows.len());
     for row in rows.iter().take(4) {
@@ -78,7 +86,7 @@ fn main() {
         for f in prog.functions() {
             let Some(eoff) = offset(&f.entry) else { continue };
             if eoff == want {
-                println!("function {:?} name={:?} ns={} sigsrc={:?} custom={} params={} locals={} body={:?}", f.entry, f.name, f.namespace_id, f.signature_source(), f.has_custom_storage(), f.parameters.len(), f.locals.len(), f.body);
+                println!("function {:?} name={:?} ns={} sigsrc={:?} custom={} flags={:#x} thunk={:?} params={} locals={} body={:?}", f.entry, f.name, f.namespace_id, f.signature_source(), f.has_custom_storage(), f.flags, f.thunk_target, f.parameters.len(), f.locals.len(), f.body);
                 for (i,p) in f.parameters.iter().enumerate() {
                     println!("  param{} name={:?} dt={:?} storage={:?} symid={}", i, p.name, p.datatype_id, p.storage, p.symbol_id);
                 }

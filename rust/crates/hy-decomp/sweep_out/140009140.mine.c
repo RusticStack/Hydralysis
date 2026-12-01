@@ -1,14 +1,19 @@
 
-int wcsncmp(word *param_1,word *param_2,longlong param_3)
+/* Library Function - Single Match
+    wcsncmp
+   
+   Library: Visual Studio 2005 Release */
+
+int __cdecl wcsncmp(wchar_t *_Str1,wchar_t *_Str2,size_t _MaxCount)
 
 {
-  if (param_3 == 0) {
+  if (_MaxCount == 0) {
     return 0;
   }
-  for (; ((param_3 = param_3 + -1, param_3 != 0 && (*param_1 != 0)) && (*param_1 == *param_2));
-      param_1 = param_1 + 1) {
-    param_2 = param_2 + 1;
+  for (; ((_MaxCount = _MaxCount - 1, _MaxCount != 0 && (*_Str1 != L'\0')) && (*_Str1 == *_Str2));
+      _Str1 = _Str1 + 1) {
+    _Str2 = _Str2 + 1;
   }
-  return (dword)*param_1 - (dword)*param_2;
+  return (uint)(ushort)*_Str1 - (uint)(ushort)*_Str2;
 }
 

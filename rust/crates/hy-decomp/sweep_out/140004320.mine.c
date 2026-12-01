@@ -1,13 +1,13 @@
 
-longlong FUN_140004320(longlong param_1)
+char * FUN_140004320(longlong param_1)
 
 {
-  longlong lVar1;
+  char *pcVar1;
   
-  lVar1 = 0x1400111e0;
-  if (*(longlong *)(param_1 + 8) != 0) {
-    lVar1 = *(longlong *)(param_1 + 8);
+  pcVar1 = "Unknown exception";
+  if (*(char **)(param_1 + 8) != (char *)0x0) {
+    pcVar1 = *(char **)(param_1 + 8);
   }
-  return lVar1;
+  return pcVar1;
 }
 

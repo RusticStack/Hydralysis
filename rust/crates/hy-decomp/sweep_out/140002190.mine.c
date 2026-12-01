@@ -2,9 +2,9 @@
 longlong FUN_140002190(void)
 
 {
-  longlong lVar1;
+  PVOID pvVar1;
   
-  lVar1 = FUN_140002290();
-  return lVar1 + 0x28;
+  pvVar1 = FUN_140002290();
+  return (longlong)pvVar1 + 0x28;
 }
 

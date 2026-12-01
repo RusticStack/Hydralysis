@@ -1,4 +1,6 @@
 
+/* WARNING: This is an inlined function */
+
 void _guard_dispatch_icall(void)
 
 {

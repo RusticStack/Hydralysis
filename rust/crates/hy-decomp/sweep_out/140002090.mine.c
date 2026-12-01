@@ -3,10 +3,10 @@ undefined8 FUN_140002090(longlong param_1)
 
 {
   longlong *plVar1;
-  longlong lVar2;
+  PVOID pvVar2;
   
-  lVar2 = FUN_140002290();
-  plVar1 = *(longlong **)(lVar2 + 0x58);
+  pvVar2 = FUN_140002290();
+  plVar1 = *(longlong **)((longlong)pvVar2 + 0x58);
   while( true ) {
     if (plVar1 == (longlong *)0x0) {
       return 1;

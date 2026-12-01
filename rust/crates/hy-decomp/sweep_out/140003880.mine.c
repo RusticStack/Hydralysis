@@ -1,11 +1,11 @@
 
-undefined8 FUN_140003880(byte *param_1,byte *param_2,dword *param_3)
+undefined8 FUN_140003880(byte *param_1,byte *param_2,uint *param_3)
 
 {
   char cVar1;
   char cVar2;
   int iVar3;
-  dword dVar4;
+  uint uVar4;
   longlong lVar5;
   longlong lVar6;
   char *pcVar7;
@@ -26,7 +26,7 @@ undefined8 FUN_140003880(byte *param_1,byte *param_2,dword *param_3)
     lVar5 = FUN_140002ae0();
     lVar5 = lVar5 + iVar3;
   }
-  if (*(char *)(lVar5 + 0x10) == 0) {
+  if (*(char *)(lVar5 + 0x10) == '\0') {
     return 1;
   }
   if (((*param_1 & 0x80) != 0) && ((*param_2 & 0x10) != 0)) {
@@ -59,15 +59,15 @@ undefined8 FUN_140003880(byte *param_1,byte *param_2,dword *param_3)
       cVar2 = pcVar7[lVar5];
       if (cVar1 != cVar2) break;
       pcVar7 = pcVar7 + 1;
-    } while (cVar2 != 0);
+    } while (cVar2 != '\0');
     if (cVar1 != cVar2) {
       return 0;
     }
   }
   if ((((((*param_2 & 2) == 0) || ((*param_1 & 8) != 0)) &&
-       ((dVar4 = *param_3, (dVar4 & 1) == 0 || ((*param_1 & 1) != 0)))) &&
-      (((dVar4 & 4) == 0 || ((*param_1 & 4) != 0)))) &&
-     (((dVar4 & 2) == 0 || ((*param_1 & 2) != 0)))) {
+       ((uVar4 = *param_3, (uVar4 & 1) == 0 || ((*param_1 & 1) != 0)))) &&
+      (((uVar4 & 4) == 0 || ((*param_1 & 4) != 0)))) &&
+     (((uVar4 & 2) == 0 || ((*param_1 & 2) != 0)))) {
     return 1;
   }
   return 0;

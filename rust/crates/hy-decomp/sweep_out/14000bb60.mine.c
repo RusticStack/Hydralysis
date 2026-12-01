@@ -1,10 +1,10 @@
 
-byte FUN_14000bb60(void)
+uint FUN_14000bb60(void)
 
 {
-  byte bVar1;
+  undefined8 uVar1;
   
-  bVar1 = __acrt_initialize_multibyte();
-  return bVar1 ^ 1;
+  uVar1 = __acrt_initialize_multibyte();
+  return (uint)uVar1 & 0xff ^ 1;
 }
 

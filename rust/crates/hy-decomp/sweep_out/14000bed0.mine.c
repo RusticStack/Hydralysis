@@ -1,33 +1,33 @@
 
-int FUN_14000bed0(word *param_1,word *param_2,longlong param_3)
+int FUN_14000bed0(ushort *param_1,ushort *param_2,longlong param_3)
 
 {
-  word wVar1;
-  word wVar2;
-  dword dVar3;
-  dword dVar4;
+  ushort uVar1;
+  ushort uVar2;
+  uint uVar3;
+  uint uVar4;
   
   if (param_3 == 0) {
     return 0;
   }
   do {
-    wVar1 = *param_1;
-    dVar3 = (dword)wVar1;
+    uVar1 = *param_1;
+    uVar3 = (uint)uVar1;
     param_1 = param_1 + 1;
-    wVar2 = *param_2;
-    dVar4 = (dword)wVar2;
+    uVar2 = *param_2;
+    uVar4 = (uint)uVar2;
     param_2 = param_2 + 1;
-    if ((dword)wVar1 != (dword)wVar2) {
-      dVar3 = wVar1 + 0x20;
-      if (0x19 < wVar1 - 0x41) {
-        dVar3 = (dword)wVar1;
+    if ((uint)uVar1 != (uint)uVar2) {
+      uVar3 = uVar1 + 0x20;
+      if (0x19 < uVar1 - 0x41) {
+        uVar3 = (uint)uVar1;
       }
-      dVar4 = wVar2 + 0x20;
-      if (0x19 < wVar2 - 0x41) {
-        dVar4 = (dword)wVar2;
+      uVar4 = uVar2 + 0x20;
+      if (0x19 < uVar2 - 0x41) {
+        uVar4 = (uint)uVar2;
       }
     }
-  } while (((dVar3 - dVar4 == 0) && (dVar3 != 0)) && (param_3 = param_3 + -1, param_3 != 0));
-  return dVar3 - dVar4;
+  } while (((uVar3 - uVar4 == 0) && (uVar3 != 0)) && (param_3 = param_3 + -1, param_3 != 0));
+  return uVar3 - uVar4;
 }
 

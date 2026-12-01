@@ -1,7 +1,7 @@
 
-undefined8 FUN_140001900(void)
+undefined * FUN_140001900(void)
 
 {
-  return 0x14001b5b8;
+  return &DAT_14001b5b8;
 }
 

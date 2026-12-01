@@ -1,16 +1,21 @@
 
-void __strncnt(char *param_1,longlong param_2)
+/* Library Function - Single Match
+    __strncnt
+   
+   Libraries: Visual Studio 2015 Release, Visual Studio 2017 Release, Visual Studio 2019 Release */
+
+size_t __cdecl __strncnt(char *_String,size_t _Cnt)
 
 {
   char cVar1;
-  longlong lVar2;
+  size_t sVar2;
   
-  lVar2 = 0;
-  cVar1 = *param_1;
-  while ((cVar1 != 0 && (lVar2 != param_2))) {
-    lVar2 = lVar2 + 1;
-    cVar1 = param_1[lVar2];
+  sVar2 = 0;
+  cVar1 = *_String;
+  while ((cVar1 != '\0' && (sVar2 != _Cnt))) {
+    sVar2 = sVar2 + 1;
+    cVar1 = _String[sVar2];
   }
-  return;
+  return sVar2;
 }
 

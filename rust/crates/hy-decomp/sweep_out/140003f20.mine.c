@@ -3,7 +3,7 @@ undefined8 FUN_140003f20(undefined8 *param_1,longlong param_2,undefined4 *param_
 
 {
   int *piVar1;
-  longlong lVar2;
+  PVOID pvVar2;
   
   piVar1 = (int *)*param_1;
   *param_3 = 0;
@@ -14,8 +14,8 @@ undefined8 FUN_140003f20(undefined8 *param_1,longlong param_2,undefined4 *param_
     }
     if (((*piVar1 == -0x1f928c9d) && (piVar1[6] == 4)) &&
        ((piVar1[8] + 0xe66cfae0U < 3 && (*(longlong *)(piVar1 + 0xc) == 0)))) {
-      lVar2 = FUN_140002290();
-      *(undefined4 *)(lVar2 + 0x40) = 1;
+      pvVar2 = FUN_140002290();
+      *(undefined4 *)((longlong)pvVar2 + 0x40) = 1;
       *param_3 = 1;
       return 1;
     }

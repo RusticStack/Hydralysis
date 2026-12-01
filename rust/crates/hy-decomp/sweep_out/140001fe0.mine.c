@@ -1,5 +1,5 @@
 
-dword FUN_140001fe0(longlong param_1,longlong param_2)
+uint FUN_140001fe0(longlong param_1,longlong param_2)
 
 {
   byte bVar1;
@@ -12,7 +12,7 @@ dword FUN_140001fe0(longlong param_1,longlong param_2)
     do {
       bVar1 = *pbVar2;
       if (bVar1 != pbVar2[lVar3]) {
-        return -(dword)(bVar1 < pbVar2[lVar3]) | 1;
+        return -(uint)(bVar1 < pbVar2[lVar3]) | 1;
       }
       pbVar2 = pbVar2 + 1;
     } while (bVar1 != 0);

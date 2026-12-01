@@ -1,37 +1,41 @@
 
-void destroy_ptd_array(longlong *param_1)
+/* Library Function - Single Match
+    void __cdecl destroy_ptd_array(struct __acrt_ptd * __ptr64 const)
+   
+   Libraries: Visual Studio 2015 Release, Visual Studio 2017 Release, Visual Studio 2019 Release */
+
+void __cdecl destroy_ptd_array(__acrt_ptd *param_1)
 
 {
-  undefined auStackX_10 [8];
-  undefined4 auStackX_18 [2];
-  undefined4 auStackX_20 [2];
-  undefined4 uStack_28;
-  undefined4 uStack_24;
-  longlong *plStack_20;
-  longlong **pplStack_18;
-  longlong **pplStack_10;
+  undefined1 local_res10 [8];
+  int local_res18 [2];
+  int local_res20 [2];
+  int local_28 [2];
+  __acrt_ptd *local_20;
+  __acrt_ptd **local_18;
+  __acrt_ptd **local_10;
   
-  pplStack_18 = &plStack_20;
-  auStackX_18[0] = 5;
-  auStackX_20[0] = 5;
-  pplStack_10 = &plStack_20;
-  uStack_28 = 4;
-  uStack_24 = 4;
-  plStack_20 = param_1;
-  if (*param_1 != 0x140011220) {
-    FUN_1400066f0(*param_1);
+  local_18 = &local_20;
+  local_res18[0] = 5;
+  local_res20[0] = 5;
+  local_10 = &local_20;
+  local_28[0] = 4;
+  local_28[1] = 4;
+  local_20 = param_1;
+  if (*(undefined1 **)param_1 != &DAT_140011220) {
+    FUN_1400066f0(*(undefined1 **)param_1);
   }
-  FUN_1400066f0(plStack_20[0xe]);
-  FUN_1400066f0(plStack_20[0xb]);
-  FUN_1400066f0(plStack_20[0xc]);
-  FUN_1400066f0(plStack_20[0xd]);
-  FUN_1400066f0(plStack_20[9]);
-  FUN_1400066f0(plStack_20[10]);
-  FUN_1400066f0(plStack_20[0xf]);
-  FUN_1400066f0(plStack_20[0x10]);
-  FUN_1400066f0(plStack_20[0x78]);
-  operator()<>(auStackX_10,auStackX_20,&pplStack_18,auStackX_18);
-  operator()<>(auStackX_10,&uStack_24,&pplStack_10,&uStack_28);
+  FUN_1400066f0(*(LPVOID *)(local_20 + 0x70));
+  FUN_1400066f0(*(LPVOID *)(local_20 + 0x58));
+  FUN_1400066f0(*(LPVOID *)(local_20 + 0x60));
+  FUN_1400066f0(*(LPVOID *)(local_20 + 0x68));
+  FUN_1400066f0(*(LPVOID *)(local_20 + 0x48));
+  FUN_1400066f0(*(LPVOID *)(local_20 + 0x50));
+  FUN_1400066f0(*(LPVOID *)(local_20 + 0x78));
+  FUN_1400066f0(*(LPVOID *)(local_20 + 0x80));
+  FUN_1400066f0(*(LPVOID *)(local_20 + 0x3c0));
+  operator()<>(local_res10,local_res20,&local_18,local_res18);
+  operator()<>(local_res10,local_28 + 1,&local_10,local_28);
   return;
 }
 

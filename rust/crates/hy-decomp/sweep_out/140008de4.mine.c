@@ -1,17 +1,22 @@
 
-undefined __acrt_uninitialize_lowio(void)
+/* Library Function - Single Match
+    __acrt_uninitialize_lowio
+   
+   Library: Visual Studio 2019 Release */
+
+undefined1 __acrt_uninitialize_lowio(void)
 
 {
-  qword qVar1;
+  ulonglong uVar1;
   
-  qVar1 = 0;
+  uVar1 = 0;
   do {
-    if (*(longlong *)(qVar1 + 0x14001b060) != 0) {
-      __acrt_lowio_destroy_handle_array();
-      *(undefined8 *)(qVar1 + 0x14001b060) = 0;
+    if (*(LPCRITICAL_SECTION *)((longlong)&DAT_14001b060 + uVar1) != (LPCRITICAL_SECTION)0x0) {
+      __acrt_lowio_destroy_handle_array(*(LPCRITICAL_SECTION *)((longlong)&DAT_14001b060 + uVar1));
+      *(undefined8 *)((longlong)&DAT_14001b060 + uVar1) = 0;
     }
-    qVar1 = qVar1 + 8;
-  } while (qVar1 < 0x400);
+    uVar1 = uVar1 + 8;
+  } while (uVar1 < 0x400);
   return 1;
 }
 

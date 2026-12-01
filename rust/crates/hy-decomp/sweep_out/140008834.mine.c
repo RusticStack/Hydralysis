@@ -2,14 +2,14 @@
 bool FUN_140008834(void)
 
 {
-  char cVar1;
-  int aiStackX_8 [8];
+  uint uVar1;
+  int local_res8 [8];
   
-  aiStackX_8[0] = 0;
-  cVar1 = FUN_14000881c();
-  if (cVar1 == 0) {
-    FUN_1400098fc(aiStackX_8);
+  local_res8[0] = 0;
+  uVar1 = FUN_14000881c();
+  if ((char)uVar1 == '\0') {
+    FUN_1400098fc(local_res8);
   }
-  return aiStackX_8[0] != 1;
+  return local_res8[0] != 1;
 }
 
