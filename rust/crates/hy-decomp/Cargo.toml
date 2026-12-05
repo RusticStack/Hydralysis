@@ -7,12 +7,12 @@ description = "The hydra-decomp-host driver: dlopen binding, snapshot stores, de
 
 [dependencies]
 libloading = "0.8"
-
-[dev-dependencies]
 ghidra-progdb = { workspace = true }
 ghidra-packed = { path = "../../../native/vendor/ghidra-fmt/ghidra-packed", features = ["sla"] }
 ghidra-fmt-gbf = { workspace = true }
 flate2 = "1"
+
+[dev-dependencies]
 serde_json = { workspace = true }
 
 [lints]

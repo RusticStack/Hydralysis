@@ -9,6 +9,10 @@
 //!
 //! The lane design and the extracted ABI evidence live in `plans/rust-migration/DECOMPILE-LANE.md`.
 
+pub mod feed;
+pub mod render;
+pub mod specs;
+
 use std::ffi::{c_char, c_int, c_longlong, c_void};
 use std::path::Path;
 use std::sync::Arc;
