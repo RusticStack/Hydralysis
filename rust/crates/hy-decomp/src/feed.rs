@@ -1045,28 +1045,46 @@ pub fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_i
     let func = addr.as_ref().and_then(|a| prog.function_containing(a));
     let mut is_func = false;
     let mut entry_off = 0u64;
+    // DecompileCallback.encodeFunction: for a query inside a function body range that contains
+    // the entry, the answer is the function document only within MAX_FUNCTION_OFFCUT(8) of the
+    // entry; deeper interior addresses are holes extended to the range end (constant), and the
+    // data/label paths below are never reached. This is why the oracle prints raw hex for
+    // constants pointing deep inside code: no symbol exists there on the wire.
+    let mut interior_hole: Option<u64> = None;
     if let Some(f) = func {
         if let Address::Space { offset: entry_off_raw, .. } = &f.entry {
             let eo = *entry_off_raw as u64;
-            let diff = offset.wrapping_sub(eo);
-            let range_ok = f.body.iter().any(|r| r.min <= eo && eo <= r.max);
-            if range_ok && diff < 8 {
-                is_func = true;
-                entry_off = eo;
+            let range = f.body.iter().find(|r| r.min <= offset && offset <= r.max);
+            if let Some(r) = range {
+                if r.min <= eo && eo <= r.max {
+                    let diff = offset.wrapping_sub(eo);
+                    if (offset as i64 - eo as i64) < 0 {
+                        interior_hole = Some(eo.saturating_sub(1));
+                    } else if diff < 8 {
+                        is_func = true;
+                        entry_off = eo;
+                    } else {
+                        interior_hole = Some(r.max);
+                    }
+                } else {
+                    interior_hole = Some(r.max);
+                }
             }
         }
     }
-    let external_doc = if is_ram && !is_func {
+    if !is_func && interior_hole.is_none() { }
+    let force_hole = interior_hole.is_some() && !is_func;
+    let external_doc = if is_ram && !is_func && !force_hole {
         external_location_at(prog, offset).map(|loc| encode_external_symbol(&loc.label, offset))
     } else {
         None
     };
-    let data_doc = if is_ram && !is_func && external_doc.is_none() {
+    let data_doc = if is_ram && !is_func && !force_hole && external_doc.is_none() {
         data_containing(prog, offset).and_then(|hit| encode_data_symbol(prog, &hit))
     } else {
         None
     };
-    let label_doc = if is_ram && !is_func && external_doc.is_none() && data_doc.is_none() {
+    let label_doc = if is_ram && !is_func && !force_hole && external_doc.is_none() && data_doc.is_none() {
         encode_label_symbol(prog, offset)
     } else {
         None
@@ -1099,15 +1117,19 @@ pub fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_i
             }
         }
         enc.open_element(74); // hole
-        if readonly {
+        if force_hole {
+            // encodeFunction holes inside bodies are MutabilitySettingsDefinition.CONSTANT
+            enc.attribute(17, &AttrValue::Bool(true));
+        } else if readonly {
             enc.attribute(17, &AttrValue::Bool(true)); // readonly
         }
-        if volatile {
+        if volatile && !force_hole {
             enc.attribute(65, &AttrValue::Bool(true)); // volatile
         }
         enc.attribute(20, &AttrValue::SpaceIndex(space_index));
         enc.attribute(27, &AttrValue::Unsigned(offset));
-        enc.attribute(28, &AttrValue::Unsigned(offset));
+        let last = interior_hole.unwrap_or(offset);
+        enc.attribute(28, &AttrValue::Unsigned(last));
         enc.close_element(74);
     }
     Some(enc.finish())

@@ -214,23 +214,23 @@ LAB_14000d4e5:
                                 *(int *)(puVar18 + 0x28),*(undefined8 *)(puVar18 + 0x30),
                                 *(undefined8 *)(puVar18 + 0x38),*(undefined8 *)(puVar18 + 0x40));
           if (*piVar1 == 0xdddd) {
-            *(undefined1 **)(puVar18 + -8) = &LAB_14000d573;
+            *(undefined8 *)(puVar18 + -8) = 0x14000d573;
             FUN_1400066f0(piVar1);
           }
           if (*(int *)(pWVar15 + -8) == 0xdddd) {
-            *(undefined1 **)(puVar18 + -8) = &LAB_14000d580;
+            *(undefined8 *)(puVar18 + -8) = 0x14000d580;
             FUN_1400066f0(pWVar15 + -8);
           }
           goto LAB_14000d597;
         }
         if (*piVar1 == 0xdddd) {
-          *(undefined1 **)(puVar18 + -8) = &LAB_14000d52c;
+          *(undefined8 *)(puVar18 + -8) = 0x14000d52c;
           FUN_1400066f0(piVar1);
         }
         iVar7 = *(int *)(pWVar15 + -8);
       }
       if (iVar7 == 0xdddd) {
-        *(undefined1 **)(puVar18 + -8) = &LAB_14000d595;
+        *(undefined8 *)(puVar18 + -8) = 0x14000d595;
         FUN_1400066f0(pWVar15 + -8);
       }
     }

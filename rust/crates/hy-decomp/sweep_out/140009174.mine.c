@@ -86,7 +86,7 @@ LAB_140009260:
     BVar9 = GetStringTypeW(param_2,(LPCWSTR)lpSrcStr,iVar3,param_5);
   }
   if (*(int *)(lpSrcStr[-1] + 0x10) == 0xdddd) {
-    *(undefined1 **)(puVar8 + -8) = &LAB_1400092ca;
+    *(undefined8 *)(puVar8 + -8) = 0x1400092ca;
     FUN_1400066f0(lpSrcStr[-1] + 0x10);
   }
 LAB_1400092ca:

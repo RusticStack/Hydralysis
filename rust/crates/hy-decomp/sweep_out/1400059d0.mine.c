@@ -22,7 +22,7 @@ void FUN_1400059d0(void)
       (*pcVar1)(7);
       puVar4 = auStack_20;
     }
-    *(undefined1 **)(puVar4 + -8) = &LAB_140005a1b;
+    *(undefined8 *)(puVar4 + -8) = 0x140005a1b;
     FUN_1400061d8(3,0x40000015,1);
   }
                     /* WARNING: Subroutine does not return */

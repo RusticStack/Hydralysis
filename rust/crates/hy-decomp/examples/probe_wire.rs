@@ -60,9 +60,9 @@ fn strip_frame(mut b: Vec<u8>) -> Vec<u8> {
 }
 
 fn main() {
-    let base = r"D:\tmp\shimcap\cap-1796507793516-18964";
-    let indata = std::fs::read(format!("{base}-in.bin")).expect("in.bin");
-    let outdata = std::fs::read(format!("{base}-out.bin")).expect("out.bin");
+    let base = std::env::args().nth(1).unwrap_or_else(|| r"D:	mp\shimcap\cap-1796507793516-18964".to_string());
+    let indata = std::fs::read(format!("{}-in.bin", base)).expect("in.bin");
+    let outdata = std::fs::read(format!("{}-out.bin", base)).expect("out.bin");
     let initems = extract(&indata);
     let outitems = extract(&outdata);
 

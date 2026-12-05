@@ -163,7 +163,7 @@ LAB_14000ba68:
           if (puVar13 != (undefined4 *)0x0) {
 LAB_14000ba6d:
             if (puVar13[-4] == 0xdddd) {
-              *(undefined1 **)(puVar11 + -8) = &LAB_14000ba7e;
+              *(undefined8 *)(puVar11 + -8) = 0x14000ba7e;
               FUN_1400066f0(puVar13 + -4);
             }
           }
@@ -189,7 +189,7 @@ LAB_14000ba6d:
     }
 LAB_14000ba8c:
     if (*(int *)(pWVar8 + -8) == 0xdddd) {
-      *(undefined1 **)(puVar11 + -8) = &LAB_14000ba9d;
+      *(undefined8 *)(puVar11 + -8) = 0x14000ba9d;
       FUN_1400066f0(pWVar8 + -8);
     }
   }
