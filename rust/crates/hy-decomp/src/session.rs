@@ -250,6 +250,22 @@ impl Session {
                         .and_then(|r| r.first().map(|e| e.id))
                         .unwrap_or(0);
                     eprintln!("miss query root={root_id} len={}", query.len());
+                    if root_id == 247 {
+                        if let Ok(doc) = ghidra_packed::Decoder::new(query.as_slice()).document() {
+                            if let Some(el) = doc.first() {
+                                let mut attrs = String::new();
+                                for (an, v) in &el.attributes {
+                                    attrs.push_str(&format!(" {an}={v:?}"));
+                                }
+                                for c in &el.children {
+                                    for (an, v) in &c.attributes {
+                                        attrs.push_str(&format!(" child{an}={v:?}"));
+                                    }
+                                }
+                                eprintln!("  query247:{attrs}");
+                            }
+                        }
+                    }
                 }
                 if let Some(resp) = answer_query(query, &self.userops, &self.registers, Some(&self.prog)) {
                     Self::frame(&mut additions, query, &resp);
