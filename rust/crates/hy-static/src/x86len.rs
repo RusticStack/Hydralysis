@@ -44,17 +44,26 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
                     (4, b2 & 0x3) // EVEX: mm selects the map
                 }
             };
-            let _ = map_sel;
             // The opcode byte after the prefix, then the 0f-map operand trail. Rather than
             // duplicating the table, decode the remainder as if it were a 0f-map instruction
             // (the operand structure is the same for the VEX forms compiled binaries use).
             let rest_start = i + used;
             if let Some(&opcode) = bytes.get(rest_start) {
-                let mut fake: Vec<u8> = vec![0x0f, opcode];
+                // Synthesise the equivalent escaped form: the 0f38/0f3a maps carry their
+                // own escape byte so the immediate rules of each map apply. Unknown map
+                // numbers decline rather than guess.
+                let mut fake: Vec<u8> = match map_sel {
+                    1 => vec![0x0f, opcode],
+                    2 => vec![0x0f, 0x38, opcode],
+                    3 => vec![0x0f, 0x3a, opcode],
+                    _ => return None,
+                };
                 fake.extend_from_slice(&bytes[rest_start + 1..]);
                 if let Some(sub) = instruction_len(&fake) {
-                    let _ = map_sel;
-                    used += sub - 1; // sub includes the synthesised 0f lead byte
+                    // sub counts the synthesised escape bytes: one for the 0f map, two for
+                    // the 0f38/0f3a forms.
+                    let escape_len = if map_sel == 1 { 1 } else { 2 };
+                    used += sub - escape_len;
                     if bytes.len() < used || used > 15 {
                         return None;
                     }
