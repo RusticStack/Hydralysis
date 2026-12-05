@@ -1103,7 +1103,7 @@ pub fn builtin_type_wire(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) 
     };
     Some(BuiltinTypeWire {
         name: dt.name.clone(),
-        id: 0xC000000000000000 | dtid as u64,
+        id: 0xC000000000000000 | builtin_real_id(&dt.name).unwrap_or(dtid as u64),
         size: dt.size.unwrap_or(1).max(1) as i64,
         metatype,
         integer,
@@ -1124,10 +1124,10 @@ pub fn encode_type_child(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra
 pub fn encode_undefined_type_child(enc: &mut ghidra_packed::Encoder, size: i64) {
     use ghidra_packed::AttrValue;
     let (name, low) = match size {
-        1 => ("undefined1", 118),
-        2 => ("undefined2", 129),
-        4 => ("undefined4", 116),
-        8 => ("undefined8", 117),
+        1 => ("undefined1", 189),
+        2 => ("undefined2", 190),
+        4 => ("undefined4", 192),
+        8 => ("undefined8", 196),
         _ => ("undefined", 0),
     };
     enc.open_element(63); // typeref
@@ -1309,9 +1309,9 @@ pub fn encode_string_type(enc: &mut ghidra_packed::Encoder, size: i64, width: i6
     enc.attribute(48, &AttrValue::Signed(size / width)); // arraysize in character units
     enc.open_element(63); // typeref — the platform character coretype
     let (name, low_id) = match width {
-        2 => ("wchar_t", 125u64),
-        4 => ("wchar32", 215u64),
-        _ => ("char", 100u64),
+        2 => ("wchar_t", 215u64),
+        4 => ("wchar32", 214u64),
+        _ => ("char", 123u64),
     };
     enc.attribute(14, &AttrValue::String(name.to_owned()));
     enc.attribute(9, &AttrValue::Unsigned(0xC000000000000000u64 | low_id));
@@ -1555,6 +1555,23 @@ pub fn encode_datatype_document(prog: &Program<ghidra_fmt_gbf::BufferFile>, raw_
 /// The decompiler-side `(name,id,size)` for a stored scalar/builtin datatype id. Program-specific
 /// composite types deliberately return None for now: encoding a typeref to a type we cannot yet
 /// answer is worse than letting the decompiler infer an unknown type.
+/// The BuiltInDataTypeManager singleton ids of the builtin types, probed from the live JVM
+/// daemon (LatticeProbe/IdProbe, hydra-12.3-hydra.6). The decompiler wire resolves builtins by
+/// these ids, not by program-database dtids.
+pub fn builtin_real_id(name: &str) -> Option<u64> {
+    Some(match name {
+        "undefined1" => 189, "undefined2" => 190, "undefined3" => 191, "undefined4" => 192,
+        "undefined5" => 193, "undefined6" => 194, "undefined7" => 195, "undefined8" => 196,
+        "void" => 211, "bool" => 121, "char" => 123, "uchar" => 199, "byte" => 122,
+        "sbyte" => 174, "short" => 173, "int3" => 149, "int" => 153, "int5" => 150, "int6" => 151,
+        "int7" => 152, "longlong" => 158, "int16" => 148,
+        "ushort" => 210, "uint3" => 201, "uint" => 205, "uint5" => 202, "uint6" => 203, "uint7" => 204,
+        "ulonglong" => 208, "uint16" => 200, "long" => 155, "ulong" => 207,
+        "float" => 138, "double" => 130, "wchar_t" => 215, "wchar16" => 213, "wchar32" => 214,
+        _ => return None,
+    })
+}
+
 pub fn typeref_for_id(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> Option<(String, u64, i64)> {
     if dtid == 0 {
         return Some(("undefined".to_owned(), 0xC000000000000000u64, 1));
@@ -1567,7 +1584,8 @@ pub fn typeref_for_id(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> 
         return None;
     }
     let size = dt.size.unwrap_or(1).max(1) as i64;
-    Some((dt.name.clone(), 0xC000000000000000u64 | dtid as u64, size))
+    let low = builtin_real_id(&dt.name).unwrap_or(dtid as u64);
+    Some((dt.name.clone(), 0xC000000000000000u64 | low, size))
 }
 
 /// The function document inside the mapsym: prototype, empty local db, entry mapping — the
