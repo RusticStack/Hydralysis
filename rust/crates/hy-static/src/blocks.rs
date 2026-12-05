@@ -399,29 +399,78 @@ pub fn blocks_answer(
     // reference targets: `SymbolTable.hasSymbol` is true for any address with a reference to
     // it (stored symbol or not), and that is what the block model consults for block starts.
     let refs_from = program.db().references_from().map_err(|e| Error::failed(format!("references: {e}")))?;
-    let mut ref_map: std::collections::BTreeMap<u64, Vec<(String, i8)>> = std::collections::BTreeMap::new();
+    // References keyed by ram from-address program-wide (table data entries are outside any
+    // function body). Targets keep their numeric offset and space for the expansion logic.
+    let mut ref_map: std::collections::BTreeMap<u64, Vec<(u64, String, String, i8)>> = std::collections::BTreeMap::new();
     let mut ref_targets: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
     for (from, list) in &refs_from {
         if let Address::Space { space: fs, offset: fo } = from {
+            if *fs != default_space {
+                continue;
+            }
             for r in list {
                 if let Address::Space { space: ts, offset: to } = &r.to {
                     if *ts == default_space {
                         ref_targets.insert(*to);
                     }
-                    if body_contains(*fo) && *fs == default_space {
-                        let text = if *ts == default_space {
-                            format!("0x{to:x}")
-                        } else {
-                            // Non-ram targets print as the space name plus a zero-padded
-                            // offset, exactly `EXTERNAL:00000005` in the oracle.
-                            format!("0x{}:{:08x}", ts, to)
-                        };
-                        ref_map.entry(*fo).or_default().push((text, r.ref_type));
-                    }
+                    let text = if *ts == default_space {
+                        format!("0x{to:x}")
+                    } else {
+                        // Non-ram targets print as the space name plus a zero-padded
+                        // offset, exactly `EXTERNAL:00000005` in the oracle.
+                        format!("0x{}:{:08x}", ts, to)
+                    };
+                    ref_map.entry(*fo).or_default().push((*to, ts.clone(), text, r.ref_type));
                 }
             }
         }
     }
+
+    // Program-wide instruction start addresses and defined-data start addresses in ram: the
+    // indirection expansion tests both.
+    let mut insn_starts: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
+    for r in rows.iter() {
+        if let Address::Space { ref space, offset } = r.address {
+            if *space == default_space {
+                insn_starts.insert(offset);
+            }
+        }
+    }
+    let mut data_starts: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
+    if let Ok(data_rows) = program.db().data() {
+        for d in &data_rows {
+            if let Address::Space { ref space, offset } = d.address {
+                if *space == default_space {
+                    data_starts.insert(offset);
+                }
+            }
+        }
+    }
+    // The indirection expansion for one target address: references from the data primitive at
+    // exactly that address, filtered like SimpleDestReferenceIterator.followIndirection.
+    // Returns the expansion destinations in queue order.
+    let expand_indirection = |target: u64, computed: &'static str| -> Vec<(u64, String, String, &'static str)> {
+        let mut out = Vec::new();
+        if let Some(refs) = ref_map.get(&target) {
+            for (to, tspace, text, _rt) in refs {
+                if *tspace == default_space {
+                    if insn_starts.contains(to) {
+                        out.push((*to, tspace.clone(), text.clone(), computed));
+                    } else if data_starts.contains(to) {
+                        // A reference into defined data is skipped, never queued.
+                        continue;
+                    } else {
+                        out.push((*to, tspace.clone(), text.clone(), computed));
+                    }
+                } else {
+                    // External targets are skipped: the one-argument BasicBlockModel constructor
+                    // leaves includeExternals false, and the oracle confirms it.
+                    continue;
+                }
+            }
+        }
+        out
+    };
 
     // Partition: start at the entry of each body range, then wherever the previous instruction
     // does not fall through or ends the block, or the instruction carries a symbol or is the
@@ -433,7 +482,7 @@ pub fn blocks_answer(
             return true;
         }
         // Any jump/terminal-typed reference from this instruction ends the block too.
-        ref_map.get(&addr).map(|refs| refs.iter().any(|&(_, rt)| matches!(rt, 1 | 2 | 5 | 6 | 7 | 10 | 11 | 12 | 14 | 15 | 17))).unwrap_or(false)
+        ref_map.get(&addr).map(|refs| refs.iter().any(|r| matches!(r.3, 1 | 2 | 5 | 6 | 7 | 10 | 11 | 12 | 14 | 15 | 17))).unwrap_or(false)
     };
     for (idx, insn) in insns.iter().enumerate() {
         let starts = match cur_start {
@@ -473,9 +522,9 @@ pub fn blocks_answer(
         let mut flow_name: Option<&'static str> = last.flow.ref_type_name();
         if flow_name.is_none() {
             if let Some(refs) = ref_map.get(&last.addr) {
-                for (_, rt) in refs {
-                    if (0..=15).contains(rt) {
-                        flow_name = Some(ghidra_progdb::ref_type_name(*rt));
+                for r in refs {
+                    if (0..=15).contains(&r.3) {
+                        flow_name = Some(ghidra_progdb::ref_type_name(r.3));
                         break;
                     }
                 }
@@ -483,17 +532,46 @@ pub fn blocks_answer(
         }
         let flow_name = flow_name.unwrap_or("FALL_THROUGH");
 
-        // Destinations: flow references within the block in address order, then fall-through.
+        // Destinations: flow references within the block in address order, expanding
+        // indirections through their data primitive exactly like SimpleDestReferenceIterator,
+        // then the fall-through edge.
         let mut dests: Vec<(String, &'static str)> = Vec::new();
         for insn in insns.iter().filter(|i| i.addr >= block.start && i.addr <= block.end) {
             if let Some(refs) = ref_map.get(&insn.addr) {
-                for (to, rt) in refs {
+                for r in refs {
+                    let (to, _tspace, text, rt) = r;
                     if *rt == 9 {
-                        // INDIRECTION: jump-table expansion is not modelled yet; decline.
-                        return Err(Error::unsupported("indirection reference expansion is not modelled"));
+                        // INDIRECTION: expand through the primitive at the target when the
+                        // target is not itself an instruction; queue the raw reference when
+                        // the expansion yields nothing.
+                        let computed: &'static str = if insn.flow.is_call() { "COMPUTED_CALL" } else { "COMPUTED_JUMP" };
+                        if insn_starts.contains(to) {
+                            dests.push((text.clone(), "INDIRECTION"));
+                        } else {
+                            let expanded = expand_indirection(*to, computed);
+                            if expanded.is_empty() {
+                                dests.push((text.clone(), "INDIRECTION"));
+                            } else {
+                                for (_, _, etext, eflow) in expanded {
+                                    dests.push((etext, eflow));
+                                }
+                            }
+                        }
+                    } else if (1..=15).contains(rt) {
+                        dests.push((text.clone(), ghidra_progdb::ref_type_name(*rt)));
                     }
-                    if (1..=15).contains(rt) {
-                        dests.push((to.clone(), ghidra_progdb::ref_type_name(*rt)));
+                }
+            }
+        }
+        // Computed block with no queued destinations: examine every reference of the last
+        // instruction for indirection expansion.
+        if dests.is_empty() && last.flow.is_computed() {
+            if let Some(refs) = ref_map.get(&last.addr) {
+                let computed: &'static str = if last.flow.is_call() { "COMPUTED_CALL" } else { "COMPUTED_JUMP" };
+                let targets: Vec<u64> = refs.iter().map(|r| r.0).collect();
+                for t in targets {
+                    for (_, _, etext, eflow) in expand_indirection(t, computed) {
+                        dests.push((etext, eflow));
                     }
                 }
             }
