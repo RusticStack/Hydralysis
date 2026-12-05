@@ -226,6 +226,9 @@ impl Session {
             let outcome = store.decompile(&entry)?;
             if outcome.rc == crate::OK {
                 let Some(result) = &outcome.result else { return Err(Failure::NoResult) };
+                if std::env::var_os("HY_DECOMP_TREE").is_some() {
+                    dump_result_tree(result, entry_off);
+                }
                 return render_result(result).ok_or(Failure::NoResult);
             }
             if outcome.rc != crate::MISSES {
@@ -276,6 +279,48 @@ impl Drop for Session {
 
 /// Extract the result frame of a response document (`[0,0,1,14]` start marker) and render the
 /// clang markup into C text with a trailing newline, exactly as the harness does.
+/// Decode the result document into a readable indented tree at /tmp/hy_tree_<addr>.txt —
+/// observability for type-lattice investigation: type ids on every printed type element.
+fn dump_result_tree(result: &[u8], entry_off: u64) {
+    fn dump(el: &ghidra_packed::Element, depth: usize, out: &mut String) {
+        use ghidra_packed::ids;
+        let name = ids::element_name(el.id).map(|s| s.to_owned()).unwrap_or(format!("el{}", el.id));
+        out.push_str(&"  ".repeat(depth));
+        out.push_str(&name);
+        for (a, v) in &el.attributes {
+            let an = ids::attribute_name(*a).map(|s| s.to_owned()).unwrap_or(format!("at{}", a));
+            out.push_str(&format!(" {}={:?}", an, v));
+        }
+        out.push('\n');
+        for c in &el.children {
+            dump(c, depth + 1, out);
+        }
+    }
+    let mut i = 0usize;
+    while i + 4 <= result.len() {
+        if result[i] == 0 && result[i + 1] == 0 && result[i + 2] == 1 && result[i + 3] == 14 {
+            let start = i + 4;
+            let mut end = start;
+            while end + 4 <= result.len() {
+                if result[end] == 0 && result[end + 1] == 0 && result[end + 2] == 1 {
+                    break;
+                }
+                end += 1;
+            }
+            let packed = &result[start..end];
+            if let Ok(roots) = ghidra_packed::Decoder::new(packed).document() {
+                let mut tree = String::new();
+                for r in &roots {
+                    dump(r, 0, &mut tree);
+                }
+                std::fs::write(format!("hy_tree_{entry_off:x}.txt"), &tree).ok();
+            }
+            return;
+        }
+        i += 1;
+    }
+}
+
 fn render_result(result: &[u8]) -> Option<String> {
     let mut i = 0usize;
     while i + 4 <= result.len() {
