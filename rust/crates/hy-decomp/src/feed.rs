@@ -254,8 +254,10 @@ pub fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64,
             out.extend_from_slice(&BYTES_END);
         }
         256 => {
-            // command_gettrackedregisters — tracked_pointset with the pspec tracked_set values
-            // (DF=0 for x86-64), the register varnode pulled from the sla register table
+            // command_gettrackedregisters — tracked_pointset. The pspec tracked_set defaults
+            // (DF=0 for x86-64) plus the program's own ContextTable register values for every
+            // range containing the queried address (GS_OFFSET=0xff00000000 over the GS-using
+            // functions is what collapses TEB chains into the symbolic globals).
             let (_, dfspace, dfwoffset, dfsize) = registers.iter().find(|(n, ..)| n == "DF")?;
             let mut enc = ghidra_packed::Encoder::new();
             use ghidra_packed::AttrValue;
@@ -264,12 +266,49 @@ pub fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64,
             let off2 = addr_el2.attribute_integer(16)?;
             enc.attribute(20, &AttrValue::SpaceIndex(3));
             enc.attribute(16, &AttrValue::Unsigned(off2));
-            enc.open_element(124); // set
-            enc.attribute(20, &AttrValue::SpaceIndex(*dfspace));
-            enc.attribute(16, &AttrValue::Unsigned(*dfwoffset));
-            enc.attribute(19, &AttrValue::Signed(*dfsize as i64));
-            enc.attribute(24, &AttrValue::Unsigned(0)); // val — DF=0 per the pspec tracked_set
-            enc.close_element(124);
+            let mut df_covered = false;
+            if let Some(prog) = prog {
+                if let Ok(rows) = prog.db().register_values() {
+                    for row in &rows {
+                        if row.range.space.as_str() != "ram" {
+                            continue;
+                        }
+                        let at = row.range.min as u64;
+                        let end = row.range.max as u64;
+                        if off2 < at || off2 > end {
+                            continue;
+                        }
+                        // the mask must be full-width ones for a definitive constant
+                        if row.mask().iter().any(|b| *b != 0xff) {
+                            continue;
+                        }
+                        let mut val: u64 = 0;
+                        for b in row.value() {
+                            val = (val << 8) | u64::from(*b);
+                        }
+                        let Some((_, vspace, vwoffset, vsize)) = registers.iter().find(|(n, ..)| n == &row.register) else {
+                            continue;
+                        };
+                        enc.open_element(124); // set
+                        enc.attribute(20, &AttrValue::SpaceIndex(*vspace));
+                        enc.attribute(16, &AttrValue::Unsigned(*vwoffset));
+                        enc.attribute(19, &AttrValue::Signed(*vsize as i64));
+                        enc.attribute(24, &AttrValue::Unsigned(val));
+                        enc.close_element(124);
+                        if row.register == "DF" {
+                            df_covered = true;
+                        }
+                    }
+                }
+            }
+            if !df_covered {
+                enc.open_element(124); // set
+                enc.attribute(20, &AttrValue::SpaceIndex(*dfspace));
+                enc.attribute(16, &AttrValue::Unsigned(*dfwoffset));
+                enc.attribute(19, &AttrValue::Signed(*dfsize as i64));
+                enc.attribute(24, &AttrValue::Unsigned(0)); // val — DF=0 per the pspec tracked_set
+                enc.close_element(124);
+            }
             enc.close_element(125);
             let packed = enc.finish();
             const STRING_START: [u8; 4] = [0, 0, 1, 14];

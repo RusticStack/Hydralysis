@@ -240,6 +240,14 @@ impl Session {
                 if query.is_empty() {
                     continue;
                 }
+                if std::env::var_os("HY_DECOMP_DEBUG").is_some() {
+                    let root_id = ghidra_packed::Decoder::new(query.as_slice())
+                        .document()
+                        .ok()
+                        .and_then(|r| r.first().map(|e| e.id))
+                        .unwrap_or(0);
+                    eprintln!("miss query root={root_id} len={}", query.len());
+                }
                 if let Some(resp) = answer_query(query, &self.userops, &self.registers, Some(&self.prog)) {
                     Self::frame(&mut additions, query, &resp);
                     answered_any = true;
