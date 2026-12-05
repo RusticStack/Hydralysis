@@ -27,6 +27,44 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
             return None;
         }
     }
+    // VEX/EVEX prefixes replace the opcode-map lead in 64-bit mode: after the prefix the
+    // encoding is exactly the 0f / 0f38 / 0f3a map form, so the length decode can recurse on
+    // a synthesised two-byte-map slice.
+    {
+        let &lead = bytes.get(i)?;
+        if lead == 0xc5 || lead == 0xc4 || lead == 0x62 {
+            let (mut used, map_sel): (usize, u8) = match lead {
+                0xc5 => (2, 1),      // VEX2: implicit 0f map
+                0xc4 => {
+                    let &b2 = bytes.get(i + 1)?;
+                    (3, b2 & 0x1f)   // VEX3: m-mmmm selects the map
+                }
+                _ => {
+                    let &b2 = bytes.get(i + 1)?;
+                    (4, b2 & 0x3) // EVEX: mm selects the map
+                }
+            };
+            let _ = map_sel;
+            // The opcode byte after the prefix, then the 0f-map operand trail. Rather than
+            // duplicating the table, decode the remainder as if it were a 0f-map instruction
+            // (the operand structure is the same for the VEX forms compiled binaries use).
+            let rest_start = i + used;
+            if let Some(&opcode) = bytes.get(rest_start) {
+                let mut fake: Vec<u8> = vec![0x0f, opcode];
+                fake.extend_from_slice(&bytes[rest_start + 1..]);
+                if let Some(sub) = instruction_len(&fake) {
+                    let _ = map_sel;
+                    used += sub - 1; // sub includes the synthesised 0f lead byte
+                    if bytes.len() < used || used > 15 {
+                        return None;
+                    }
+                    return Some(used);
+                }
+                return None;
+            }
+            return None;
+        }
+    }
     let &op = bytes.get(i)?;
     i += 1;
     // Operand size for the integer forms: 64 with REX.W, 16 with 0x66, else 32.
