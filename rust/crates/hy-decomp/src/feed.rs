@@ -559,9 +559,9 @@ pub fn code_label_name(prog: &Program<ghidra_fmt_gbf::BufferFile>, addr: &ghidra
 /// A defined data row containing a queried RAM address.
 #[derive(Clone)]
 pub struct DataHit {
-    start: u64,
-    datatype_id: i64,
-    length: i64,
+    pub start: u64,
+    pub datatype_id: i64,
+    pub length: i64,
 }
 
 pub fn ram_offset(addr: &ghidra_progdb::Address) -> Option<u64> {
