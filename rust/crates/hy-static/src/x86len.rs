@@ -125,38 +125,23 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
             let &op2 = bytes.get(i)?;
             i += 1;
             match op2 {
+                // No modrm at all: system/control/register-in-opcode forms.
+                0x05 | 0x07 | 0x08 | 0x09 | 0x0b | 0x30..=0x35 | 0x37
+                | 0xa0 | 0xa1 | 0xa2 | 0xa8 | 0xa9 | 0xc8..=0xcf | 0x77 => {
+                    modrm = false;
+                    imm = 0;
+                }
                 // rel16/32 conditional jumps
                 0x80..=0x8f => {
                     modrm = false;
                     imm = if osz_imm16 { 2 } else { 4 };
                 }
-                // modrm, no immediate: the bulk of the map
-                0x00..=0x06 | 0x08 | 0x09 | 0x0b | 0x0d | 0x10..=0x17 | 0x18..=0x1f
-                | 0x20..=0x24 | 0x28..=0x2f | 0x30 | 0x31 | 0x32 | 0x33 | 0x34 | 0x35 | 0x37
-                | 0x40..=0x4f | 0x60..=0x6f | 0x74..=0x76 | 0x7c | 0x7d | 0x7e | 0x7f
-                | 0x90..=0x9f | 0xa0 | 0xa1 | 0xa3 | 0xa5 | 0xa8 | 0xa9 | 0xab
-                | 0xad | 0xae | 0xaf | 0xb0..=0xb7 | 0xb8 | 0xbb | 0xbc | 0xbd | 0xbe | 0xbf
-                | 0xc3..=0xc6 | 0xc8..=0xcf | 0xd0..=0xef | 0xf0..=0xfe | 0x50..=0x55 | 0x58..=0x5b => {
-                    modrm = true;
-                    imm = 0;
-                }
-                // SSE packed compares and the like with imm8: c2 is cmpps/pd/ss/sd
-                0xc2 => {
+                // modrm with an immediate byte: shld/shrd imm, cmpps-family, pinsrw/pextrw,
+                // pshuf* and the shift groups, group 8 bit tests.
+                0xa4 | 0xac | 0xc2 | 0xc4 | 0xc5 | 0xc6 | 0x70 | 0x71 | 0x72 | 0x73 | 0xba => {
                     modrm = true;
                     imm = 1;
                 }
-                // pinsrw / pextrw and shuffle imm8 forms
-                0xc4 | 0xc5 | 0xc6 | 0x70 | 0x71 | 0x72 | 0x73 => {
-                    modrm = true;
-                    imm = 1;
-                }
-                // cmpss etc — d0-df mostly modrm no imm (already above), insert/extract:
-                0xba => {
-                    modrm = true;
-                    imm = 1; // group 8 bt/bts/btr/btc imm8
-                }
-                // xop/3dnow or unknown — 0x0f 0x0f is 3dnow, decline; others decline.
-                0x0f | 0x07 | 0xb9 | 0xff => return None,
                 // 0f 38 / 0f 3a three-byte maps
                 0x38 => {
                     let &op3 = bytes.get(i)?;
@@ -172,7 +157,9 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
                     modrm = true;
                     imm = 1;
                 }
-                // remaining arithmetic/logic simd rows and misc — most take modrm no imm
+                // 3dnow and truly unknown forms decline.
+                0x0f => return None,
+                // Everything else in the two-byte map is modrm without an immediate.
                 _ => {
                     modrm = true;
                     imm = 0;
