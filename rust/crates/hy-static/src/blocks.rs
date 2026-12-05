@@ -157,9 +157,11 @@ pub fn classify_x86(bytes: &[u8]) -> Flow {
         0x70..=0x7f => Flow::ConditionalJump,
         0xe0..=0xe3 => Flow::ConditionalJump,
         0x9a | 0xea => Flow::Unknown, // far call/jump: model encoding differs
-        // int3/intn/int1 fall through in the x86 language model: the oracle keeps the
-        // following ret in the same block.
-        0xcc | 0xcd | 0xce | 0xf1 => Flow::Fallthrough,
+        // The x86 sleigh expands the software interrupts to a computed call through the
+        // vector: INT3/INT1 append `return [0:1]` making them computed call terminators,
+        // while INT imm/INTO keep plain computed-call flow (they fall through).
+        0xcc | 0xf1 => Flow::ComputedCallTerminator,
+        0xcd | 0xce => Flow::ComputedCall,
         0xf4 => Flow::Unknown,
         0x0f => match bytes.get(i + 1) {
             Some(0x80..=0x8f) => Flow::ConditionalJump,
@@ -377,7 +379,7 @@ pub fn blocks_answer(
             if matches!(insn.flow, Flow::UnconditionalCall) {
                 if let Some(targets) = at_call.get(&insn.addr) {
                     if targets.iter().any(|t| noreturn_entries.contains(t)) {
-                        insn.flow = Flow::CallTerminator;
+                        insn.flow = Flow::ComputedCallTerminator;
                     }
                 }
             }
