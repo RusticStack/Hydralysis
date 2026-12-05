@@ -2479,6 +2479,39 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
         enc.close_element(96);
     }
     enc.close_element(169);
+    // Flow overrides. Ghidra stores the FlowOverride ordinal in bits 1-3 of the instruction
+    // flags byte (InstructionDB.FLOW_OVERRIDE_SET_MASK). Production patches the pcode answer of
+    // an overriding instruction; the decompiler's own <override> element rewrites the freshly
+    // decoded op identically (Override::Call::performOverride converts the BRANCH to a CALL
+    // before flow analysis sees it), so the rendered output is the same either way.
+    if let Ok(rows) = prog.db().instructions() {
+        let mut flows: Vec<(u64, &'static str)> = Vec::new();
+        for row in &rows {
+            let Some(off) = ram_space_offset(&row.address) else { continue };
+            if !f.body.iter().any(|r| r.min <= off && off <= r.max) { continue }
+            let ty = match (row.flags & 0x0e) >> 1 {
+                1 => "branch",
+                2 => "call",
+                3 => "callreturn",
+                4 => "return",
+                _ => continue,
+            };
+            flows.push((off, ty));
+        }
+        if !flows.is_empty() {
+            enc.open_element(223); // override
+            for (off, ty) in flows {
+                enc.open_element(219); // flow
+                enc.attribute(22, &AttrValue::String(ty.to_owned())); // type
+                enc.open_element(11); // addr
+                enc.attribute(20, &AttrValue::SpaceIndex(3));
+                enc.attribute(16, &AttrValue::Unsigned(off));
+                enc.close_element(11);
+                enc.close_element(219);
+            }
+            enc.close_element(223);
+        }
+    }
     enc.close_element(116);
     // the whole-map entry: the function entry varnode + empty rangelist
     enc.open_element(11); // addr — entry varnode with the function size

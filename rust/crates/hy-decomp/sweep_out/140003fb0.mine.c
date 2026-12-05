@@ -50,7 +50,7 @@ void FUN_140003fb0(longlong *param_1,ulonglong *param_2,longlong param_3,int par
                     /* WARNING: Subroutine does not return */
     FUN_1400059d0();
   }
-  *(int *)((longlong)*(int *)(param_3 + 0x1c) + *param_1) = iVar2;
+  FUN_140002ca0(param_1,param_2,param_3,iVar2);
   return;
 }
 

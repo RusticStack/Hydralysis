@@ -1,8 +1,4 @@
 
-/* WARNING: Removing unreachable block (ram,0x0001400066f5) */
-/* WARNING: Removing unreachable block (ram,0x000140006710) */
-/* WARNING: Removing unreachable block (ram,0x000140006726) */
-
 void FUN_1400043c0(longlong *param_1,longlong *param_2)
 
 {
@@ -26,6 +22,7 @@ void FUN_1400043c0(longlong *param_1,longlong *param_2)
     *param_2 = (longlong)pcVar3;
     *(undefined1 *)(param_2 + 1) = 1;
   }
+  thunk_FUN_1400066f0((LPVOID)0x0);
   return;
 }
 
