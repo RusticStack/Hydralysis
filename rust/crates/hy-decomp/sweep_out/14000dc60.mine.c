@@ -10,14 +10,14 @@ undefined8 FUN_14000dc60(void)
   longlong lVar1;
   int *piVar2;
   undefined8 uVar3;
-  byte in_register_00000600;
+  byte in_XCR0;
   
   _DAT_14001b590 = 0;
   DAT_14001b594 = 0;
   lVar1 = cpuid_Version_info(1);
   if ((*(uint *)(lVar1 + 0xc) & 0x18001000) == 0x18001000) {
     uVar3 = xinuse(0);
-    if ((in_register_00000600 & (byte)uVar3 & 6) == 6) {
+    if ((in_XCR0 & (byte)uVar3 & 6) == 6) {
       _DAT_14001b590 = 1;
       DAT_14001b594 = 1;
     }

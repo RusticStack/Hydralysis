@@ -55,10 +55,15 @@ pub fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64,
             };
             let offset = addr.attribute_integer(16)?;
             let size = addr.attribute_integer(19)?;
-            // non-register varnodes are answered with the empty string — never unanswerable
-            // RegisterManager.getRegister is an exact (space,offset,size) lookup. Partial-width
-            // aliases must not leak into wider anonymous slices: RAX+1..8 is not AH.
-            let hit = registers.iter().find(|(_, sp, off, sz)| *sp == space && *off == offset && *sz == size);
+            // non-register varnodes are answered with the empty string — never unanswerable.
+            // RegisterManager populates its sizeMap largest-first so the smallest covering
+            // register wins: for little-endian, every size 1..regsize at the register's exact
+            // base offset maps to it (XCR0 answers byte queries at 0x600). Interior offsets
+            // never match: RAX+1 is not AH.
+            let hit = registers
+                .iter()
+                .filter(|(_, sp, off, sz)| *sp == space && *off == offset && *sz >= size)
+                .min_by_key(|(_, _, _, sz)| *sz);
             let name = hit.map(|(n, ..)| n.clone()).unwrap_or_default();
             out.extend_from_slice(&STRING_START);
             out.extend_from_slice(name.as_bytes());
