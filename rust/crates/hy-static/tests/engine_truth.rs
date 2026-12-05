@@ -256,3 +256,20 @@ fn blocks_rows_equal_the_engine_or_are_declined() {
     eprintln!("  first mismatched: {:?}", mismatched.iter().take(8).collect::<Vec<_>>());
     assert!(equal > 0, "no blocks answered exactly");
 }
+
+#[test]
+fn orphans_rows_equal_the_engine_or_are_declined() {
+    let p = program();
+    let want = truth("orphans.json");
+    match answer(&p, &request("orphans", "", 200, "", "")) {
+        Ok(got) => {
+            same(&got, &want, &["program", "sha256", "image_base", "address_kind"]);
+            assert_eq!(got["orphans"], want["orphans"], "orphan rows differ");
+            assert_eq!(got["runs_seen"], want["runs_seen"]);
+            assert_eq!(got["instructions_scanned"], want["instructions_scanned"]);
+            assert_eq!(got["truncated"], want["truncated"]);
+            assert_eq!(got["coverage"], want["coverage"]);
+        }
+        Err(e) => panic!("orphans declined: {e}"),
+    }
+}
