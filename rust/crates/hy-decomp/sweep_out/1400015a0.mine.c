@@ -20,10 +20,10 @@ ulonglong FUN_1400015a0(uint param_1)
     bVar2 = FUN_140001d60();
     in_RAX = CONCAT71(extraout_var,bVar2);
     if (((int)in_RAX == 0) || (param_1 != 0)) {
-      DAT_14001aad8 = _DAT_140010330;
+      DAT_14001aad8 = 0xffffffffffffffff;
       uRam000000014001aae0 = 0xffffffffffffffff;
       _DAT_14001aae8 = 0xffffffffffffffff;
-      _DAT_14001aaf0 = _DAT_140010330;
+      _DAT_14001aaf0 = 0xffffffffffffffff;
       uRam000000014001aaf8 = 0xffffffffffffffff;
       _DAT_14001ab00 = 0xffffffffffffffff;
     }

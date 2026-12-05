@@ -882,6 +882,16 @@ pub fn encode_label_symbol(
     enc.attribute(14, &AttrValue::String(name));
     enc.attribute(23, &AttrValue::Bool(true));
     enc.attribute(15, &AttrValue::Bool(true));
+    // HighSymbol.encodeHeader writes mutability from the mapped entry's storage address:
+    // read-only blocks without write references mark the label readonly, which is what
+    // lets the decompiler fold reads of fabricated DAT_ globals into literal constants.
+    let (readonly, volatile) = data_mutability(prog, offset);
+    if readonly {
+        enc.attribute(17, &AttrValue::Bool(true));
+    }
+    if volatile {
+        enc.attribute(65, &AttrValue::Bool(true));
+    }
     enc.attribute(61, &AttrValue::Signed(-1));
     enc.close_element(75);
     enc.open_element(11); // addr

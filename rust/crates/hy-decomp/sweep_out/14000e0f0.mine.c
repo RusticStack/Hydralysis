@@ -11,15 +11,14 @@ void __chkstk(void)
   undefined1 *in_RAX;
   undefined1 *puVar1;
   undefined1 *puVar2;
-  longlong unaff_GS_OFFSET;
   undefined1 local_res8 [32];
   
   puVar1 = local_res8 + -(longlong)in_RAX;
   if (local_res8 < in_RAX) {
     puVar1 = (undefined1 *)0x0;
   }
-  puVar2 = *(undefined1 **)(unaff_GS_OFFSET + 0x10);
-  if (puVar1 < puVar2) {
+  if (puVar1 < StackLimit) {
+    puVar2 = StackLimit;
     do {
       puVar2 = puVar2 + -0x1000;
       *puVar2 = 0;

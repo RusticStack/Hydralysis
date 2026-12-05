@@ -2,42 +2,39 @@
 ulonglong FUN_140001510(void)
 
 {
-  ulonglong uVar1;
-  bool bVar2;
+  bool bVar1;
   undefined7 extraout_var;
-  ulonglong uVar3;
-  longlong unaff_GS_OFFSET;
+  void *pvVar2;
   
-  bVar2 = FUN_140001d60();
-  uVar3 = CONCAT71(extraout_var,bVar2);
-  if ((int)uVar3 != 0) {
-    uVar1 = *(ulonglong *)(*(longlong *)(unaff_GS_OFFSET + 0x30) + 8);
-    uVar3 = 0;
+  bVar1 = FUN_140001d60();
+  pvVar2 = (void *)CONCAT71(extraout_var,bVar1);
+  if ((int)pvVar2 != 0) {
+    pvVar2 = (void *)0x0;
     LOCK();
-    bVar2 = DAT_14001aac8 == 0;
-    if (bVar2) {
-      DAT_14001aac8 = uVar1;
+    bVar1 = DAT_14001aac8 == (void *)0x0;
+    if (bVar1) {
+      DAT_14001aac8 = StackBase;
     }
     else {
-      uVar3 = DAT_14001aac8;
+      pvVar2 = DAT_14001aac8;
     }
     UNLOCK();
-    while (!bVar2) {
-      if (uVar1 == uVar3) {
-        return CONCAT71((int7)(uVar3 >> 8),1);
+    while (!bVar1) {
+      if (StackBase == pvVar2) {
+        return CONCAT71((int7)((ulonglong)pvVar2 >> 8),1);
       }
-      uVar3 = 0;
+      pvVar2 = (void *)0x0;
       LOCK();
-      bVar2 = DAT_14001aac8 == 0;
-      if (bVar2) {
-        DAT_14001aac8 = uVar1;
+      bVar1 = DAT_14001aac8 == (void *)0x0;
+      if (bVar1) {
+        DAT_14001aac8 = StackBase;
       }
       else {
-        uVar3 = DAT_14001aac8;
+        pvVar2 = DAT_14001aac8;
       }
       UNLOCK();
     }
   }
-  return uVar3 & 0xffffffffffffff00;
+  return (ulonglong)pvVar2 & 0xffffffffffffff00;
 }
 
