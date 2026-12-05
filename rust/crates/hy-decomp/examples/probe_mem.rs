@@ -21,6 +21,13 @@ fn main() {
     }
     println!("  ({n} shown)");
 
+
+    println!("== all block flags");
+    for b in prog.db().memory_blocks().expect("blocks") {
+        if let ghidra_progdb::Address::Space { offset, .. } = &b.start {
+            println!("  {:#x} flags={:#x} write={} artificial={}", *offset as u64, b.flags, b.is_write(), b.flags & 0x10 != 0);
+        }
+    }
     println!("== TEB block flags");
     for b in prog.db().memory_blocks().expect("blocks") {
         if let ghidra_progdb::Address::Space { space, offset } = &b.start {

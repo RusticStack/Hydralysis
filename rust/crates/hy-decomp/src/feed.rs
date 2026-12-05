@@ -763,6 +763,18 @@ pub fn data_mutability(prog: &Program<ghidra_fmt_gbf::BufferFile>, start: u64) -
                 if space.as_str() == "ram" && (*bstart as u64) <= start && start < (*bstart as u64) + block.length as u64 {
                     volatile = block.is_volatile();
                     readonly = !block.is_write();
+                    // Artificial blocks (the TEB/PEB modeling regions analysis synthesizes)
+                    // hold structural constants, but only nonzero cells fold: zero cells are
+                    // the region's unfixed slots and stay symbolic in the oracle's rendering.
+                    if block.flags & 0x10 != 0 {
+                        if let Ok(addr) = prog.parse_address(&format!("{start:#x}")) {
+                            if let Ok(bytes) = prog.read_bytes(&addr, 8) {
+                                if bytes.iter().any(|b| *b != 0) {
+                                    readonly = true;
+                                }
+                            }
+                        }
+                    }
                     break;
                 }
             }
