@@ -912,7 +912,15 @@ pub fn encode_label_symbol(
 
 
 /// The external location referenced by a memory cell, normally an import-address-table entry.
+/// DecompileCallback.getExternalReference only recognizes an external reference at defined
+/// pointer data starting exactly at the address: the IAT cells. Ghidra's x86 analysis also
+/// records external references at indirect call sites in .text, but upstream deliberately
+/// never answers symbols for those; the constants there print as raw hex.
 pub fn external_location_at(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64) -> Option<ghidra_progdb::ExternalLocation> {
+    let hit = data_containing(prog, offset)?;
+    if hit.start != offset || !datatype_is_pointer(prog, hit.datatype_id) {
+        return None;
+    }
     let addr = prog.parse_address(&format!("{offset:#x}")).ok()?;
     let ext_ref = prog.xrefs_from(&addr).iter().find(|r| matches!(r.kind, ghidra_progdb::RefKind::External))?;
     let (ext_space, ext_offset) = match &ext_ref.to {
