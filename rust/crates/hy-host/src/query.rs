@@ -1110,8 +1110,17 @@ impl Runner {
         if !hy_static::call("supports", &[json!(action)]).is_ok_and(|supported| truthy(&supported)) {
             return Ok(None);
         }
+        // The decompile action's native path needs the engine distribution for its spec files
+        // and host library; the resolved settings know it. The copy never reaches the engine:
+        // a declined or failed static answer retries with the original request below.
+        let mut wired = request.clone();
+        if let Some(dir) = self.settings.get("hydra_dir").and_then(Value::as_str).filter(|text| !text.is_empty()) {
+            if let Some(object) = wired.as_object_mut() {
+                object.entry("engine_dir").or_insert(json!(dir));
+            }
+        }
         let started = Instant::now();
-        let Ok(mut reply) = hy_static::call("answer", &[json!(gpr), json!(text_of(selected, "program")), request.clone()]) else {
+        let Ok(mut reply) = hy_static::call("answer", &[json!(gpr), json!(text_of(selected, "program")), wired]) else {
             return Ok(None);
         };
         let seconds = started.elapsed().as_secs_f64();

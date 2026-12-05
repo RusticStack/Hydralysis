@@ -15,7 +15,7 @@ use crate::index::FunctionData;
 use crate::program::{ProgramInfo, StaticProgram, address_text};
 
 /// The actions [`answer`] can answer. Everything else goes to the engine.
-pub const ACTIONS: &[&str] = &["xrefs", "function", "functions", "types", "type", "data", "blocks", "orphans", "scan"];
+pub const ACTIONS: &[&str] = &["xrefs", "function", "functions", "types", "type", "data", "blocks", "orphans", "scan", "decompile"];
 
 /// The largest database file whose function rows the plane builds (once per program version, then cached).
 pub const INDEX_FILE_MAX: u64 = 48 << 20;
@@ -108,6 +108,18 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
     if action == "scan" {
         let address = parse_address(program.info(), text(request, "address"))?;
         crate::scan::scan_answer(program, address, limit, text(request, "cursor"), &mut out)?;
+        out.insert("ok".into(), json!(true));
+        return Ok(Value::Object(out));
+    }
+    if action == "decompile" {
+        let address = parse_address(program.info(), text(request, "address"))?;
+        index_allowed(program.located().stamp.len)?;
+        let data = FunctionData::build(program)?;
+        let found = data
+            .containing(address)
+            .ok_or_else(|| Error::unsupported("no function contains the address (the engine words that error)"))?;
+        let row = found.row.as_ref().map_err(Clone::clone)?;
+        crate::decompile::decompile_answer(program, found.entry, row.to_value(), request, &mut out)?;
         out.insert("ok".into(), json!(true));
         return Ok(Value::Object(out));
     }
@@ -260,6 +272,17 @@ pub fn answer_in_project_with(cache: &Cache, project: &Path, program: &str, requ
     let action = text(request, "action");
     if !ACTIONS.contains(&action) {
         return Err(Error::unsupported(format!("action {action:?} needs the engine")));
+    }
+    // Actions beyond xrefs/function/functions have their dispatch in `answer` alone; routing
+    // them through function_actions answered a functions listing for anything else. Open the
+    // program through the same cache and delegate, keeping the files-changed validation.
+    if !matches!(action, "xrefs" | "function" | "functions") {
+        let opened = cache.open(project, program)?;
+        let answered = answer(&opened, request)?;
+        if !opened.meta().unchanged() {
+            return Err(Error::failed("the project files changed while they were read"));
+        }
+        return Ok(answered);
     }
     let (meta, mut out) = if action == "xrefs" {
         let opened = cache.open(project, program)?;

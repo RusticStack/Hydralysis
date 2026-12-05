@@ -599,6 +599,7 @@ dependencies = [
  "ghidra-lang",
  "ghidra-progdb",
  "hy-core",
+ "hy-decomp",
  "serde_json",
 ]
 

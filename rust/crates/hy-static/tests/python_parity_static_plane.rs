@@ -140,15 +140,11 @@ fn a_thiscall_function_is_answered_with_its_auto_parameters() {
         json!("undefined exception(exception * this, exception * param_1)"),
         "{reply}"
     );
-    // `data` is served by the static plane now (byte-perfect against the recorded engine
-    // oracle); only `decompile` still falls back.
+    // `data` and `decompile` are served by the static plane now (byte-perfect against the
+    // recorded engine oracle for both).
     let reply = call_json("answer", &[json!(gpr), json!("/flow_fixture.exe"), request("data", "0x140001030", 40, "")]);
     assert!(reply["ok"].is_object(), "data answers through the static plane: {reply}");
-    for action in ["decompile"] {
-        let reply = call_json("answer", &[json!(gpr), json!("/flow_fixture.exe"), request(action, "0x140001030", 40, "")]);
-        assert_eq!(reply["fallback"]["kind"], json!("unsupported"), "{action}");
-    }
-    assert_eq!(call_json("supports", &[json!("decompile")]), json!({"ok": false}));
+    assert_eq!(call_json("supports", &[json!("decompile")]), json!({"ok": true}));
 }
 
 #[test]

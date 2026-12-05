@@ -287,7 +287,9 @@ fn render_result(result: &[u8]) -> Option<String> {
                     render_c(r, &mut ctext);
                 }
                 ctext.push('\n');
-                return Some(ctext);
+                // Ghidra's DecompiledFunction.getC() prints with the platform line separator;
+                // the oracle the JVM recorded is \r\n throughout.
+                return Some(ctext.replace('\n', "\r\n"));
             }
             return None;
         }

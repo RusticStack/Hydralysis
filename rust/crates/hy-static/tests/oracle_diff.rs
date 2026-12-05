@@ -364,7 +364,7 @@ fn entry_point_references_print_like_the_engine() {
 #[test]
 fn what_the_plane_does_not_know_is_declined_not_guessed() {
     let p = analysed();
-    for action in ["decompile", "status", "stop", "type_edit"] {
+    for action in ["status", "stop", "type_edit"] {
         let mut r = request("0x140001030", 5, "");
         r["action"] = json!(action);
         assert!(matches!(answer(&p, &r), Err(Error::Unsupported(_))), "{action}");
@@ -410,7 +410,7 @@ fn the_json_entry_point_agrees_with_the_typed_api() {
     let ok = |name: &str, extra: Vec<Value>| hy_static::call_json(name, &args(extra));
 
     assert_eq!(hy_static::call_json("supports", &[json!("xrefs")]), json!({"ok": true}));
-    assert_eq!(hy_static::call_json("supports", &[json!("decompile")]), json!({"ok": false}));
+    assert_eq!(hy_static::call_json("supports", &[json!("decompile")]), json!({"ok": true}));
     let info = ok("info", vec![]);
     assert_eq!(info["ok"]["sha256"], json!(p.info().sha256));
     assert_eq!(info["ok"]["image_base"], json!("0x140000000"));
