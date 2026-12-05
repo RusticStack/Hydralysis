@@ -321,20 +321,16 @@ pub fn blocks_answer(
     }
 
     let mut insns: Vec<Insn> = Vec::new();
-    for (idx, &(addr, flags)) in body_rows.iter().enumerate() {
-        // Length: distance to the next instruction, else to the end of the containing range.
-        let end = if let Some(&(next, _)) = body_rows.get(idx + 1) {
-            if next > addr {
-                next - 1
-            } else {
-                addr
-            }
-        } else {
-            ranges.iter().filter(|&&(lo, hi)| lo <= addr && addr <= hi).map(|&(_, hi)| hi).max().unwrap_or(addr)
+    for &(addr, flags) in body_rows.iter() {
+        // Length comes from decoding the instruction itself: the distance to the next row is
+        // wrong wherever dead bytes or padding follow (the next row can be far away).
+        let probe = program.read_bytes(addr, 15).map_err(|e| Error::failed(format!("bytes at {addr:x}: {e}")))?;
+        let Some(len) = crate::x86len::instruction_len(&probe) else {
+            return Err(Error::unsupported("an instruction form the length decoder declines"));
         };
-        let len = (end + 1 - addr).min(15) as usize;
-        let bytes = program.read_bytes(addr, len).map_err(|e| Error::failed(format!("bytes at {addr:x}: {e}")))?;
-        let flow = apply_override(classify_x86(&bytes), flags);
+        let bytes = &probe[..len];
+        let end = addr + len as u64 - 1;
+        let flow = apply_override(classify_x86(bytes), flags);
         insns.push(Insn { addr, flow, end });
     }
 

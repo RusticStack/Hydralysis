@@ -22,6 +22,12 @@ mod rows;
 mod specs;
 mod data;
 mod types;
+mod x86len;
+
+#[doc(hidden)]
+pub fn x86len_pub(bytes: &[u8]) -> Option<usize> {
+    x86len::instruction_len(bytes)
+}
 
 pub use answer::{ACTIONS, INDEX_FILE_MAX, answer, answer_in_project, answer_in_project_with};
 pub use cache::{Cache, Stats};
