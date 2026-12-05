@@ -10,6 +10,7 @@
 //! The lane design and the extracted ABI evidence live in `plans/rust-migration/DECOMPILE-LANE.md`.
 
 pub mod feed;
+pub mod session;
 pub mod render;
 pub mod specs;
 
@@ -82,6 +83,7 @@ struct Raw {
 }
 
 /// One loaded host library with its worker pool started.
+#[derive(Clone)]
 pub struct Library {
     raw: Arc<Raw>,
     /// Workers the pool started with.
