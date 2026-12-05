@@ -787,8 +787,10 @@ pub fn dynamic_data_name(prog: &Program<ghidra_fmt_gbf::BufferFile>, row: &DataH
     if let Some(prefix) = datatype_label_prefix(prog, row.datatype_id) {
         return format!("{prefix}_{addr_text}");
     }
+    // ReferenceManager.getReferenceLevel answers 0 where nothing is stored (unreferenced
+    // cells): level 0 is UNK in the dynamic prefix array, not DAT.
     let level = prog.db().reference_level_at(&prog.parse_address(&format!("{:#x}", row.start)).unwrap())
-        .ok().flatten().unwrap_or(1);
+        .ok().flatten().unwrap_or(0);
     let prefix = match level {
         1 => "DAT",
         2 => "LAB",
