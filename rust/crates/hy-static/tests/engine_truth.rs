@@ -273,3 +273,24 @@ fn orphans_rows_equal_the_engine_or_are_declined() {
         Err(e) => panic!("orphans declined: {e}"),
     }
 }
+
+#[test]
+fn scan_rows_equal_the_engine_or_are_declined() {
+    let p = program();
+    let want = truth("scan.json");
+    let mut compared = 0usize;
+    for (key, entry) in want.as_object().unwrap() {
+        let req = request("scan", key, 40, "", "");
+        match answer(&p, &req) {
+            Ok(got) => {
+                assert_eq!(got["instructions"], entry["instructions"], "scan rows differ at {key}");
+                assert_eq!(got["scanned"], entry["scanned"], "scanned at {key}");
+                assert_eq!(got["truncated"], entry["truncated"], "truncated at {key}");
+                assert_eq!(got.get("next_cursor"), entry.get("next_cursor"), "next_cursor at {key}");
+                compared += 1;
+            }
+            Err(e) => panic!("scan declined at {key}: {e}"),
+        }
+    }
+    assert_eq!(compared, want.as_object().unwrap().len());
+}

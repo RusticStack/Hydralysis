@@ -1,0 +1,303 @@
+warning: unused workspace dependency `ghidra-lang`
+  --> Cargo.toml:40:1
+   |
+40 | ghidra-lang = { path = "native/vendor/ghidra-fmt/ghidra-lang" }
+   | ^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `ghidra-lang`
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-fixture32\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO"] }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO"] }
+14 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+ --> rust\crates\hy-agent-proto\Cargo.toml
+  = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+  |
+7 ~ [dependencies]
+8 + [lints]
+9 + workspace = true
+  |
+help: to clarify your intent to not inherit, add:
+  |
+7 ~ [dependencies]
+8 + [lints]
+  |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-agent-dll\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+23 ~ ] }
+24 + [lints]
+25 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+23 ~ ] }
+24 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-query\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+22 ~ thiserror.workspace = true
+23 + [lints]
+24 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+22 ~ thiserror.workspace = true
+23 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-disasm\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ thiserror.workspace = true
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ thiserror.workspace = true
+11 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-runtime\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+25 ~ ] }
+26 + [lints]
+27 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+25 ~ ] }
+26 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-pe\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ thiserror.workspace = true
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ thiserror.workspace = true
+12 + [lints]
+   |
+warning: unused import: `ids`
+    --> rust\crates\hy-decomp\examples\sweep.rs:1067:25
+     |
+1067 |     use ghidra_packed::{ids, AttrValue};
+     |                         ^^^
+     |
+     = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `ids`
+    --> rust\crates\hy-decomp\examples\sweep.rs:1144:25
+     |
+1144 |     use ghidra_packed::{ids, AttrValue};
+     |                         ^^^
+
+warning: unused import: `ghidra_progdb::Address`
+    --> rust\crates\hy-decomp\examples\sweep.rs:2189:9
+     |
+2189 |     use ghidra_progdb::Address;
+     |         ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: variable does not need to be mutable
+   --> rust\crates\hy-decomp\examples\sweep.rs:916:9
+    |
+916 |     let mut emit = |enc: &mut ghidra_packed::Encoder, typename: &str, comm_off: u64, text: &str| {
+    |         ----^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `off`
+    --> rust\crates\hy-decomp\examples\sweep.rs:2468:63
+     |
+2468 |         if let ghidra_progdb::Address::Space { space, offset: off, .. } = &row.address {
+     |                                                               ^^^ help: if this is intentional, prefix it with an underscore: `_off`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `num` is never used
+    --> rust\crates\hy-decomp\examples\sweep.rs:1071:8
+     |
+1071 |     fn num(v: &AttrValue) -> Option<u64> {
+     |        ^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `typeref_for_id` is never used
+    --> rust\crates\hy-decomp\examples\sweep.rs:2170:4
+     |
+2170 | fn typeref_for_id(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> Option<(String, u64, i64)> {
+     |    ^^^^^^^^^^^^^^
+
+== opening progdb
+snapshot: 7 regions, 117023 bytes total, first region 0x140000000 len 0x400
+== loading host
+== extracting userops and registers from the sla
+userops 1711 registers 1440
+seeded 391408 register answer bytes
+== sweep over 405 oracle functions
+progress 50/405: exact=38 close=0 diff=12 stuck=0
+progress 100/405: exact=78 close=0 diff=22 stuck=0
+progress 150/405: exact=115 close=0 diff=35 stuck=0
+progress 200/405: exact=148 close=0 diff=52 stuck=0
+progress 250/405: exact=182 close=0 diff=68 stuck=0
+progress 300/405: exact=208 close=0 diff=92 stuck=0
+progress 350/405: exact=245 close=0 diff=105 stuck=0
+progress 400/405: exact=275 close=0 diff=125 stuck=0
+== sweep done: exact=276 close=0 diff=129 stuck=0 of 405
+  DIFF  0x1400010b0
+  DIFF  0x1400010f0
+  DIFF  0x140001350
+  DIFF  0x140001370
+  DIFF  0x1400014f0
+  DIFF  0x140001510
+  DIFF  0x1400015a0
+  DIFF  0x140001640
+  DIFF  0x140001a10
+  DIFF  0x140001a60
+  DIFF  0x140001d70
+  DIFF  0x140002010
+  DIFF  0x1400021f0
+  DIFF  0x140002230
+  DIFF  0x1400024f0
+  DIFF  0x140002910
+  DIFF  0x140002dd0
+  DIFF  0x140003070
+  DIFF  0x1400039b0
+  DIFF  0x140003be0
+  DIFF  0x140003c60
+  DIFF  0x140003fb0
+  DIFF  0x1400043c0
+  DIFF  0x1400044a0
+  DIFF  0x14000454c
+  DIFF  0x140004dc4
+  DIFF  0x140004e60
+  DIFF  0x140004e98
+  DIFF  0x140004f0c
+  DIFF  0x1400050e0
+  DIFF  0x14000515c
+  DIFF  0x14000516c
+  DIFF  0x1400051b4
+  DIFF  0x140005238
+  DIFF  0x1400052b4
+  DIFF  0x1400055bc
+  DIFF  0x1400056d4
+  DIFF  0x1400058c4
+  DIFF  0x1400058d8
+  DIFF  0x140005910
+  DIFF  0x1400059d0
+  DIFF  0x140005c58
+  DIFF  0x140005d48
+  DIFF  0x140005e40
+  DIFF  0x140005f7c
+  DIFF  0x140005fc0
+  DIFF  0x140006050
+  DIFF  0x1400060ac
+  DIFF  0x1400060f0
+  DIFF  0x140006350
+  DIFF  0x1400063ec
+  DIFF  0x1400064c4
+  DIFF  0x140006aa8
+  DIFF  0x140006e68
+  DIFF  0x1400071c8
+  DIFF  0x140007388
+  DIFF  0x1400074ac
+  DIFF  0x14000767c
+  DIFF  0x140007794
+  DIFF  0x14000798c
+  DIFF  0x140007d14
+  DIFF  0x140007d30
+  DIFF  0x140007ff8
+  DIFF  0x14000806c
+  DIFF  0x140008748
+  DIFF  0x140008800
+  DIFF  0x14000881c
+  DIFF  0x140008864
+  DIFF  0x140009174
+  DIFF  0x140009304
+  DIFF  0x140009390
+  DIFF  0x140009590
+  DIFF  0x140009710
+  DIFF  0x140009748
+  DIFF  0x1400098fc
+  DIFF  0x140009958
+  DIFF  0x1400099a4
+  DIFF  0x140009a68
+  DIFF  0x140009a70
+  DIFF  0x140009a78
+  DIFF  0x140009a8c
+  DIFF  0x140009a94
+  DIFF  0x140009a9c
+  DIFF  0x140009b90
+  DIFF  0x140009c68
+  DIFF  0x140009dc8
+  DIFF  0x140009e48
+  DIFF  0x140009e90
+  DIFF  0x14000a024
+  DIFF  0x14000a4ec
+  DIFF  0x14000a5c0
+  DIFF  0x14000a5c8
+  DIFF  0x14000b2a0
+  DIFF  0x14000b340
+  DIFF  0x14000b6f8
+  DIFF  0x14000b700
+  DIFF  0x14000b794
+  DIFF  0x14000bac8
+  DIFF  0x14000bd24
+  DIFF  0x14000cfbc
+  DIFF  0x14000d040
+  DIFF  0x14000d0d0
+  DIFF  0x14000d22c
+  DIFF  0x14000d5bc
+  DIFF  0x14000d864
+  DIFF  0x14000dc60
+  DIFF  0x14000dd70
+  DIFF  0x14000de50
+  DIFF  0x14000e040
+  DIFF  0x14000e070
+  DIFF  0x14000e0f0
+  DIFF  0x14000e260
+  DIFF  0x14000e280
+  DIFF  0x14000e2c0
+  DIFF  0x14000ea10
+  DIFF  0x14000f019
+  DIFF  0x14000f060
+  DIFF  0x14000f07a
+  DIFF  0x14000f094
+  DIFF  0x14000f0ad
+  DIFF  0x14000f0c6
+  DIFF  0x14000f0e0
+  DIFF  0x14000f0f6
+  DIFF  0x14000f12d
+  DIFF  0x14000f148
+  DIFF  0x14000f165
+  DIFF  0x14000f17f
+  DIFF  0x14000f196
+  DIFF  0x14000f1af

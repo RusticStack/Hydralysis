@@ -1,0 +1,164 @@
+warning: unused workspace dependency `ghidra-lang`
+  --> Cargo.toml:40:1
+   |
+40 | ghidra-lang = { path = "native/vendor/ghidra-fmt/ghidra-lang" }
+   | ^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `ghidra-lang`
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-fixture32\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO"] }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO"] }
+14 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+ --> rust\crates\hy-agent-proto\Cargo.toml
+  = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+  |
+7 ~ [dependencies]
+8 + [lints]
+9 + workspace = true
+  |
+help: to clarify your intent to not inherit, add:
+  |
+7 ~ [dependencies]
+8 + [lints]
+  |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-agent-dll\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+23 ~ ] }
+24 + [lints]
+25 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+23 ~ ] }
+24 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-query\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+22 ~ thiserror.workspace = true
+23 + [lints]
+24 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+22 ~ thiserror.workspace = true
+23 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-disasm\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ thiserror.workspace = true
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ thiserror.workspace = true
+11 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-runtime\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+25 ~ ] }
+26 + [lints]
+27 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+25 ~ ] }
+26 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-pe\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ thiserror.workspace = true
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ thiserror.workspace = true
+12 + [lints]
+   |
+warning: unused import: `ids`
+   --> rust\crates\hy-decomp\examples\sweep.rs:848:25
+    |
+848 |     use ghidra_packed::{ids, AttrValue};
+    |                         ^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `ids`
+   --> rust\crates\hy-decomp\examples\sweep.rs:925:25
+    |
+925 |     use ghidra_packed::{ids, AttrValue};
+    |                         ^^^
+
+warning: unused import: `ghidra_progdb::Address`
+    --> rust\crates\hy-decomp\examples\sweep.rs:1482:9
+     |
+1482 |     use ghidra_progdb::Address;
+     |         ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused variable: `sz`
+   --> rust\crates\hy-decomp\examples\sweep.rs:580:64
+    |
+580 |             let fallback = registers.iter().find(|(_, sp, off, sz)| *sp == space && *off == offset);
+    |                                                                ^^ help: if this is intentional, prefix it with an underscore: `_sz`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `num` is never used
+   --> rust\crates\hy-decomp\examples\sweep.rs:852:8
+    |
+852 |     fn num(v: &AttrValue) -> Option<u64> {
+    |        ^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `typeref_for_id` is never used
+    --> rust\crates\hy-decomp\examples\sweep.rs:1463:4
+     |
+1463 | fn typeref_for_id(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) -> Option<(String, u64, i64)> {
+     |    ^^^^^^^^^^^^^^
+
+== opening progdb
+snapshot: 7 regions, 117023 bytes total, first region 0x140000000 len 0x400
+== loading host
+== extracting userops and registers from the sla
+userops 1711 registers 1440
+DBG size encode: size=8 body=["0x140001000-0x140001015 min-type max-type"]
+seeded 389018 register answer bytes
+== sweep over 405 oracle functions
+0x140009710 round 0: rc=1 answered=1830 result=64 misses=2
+  miss root=247:  <command_getdatatype> name=\"FARPROC\" id=360287970189639746
+
+thread '<unknown>' (24756) has overflowed its stack
+0x140009710 round 1: rc=3 answered=0 result=84 misses=0
+ERROR detail 0x140009710: rc=3 answered=0 msg=host: hardware exception in the decompiler; this worker's Architectures were dropped
+== sweep done: exact=0 close=0 diff=0 stuck=1 of 1
+  ERROR 0x140009710

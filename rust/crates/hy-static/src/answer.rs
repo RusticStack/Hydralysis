@@ -15,7 +15,7 @@ use crate::index::FunctionData;
 use crate::program::{ProgramInfo, StaticProgram, address_text};
 
 /// The actions [`answer`] can answer. Everything else goes to the engine.
-pub const ACTIONS: &[&str] = &["xrefs", "function", "functions", "types", "type", "data", "blocks", "orphans"];
+pub const ACTIONS: &[&str] = &["xrefs", "function", "functions", "types", "type", "data", "blocks", "orphans", "scan"];
 
 /// The largest database file whose function rows the plane builds (once per program version, then cached).
 pub const INDEX_FILE_MAX: u64 = 48 << 20;
@@ -102,6 +102,12 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
     }
     if action == "orphans" {
         crate::orphans::orphans_answer(program, limit, text(request, "cursor"), &mut out)?;
+        out.insert("ok".into(), json!(true));
+        return Ok(Value::Object(out));
+    }
+    if action == "scan" {
+        let address = parse_address(program.info(), text(request, "address"))?;
+        crate::scan::scan_answer(program, address, limit, text(request, "cursor"), &mut out)?;
         out.insert("ok".into(), json!(true));
         return Ok(Value::Object(out));
     }

@@ -1,0 +1,103 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "benchmarks/bench_ghidra_query.py",
+  "language": "python",
+  "kind": "pyo3",
+  "crate_name": "one-side-rs",
+  "exports": [
+    {
+      "name": "one_side",
+      "file": "benchmarks/bench_ghidra_query.py",
+      "line": 120,
+      "params": [
+        {
+          "name": "world",
+          "ts_type": "Root",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "mode",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "first",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "warm",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "dict",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "tree",
+      "file": "benchmarks/bench_ghidra_query.py",
+      "line": 54,
+      "reason": "not hot in the profiled run; `go` ports one function"
+    },
+    {
+      "name": "peak_mb",
+      "file": "benchmarks/bench_ghidra_query.py",
+      "line": 73,
+      "reason": "not hot in the profiled run; `go` ports one function"
+    },
+    {
+      "name": "server",
+      "file": "benchmarks/bench_ghidra_query.py",
+      "line": 90,
+      "reason": "not hot in the profiled run; `go` ports one function"
+    },
+    {
+      "name": "timed",
+      "file": "benchmarks/bench_ghidra_query.py",
+      "line": 94,
+      "reason": "not hot in the profiled run; `go` ports one function"
+    },
+    {
+      "name": "fresh",
+      "file": "benchmarks/bench_ghidra_query.py",
+      "line": 100,
+      "reason": "not hot in the profiled run; `go` ports one function"
+    },
+    {
+      "name": "stop_daemon",
+      "file": "benchmarks/bench_ghidra_query.py",
+      "line": 106,
+      "reason": "returns nothing: the recording only compares return values, so a port that does nothing would pass"
+    },
+    {
+      "name": "main",
+      "file": "benchmarks/bench_ghidra_query.py",
+      "line": 144,
+      "reason": "a command-line entry point: it stays in Python, and `app front-door` takes the command line over when the whole app moves"
+    },
+    {
+      "name": "Entry",
+      "file": "benchmarks/bench_ghidra_query.py",
+      "line": 43,
+      "reason": "class: not hot in the profiled run; `go` ports one function"
+    },
+    {
+      "name": "Counters",
+      "file": "benchmarks/bench_ghidra_query.py",
+      "line": 49,
+      "reason": "class: not hot in the profiled run; `go` ports one function"
+    }
+  ]
+}

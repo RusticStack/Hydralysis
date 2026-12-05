@@ -22,6 +22,7 @@ mod rows;
 mod specs;
 mod data;
 mod orphans;
+mod scan;
 mod types;
 mod x86len;
 

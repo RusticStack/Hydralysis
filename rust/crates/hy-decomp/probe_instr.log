@@ -1,0 +1,202 @@
+warning: unused workspace dependency `ghidra-lang`
+  --> Cargo.toml:40:1
+   |
+40 | ghidra-lang = { path = "native/vendor/ghidra-fmt/ghidra-lang" }
+   | ^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `ghidra-lang`
+warning: workspace (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-fixture32\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO"] }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO"] }
+14 + [lints]
+   |
+warning: `hy-fixture32` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+ --> rust\crates\hy-agent-proto\Cargo.toml
+  = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+  |
+7 ~ [dependencies]
+8 + [lints]
+9 + workspace = true
+  |
+help: to clarify your intent to not inherit, add:
+  |
+7 ~ [dependencies]
+8 + [lints]
+  |
+warning: `hy-agent-proto` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-agent-dll\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+23 ~ ] }
+24 + [lints]
+25 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+23 ~ ] }
+24 + [lints]
+   |
+warning: `hy-agent-dll` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-query\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+22 ~ thiserror.workspace = true
+23 + [lints]
+24 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+22 ~ thiserror.workspace = true
+23 + [lints]
+   |
+warning: `hy-query` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-disasm\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ thiserror.workspace = true
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ thiserror.workspace = true
+11 + [lints]
+   |
+warning: `hy-disasm` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-runtime\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+25 ~ ] }
+26 + [lints]
+27 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+25 ~ ] }
+26 + [lints]
+   |
+warning: `hy-runtime` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-pe\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ thiserror.workspace = true
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ thiserror.workspace = true
+12 + [lints]
+   |
+warning: `hy-pe` (manifest) generated 1 warning
+   Compiling hy-decomp v0.1.0 (C:\Users\KellHect\.forge\scratch\Hydra-dbd20c60\h8-int\rust\crates\hy-decomp)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.23s
+     Running `C:\Users\KellHect\.forge\scratch\Hydra-dbd20c60\h8-int\target\debug\examples\probe_instr.exe`
+total 15014
+  Space { space: "ram", offset: 5368713216 }
+  Space { space: "ram", offset: 5368713219 }
+  Space { space: "ram", offset: 5368713222 }
+  Space { space: "ram", offset: 5368713224 }
+target 0x140001000
+  exact instruction rows: 1
+  => 0x140001000 proto=130 flags=0x0
+     0x140001003 proto=40 flags=0x0
+     0x140001006 proto=245 flags=0x0
+     0x140001008 proto=180 flags=0x0
+     0x14000100f proto=47 flags=0x0
+     0x140001010 proto=147 flags=0x0
+     0x140001012 proto=37 flags=0x0
+     0x140001015 proto=47 flags=0x0
+     0x140001030 proto=0 flags=0x0
+  bytes: 8b 41 04 83 f8 64 7e 08 c7 41 04 64 00 00 00 c3
+  symbols: 1
+    id=506 type=5 stored="" name=Some("FUN_140001000") primary_col=true primary=true source=DEFAULT parent=0
+target 0x1400014ee
+  exact instruction rows: 0
+     0x1400014e1 proto=1 flags=0x0
+     0x1400014e6 proto=7 flags=0x0
+     0x1400014e7 proto=23 flags=0x0
+     0x1400014e9 proto=1 flags=0x6
+     0x1400014f0 proto=0 flags=0x0
+     0x1400014f4 proto=1 flags=0x0
+     0x1400014f9 proto=45 flags=0x0
+     0x1400014fd proto=16 flags=0x6
+     0x140001510 proto=0 flags=0x0
+  bytes: 90 cc 48 83 ec 28 e8 87 02 00 00 48 83 c4 28 e9
+  symbols: 0
+target 0x140001a0a
+  exact instruction rows: 0
+     0x1400019f9 proto=3 flags=0x0
+     0x1400019fd proto=1 flags=0x0
+     0x140001a02 proto=94 flags=0x0
+     0x140001a05 proto=1 flags=0x6
+     0x140001a10 proto=22 flags=0x0
+     0x140001a15 proto=19 flags=0x0
+     0x140001a16 proto=0 flags=0x0
+     0x140001a1a proto=61 flags=0x0
+     0x140001a21 proto=61 flags=0x0
+  bytes: cc cc cc cc cc cc 48 89 5c 24 08 57 48 83 ec 20
+  symbols: 0
+target 0x140001e8b
+  exact instruction rows: 1
+     0x140001e77 proto=3 flags=0x0
+     0x140001e7b proto=22 flags=0x0
+     0x140001e80 proto=10 flags=0x0
+     0x140001e86 proto=1 flags=0x0
+  => 0x140001e8b proto=147 flags=0x0
+     0x140001e8d proto=126 flags=0x0
+     0x140001e8f proto=213 flags=0x0
+     0x140001e95 proto=16 flags=0x0
+     0x140001e9a proto=26 flags=0x0
+  bytes: ff c6 3b 37 0f 82 3b ff ff ff e9 da 00 00 00 33
+  symbols: 0
+target 0x140002164
+  exact instruction rows: 0
+     0x140002152 proto=3 flags=0x0
+     0x140002156 proto=1 flags=0x0
+     0x14000215b proto=36 flags=0x0
+     0x14000215f proto=1 flags=0x6
+     0x140002170 proto=0 flags=0x0
+     0x140002174 proto=1 flags=0x0
+     0x140002179 proto=45 flags=0x0
+     0x14000217d proto=45 flags=0x0
+     0x140002181 proto=47 flags=0x0
+  bytes: cc cc cc cc cc cc cc cc cc cc cc cc 48 83 ec 28
+  symbols: 0
+target 0x1400021b9
+  exact instruction rows: 0
+     0x14000219d proto=45 flags=0x0
+     0x1400021a1 proto=47 flags=0x0
+     0x1400021b0 proto=0 flags=0x0
+     0x1400021b4 proto=1 flags=0x6
+     0x1400021f0 proto=22 flags=0x0
+     0x1400021f5 proto=22 flags=0x0
+     0x1400021fa proto=17 flags=0x0
+     0x1400021ff proto=704 flags=0x0
+     0x140002206 proto=16 flags=0x6
+  bytes: cc cc cc cc cc cc cc cc cc cc cc cc cc 66 66 0f
+  symbols: 0
+   Collected 1 stale unit and 1 incremental cache, 12.7MiB in C:\Users\KellHect\.forge\scratch\Hydra-dbd20c60\h8-int\target\debug

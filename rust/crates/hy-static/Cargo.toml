@@ -16,6 +16,7 @@ ghidra-fmt-field = { path = "../../../native/vendor/ghidra-fmt/ghidra-fmt-field"
 ghidra-fmt-db = { path = "../../../native/vendor/ghidra-fmt/ghidra-fmt-db" }
 serde_json.workspace = true
 hy-core = { path = "../hy-core" }
+capstone.workspace = true
 
 [lints]
 workspace = true

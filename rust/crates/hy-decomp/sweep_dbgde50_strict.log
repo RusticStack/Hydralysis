@@ -1,0 +1,207 @@
+warning: unused workspace dependency `ghidra-lang`
+  --> Cargo.toml:40:1
+   |
+40 | ghidra-lang = { path = "native/vendor/ghidra-fmt/ghidra-lang" }
+   | ^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `ghidra-lang`
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-fixture32\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO"] }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO"] }
+14 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+ --> rust\crates\hy-agent-proto\Cargo.toml
+  = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+  |
+7 ~ [dependencies]
+8 + [lints]
+9 + workspace = true
+  |
+help: to clarify your intent to not inherit, add:
+  |
+7 ~ [dependencies]
+8 + [lints]
+  |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-agent-dll\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+23 ~ ] }
+24 + [lints]
+25 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+23 ~ ] }
+24 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-query\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+22 ~ thiserror.workspace = true
+23 + [lints]
+24 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+22 ~ thiserror.workspace = true
+23 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-disasm\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ thiserror.workspace = true
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ thiserror.workspace = true
+11 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-runtime\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+25 ~ ] }
+26 + [lints]
+27 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+25 ~ ] }
+26 + [lints]
+   |
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-pe\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ thiserror.workspace = true
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ thiserror.workspace = true
+12 + [lints]
+   |
+warning: unused import: `ids`
+   --> rust\crates\hy-decomp\examples\sweep.rs:791:25
+    |
+791 |     use ghidra_packed::{ids, AttrValue};
+    |                         ^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `ids`
+   --> rust\crates\hy-decomp\examples\sweep.rs:868:25
+    |
+868 |     use ghidra_packed::{ids, AttrValue};
+    |                         ^^^
+
+warning: unused import: `ghidra_progdb::Address`
+    --> rust\crates\hy-decomp\examples\sweep.rs:1014:9
+     |
+1014 |     use ghidra_progdb::Address;
+     |         ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused variable: `sz`
+   --> rust\crates\hy-decomp\examples\sweep.rs:559:64
+    |
+559 |             let fallback = registers.iter().find(|(_, sp, off, sz)| *sp == space && *off == offset);
+    |                                                                ^^ help: if this is intentional, prefix it with an underscore: `_sz`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `num` is never used
+   --> rust\crates\hy-decomp\examples\sweep.rs:795:8
+    |
+795 |     fn num(v: &AttrValue) -> Option<u64> {
+    |        ^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+== opening progdb
+snapshot: 7 regions, 117023 bytes total, first region 0x140000000 len 0x400
+== loading host
+== extracting userops and registers from the sla
+userops 1711 registers 1440
+DBG size encode: size=8 body=["0x140001000-0x140001015 min-type max-type"]
+seeded 253517 register answer bytes
+== sweep over 405 oracle functions
+0x14000de50 round 0: rc=1 answered=1830 result=66 misses=2
+  miss root=247:  <command_getdatatype> name=\"undefined\" id=-4611686018427387904
+0x14000de50 round 1: rc=1 answered=3 result=79 misses=42
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=32
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=24
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=40
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=48
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=512
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=523
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=519
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=518
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=514
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=128
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=8
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=0
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=16
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=56
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=136
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#3 offset=5368815680
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=648
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=152
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=144
+  miss root=256:  <command_gettrackedregisters>   <addr> space=space#3 offset=5368766032
+  miss root=256:  <command_gettrackedregisters>   <addr> space=space#3 offset=5368766032
+0x14000de50 round 2: rc=1 answered=24 result=15248 misses=52
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=522
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=1
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=4
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=9
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=12
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=60
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=129
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=132
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=140
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=148
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#4 offset=156
+  miss root=240:  <command_getbytes>   <addr> space=space#3 offset=5368840448 size=4
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#3 offset=5368709120
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#3 offset=5368766452
+  miss root=249:  <command_getmappedsymbols>   <addr> space=space#3 offset=5368766472
+  miss root=254:  <command_getregistername>   <addr> space=space#3 offset=5368815680 size=8
+  miss root=245:  <command_getcomments> type=58   <addr> space=space#3 offset=5368766032
+  miss root=244:  <command_getcodelabel>   <addr> space=space#3 offset=5368766143
+  miss root=244:  <command_getcodelabel>   <addr> space=space#3 offset=5368766405
+  miss root=244:  <command_getcodelabel>   <addr> space=space#3 offset=5368766143
+  miss root=244:  <command_getcodelabel>   <addr> space=space#3 offset=5368766405
+  miss root=244:  <command_getcodelabel>   <addr> space=space#3 offset=5368766445
+  miss root=244:  <command_getcodelabel>   <addr> space=space#3 offset=5368766328
+  miss root=244:  <command_getcodelabel>   <addr> space=space#3 offset=5368766445
+  miss root=244:  <command_getcodelabel>   <addr> space=space#3 offset=5368766328
+  miss root=244:  <command_getcodelabel>   <addr> space=space#3 offset=5368766405
+0x14000de50 round 3: rc=1 answered=41 result=16209 misses=4
+  miss root=244:  <command_getcodelabel>   <addr> space=space#3 offset=5368766401
+  miss root=244:  <command_getcodelabel>   <addr> space=space#3 offset=5368766401
+0x14000de50 round 4: rc=0 answered=42 result=16195 misses=0
+== sweep done: exact=0 close=0 diff=1 stuck=0 of 1
+  DIFF  0x14000de50

@@ -1,0 +1,195 @@
+warning: unused workspace dependency `ghidra-lang`
+  --> Cargo.toml:40:1
+   |
+40 | ghidra-lang = { path = "native/vendor/ghidra-fmt/ghidra-lang" }
+   | ^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `ghidra-lang`
+warning: workspace (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-fixture32\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO"] }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO"] }
+14 + [lints]
+   |
+warning: `hy-fixture32` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+ --> rust\crates\hy-agent-proto\Cargo.toml
+  = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+  |
+7 ~ [dependencies]
+8 + [lints]
+9 + workspace = true
+  |
+help: to clarify your intent to not inherit, add:
+  |
+7 ~ [dependencies]
+8 + [lints]
+  |
+warning: `hy-agent-proto` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-agent-dll\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+23 ~ ] }
+24 + [lints]
+25 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+23 ~ ] }
+24 + [lints]
+   |
+warning: `hy-agent-dll` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-query\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+22 ~ thiserror.workspace = true
+23 + [lints]
+24 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+22 ~ thiserror.workspace = true
+23 + [lints]
+   |
+warning: `hy-query` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-disasm\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ thiserror.workspace = true
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ thiserror.workspace = true
+11 + [lints]
+   |
+warning: `hy-disasm` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-runtime\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+25 ~ ] }
+26 + [lints]
+27 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+25 ~ ] }
+26 + [lints]
+   |
+warning: `hy-runtime` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> rust\crates\hy-pe\Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ thiserror.workspace = true
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ thiserror.workspace = true
+12 + [lints]
+   |
+warning: `hy-pe` (manifest) generated 1 warning
+   Compiling hy-decomp v0.1.0 (C:\Users\KellHect\.forge\scratch\Hydra-dbd20c60\h8-int\rust\crates\hy-decomp)
+warning: unused import: `ids`
+   --> rust\crates\hy-decomp\examples\sweep.rs:690:25
+    |
+690 |     use ghidra_packed::{ids, AttrValue};
+    |                         ^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `ghidra_progdb::Address`
+   --> rust\crates\hy-decomp\examples\sweep.rs:822:9
+    |
+822 |     use ghidra_progdb::Address;
+    |         ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused variable: `sz`
+   --> rust\crates\hy-decomp\examples\sweep.rs:506:64
+    |
+506 |             let fallback = registers.iter().find(|(_, sp, off, sz)| *sp == space && *off == offset);
+    |                                                                ^^ help: if this is intentional, prefix it with an underscore: `_sz`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hy-decomp` (example "sweep") generated 3 warnings (run `cargo fix --example "sweep" -p hy-decomp` to apply 3 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.85s
+     Running `C:\Users\KellHect\.forge\scratch\Hydra-dbd20c60\h8-int\target\debug\examples\sweep.exe`
+== opening progdb
+snapshot: 7 regions, 117023 bytes total, first region 0x140000000 len 0x400
+== loading host
+== extracting userops and registers from the sla
+userops 0 registers 1440
+seeded 77492 register answer bytes
+== sweep over 405 oracle functions
+DBG size encode: size=22 body=["0x140001000-0x140001015 min-type max-type"]
+progress 50/60: exact=12 close=0 diff=31 stuck=7
+== sweep done: exact=15 close=0 diff=38 stuck=7 of 60
+  DIFF  0x140001030
+  DIFF  0x1400010b0
+  DIFF  0x1400010e0
+  DIFF  0x1400010f0
+  ERROR 0x140001280
+  ERROR 0x140001350
+  DIFF  0x140001370
+  DIFF  0x1400014f0
+  ERROR 0x140001510
+  DIFF  0x140001560
+  ERROR 0x1400015a0
+  DIFF  0x140001640
+  ERROR 0x1400016e0
+  DIFF  0x140001710
+  DIFF  0x140001740
+  DIFF  0x140001780
+  DIFF  0x140001870
+  DIFF  0x140001880
+  DIFF  0x1400018a0
+  DIFF  0x1400018b0
+  DIFF  0x1400018c0
+  DIFF  0x1400018e0
+  DIFF  0x1400018f0
+  DIFF  0x140001900
+  DIFF  0x140001910
+  ERROR 0x140001920
+  DIFF  0x140001940
+  DIFF  0x1400019a0
+  DIFF  0x1400019b0
+  DIFF  0x140001a10
+  DIFF  0x140001a60
+  ERROR 0x140001ab0
+  DIFF  0x140001d60
+  DIFF  0x140001d70
+  DIFF  0x140001f90
+  DIFF  0x140001fc0
+  DIFF  0x140001fe0
+  DIFF  0x140002010
+  DIFF  0x140002080
+  DIFF  0x140002090
+  DIFF  0x140002100
+  DIFF  0x140002170
+  DIFF  0x140002190
+  DIFF  0x1400021b0
+  DIFF  0x1400021f0
