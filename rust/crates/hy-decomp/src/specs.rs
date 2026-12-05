@@ -133,55 +133,57 @@ pub fn coretypes_xml() -> String {
     let mut x = String::from("<coretypes>");
     // (name, metatype, size, low builtin id; 0 means the special raw id in the fourth tuple slot)
     let types: &[(&str, &str, i32, u64, bool, bool)] = &[
-        // PcodeDataTypeManager does not encode DataType.DEFAULT ("undefined") as a coretype;
-        // the decompiler already owns that reserved type. Undefined1..8 are the real builtins.
-        ("undefined1", "unknown", 1, 189, false, false),
-        ("undefined2", "unknown", 2, 190, false, false),
-        // Odd-width builtins are absent from this program database, so these low ids are
-        // harness-local but stable and noncolliding. Only consistency within the wire matters.
-        ("undefined3", "unknown", 3, 191, false, false),
+        // Exact replica of the oracle's coretypes document: the 37 entries probed from the live
+        // JVM daemon (OrderProbe) in the exact HashMap iteration order it writes them. Entries
+        // mine used to send but the oracle doesn't (uchar, long, ulong) are gone; entries the
+        // oracle sends but mine lacked (double, float2/10/16, wchar32) are in. Order matters:
+        // cacheCoreTypes fills lattice cache slots first-wins in document order.
         ("undefined4", "unknown", 4, 192, false, false),
         ("undefined5", "unknown", 5, 193, false, false),
         ("undefined6", "unknown", 6, 194, false, false),
+        ("double", "float", 8, 130, false, false),
         ("undefined7", "unknown", 7, 195, false, false),
         ("undefined8", "unknown", 8, 196, false, false),
-        ("void", "void", 0, 211, false, false),
-        ("bool", "bool", 1, 121, false, false),
-        ("char", "int", 1, 123, true, false),
-        // x86-64 Windows data organization replaces the machine-sized aliases: sword->short,
-        // sdword->int, sqword->longlong, dword->uint, qword->ulonglong. The aliases themselves
-        // must not be encoded, or the type propagator selects non-oracle names.
-        ("sbyte", "int", 1, 174, false, false),
-        ("short", "int", 2, 173, false, false),
-        ("int3", "int", 3, 149, false, false),
-        ("int", "int", 4, 153, false, false),
-        ("int5", "int", 5, 150, false, false),
-        ("int6", "int", 6, 151, false, false),
-        ("int7", "int", 7, 152, false, false),
-        ("longlong", "int", 8, 158, false, false),
-        ("int16", "int", 16, 148, false, false),
-        ("byte", "uint", 1, 122, false, false),
-        ("ushort", "uint", 2, 210, false, false),
+        ("float10", "float", 10, 132, false, false),
+        ("float16", "float", 16, 133, false, false),
+        ("float2", "float", 2, 134, false, false),
+        ("uint16", "uint", 16, 200, false, false),
         ("uint3", "uint", 3, 201, false, false),
-        ("uint", "uint", 4, 205, false, false),
         ("uint5", "uint", 5, 202, false, false),
+        ("float", "float", 4, 138, false, false),
         ("uint6", "uint", 6, 203, false, false),
         ("uint7", "uint", 7, 204, false, false),
+        ("uint", "uint", 4, 205, false, false),
         ("ulonglong", "uint", 8, 208, false, false),
-        ("uint16", "uint", 16, 200, false, false),
-        ("uchar", "uint", 1, 199, false, false),
-        ("ulong", "uint", 4, 207, false, false),
-        ("long", "int", 4, 155, false, false),
-        ("float", "float", 4, 138, false, false),
+        ("ushort", "uint", 2, 210, false, false),
+        ("void", "void", 0, 211, false, false),
+        ("int16", "int", 16, 148, false, false),
+        ("int3", "int", 3, 149, false, false),
+        ("int5", "int", 5, 150, false, false),
+        ("wchar32", "int", 4, 214, false, true),
+        ("int6", "int", 6, 151, false, false),
         ("wchar_t", "int", 2, 215, false, true),
-    ];    for (name, meta, size, low, is_char, is_utf) in types {
+        ("int7", "int", 7, 152, false, false),
+        ("int", "int", 4, 153, false, false),
+        ("longlong", "int", 8, 158, false, false),
+        ("short", "int", 2, 173, false, false),
+        ("sbyte", "int", 1, 174, false, false),
+        ("bool", "bool", 1, 121, false, false),
+        ("byte", "uint", 1, 122, false, false),
+        ("char", "int", 1, 123, true, false),
+        ("undefined1", "unknown", 1, 189, false, false),
+        ("undefined2", "unknown", 2, 190, false, false),
+        ("undefined3", "unknown", 3, 191, false, false),
+    ];    for (i, (name, meta, size, low, is_char, is_utf)) in types.iter().enumerate() {
+        if i == 2 {
+            x.push_str(&format!("<type name=\"code\" metatype=\"code\" size=\"1\" id=\"{}\"/>", code_id));
+        }
         let id = if *low == 0 { h } else { h + low };
         x.push_str(&format!("<type name=\"{}\" metatype=\"{}\" size=\"{}\" id=\"{}\"", name, meta, size, id));
         if *is_char { x.push_str(" char=\"true\""); }
         if *is_utf { x.push_str(" utf=\"true\""); }
         x.push_str("/>");
     }
-    x.push_str(&format!("<type name=\"code\" metatype=\"code\" size=\"1\" id=\"{}\"/>", code_id));
     x.push_str("</coretypes>");
     x
 }

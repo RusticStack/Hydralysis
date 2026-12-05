@@ -1359,7 +1359,9 @@ pub fn encode_type_full_any(
         encode_name_id(enc, &info.name, info.id as i64);
         enc.attribute(12, &AttrValue::Signed(info.metatype));
         enc.attribute(19, &AttrValue::Signed(info.size.max(size_hint)));
-        if info.name == "char" {
+        // JVM ground truth (RecordProbe): UnsignedCharDataType dispatches through
+        // encodeCharDataType exactly like char, so uchar also carries char=true.
+        if info.name == "char" || info.name == "uchar" {
             enc.attribute(49, &AttrValue::Bool(true));
         }
         if info.name.starts_with("wchar") {
