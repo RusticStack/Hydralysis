@@ -46,7 +46,7 @@ ulonglong FUN_140006e68(uchar *param_1,uchar *param_2,longlong *param_3)
           ((0x200000000801U >> ((longlong)(char)(*param_2 - 0x2f) & 0x3fU) & 1) == 0))))) {
     param_2 = (uchar *)FUN_14000b6f8(param_1,param_2);
   }
-  if ((*param_2 == 0x3a) && (param_2 != param_1 + 1)) {
+  if ((*param_2 == ':') && (param_2 != param_1 + 1)) {
     uVar5 = FUN_140006ce4((longlong)param_1,0,0,param_3);
   }
   else {

@@ -218,8 +218,49 @@ impl Session {
         enc.close_element(11);
         let entry = enc.finish();
 
+        // Upstream DecompileCallback answers the target function's own mapped-symbol query with
+        // includeDefaultNames=true (namelocking even generated parameter names). The seed table
+        // is target-independent, so re-encode that one frame here and swap it in before the bulk load.
+        let mut answers = self.answers.clone();
+        {
+            let mut q = Encoder::new();
+            q.open_element(249);
+            q.open_element(11);
+            q.attribute(20, &AttrValue::SpaceIndex(3));
+            q.attribute(16, &AttrValue::Unsigned(entry_off));
+            q.close_element(11);
+            q.close_element(249);
+            let target_query = q.finish();
+            if let Some(resp) = crate::feed::answer_query_with_target(&target_query, &self.userops, &self.registers, Some(&self.prog), Some(entry_off)) {
+                let mut rebuilt: Vec<u8> = Vec::with_capacity(answers.len() + resp.len());
+                let mut pos = 0usize;
+                let mut replaced = false;
+                while pos + 8 <= answers.len() {
+                    let zero = u32::from_le_bytes(answers[pos..pos+4].try_into().unwrap());
+                    let qlen = u32::from_le_bytes(answers[pos+4..pos+8].try_into().unwrap()) as usize;
+                    let qstart = pos + 8;
+                    let qend = qstart + qlen;
+                    if qend + 4 > answers.len() { break }
+                    let rlen = u32::from_le_bytes(answers[qend..qend+4].try_into().unwrap()) as usize;
+                    let rend = qend + 4 + rlen;
+                    if rend > answers.len() { break }
+                    if !replaced && answers[qstart..qend] == target_query[..] {
+                        Self::frame(&mut rebuilt, &target_query, &resp);
+                        replaced = true;
+                    } else {
+                        rebuilt.extend_from_slice(&answers[pos..rend]);
+                    }
+                    let _ = zero;
+                    pos = rend;
+                }
+                if replaced {
+                    answers = rebuilt;
+                }
+            }
+        }
+
         let mut store = self.make_store()?;
-        store.put_bulk(&self.answers)?;
+        store.put_bulk(&answers)?;
         store.put_context(&self.context_blob)?;
         store.put_decode(&self.decode_blob)?;
 

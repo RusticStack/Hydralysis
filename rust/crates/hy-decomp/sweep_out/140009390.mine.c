@@ -39,7 +39,7 @@ void __acrt_free_locale(longlong param_1)
   lVar2 = 6;
   puVar4 = (undefined8 *)(param_1 + 0x38);
   do {
-    if ((((undefined1 *)puVar4[-2] != &DAT_14001a778) &&
+    if ((((undefined *)puVar4[-2] != &DAT_14001a778) &&
         (piVar1 = (int *)*puVar4, piVar1 != (int *)0x0)) && (*piVar1 == 0)) {
       FUN_1400066f0(piVar1);
       FUN_1400066f0((LPVOID)*puVar3);

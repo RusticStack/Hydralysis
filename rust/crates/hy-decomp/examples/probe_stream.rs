@@ -82,7 +82,7 @@ fn main() {
                 let text = if content.starts_with(b"<") || content.starts_with(b"register") || content.starts_with(b"decompile") {
                     String::from_utf8_lossy(content).into_owned()
                 } else {
-                    dump_packed(content).into_owned()
+                    dump_packed(content)
                 };
                 let path = format!(r"{dir}\{docnum:04}.txt");
                 std::fs::write(&path, &text).ok();

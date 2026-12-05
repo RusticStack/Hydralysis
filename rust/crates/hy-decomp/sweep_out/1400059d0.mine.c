@@ -26,7 +26,7 @@ void FUN_1400059d0(void)
     FUN_1400061d8(3,0x40000015,1);
   }
                     /* WARNING: Subroutine does not return */
-  *(undefined8 *)(puVar4 + -8) = 0x140005a25;
+  *(undefined **)(puVar4 + -8) = &UNK_140005a25;
   FUN_14000516c(3);
 }
 

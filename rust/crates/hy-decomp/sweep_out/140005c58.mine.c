@@ -26,9 +26,9 @@ void __cdecl construct_ptd_array(__acrt_ptd *param_1)
   local_38[1] = 4;
   local_28 = &DAT_14001b468;
   *(undefined4 *)(param_1 + 0x28) = 1;
-  *(undefined1 **)param_1 = &DAT_140011220;
+  *(undefined **)param_1 = &DAT_140011220;
   *(undefined4 *)(param_1 + 0x3a8) = 1;
-  *(undefined1 **)(param_1 + 0x88) = &DAT_14001a0d0;
+  *(undefined **)(param_1 + 0x88) = &DAT_14001a0d0;
   *(undefined2 *)(param_1 + 0xbc) = 0x43;
   *(undefined2 *)(param_1 + 0x1c2) = 0x43;
   *(undefined8 *)(param_1 + 0x3a0) = 0;

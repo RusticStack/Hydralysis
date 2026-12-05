@@ -105,7 +105,7 @@ LAB_140007610:
   iVar1 = *piVar2;
   *piVar2 = *piVar2 + -1;
   UNLOCK();
-  if ((iVar1 == 1) && ((undefined1 *)**(undefined8 **)param_3[1] != &DAT_14001a0d0)) {
+  if ((iVar1 == 1) && ((undefined *)**(undefined8 **)param_3[1] != &DAT_14001a0d0)) {
     FUN_1400066f0((LPVOID)**(undefined8 **)param_3[1]);
   }
   **(undefined8 **)param_3[1] = *(undefined8 *)(*(longlong *)*param_3 + 0x88);

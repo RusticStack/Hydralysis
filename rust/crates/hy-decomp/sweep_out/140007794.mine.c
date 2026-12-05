@@ -25,22 +25,22 @@ void FUN_140007794(longlong param_1)
   ulonglong local_18;
   
   local_18 = DAT_14001a040 ^ (ulonglong)auStackY_788;
-  local_738.LeadByte[10] = 0;
-  local_738.LeadByte[0xb] = 0;
+  local_738.LeadByte[10] = '\0';
+  local_738.LeadByte[0xb] = '\0';
   local_738._18_2_ = 0;
   local_738.MaxCharSize = 0;
-  local_738.DefaultChar[0] = 0;
-  local_738.DefaultChar[1] = 0;
-  local_738.LeadByte[0] = 0;
-  local_738.LeadByte[1] = 0;
-  local_738.LeadByte[2] = 0;
-  local_738.LeadByte[3] = 0;
-  local_738.LeadByte[4] = 0;
-  local_738.LeadByte[5] = 0;
-  local_738.LeadByte[6] = 0;
-  local_738.LeadByte[7] = 0;
-  local_738.LeadByte[8] = 0;
-  local_738.LeadByte[9] = 0;
+  local_738.DefaultChar[0] = '\0';
+  local_738.DefaultChar[1] = '\0';
+  local_738.LeadByte[0] = '\0';
+  local_738.LeadByte[1] = '\0';
+  local_738.LeadByte[2] = '\0';
+  local_738.LeadByte[3] = '\0';
+  local_738.LeadByte[4] = '\0';
+  local_738.LeadByte[5] = '\0';
+  local_738.LeadByte[6] = '\0';
+  local_738.LeadByte[7] = '\0';
+  local_738.LeadByte[8] = '\0';
+  local_738.LeadByte[9] = '\0';
   if ((*(UINT *)(param_1 + 4) == 0xfde9) ||
      (BVar3 = GetCPInfo(*(UINT *)(param_1 + 4),&local_738), BVar3 == 0)) {
     uVar4 = 0;

@@ -7,6 +7,13 @@ use ghidra_progdb::query::Program;
 /// Encode one framed answer for a query we can serve, as DecompileSnapshot.answer writes it:
 /// QUERY_RESPONSE_START, content frames, QUERY_RESPONSE_END. None when the kind is unimplemented.
 pub fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64, u64, u64)], prog: Option<&Program<ghidra_fmt_gbf::BufferFile>>) -> Option<Vec<u8>> {
+    answer_query_with_target(query, userops, registers, prog, None)
+}
+
+/// As `answer_query`, but aware of the decompile target entry: upstream DecompileCallback sets
+/// includeDefaultNames when the query address equals the target entry, which namelocks even
+/// machine-generated parameter names in the target function's own document.
+pub fn answer_query_with_target(query: &[u8], userops: &[String], registers: &[(String, u64, u64, u64)], prog: Option<&Program<ghidra_fmt_gbf::BufferFile>>, target: Option<u64>) -> Option<Vec<u8>> {
     use ghidra_packed::Decoder;
     let mut dec = Decoder::new(query);
     let roots = dec.document().ok()?;
@@ -359,7 +366,7 @@ pub fn answer_query(query: &[u8], userops: &[String], registers: &[(String, u64,
                 _ => return None,
             };
             let offset = addr_el.attribute_integer(16)?;
-            let doc = encode_mapped_symbols(prog, space, offset, registers)?;
+            let doc = encode_mapped_symbols(prog, space, offset, registers, target)?;
             const STRING_START: [u8; 4] = [0, 0, 1, 14];
             const STRING_END: [u8; 4] = [0, 0, 1, 15];
             out.extend_from_slice(&STRING_START);
@@ -859,7 +866,11 @@ pub fn encode_data_symbol(
 
     // Java declines a completely default/mutable dynamic data symbol; the hole then lets the
     // decompiler synthesize its own global. Typed rows and readonly rows are always encoded.
-    if hit.datatype_id == 0 && !readonly && !volatile && primary.is_none() {
+    // A dynamic symbol materializes at any referenced memory address (SymbolManagerDynamic) and
+    // participates in data.getPrimarySymbol(), so referenced cells take the symbol-backed path
+    // and never hit the decline.
+    let dynamic_present = primary.is_none() && !prog.xrefs_to(&addr).is_empty();
+    if hit.datatype_id == 0 && !readonly && !volatile && primary.is_none() && !dynamic_present {
         return None;
     }
 
@@ -878,6 +889,7 @@ pub fn encode_data_symbol(
     enc.attribute(15, &AttrValue::Bool(true));
     if readonly { enc.attribute(17, &AttrValue::Bool(true)); }
     if volatile { enc.attribute(65, &AttrValue::Bool(true)); }
+    enc.attribute(63, &AttrValue::Bool(false)); // merge — isolated == typelocked (always true here)
     enc.attribute(61, &AttrValue::Signed(-1));
     if !encode_type_ref_any(&mut enc, prog, hit.datatype_id, hit.length, 0) {
         enc.close_element(6);
@@ -1025,7 +1037,7 @@ pub fn encode_external_symbol(label: &str, offset: u64) -> Vec<u8> {
     doc
 }
 
-pub fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_index: u64, offset: u64, registers: &[(String, u64, u64, u64)]) -> Option<Vec<u8>> {
+pub fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_index: u64, offset: u64, registers: &[(String, u64, u64, u64)], target: Option<u64>) -> Option<Vec<u8>> {
     use ghidra_packed::{AttrValue, Encoder};
     use ghidra_progdb::Address;
     let is_ram = space_index == 3;
@@ -1067,7 +1079,7 @@ pub fn encode_mapped_symbols(prog: &Program<ghidra_fmt_gbf::BufferFile>, space_i
         let f = func?;
         enc.open_element(229); // doc — symbol answers are doc-wrapped
         enc.attribute(9, &AttrValue::Unsigned(effective_function_namespace(prog, f.namespace_id) as u64)); // id
-        encode_function(&mut enc, prog, f, entry_off, registers);
+        encode_function(&mut enc, prog, f, entry_off, registers, target == Some(offset));
         enc.close_element(229);
     } else {
         // Java deliberately answers one byte, not the containing block: large holes hide symbols
@@ -1660,7 +1672,7 @@ pub fn effective_function_namespace(prog: &Program<ghidra_fmt_gbf::BufferFile>, 
     namespace_id
 }
 
-pub fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_gbf::BufferFile>, f: &ghidra_progdb::query::FunctionInfo, entry_off: u64, registers: &[(String, u64, u64, u64)]) {
+pub fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_gbf::BufferFile>, f: &ghidra_progdb::query::FunctionInfo, entry_off: u64, registers: &[(String, u64, u64, u64)], include_default_names: bool) {
     use ghidra_packed::AttrValue;
     use ghidra_progdb::Address;
     // size: the contiguous body range containing the entry
@@ -1801,10 +1813,11 @@ pub fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_f
         } else {
             param.name.clone()
         };
-        // Names from a non-default (for example FLIRT-imported) signature are part of the
-        // signature and stay locked even when they look machine-generated; otherwise the
-        // decompiler re-derives param_N from the prototype index, which counts the this input.
-        let namelock = if sig_nondefault { true } else { !is_generated_param_or_local_name(&pname) };
+        // LocalSymbolMap.grabFromFunction: namelock is includeDefaultNames ||
+        // isUserDefinedName(name) — machine-generated param_N/local_ names stay unlocked so
+        // prototype recovery can rename them. includeDefaultNames is true only for the
+        // decompile target itself; callee queries (the bulk) leave generated names unlocked.
+        let namelock = include_default_names || !is_generated_param_or_local_name(&pname);
         enc.open_element(76); // mapsym
         enc.open_element(6); // symbol
         if param.symbol_id != 0 {
@@ -1909,6 +1922,7 @@ pub fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_f
     enc.open_element(172); // returnsym
     let ret_dtid = proto_f.return_datatype_id;
     let ret_type_size = datatype_size(prog, ret_dtid);
+    let ret_is_void = builtin_type_wire(prog, ret_dtid).is_some_and(|i| i.void);
     let ret_storage = if custom_storage {
         parse_simple_storage(proto_f.return_storage.as_deref()).unwrap_or_else(|| synthesize_x64_return_storage(prog, ret_dtid, registers))
     } else {
@@ -1919,9 +1933,18 @@ pub fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_f
     if outputlock {
         enc.attribute(23, &AttrValue::Bool(true)); // typelock
     }
-    encode_simple_storage_addr(enc, &ret_storage);
-    if !encode_type_child(enc, prog, ret_dtid) {
-        encode_undefined_type_child(enc, ret_type_size);
+    if ret_is_void {
+        // encodePrototype: void/invalid storage encodes as a deliberately empty <addr/> —
+        // the decompiler falls back to the prototype model — followed by a bare <void/>.
+        enc.open_element(11);
+        enc.close_element(11);
+        enc.open_element(10); // void
+        enc.close_element(10);
+    } else {
+        encode_simple_storage_addr(enc, &ret_storage);
+        if !encode_type_child(enc, prog, ret_dtid) {
+            encode_undefined_type_child(enc, ret_type_size);
+        }
     }
     enc.close_element(172);
     // CallFixup is a property of the effective prototype owner. Jump thunks such as the
@@ -2124,7 +2147,7 @@ pub fn encode_externalref_document(
         let mut enc = ghidra_packed::Encoder::new();
         enc.open_element(229); // doc
         enc.attribute(9, &AttrValue::Unsigned(0));
-        encode_function(&mut enc, prog, &f, cell_offset, registers);
+        encode_function(&mut enc, prog, &f, cell_offset, registers, false);
         enc.close_element(229);
         let doc = enc.finish();
         if std::env::var("HY_DEBUG_EXTERNAL").is_ok() {

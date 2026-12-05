@@ -22,7 +22,7 @@ _invoke_watson(wchar_t *param_1,wchar_t *param_2,wchar_t *param_3,uint param_4,u
     (*pcVar1)(5);
     puVar3 = auStack_20;
   }
-  *(code ***)(puVar3 + -8) = &GetCurrentProcess_exref;
+  *(undefined8 *)(puVar3 + -8) = 0x1400064f2;
   FUN_1400061d8(2,0xc0000417,1);
   *(undefined8 *)(puVar3 + -8) = 0x1400064f8;
   hProcess = GetCurrentProcess();

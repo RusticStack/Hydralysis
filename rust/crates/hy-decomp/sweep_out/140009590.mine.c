@@ -42,7 +42,7 @@ void __acrt_release_locale_ref(longlong param_1)
     puVar2 = (undefined8 *)(param_1 + 0x38);
     lVar3 = 6;
     do {
-      if (((undefined1 *)puVar2[-2] != &DAT_14001a778) &&
+      if (((undefined *)puVar2[-2] != &DAT_14001a778) &&
          (piVar1 = (int *)*puVar2, piVar1 != (int *)0x0)) {
         LOCK();
         *piVar1 = *piVar1 + -1;

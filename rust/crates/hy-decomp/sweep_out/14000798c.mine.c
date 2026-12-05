@@ -158,8 +158,8 @@ ulonglong FUN_14000798c(int param_1,char param_2,__acrt_ptd *param_3,__crt_multi
         iVar8 = *piVar2;
         *piVar2 = *piVar2 + -1;
         UNLOCK();
-        if ((iVar8 == 1) && (*(undefined1 **)(local_res18 + 0x88) != &DAT_14001a0d0)) {
-          FUN_1400066f0(*(undefined1 **)(local_res18 + 0x88));
+        if ((iVar8 == 1) && (*(undefined **)(local_res18 + 0x88) != &DAT_14001a0d0)) {
+          FUN_1400066f0(*(undefined **)(local_res18 + 0x88));
         }
         *(undefined4 *)puVar10 = 1;
         *(undefined8 **)(local_res18 + 0x88) = puVar10;

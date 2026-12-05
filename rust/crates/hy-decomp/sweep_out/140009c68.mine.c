@@ -8,7 +8,7 @@ undefined8 __acrt_uninitialize_winapi_thunks(char param_1)
 
 {
   HMODULE hLibModule;
-  undefined1 *in_RAX;
+  undefined *in_RAX;
   undefined8 *puVar1;
   
   if (param_1 == '\0') {

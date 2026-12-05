@@ -5,7 +5,7 @@ void FUN_140004f0c(undefined8 *param_1)
 
 {
   byte bVar1;
-  undefined1 *puVar2;
+  undefined *puVar2;
   
   if (DAT_14001ad58 != '\0') {
     return;

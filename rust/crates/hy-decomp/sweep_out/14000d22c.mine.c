@@ -59,22 +59,22 @@ LAB_14000d293:
     param_8 = *(uint *)(*param_1 + 0xc);
   }
   if ((param_5 == 0) || (param_7 == 0)) {
-    local_70.LeadByte[10] = 0;
-    local_70.LeadByte[0xb] = 0;
+    local_70.LeadByte[10] = '\0';
+    local_70.LeadByte[0xb] = '\0';
     local_70._18_2_ = 0;
     local_70.MaxCharSize = 0;
-    local_70.DefaultChar[0] = 0;
-    local_70.DefaultChar[1] = 0;
-    local_70.LeadByte[0] = 0;
-    local_70.LeadByte[1] = 0;
-    local_70.LeadByte[2] = 0;
-    local_70.LeadByte[3] = 0;
-    local_70.LeadByte[4] = 0;
-    local_70.LeadByte[5] = 0;
-    local_70.LeadByte[6] = 0;
-    local_70.LeadByte[7] = 0;
-    local_70.LeadByte[8] = 0;
-    local_70.LeadByte[9] = 0;
+    local_70.DefaultChar[0] = '\0';
+    local_70.DefaultChar[1] = '\0';
+    local_70.LeadByte[0] = '\0';
+    local_70.LeadByte[1] = '\0';
+    local_70.LeadByte[2] = '\0';
+    local_70.LeadByte[3] = '\0';
+    local_70.LeadByte[4] = '\0';
+    local_70.LeadByte[5] = '\0';
+    local_70.LeadByte[6] = '\0';
+    local_70.LeadByte[7] = '\0';
+    local_70.LeadByte[8] = '\0';
+    local_70.LeadByte[9] = '\0';
     if (param_5 == param_7) {
 LAB_14000d5b4:
       puVar18 = auStack_d8;

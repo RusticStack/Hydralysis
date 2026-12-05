@@ -6,7 +6,7 @@ undefined8 FUN_14000a5c8(void)
   longlong lVar2;
   undefined4 *puVar3;
   longlong lVar4;
-  undefined1 *puVar5;
+  undefined *puVar5;
   
   lVar1 = 0;
   lVar4 = 3;
@@ -31,7 +31,7 @@ undefined8 FUN_14000a5c8(void)
   puVar5 = &DAT_14001a830;
   do {
     InitializeCriticalSectionEx((LPCRITICAL_SECTION)(puVar5 + 0x30),4000,0);
-    *(undefined1 **)(lVar1 + (longlong)DAT_14001b568) = puVar5;
+    *(undefined **)(lVar1 + (longlong)DAT_14001b568) = puVar5;
     if (*(longlong *)((&DAT_14001b060)[lVar2 >> 6] + 0x28 + (ulonglong)((uint)lVar2 & 0x3f) * 0x48)
         + 2U < 3) {
       *puVar3 = 0xfffffffe;

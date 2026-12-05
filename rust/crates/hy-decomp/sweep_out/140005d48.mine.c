@@ -22,8 +22,8 @@ void __cdecl destroy_ptd_array(__acrt_ptd *param_1)
   local_28[0] = 4;
   local_28[1] = 4;
   local_20 = param_1;
-  if (*(undefined1 **)param_1 != &DAT_140011220) {
-    FUN_1400066f0(*(undefined1 **)param_1);
+  if (*(undefined **)param_1 != &DAT_140011220) {
+    FUN_1400066f0(*(undefined **)param_1);
   }
   FUN_1400066f0(*(LPVOID *)(local_20 + 0x70));
   FUN_1400066f0(*(LPVOID *)(local_20 + 0x58));
