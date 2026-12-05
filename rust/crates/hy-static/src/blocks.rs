@@ -400,17 +400,24 @@ pub fn blocks_answer(
     // reference targets: `SymbolTable.hasSymbol` is true for any address with a reference to
     // it (stored symbol or not), and that is what the block model consults for block starts.
     let refs_from = program.db().references_from().map_err(|e| Error::failed(format!("references: {e}")))?;
-    let mut ref_map: std::collections::BTreeMap<u64, Vec<(u64, i8)>> = std::collections::BTreeMap::new();
+    let mut ref_map: std::collections::BTreeMap<u64, Vec<(String, i8)>> = std::collections::BTreeMap::new();
     let mut ref_targets: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
     for (from, list) in &refs_from {
         if let Address::Space { space: fs, offset: fo } = from {
             for r in list {
                 if let Address::Space { space: ts, offset: to } = &r.to {
                     if *ts == default_space {
-                        if body_contains(*fo) && *fs == default_space {
-                            ref_map.entry(*fo).or_default().push((*to, r.ref_type));
-                        }
                         ref_targets.insert(*to);
+                    }
+                    if body_contains(*fo) && *fs == default_space {
+                        let text = if *ts == default_space {
+                            format!("0x{to:x}")
+                        } else {
+                            // Non-ram targets print as the space name plus a zero-padded
+                            // offset, exactly `EXTERNAL:00000005` in the oracle.
+                            format!("0x{}:{:08x}", ts, to)
+                        };
+                        ref_map.entry(*fo).or_default().push((text, r.ref_type));
                     }
                 }
             }
@@ -467,9 +474,9 @@ pub fn blocks_answer(
         let mut flow_name: Option<&'static str> = last.flow.ref_type_name();
         if flow_name.is_none() {
             if let Some(refs) = ref_map.get(&last.addr) {
-                for &(_, rt) in refs {
-                    if (0..=15).contains(&rt) {
-                        flow_name = Some(ghidra_progdb::ref_type_name(rt));
+                for (_, rt) in refs {
+                    if (0..=15).contains(rt) {
+                        flow_name = Some(ghidra_progdb::ref_type_name(*rt));
                         break;
                     }
                 }
@@ -478,16 +485,16 @@ pub fn blocks_answer(
         let flow_name = flow_name.unwrap_or("FALL_THROUGH");
 
         // Destinations: flow references within the block in address order, then fall-through.
-        let mut dests: Vec<(u64, &'static str)> = Vec::new();
+        let mut dests: Vec<(String, &'static str)> = Vec::new();
         for insn in insns.iter().filter(|i| i.addr >= block.start && i.addr <= block.end) {
             if let Some(refs) = ref_map.get(&insn.addr) {
-                for &(to, rt) in refs {
-                    if rt == 9 {
+                for (to, rt) in refs {
+                    if *rt == 9 {
                         // INDIRECTION: jump-table expansion is not modelled yet; decline.
                         return Err(Error::unsupported("indirection reference expansion is not modelled"));
                     }
-                    if (1..=15).contains(&rt) {
-                        dests.push((to, ghidra_progdb::ref_type_name(rt)));
+                    if (1..=15).contains(rt) {
+                        dests.push((to.clone(), ghidra_progdb::ref_type_name(*rt)));
                     }
                 }
             }
@@ -496,7 +503,7 @@ pub fn blocks_answer(
         if last.flow.falls_through() {
             if let Some(next) = blocks.get(bi + 1) {
                 if last.end + 1 == next.start {
-                    dests.push((next.start, "FALL_THROUGH"));
+                    dests.push((format!("0x{}", address_text(next.start)), "FALL_THROUGH"));
                 }
             }
         }
@@ -504,7 +511,7 @@ pub fn blocks_answer(
         let dests: Vec<Value> = dests
             .into_iter()
             .take(16)
-            .map(|(to, fl)| json!({"address": format!("0x{}", address_text(to)), "flow": fl}))
+            .map(|(to, fl)| json!({"address": to, "flow": fl}))
             .collect();
         rows_out.push(json!({
             "address": format!("0x{}", address_text(block.start)),

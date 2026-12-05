@@ -94,3 +94,35 @@ Before the cache (per-call index): `function` 4.8-6.9 ms, `functions` 5.6-8.2 ms
 * `tests/engine_truth.rs`: against answers recorded from the real engine (`tests/fixtures/engine/*.json`, written by a dumper that asks the live daemon): `function` per function entry, `functions` pages.
 * `tests/test_static_plane.py` (Python): routing through `QueryRunner` with an engine stand-in that fails when touched.
 * `benchmarks/static_plane.py`: equality with, and time against, the real engine per action (xrefs, function, functions), cold and warm, with memory.
+
+## blocks lane — in progress (uncommitted-but-building on h8/integration)
+
+Lane: `blocks.rs`, wired as action `blocks` in `answer.rs`; oracle test `blocks_rows_equal_the_engine_or_are_declined`
+in `tests/engine_truth.rs` against `fixtures/engine/blocks.json` (405 functions); diagnostic: `cargo gc run -p hy-static --example blocks_debug -- 0x<addr>`.
+
+Progression: 117 → 125 (noreturn) → 158 (override matrix) → **301 equal** (reference-driven starts), 28 declined, rest mismatched.
+
+Pinned semantics (verified against Ghidra source + oracle):
+
+* `SymbolTableDB.hasSymbol(addr)` is true for ANY memory address with references to it — no stored label needed.
+  This is what `SimpleBlockModel.isBlockStart` and the forward scan consult, so blocks start at jump targets
+  even without stored labels. Intra-function jump targets in this program have NO stored symbols (probed).
+* Block construction forward scan: extend while `instr.hasFallthrough() && !hasEndOfBlockFlow(instr)`, stopping
+  when the next instruction `hasSymbol` (per above) — BasicBlockModel inherits all of this and only overrides
+  `hasEndOfBlockFlow`: true when the instruction flow is jump/terminal OR any reference FROM it is jump/terminal typed.
+* Flow overrides: full `FlowOverride.getModifiedFlowType` matrix implemented in `apply_override` —
+  NONE=0,BRANCH=1,CALL=2,CALL_RETURN=3,RETURN=4 from instruction flags bits 1-3 (`flow_override`). Tail calls
+  (`jmp`+CALL_RETURN) become CALL_TERMINATOR — verified in oracle.
+* CALL_TERMINATOR also arises for direct calls to functions with the stored `NoReturn` flag (second mechanism, kept).
+* References to EXTERNAL space exist directly in progdb (`kind=External`, target space `EXTERNAL`, offset=ordinal):
+  destinations print `0xEXTERNAL:00000005` (space name + zero-padded 8-digit offset); ram targets print `0x<hex>`.
+* Destination scan: flow references (types 1..=15) from every instruction in the block in address order,
+  INDIRECTION (type 9) currently declines the lane (jump-table expansion not modelled — SimpleDestReferenceIterator
+  follows references out of defined data into code for those). Fallthrough edge to next block start comes last,
+  cap 16 with `edges_truncated`.
+* Instruction lengths inferred from next-row distance capped at 15; final row uses body-range end (known imperfect
+  when padding follows — int3 padding is inside the body range in this fixture though).
+
+Open mismatches being iterated (first list): 0x1400010f0 (external computed calls — being fixed), 0x140001370,
+0x140001640, 0x140001780, 0x140001940, 0x140001d70, 0x140002010, 0x140002290. The 28 declines: classifier-unknown
+instruction forms (xop/vtxdecode gaps in the bare classifier) + indirections.
