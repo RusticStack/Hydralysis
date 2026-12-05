@@ -126,3 +126,25 @@ Pinned semantics (verified against Ghidra source + oracle):
 Open mismatches being iterated (first list): 0x1400010f0 (external computed calls — being fixed), 0x140001370,
 0x140001640, 0x140001780, 0x140001940, 0x140001d70, 0x140002010, 0x140002290. The 28 declines: classifier-unknown
 instruction forms (xop/vtxdecode gaps in the bare classifier) + indirections.
+
+### blocks lane — continuation state (committed through "Correct the 0F opcode map")
+
+Length decoder `x86len.rs` now reproduces ALL 16126 scan-oracle byte strings exactly (0 bad, 0 unknown)
+after fixing accumulator-immediates (05/0d/15/1d/25/2d/35/3d etc. have no modrm) and the 0F map
+(cpuid/bswap/rdtsc/sysenter family have no modrm; shld/shrd imm8; pinsrw/pextrw/pshuf imm8; group-8 imm8).
+
+Blocks sweep progression: 301 → 364 (external refs) → 373 (lengths) → 375 (0F fix) → int-family correction in progress.
+
+Pinned facts for the remaining work:
+* int3/intn/int1 FALL THROUGH in the x86 language model (oracle 0x140001920: the int 0x29 and the ret share
+  one block ending at the ret). Do not classify them terminal.
+* INDIRECTION expansion semantics (SimpleDestReferenceIterator.java, read and verified): scan flow references
+  in from-address order within the block; for INDIRECTION whose target is not an instruction,
+  followIndirection resolves the defined-data primitive at the target offset and queues each of the
+  primitive's references-to-instructions as COMPUTED_JUMP or COMPUTED_CALL (chosen by the instruction's
+  own flow type isCall). If expansion yields zero, the raw INDIRECTION reference is queued instead.
+  When the whole block yields no destinations and the block flow is computed, the LAST instruction's
+  references are examined for indirection expansion. Fallthrough edge: the instruction AFTER the block
+  end is consulted, queued when its fall-from is within the block. Empirical note: oracle rows can carry
+  BOTH the raw INDIRECTION destination and COMPUTED_JUMP destinations in one block (0x140001870).
+* The 18 indirection declines are the dominant remaining class; then ~2-10 small mismatches.

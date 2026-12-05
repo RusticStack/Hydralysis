@@ -157,7 +157,10 @@ pub fn classify_x86(bytes: &[u8]) -> Flow {
         0x70..=0x7f => Flow::ConditionalJump,
         0xe0..=0xe3 => Flow::ConditionalJump,
         0x9a | 0xea => Flow::Unknown, // far call/jump: model encoding differs
-        0xcc | 0xcd | 0xce | 0xf1 | 0xf4 => Flow::Unknown,
+        // int3/intn/int1 fall through in the x86 language model: the oracle keeps the
+        // following ret in the same block.
+        0xcc | 0xcd | 0xce | 0xf1 => Flow::Fallthrough,
+        0xf4 => Flow::Unknown,
         0x0f => match bytes.get(i + 1) {
             Some(0x80..=0x8f) => Flow::ConditionalJump,
             _ => Flow::Fallthrough,

@@ -250,7 +250,7 @@ fn blocks_rows_equal_the_engine_or_are_declined() {
         }
     }
     eprintln!("blocks: {equal} equal, {} declined, {} mismatched", declined.len(), mismatched.len());
-    for d in declined.iter().take(4) {
+    for d in declined.iter() {
         eprintln!("  declined {d:?}");
     }
     eprintln!("  first mismatched: {:?}", mismatched.iter().take(8).collect::<Vec<_>>());
