@@ -199,6 +199,7 @@ impl Session {
             q.close_element(249);
             let query = q.finish();
             let resp = answer_query(&query, &self.userops, &self.registers, Some(&self.prog)).ok_or_else(|| Failure::Unanswerable(query.clone()))?;
+            capture_pair(&query, &resp, "seed");
             Self::frame(&mut answers, &query, &resp);
         }
         self.answers = answers;
@@ -268,6 +269,7 @@ impl Session {
                     }
                 }
                 if let Some(resp) = answer_query(query, &self.userops, &self.registers, Some(&self.prog)) {
+                    capture_pair(query, &resp, "refill");
                     Self::frame(&mut additions, query, &resp);
                     answered_any = true;
                 } else if first_unanswerable.is_none() {
@@ -335,6 +337,65 @@ fn dump_result_tree(result: &[u8], entry_off: u64) {
         }
         i += 1;
     }
+}
+
+/// Decode a packed document into a stable text form for stream captures.
+fn describe_packed_tree(blob_in: &[u8]) -> String {
+    // Answers carry string framing (STRING_START/END markers): decode the innermost slice.
+    let mut blob = blob_in;
+    let mut i = 0usize;
+    while i + 4 <= blob_in.len() {
+        if blob_in[i] == 0 && blob_in[i + 1] == 0 && blob_in[i + 2] == 1 && blob_in[i + 3] == 14 {
+            let start = i + 4;
+            let mut end = start;
+            while end + 4 <= blob_in.len() {
+                if blob_in[end] == 0 && blob_in[end + 1] == 0 && blob_in[end + 2] == 1 {
+                    break;
+                }
+                end += 1;
+            }
+            blob = &blob_in[start..end];
+            break;
+        }
+        i += 1;
+    }
+    fn dump(el: &ghidra_packed::Element, depth: usize, out: &mut String) {
+        for _ in 0..depth {
+            out.push_str("  ");
+        }
+        out.push_str(&format!("el{}", el.id));
+        for (an, v) in &el.attributes {
+            out.push_str(&format!(" {an}={v:?}"));
+        }
+        out.push('\n');
+        for c in &el.children {
+            dump(c, depth + 1, out);
+        }
+    }
+    if let Ok(roots) = ghidra_packed::Decoder::new(blob).document() {
+        let mut t = String::new();
+        for r in &roots {
+            dump(r, 0, &mut t);
+        }
+        t
+    } else {
+        format!("undecodable len={}", blob.len())
+    }
+}
+
+/// Capture one query/answer pair into the directory named by HY_DECOMP_CAPTURE, as decoded text.
+fn capture_pair(query: &[u8], resp: &[u8], tag: &str) {
+    let Some(dir) = std::env::var_os("HY_DECOMP_CAPTURE") else { return };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).ok();
+    static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let qroot = ghidra_packed::Decoder::new(query).document().ok().and_then(|r| r.first().map(|e| e.id)).unwrap_or(0);
+    let body = format!("== query root={qroot} len={}
+{}
+== answer len={}
+{}", query.len(), describe_packed_tree(query), resp.len(), describe_packed_tree(resp));
+    std::fs::write(dir.join(format!("{:04}-{}-r{qroot}.txt", n, tag)), body).ok();
 }
 
 fn render_result(result: &[u8]) -> Option<String> {
