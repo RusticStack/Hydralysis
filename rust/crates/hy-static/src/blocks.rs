@@ -396,11 +396,39 @@ pub fn blocks_answer(
         }
     }
 
+    // References from inside the body, grouped by from-address, plus the set of in-body
+    // reference targets: `SymbolTable.hasSymbol` is true for any address with a reference to
+    // it (stored symbol or not), and that is what the block model consults for block starts.
+    let refs_from = program.db().references_from().map_err(|e| Error::failed(format!("references: {e}")))?;
+    let mut ref_map: std::collections::BTreeMap<u64, Vec<(u64, i8)>> = std::collections::BTreeMap::new();
+    let mut ref_targets: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
+    for (from, list) in &refs_from {
+        if let Address::Space { space: fs, offset: fo } = from {
+            for r in list {
+                if let Address::Space { space: ts, offset: to } = &r.to {
+                    if *ts == default_space {
+                        if body_contains(*fo) && *fs == default_space {
+                            ref_map.entry(*fo).or_default().push((*to, r.ref_type));
+                        }
+                        ref_targets.insert(*to);
+                    }
+                }
+            }
+        }
+    }
+
     // Partition: start at the entry of each body range, then wherever the previous instruction
-    // does not fall through or ends the block, or the instruction carries a symbol.
+    // does not fall through or ends the block, or the instruction carries a symbol or is the
+    // target of any reference (`SymbolTable.hasSymbol`).
     let mut blocks: Vec<Block> = Vec::new();
     let mut cur_start: Option<u64> = None;
-    let ends_block = |f: Flow| f.is_jump() || f.is_terminal();
+    let has_end_flow = |addr: u64, flow: Flow| {
+        if flow.is_jump() || flow.is_terminal() {
+            return true;
+        }
+        // Any jump/terminal-typed reference from this instruction ends the block too.
+        ref_map.get(&addr).map(|refs| refs.iter().any(|&(_, rt)| matches!(rt, 1 | 2 | 5 | 6 | 7 | 10 | 11 | 12 | 14 | 15 | 17))).unwrap_or(false)
+    };
     for (idx, insn) in insns.iter().enumerate() {
         let starts = match cur_start {
             None => true,
@@ -410,8 +438,9 @@ pub fn blocks_answer(
                 let contiguous = prev.end + 1 == insn.addr;
                 !contiguous
                     || !prev.flow.falls_through()
-                    || ends_block(prev.flow)
+                    || has_end_flow(prev.addr, prev.flow)
                     || symbol_at.contains(&insn.addr)
+                    || ref_targets.contains(&insn.addr)
             }
         };
         if starts {
@@ -424,23 +453,6 @@ pub fn blocks_answer(
     if let Some(s) = cur_start {
         let last = insns.last().unwrap();
         blocks.push(Block { start: s, end: last.end, last: last.addr });
-    }
-
-    // References from inside the body, grouped by from-address.
-    let refs_from = program.db().references_from().map_err(|e| Error::failed(format!("references: {e}")))?;
-    let mut ref_map: std::collections::BTreeMap<u64, Vec<(u64, i8)>> = std::collections::BTreeMap::new();
-    for (from, list) in &refs_from {
-        if let Address::Space { space, offset } = from {
-            if *space == default_space && body_contains(*offset) {
-                for r in list {
-                    if let Address::Space { space: ts, offset: to } = &r.to {
-                        if **ts == default_space {
-                            ref_map.entry(*offset).or_default().push((*to, r.ref_type));
-                        }
-                    }
-                }
-            }
-        }
     }
 
     // Build rows capped by limit, exactly RusticQuery's shape.
