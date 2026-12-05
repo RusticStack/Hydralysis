@@ -7,7 +7,7 @@ ulonglong FUN_14000dd70(longlong param_1)
   ulonglong uVar2;
   longlong lVar3;
   
-  bVar1 = FUN_14000ddc0((short *)&DAT_140000000);
+  bVar1 = FUN_14000ddc0((short *)&IMAGE_DOS_HEADER_140000000);
   uVar2 = CONCAT71(extraout_var,bVar1);
   if ((int)uVar2 != 0) {
     lVar3 = FUN_14000dd20(0x140000000,param_1 - 0x140000000);

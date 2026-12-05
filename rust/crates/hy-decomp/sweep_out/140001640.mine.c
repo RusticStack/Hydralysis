@@ -7,7 +7,7 @@ ulonglong FUN_140001640(longlong param_1)
 {
   IMAGE_SECTION_HEADER *pIVar1;
   
-  pIVar1 = &DAT_140000208;
+  pIVar1 = &IMAGE_SECTION_HEADER_140000208;
   while( true ) {
     if (pIVar1 == (IMAGE_SECTION_HEADER *)&DAT_1400002f8) {
       return 0x140000200;

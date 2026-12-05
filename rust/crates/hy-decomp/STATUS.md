@@ -1,3 +1,43 @@
+## Current state (2026-12-05, lane h8/integration)
+
+**Full sweep: exact=358, diff=47, stuck=0 of 405** at commit `579fae7` (flow overrides).
+Progression this session: 320 -> 358 exact.
+
+### Newly pinned facts
+- FlowOverride ordinal lives in instruction-flags bits 1-3 (`(flags & 0x0e) >> 1`):
+  NONE=0 BRANCH=1 CALL=2 CALL_RETURN=3 RETURN=4. Tail-jump instructions carry a
+  UNCONDITIONAL_CALL reference and the ordinal; encode `<override>`(223) with
+  `<flow type="callreturn">`(219, ATTRIB_TYPE=22) + `<addr>` children into the function
+  document (child of element 116, after prototype). The decompiler applies
+  Override::CallReturn::performOverride to freshly decoded ops: BRANCH->CALL + null RETURN.
+- Struct/union/enum datatype label prefixes (committed after 579fae7, sweep pending):
+  StructureDB.getDefaultLabelPrefix = type name as-is; UnionDB = "UNION_"+name;
+  EnumDataType = name as-is; TypeDefDataType = own name unless auto-named (then base).
+  Validated: 14000dd70 exact (IMAGE_DOS_HEADER prefix).
+- No stored symbols exist at dynamically-named data cells; oracle names like
+  IMAGE_SECTION_HEADER_140000208 are dynamic fabrications including datatype prefixes.
+- `_LocaleUpdate::_LocaleUpdate` at 0x1400071c8: conv=__thiscall, sigsrc=Imported, 1 stored
+  param with <UNASSIGNED> storage. `hasThis` comes from the prototype MODEL (cspec, already
+  in the decompiler); FuncProto::updateThisPointer marks input0 as this. Oracle renders
+  `_LocaleUpdate *this` + `__crt_locale_pointers *param_1` (2 params); mine renders 1 arg
+  with wrong cast. 10 localeupdate diffs outstanding — needs unassigned-storage param
+  assignment semantics through the model.
+- Indirect-call argument recovery: oracle renders (*pFVar1)(args...) for untyped indirect
+  calls, mine renders (*pFVar1)(). 5+ cases (1400050e0, 1400098fc, 1400099a4, 140009a9c,
+  140009b90). Deep param-id/register-use semantics — high effort, unpinned.
+- rawhex-vs-symbol rendering: oracle prints raw hex constants for in-function code address
+  stores (SEH landing pads); mine resolves them to &LAB_ symbols (14000b794, 1400064c4).
+  Type-derivation divergence (integer vs pointer), unpinned.
+- rust-anything assessment complete (reported to user): go-loop ran against
+  benchmarks/bench_ghidra_query.py after moving TEMP to D: (JVM engine demands 47GB disk
+  reserve, C: only has 23GB). It picked bench-driver fn one_side whose Root-object argument
+  can't be fabricated — 242/242 record cases threw. Empirical confirmation the incremental
+  FFI-bridge model has nothing to grab in this project; whole-app app_record/app_replay
+  would duplicate the existing oracle-fixture methodology.
+
+### Frontier (47 diffs): data-symbol 14, undef1ptr 11, localeupdate 10, gs-offset 4, other 17
+### Regression controls: 140001000 140001030 140004320 — all byte-exact
+
 # hy-decomp lane status
 
 ## Verified baseline

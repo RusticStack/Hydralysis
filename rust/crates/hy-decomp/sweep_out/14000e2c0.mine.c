@@ -268,7 +268,8 @@ void FUN_14000e2c0(undefined8 *param_1,undefined8 *param_2,ulonglong param_3)
       }
                     /* WARNING: Could not recover jumptable at 0x00014000e7e6. Too many branches */
                     /* WARNING: Treating indirect jump as call */
-      (*(code *)(DAT_140000000.e_magic + *(uint *)(&DAT_140017a28 + (param_3 + 0xf >> 4) * 4)))();
+      (*(code *)(IMAGE_DOS_HEADER_140000000.e_magic +
+                *(uint *)(&DAT_140017a28 + (param_3 + 0xf >> 4) * 4)))();
       return;
     }
 FUN_14000e2b0:
@@ -656,7 +657,8 @@ FUN_14000e2b0:
   }
                     /* WARNING: Could not recover jumptable at 0x00014000e542. Too many branches */
                     /* WARNING: Treating indirect jump as call */
-  (*(code *)(DAT_140000000.e_magic + *(uint *)(&DAT_1400179e0 + (param_3 + 0x1f >> 5) * 4)))();
+  (*(code *)(IMAGE_DOS_HEADER_140000000.e_magic +
+            *(uint *)(&DAT_1400179e0 + (param_3 + 0x1f >> 5) * 4)))();
   return;
 }
 

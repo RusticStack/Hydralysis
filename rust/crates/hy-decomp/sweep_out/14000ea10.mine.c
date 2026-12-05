@@ -97,7 +97,7 @@ undefined1 (*) [32] FUN_14000ea10(undefined1 (*param_1) [32],byte param_2,ulongl
                     /* WARNING: Could not recover jumptable at 0x00014000ed58. Too many branches */
                     /* WARNING: Treating indirect jump as call */
       pauVar2 = (undefined1 (*) [32])
-                (*(code *)(DAT_140000000.e_magic +
+                (*(code *)(IMAGE_DOS_HEADER_140000000.e_magic +
                           *(uint *)(&DAT_140017ad8 + (uVar6 + 0xf >> 4) * 4)))
                           (pauVar4,uVar5 - lVar11);
       return pauVar2;
@@ -396,8 +396,8 @@ undefined1 (*) [32] FUN_14000ea10(undefined1 (*param_1) [32],byte param_2,ulongl
                     /* WARNING: Could not recover jumptable at 0x00014000eba4. Too many branches */
                     /* WARNING: Treating indirect jump as call */
     pauVar2 = (undefined1 (*) [32])
-              (*(code *)(DAT_140000000.e_magic + *(uint *)(&DAT_140017a90 + (uVar6 + 0x1f >> 5) * 4)
-                        ))(lVar11,uVar5 - lVar7);
+              (*(code *)(IMAGE_DOS_HEADER_140000000.e_magic +
+                        *(uint *)(&DAT_140017a90 + (uVar6 + 0x1f >> 5) * 4)))(lVar11,uVar5 - lVar7);
     return pauVar2;
   }
   pauVar2 = param_1;

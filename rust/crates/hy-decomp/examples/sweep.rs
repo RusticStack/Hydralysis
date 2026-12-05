@@ -1318,6 +1318,11 @@ fn datatype_label_prefix(prog: &Program<ghidra_fmt_gbf::BufferFile>, dtid: i64) 
                 if info.undefined || info.void { return None }
                 return Some(info.name.to_uppercase());
             }
+            // StructureDB/UnionDB/EnumDataType.getDefaultLabelPrefix: the type's own name
+            // (structures already use display case), unions with the UNION_ qualifier.
+            ghidra_progdb::DataTypeKind::Structure => return Some(dt.name.clone()),
+            ghidra_progdb::DataTypeKind::Union => return Some(format!("UNION_{}", dt.name)),
+            ghidra_progdb::DataTypeKind::Enum => return Some(dt.name.clone()),
             ghidra_progdb::DataTypeKind::Pointer => return Some("PTR".to_owned()),
             ghidra_progdb::DataTypeKind::Array => {
                 let base = dt.base.and_then(|b| datatype_label_prefix(prog, b));
