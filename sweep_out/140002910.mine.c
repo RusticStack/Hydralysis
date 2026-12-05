@@ -1,6 +1,5 @@
 
 /* WARNING: Function: __security_check_cookie replaced with injection: security_check_cookie */
-/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
 
 void FUN_140002910(undefined8 *param_1,ULONG_PTR param_2,ULONG_PTR param_3,ULONG_PTR param_4,
                   ULONG_PTR param_5,ULONG_PTR param_6,int param_7,undefined8 param_8,
@@ -12,16 +11,17 @@ void FUN_140002910(undefined8 *param_1,ULONG_PTR param_2,ULONG_PTR param_3,ULONG
   ulonglong local_18;
   
   local_18 = DAT_14001a040 ^ (ulonglong)auStackY_e8;
-  local_b8._0_8_ = _DAT_140011130;
+  local_b8.ExceptionCode = 0x80000029;
+  local_b8.ExceptionFlags = 1;
   local_b8.ExceptionRecord = (_EXCEPTION_RECORD *)0x0;
-  local_b8.ExceptionAddress = _DAT_140011140;
+  local_b8.ExceptionAddress = (PVOID)0x0;
   local_b8.NumberParameters = 0xf;
   local_b8._28_4_ = 0;
   local_b8.ExceptionInformation[9] = 0;
-  local_b8.ExceptionInformation[10] = _DAT_1400111a0;
+  local_b8.ExceptionInformation[10] = 0;
   local_b8.ExceptionInformation[0xb] = 0;
   local_b8.ExceptionInformation[0xe] = 0;
-  local_b8.ExceptionInformation[0xc]._0_4_ = _DAT_1400111b0;
+  local_b8.ExceptionInformation[0xc]._0_4_ = 0;
   local_b8.ExceptionInformation[0xc]._4_4_ = 0;
   local_b8.ExceptionInformation[0xd]._0_4_ = 0;
   local_b8.ExceptionInformation[0xd]._4_4_ = 0;
