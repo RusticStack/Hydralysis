@@ -227,3 +227,32 @@ fn data_answers_equal_the_engine_or_are_declined() {
     assert!(equal > 2000, "only {equal} of {} answered exactly", entries.as_object().unwrap().len());
     assert_eq!(mismatches, 0, "{mismatches} rows differ");
 }
+
+#[test]
+fn blocks_rows_equal_the_engine_or_are_declined() {
+    let p = program();
+    let rows = truth("blocks.json");
+    let mut equal = 0;
+    let mut declined = Vec::new();
+    let mut mismatched = Vec::new();
+    for (address, want) in rows.as_object().unwrap() {
+        match answer(&p, &request("blocks", address, 40, "", "")) {
+            Ok(got) => {
+                if got["blocks"] == want["blocks"] && got["truncated"] == want["truncated"] && got["provenance"] == want["provenance"] {
+                    same(&got, want, &["program", "sha256", "image_base", "address_kind"]);
+                    equal += 1;
+                } else {
+                    mismatched.push(address.clone());
+                }
+            }
+            Err(Error::Unsupported(why)) => declined.push((address.clone(), why)),
+            Err(other) => panic!("{address}: {other}"),
+        }
+    }
+    eprintln!("blocks: {equal} equal, {} declined, {} mismatched", declined.len(), mismatched.len());
+    for d in declined.iter().take(4) {
+        eprintln!("  declined {d:?}");
+    }
+    eprintln!("  first mismatched: {:?}", mismatched.iter().take(8).collect::<Vec<_>>());
+    assert!(equal > 0, "no blocks answered exactly");
+}

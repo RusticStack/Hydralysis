@@ -15,7 +15,7 @@ use crate::index::FunctionData;
 use crate::program::{ProgramInfo, StaticProgram, address_text};
 
 /// The actions [`answer`] can answer. Everything else goes to the engine.
-pub const ACTIONS: &[&str] = &["xrefs", "function", "functions", "types", "type", "data"];
+pub const ACTIONS: &[&str] = &["xrefs", "function", "functions", "types", "type", "data", "blocks"];
 
 /// The largest database file whose function rows the plane builds (once per program version, then cached).
 pub const INDEX_FILE_MAX: u64 = 48 << 20;
@@ -97,6 +97,20 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
             return Ok(Value::Object(err));
         }
         out.extend(probe);
+        out.insert("ok".into(), json!(true));
+        return Ok(Value::Object(out));
+    }
+    if action == "blocks" {
+        let address = parse_address(program.info(), text(request, "address"))?;
+        // The function row rides along, exactly as RusticQuery embeds it; reuse the index path.
+        index_allowed(program.located().stamp.len)?;
+        let data = FunctionData::build(program)?;
+        let found = data
+            .containing(address)
+            .ok_or_else(|| Error::unsupported("no function contains the address (the engine words that error)"))?;
+        let row = found.row.as_ref().map_err(Clone::clone)?;
+        crate::blocks::blocks_answer(program, address, limit, &mut out)?;
+        out.insert("function".into(), row.to_value());
         out.insert("ok".into(), json!(true));
         return Ok(Value::Object(out));
     }

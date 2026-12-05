@@ -11,6 +11,7 @@
 //! What is answered, and what is not, is in `PORTING.md` next to this file.
 
 mod answer;
+mod blocks;
 pub mod cache;
 mod call;
 mod error;
