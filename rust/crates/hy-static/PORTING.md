@@ -148,3 +148,32 @@ Pinned facts for the remaining work:
   end is consulted, queued when its fall-from is within the block. Empirical note: oracle rows can carry
   BOTH the raw INDIRECTION destination and COMPUTED_JUMP destinations in one block (0x140001870).
 * The 18 indirection declines are the dominant remaining class; then ~2-10 small mismatches.
+
+## Scan lane — COMPLETE (405/405 pages, 8614/8614 rows byte-exact)
+
+Implemented in `src/scan.rs`, commit `8c5f5fc`. Capstone (detail mode) supplies semantic
+operands; the renderer rewrites them into Ghidra's exact text conventions. Pinned rules:
+
+- Mnemonic aliases: capstone canonical → Ghidra canonical: JE→JZ, JNE→JNZ, JB→JC, JAE→JNC,
+  MOVABS→MOV, CMOVE/CMOVNE/CMOVAE/CMOVB→CMOVZ/CMOVNZ/CMOVNC/CMOVC, SETE/SETNE/SETB/SETAE→SETZ/SETNZ/SETC/SETNC, JPE/JPO→JP/JNP.
+- LOCK/REP/REPE/REPNE prefixes print as mnemonic suffixes: `CMPXCHG.LOCK`, `MOVSB.REP`.
+- Memory operand ordering: `[base + index*0xSCALE + disp]` — scale ALWAYS hex with 0x even when 1;
+  displacement comes FIRST when there is no base register (`[0x1 + RCX*0x2]`);
+  negative displacement prints as `+ -0xNN` (never ` - `); rip-relative prints the resolved
+  absolute target `[0x140001080]`; segment overrides print `GS:[..]` after `ptr`.
+- Size annotations (`dword ptr` etc.) dropped for LEA and BT/BTC/BTR/BTS memory operands.
+- String ops (MOVS*/STOS*/LODS*/SCAS*/CMPS*) print bare index registers only (`MOVSB.REP RDI,RSI`),
+  dropping accumulator operands; distinguished from SSE MOVSD by the mem base being SI/DI-class.
+- NOP width: exactly ONE leading 0x66 prefix → `word ptr`; zero or multiple → `dword ptr`
+  (empirical, oracle rows cover 0/1/2/4-prefix forms).
+- Negative immediates print as `-0x..` (sign-extended i64).
+- `instruction` field joins operands with `,` (no space); the `operands` field joins with `, `.
+- Iteration: listing instruction rows from progdb sorted by offset; scan cap 2000, rows cap = limit;
+  next_cursor = end of last row + 1 instruction boundary; pagination verified byte-exact.
+
+Validation harness: `examples/scan_check.rs` compares every distinct oracle row (8614) — byte-exact.
+Oracle test: `scan_rows_equal_the_engine_or_are_declined` in tests/engine_truth.rs — 405 pages pass.
+
+Remaining analysis-plane lanes: variables (blocked on decompiler HighFunction symbols),
+pcode (needs native sleigh decode). All other plane lanes are byte-exact: blocks, orphans,
+scan, data (2302/2302), types, type detail (308/308), function(s), xrefs.
