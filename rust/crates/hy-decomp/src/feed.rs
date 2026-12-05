@@ -1945,6 +1945,11 @@ pub fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_f
     let ret_dtid = proto_f.return_datatype_id;
     let ret_type_size = datatype_size(prog, ret_dtid);
     let ret_is_void = builtin_type_wire(prog, ret_dtid).is_some_and(|i| i.void);
+    // FunctionPrototype.grabFromFunction treats invalid return storage as void. In the JVM
+    // program that state is `undefined` type with <UNASSIGNED> storage; the legacy program
+    // database mirrors it exactly as return-datatype-id 0 (probe_ret: every dtid==0 function
+    // cross-checks as UNASSIGNED in the live JVM, nonzero ids are committed types).
+    let force_void_return = ret_is_void || ret_dtid == 0;
     let ret_storage = if custom_storage {
         parse_simple_storage(proto_f.return_storage.as_deref()).unwrap_or_else(|| synthesize_x64_return_storage(prog, ret_dtid, registers))
     } else {
@@ -1955,7 +1960,7 @@ pub fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_f
     if outputlock {
         enc.attribute(23, &AttrValue::Bool(true)); // typelock
     }
-    if ret_is_void {
+    if force_void_return {
         // encodePrototype: void/invalid storage encodes as a deliberately empty <addr/> —
         // the decompiler falls back to the prototype model — followed by a bare <void/>.
         enc.open_element(11);
