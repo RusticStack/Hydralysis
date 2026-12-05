@@ -8,7 +8,7 @@ undefined8 FUN_140007ff8(__crt_locale_pointers *param_1,uint param_2,uint param_
   longlong local_18;
   char local_10;
   
-  _LocaleUpdate::_LocaleUpdate((__crt_locale_pointers *)&local_28);
+  _LocaleUpdate::_LocaleUpdate((_LocaleUpdate *)&local_28,param_1);
   if (((*(byte *)((ulonglong)(param_2 & 0xff) + 0x19 + local_18) & param_4) == 0) &&
      ((param_3 == 0 || ((param_3 & *(ushort *)(*local_20 + (ulonglong)(param_2 & 0xff) * 2)) == 0)))
      ) {

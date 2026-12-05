@@ -19,7 +19,7 @@ uchar * __cdecl _mbsdec_l(uchar *_Start,uchar *_Pos,_locale_t _Locale)
     FUN_1400064a4();
   }
   else if (_Start < _Pos) {
-    _LocaleUpdate::_LocaleUpdate((__crt_locale_pointers *)local_28);
+    _LocaleUpdate::_LocaleUpdate((_LocaleUpdate *)local_28,(__crt_locale_pointers *)_Locale);
     pbVar2 = _Pos + -1;
     if (*(int *)(local_18 + 8) != 0) {
       do {

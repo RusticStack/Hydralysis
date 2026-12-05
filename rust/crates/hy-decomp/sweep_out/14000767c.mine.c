@@ -11,7 +11,7 @@ int __cdecl getSystemCP(int param_1)
   longlong local_20;
   char local_10;
   
-  _LocaleUpdate::_LocaleUpdate((__crt_locale_pointers *)&local_28);
+  _LocaleUpdate::_LocaleUpdate((_LocaleUpdate *)&local_28,(__crt_locale_pointers *)0x0);
   DAT_14001adf8 = 0;
   if (param_1 == -2) {
     DAT_14001adf8 = 1;

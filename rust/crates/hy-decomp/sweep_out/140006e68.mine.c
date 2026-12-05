@@ -64,7 +64,7 @@ ulonglong FUN_140006e68(uchar *param_1,uchar *param_2,longlong *param_3)
     local_320 = 0;
     local_318 = 0;
     local_310 = '\0';
-    _LocaleUpdate::_LocaleUpdate((__crt_locale_pointers *)&local_308);
+    _LocaleUpdate::_LocaleUpdate((_LocaleUpdate *)&local_308,(__crt_locale_pointers *)0x0);
     if (*(int *)(local_300 + 0xc) == 0xfde9) {
       if (local_2f0 != '\0') {
         *(uint *)(local_308 + 0x3a8) = *(uint *)(local_308 + 0x3a8) & 0xfffffffd;
@@ -110,7 +110,7 @@ ulonglong FUN_140006e68(uchar *param_1,uchar *param_2,longlong *param_3)
         local_2b0 = 0;
         local_2a8 = 0;
         local_2a0 = '\0';
-        _LocaleUpdate::_LocaleUpdate((__crt_locale_pointers *)&local_2e8);
+        _LocaleUpdate::_LocaleUpdate((_LocaleUpdate *)&local_2e8,(__crt_locale_pointers *)0x0);
         if (*(int *)(local_2e0 + 0xc) == 0xfde9) {
           if (local_2d0 != '\0') {
             *(uint *)(local_2e8 + 0x3a8) = *(uint *)(local_2e8 + 0x3a8) & 0xfffffffd;

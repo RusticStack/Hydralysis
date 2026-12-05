@@ -26,7 +26,7 @@ BOOL FUN_140009174(__crt_locale_pointers *param_1,DWORD param_2,undefined8 param
   ulonglong local_30;
   
   local_30 = DAT_14001a040 ^ (ulonglong)local_58;
-  _LocaleUpdate::_LocaleUpdate((__crt_locale_pointers *)&local_50);
+  _LocaleUpdate::_LocaleUpdate((_LocaleUpdate *)&local_50,param_1);
   if (param_6 == 0) {
     param_6 = *(uint *)(local_48 + 0xc);
   }

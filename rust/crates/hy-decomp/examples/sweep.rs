@@ -2321,13 +2321,33 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     let sig_nondefault = !matches!(proto_f.signature_source(), Ok(ghidra_progdb::SourceType::Default));
     let custom_storage = f.has_custom_storage();
     let proto_params = if f.is_thunk() { proto_f.parameters.as_slice() } else { f.parameters.as_slice() };
+    // __thiscall reserves the first input (RCX) for the synthesized this pointer. The stored
+    // parameter list never contains it: Java's prototype recovery prepends it, typed as a
+    // pointer to the class structure named after the function's namespace when such a
+    // structure exists in the program.
+    let is_thiscall = proto_f.calling_convention == "__thiscall";
+    let this_struct: Option<(i64, String)> = if is_thiscall {
+        let ns_leaf = prog.namespaces().ok().and_then(|nss| {
+            nss.iter().find(|n| n.id == f.namespace_id).map(|n| {
+                n.path.rsplit("::").next().unwrap_or(n.path.as_str()).to_owned()
+            })
+        });
+        ns_leaf.and_then(|leaf| {
+            prog.data_types().ok()?.all().find(|dt| {
+                dt.kind == ghidra_progdb::DataTypeKind::Structure && dt.name == leaf
+            }).map(|dt| (dt.id, dt.name.clone()))
+        })
+    } else {
+        None
+    };
+    let ordinal_shift = if is_thiscall { 1usize } else { 0 };
     let mut param_storages = Vec::new();
     for (ordinal, param) in proto_params.iter().enumerate() {
         let dtid = param.datatype_id.unwrap_or(0);
         let storage = if custom_storage {
             parse_simple_storage(param.storage.as_deref()).unwrap_or(SimpleStorage::Empty)
         } else {
-            synthesize_x64_param_storage(prog, dtid, ordinal, registers)
+            synthesize_x64_param_storage(prog, dtid, ordinal + ordinal_shift, registers)
         };
         param_storages.push(storage);
     }
@@ -2336,6 +2356,35 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
     // datatypes are encoded, a mixed locked/unlocked parameter set is not a production-shaped
     // input and can drive the native prototype recovery into inconsistent partial state.
     let all_param_types_supported = proto_params.iter().all(|p| datatype_wire_supported(prog, p.datatype_id.unwrap_or(0)));
+
+    if is_thiscall {
+        enc.open_element(76); // mapsym
+        enc.open_element(6); // symbol
+        enc.attribute(14, &AttrValue::String("this".to_owned()));
+        enc.attribute(23, &AttrValue::Bool(true)); // typelock
+        enc.attribute(15, &AttrValue::Bool(true)); // namelock
+        enc.attribute(63, &AttrValue::Bool(false)); // merge
+        enc.attribute(61, &AttrValue::Signed(0)); // cat = parameter
+        enc.attribute(10, &AttrValue::Unsigned(0)); // index
+        enc.attribute(21, &AttrValue::Bool(true)); // thisptr
+        // <type> ptr size 8, pointing at the class structure (typeref) or plain undefined.
+        enc.open_element(60); // type
+        enc.attribute(14, &AttrValue::String(String::new()));
+        enc.attribute(12, &AttrValue::Signed(9)); // ptr
+        enc.attribute(19, &AttrValue::Signed(8));
+        enc.open_element(63); // typeref
+        match &this_struct {
+            Some((sid, sname)) => encode_name_id(enc, sname, *sid),
+            None => encode_name_id(enc, "undefined", 0xC000000000000000u64 as i64),
+        }
+        enc.close_element(63);
+        enc.close_element(60);
+        enc.close_element(6);
+        let rcx = register_offset(registers, "RCX").unwrap_or(0);
+        encode_simple_storage_addr(enc, &SimpleStorage::Register { offset: rcx, size: 8 });
+        encode_first_use_rangelist(enc, Some(entry_off.wrapping_sub(1)));
+        enc.close_element(76);
+    }
 
     for (ordinal, (param, storage)) in proto_params.iter().zip(param_storages.iter()).enumerate() {
         let dtid = param.datatype_id.unwrap_or(0);
@@ -2350,7 +2399,10 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
         } else {
             param.name.clone()
         };
-        let namelock = !is_generated_param_or_local_name(&pname);
+        // Names from a non-default (for example FLIRT-imported) signature are part of the
+        // signature and stay locked even when they look machine-generated; otherwise the
+        // decompiler re-derives param_N from the prototype index, which counts the this input.
+        let namelock = if sig_nondefault { true } else { !is_generated_param_or_local_name(&pname) };
         enc.open_element(76); // mapsym
         enc.open_element(6); // symbol
         if param.symbol_id != 0 {
@@ -2363,7 +2415,7 @@ fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_fmt_g
             enc.attribute(63, &AttrValue::Bool(false)); // merge
         }
         enc.attribute(61, &AttrValue::Signed(0)); // cat = parameter
-        enc.attribute(10, &AttrValue::Unsigned(ordinal as u64)); // index
+        enc.attribute(10, &AttrValue::Unsigned((ordinal + ordinal_shift) as u64)); // index
         if !encode_type_child(enc, prog, dtid) {
             encode_undefined_type_child(enc, type_size);
         }

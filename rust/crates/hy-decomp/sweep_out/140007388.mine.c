@@ -35,7 +35,7 @@ ulonglong FUN_140007388(HMODULE param_1,undefined8 param_2,ulonglong param_3)
     local_258 = param_3 & 0xffffffff;
     local_250 = param_2;
     local_248 = param_3 & 0xffffffff;
-    _LocaleUpdate::_LocaleUpdate((__crt_locale_pointers *)&local_280);
+    _LocaleUpdate::_LocaleUpdate((_LocaleUpdate *)&local_280,(__crt_locale_pointers *)0x0);
     uVar3 = 0xfde9;
     if (*(int *)(local_278 + 0xc) == 0xfde9) {
       if (local_268 != '\0') {

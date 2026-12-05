@@ -36,7 +36,7 @@ LPCWSTR FUN_14000bd24(char *param_1,char *param_2)
   local_60 = 0;
   local_58 = 0;
   local_50 = '\0';
-  _LocaleUpdate::_LocaleUpdate((__crt_locale_pointers *)&local_98);
+  _LocaleUpdate::_LocaleUpdate((_LocaleUpdate *)&local_98,(__crt_locale_pointers *)0x0);
   uVar2 = 0xfde9;
   if (*(int *)(local_90 + 0xc) == 0xfde9) {
     if (local_80 != '\0') {
@@ -62,7 +62,7 @@ LPCWSTR FUN_14000bd24(char *param_1,char *param_2)
   uVar1 = FUN_14000675c(param_1,(longlong)&local_48,local_res18,uVar1);
   pWVar5 = (LPCWSTR)0x0;
   if (uVar1 == 0) {
-    _LocaleUpdate::_LocaleUpdate((__crt_locale_pointers *)&local_98);
+    _LocaleUpdate::_LocaleUpdate((_LocaleUpdate *)&local_98,(__crt_locale_pointers *)0x0);
     if (*(int *)(local_90 + 0xc) == 0xfde9) {
       if (local_80 != '\0') {
         *(uint *)(local_98 + 0x3a8) = *(uint *)(local_98 + 0x3a8) & 0xfffffffd;
