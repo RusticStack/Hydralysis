@@ -13,6 +13,7 @@ pub mod feed;
 pub mod session;
 pub mod render;
 pub mod specs;
+pub(crate) mod x86len;
 
 use std::ffi::{c_char, c_int, c_longlong, c_void};
 use std::path::Path;

@@ -593,7 +593,50 @@ pub fn data_containing(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64) 
             if replace { best = Some(hit); }
         }
     }
-    best
+    if best.is_some() {
+        return best;
+    }
+    // Ghidra never stores undefined data: CodeManager materialises a 1-byte `undefined` item
+    // lazily at any initialised memory address not inside a code unit, and the decompiler-facing
+    // getDataContaining sees those (getDefinedDataAt does not). Replication: any covered byte
+    // with no containing defined row and no containing instruction is a 1-byte DEFAULT data
+    // item starting exactly there.
+    if inside_instruction(prog, offset) {
+        return None;
+    }
+    if let Ok(blocks) = prog.db().memory_blocks() {
+        for block in &blocks {
+            if let ghidra_progdb::Address::Space { space, offset: bstart, .. } = &block.start {
+                let bs = *bstart as u64;
+                if space.as_str() == "ram" && bs <= offset && offset < bs + block.length as u64 {
+                    return Some(DataHit { start: offset, datatype_id: 0, length: 1 });
+                }
+            }
+        }
+    }
+    None
+}
+
+/// True when `offset` lies inside the byte extent of any instruction: an x86-64 instruction is
+/// at most 15 bytes, so only instruction starts in the 15 bytes before the offset can contain
+/// it, and exact extents come from length-decoding the bytes at each candidate start.
+pub fn inside_instruction(prog: &Program<ghidra_fmt_gbf::BufferFile>, offset: u64) -> bool {
+    let Ok(rows) = prog.db().instructions() else {
+        return false;
+    };
+    let mut starts: Vec<u64> = rows.iter().filter_map(|r| ram_offset(&r.address)).collect();
+    starts.sort_unstable();
+    let lo = offset.saturating_sub(15);
+    for start in starts.into_iter().filter(|s| lo < *s && *s <= offset) {
+        let Ok(addr) = prog.parse_address(&format!("{start:#x}")) else { continue };
+        let Ok(bytes) = prog.read_bytes(&addr, 16) else { continue };
+        if let Some(len) = crate::x86len::instruction_len(&bytes) {
+            if start + len as u64 > offset {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 
