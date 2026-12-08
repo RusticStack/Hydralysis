@@ -19,7 +19,8 @@ LAB_140009b47:
       pFVar1 = FUN_140009748(0x12,"LCMapStringEx",(uint *)&DAT_1400129c0,(uint *)"LCMapStringEx");
       if (pFVar1 == (FARPROC)0x0) goto LAB_140009b47;
     }
-    (*pFVar1)(param_1,param_2,param_3,param_4,param_5,param_6,param_7,param_8,param_9);
+    (*pFVar1)((ulonglong)param_1,(ulonglong)param_2,(ulonglong)param_3,(ulonglong)param_4,param_5,
+              param_6,param_7,param_8,param_9);
   }
   return;
 }

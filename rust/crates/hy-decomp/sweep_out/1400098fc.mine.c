@@ -1,7 +1,7 @@
 
 /* WARNING: Function: _guard_dispatch_icall replaced with injection: guard_dispatch_icall */
 
-INT_PTR FUN_1400098fc(undefined8 param_1)
+INT_PTR FUN_1400098fc(ulonglong param_1)
 
 {
   FARPROC pFVar1;

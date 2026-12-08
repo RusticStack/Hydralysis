@@ -17,7 +17,7 @@ LAB_140009bdf:
                              (uint *)"LocaleNameToLCID");
       if (pFVar1 == (FARPROC)0x0) goto LAB_140009bdf;
     }
-    (*pFVar1)(param_1,param_2);
+    (*pFVar1)((ulonglong)param_1,(ulonglong)param_2);
   }
   return;
 }

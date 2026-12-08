@@ -1618,17 +1618,38 @@ pub fn encode_type_full_any(
             encode_type_ref_any(enc, prog, fdef.return_type, datatype_size(prog, fdef.return_type), depth + 1);
             enc.close_element(172);
             enc.open_element(161); // internallist
-            for param in &fdef.parameters {
-                enc.open_element(166); // param
-                if let Some(pname) = &param.name {
-                    if !pname.is_empty() { enc.attribute(14, &AttrValue::String(pname.clone())); }
+            // For FARPROC (generic function pointer with empty params), provide a default prototype
+            // with common parameter types to enable cast insertion for indirect calls.
+            // This matches Java's voidimpliesdotdotdot behavior for FARPROC-like types.
+            if fdef.parameters.is_empty() && dt.name == "FARPROC" {
+                // Add 4 default parameters of type ulonglong (common for x64 Windows API)
+                for i in 0..4 {
+                    enc.open_element(166); // param
+                    enc.attribute(14, &AttrValue::String(format!("param_{}", i + 1)));
+                    enc.attribute(23, &AttrValue::Bool(false)); // not typelocked
+                    enc.attribute(15, &AttrValue::Bool(false)); // not namelocked
+                    enc.open_element(11); // blank address
+                    enc.close_element(11);
+                    // ulonglong type (id 122 in coretypes)
+                    enc.open_element(63); // typeref
+                    enc.attribute(14, &AttrValue::String("ulonglong".to_owned()));
+                    enc.attribute(9, &AttrValue::Unsigned(0xC000000000000000u64 | 122));
+                    enc.close_element(63);
+                    enc.close_element(166);
                 }
-                enc.attribute(23, &AttrValue::Bool(true));
-                enc.attribute(15, &AttrValue::Bool(param.name.as_ref().is_some_and(|n| !n.is_empty())));
-                enc.open_element(11); // blank address: prototype assigns storage
-                enc.close_element(11);
-                encode_type_ref_any(enc, prog, param.datatype_id, datatype_size(prog, param.datatype_id), depth + 1);
-                enc.close_element(166);
+            } else {
+                for param in &fdef.parameters {
+                    enc.open_element(166); // param
+                    if let Some(pname) = &param.name {
+                        if !pname.is_empty() { enc.attribute(14, &AttrValue::String(pname.clone())); }
+                    }
+                    enc.attribute(23, &AttrValue::Bool(true));
+                    enc.attribute(15, &AttrValue::Bool(param.name.as_ref().is_some_and(|n| !n.is_empty())));
+                    enc.open_element(11); // blank address: prototype assigns storage
+                    enc.close_element(11);
+                    encode_type_ref_any(enc, prog, param.datatype_id, datatype_size(prog, param.datatype_id), depth + 1);
+                    enc.close_element(166);
+                }
             }
             enc.close_element(161);
             enc.close_element(169);
