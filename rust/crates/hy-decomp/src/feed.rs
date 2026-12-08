@@ -755,14 +755,23 @@ pub fn pointer_label_prefix_at(prog: &Program<ghidra_fmt_gbf::BufferFile>, start
     }
 
     // Default target symbols are cleaned at the target address, leaving only their prefix.
+    // String-typed targets use content-based naming: PTR_s_<content> or PTR_u_<content>.
+    if let Some(hit) = data_containing(prog, target).filter(|h| h.start == target) {
+        if datatype_is_pointer(prog, hit.datatype_id) {
+            return "PTR_PTR".to_owned();
+        }
+        if let Some(width) = { let w = datatype_string_width(prog, hit.datatype_id); if w > 0 { Some(w) } else { None } } {
+            if let Some(label) = string_content_label(prog, target, width) {
+                return format!("PTR_{label}");
+            }
+        }
+    }
     let base = if instruction_at(prog, target) {
         if prog.function_at(&prog.parse_address(&format!("{target:#x}")).unwrap()).is_some() { "FUN" } else { "LAB" }
     } else if let Some(hit) = data_containing(prog, target).filter(|h| h.start == target) {
         if datatype_is_pointer(prog, hit.datatype_id) {
             "PTR"
         } else {
-            // Use the reference-level family for ordinary data. Type-specific primitive prefixes
-            // are rare in the fixture and the cleanup rule keeps only their uppercase base.
             match prog.db().reference_level_at(&prog.parse_address(&format!("{target:#x}")).unwrap()).ok().flatten().unwrap_or(1) {
                 2 => "LAB",
                 3 => "SUB",
@@ -783,13 +792,53 @@ pub fn pointer_label_prefix_at(prog: &Program<ghidra_fmt_gbf::BufferFile>, start
     format!("PTR_{base}")
 }
 
+/// Read string content from memory and return the sanitized label prefix (without address).
+/// Returns `Some("s_<content>")` for ASCII or `Some("u_<content>")` for Unicode strings.
+/// Content is truncated to 32 chars and non-identifier chars are replaced with underscores,
+/// matching Ghidra's `StringDataType.getDefaultLabelPrefix` / `UnicodeDataType.getDefaultLabelPrefix`.
+fn string_content_label(prog: &Program<ghidra_fmt_gbf::BufferFile>, addr: u64, width: i64) -> Option<String> {
+    let ok_addr = prog.parse_address(&format!("{addr:#x}")).ok()?;
+    let max_bytes = if width == 1 { 64 } else { 128 };
+    let bytes = prog.read_bytes(&ok_addr, max_bytes).ok()?;
+    let prefix = if width == 1 { "s" } else { "u" };
+    let mut content = String::new();
+    if width == 1 {
+        for &b in &bytes {
+            if b == 0 { break; }
+            let c = b as char;
+            if c.is_alphanumeric() || c == '_' { content.push(c); } else { content.push('_'); }
+            if content.len() >= 32 { break; }
+        }
+    } else {
+        for chunk in bytes.chunks_exact(width as usize) {
+            let c = if width == 2 {
+                u16::from_le_bytes([chunk[0], chunk[1]])
+            } else {
+                u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as u16
+            };
+            if c == 0 { break; }
+            let ch = char::from_u32(c as u32).unwrap_or('\u{FFFD}');
+            if ch.is_alphanumeric() || ch == '_' { content.push(ch); } else { content.push('_'); }
+            if content.len() >= 32 { break; }
+        }
+    }
+    if content.is_empty() { return None; }
+    Some(format!("{prefix}_{content}"))
+}
+
 /// Ghidra's dynamic data label for a defined row. Reference level 1 is DAT; the fixture's data
 /// rows normally carry that level. datatype-specific prefixes supersede it when present.
+/// String-typed data uses content-based naming: `s_<content32>_<addr>` or `u_<content32>_<addr>`.
 pub fn dynamic_data_name(prog: &Program<ghidra_fmt_gbf::BufferFile>, row: &DataHit) -> String {
     let addr_text = format!("{:x}", row.start);
     if datatype_is_pointer(prog, row.datatype_id) {
         let prefix = pointer_label_prefix_at(prog, row.start);
         return format!("{prefix}_{addr_text}");
+    }
+    if let Some(width) = { let w = datatype_string_width(prog, row.datatype_id); if w > 0 { Some(w) } else { None } } {
+        if let Some(label) = string_content_label(prog, row.start, width) {
+            return format!("{label}_{addr_text}");
+        }
     }
     if let Some(prefix) = datatype_label_prefix(prog, row.datatype_id) {
         return format!("{prefix}_{addr_text}");

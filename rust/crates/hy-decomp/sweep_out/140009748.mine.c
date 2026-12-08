@@ -40,7 +40,7 @@ LAB_14000983a:
     uVar2 = *param_3;
     hLibModule = (HMODULE)(&DAT_14001b470)[uVar2];
     if (hLibModule == (HMODULE)0x0) {
-      lpLibFileName = (wchar_t *)(&PTR_DAT_140012320)[uVar2];
+      lpLibFileName = (wchar_t *)(&PTR_u_api_ms_win_core_datetime_l1_1_1_140012320)[uVar2];
       hLibModule = LoadLibraryExW(lpLibFileName,(HANDLE)0x0,0x800);
       if ((hLibModule != (HMODULE)0x0) ||
          ((((DVar3 = GetLastError(), DVar3 == 0x57 &&
