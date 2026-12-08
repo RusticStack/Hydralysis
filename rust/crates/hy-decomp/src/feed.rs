@@ -1317,11 +1317,13 @@ pub fn encode_simple_storage_addr(enc: &mut ghidra_packed::Encoder, storage: &Si
             enc.attribute(20, &AttrValue::SpecialSpace(0)); // stack
             enc.attribute(16, &AttrValue::Unsigned(*offset as u64));
             enc.attribute(19, &AttrValue::Signed(*size));
+            enc.attribute(2, &AttrValue::Signed(*size)); // align — match JVM's LocalSymbolMap encoding
         }
         SimpleStorage::Register { offset, size } => {
             enc.attribute(20, &AttrValue::SpaceIndex(4)); // register
             enc.attribute(16, &AttrValue::Unsigned(*offset));
             enc.attribute(19, &AttrValue::Signed(*size));
+            enc.attribute(2, &AttrValue::Signed(*size)); // align — match JVM's LocalSymbolMap encoding
         }
     }
     enc.close_element(11);
@@ -1618,12 +1620,10 @@ pub fn encode_type_full_any(
             encode_type_ref_any(enc, prog, fdef.return_type, datatype_size(prog, fdef.return_type), depth + 1);
             enc.close_element(172);
             enc.open_element(161); // internallist
-            // For FARPROC (generic function pointer with empty params), mark as varargs
-            // by setting attribute 27 (first) to 0. This tells the decompiler that parameters
-            // are unspecified (varargs starting at slot 0), matching Java's voidimpliesdotdotdot
-            // behavior and enabling ActionDeindirect to recover arguments.
+            // For FARPROC (generic function pointer with empty params), provide a default prototype
+            // with common parameter types to enable cast insertion for indirect calls.
+            // This matches Java's voidimpliesdotdotdot behavior for FARPROC-like types.
             if fdef.parameters.is_empty() && dt.name == "FARPROC" {
-                enc.attribute(27, &AttrValue::Signed(0)); // first vararg slot = 0
                 // Add 4 default parameters of type ulonglong (common for x64 Windows API)
                 for i in 0..4 {
                     enc.open_element(166); // param
