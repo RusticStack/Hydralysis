@@ -17,7 +17,7 @@ INT_PTR FUN_1400098fc(undefined8 param_1)
      )) {
     return 0xc0000225;
   }
-  IVar2 = (*pFVar1)();
+  IVar2 = (*pFVar1)(0xfffffffffffffffa,param_1);
   return IVar2;
 }
 

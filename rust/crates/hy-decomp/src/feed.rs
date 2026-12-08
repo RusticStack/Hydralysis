@@ -1607,7 +1607,10 @@ pub fn encode_type_full_any(
             }
             if fdef.var_args { enc.attribute(115, &AttrValue::Bool(true)); }
             if fdef.no_return { enc.attribute(123, &AttrValue::Bool(true)); }
-            if fdef.parameters.is_empty() { enc.attribute(129, &AttrValue::Bool(true)); }
+            // Don't set voidlock for empty parameter lists - it prevents ActionDeindirect from
+            // recovering arguments for function pointers like FARPROC. Empty params in C means
+            // "unspecified parameters", not "void". Only set voidlock for var_args functions.
+            // if fdef.parameters.is_empty() { enc.attribute(129, &AttrValue::Bool(true)); }
             enc.open_element(172); // returnsym
             enc.attribute(23, &AttrValue::Bool(true));
             enc.open_element(11); // model-assigned return storage
