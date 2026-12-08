@@ -938,7 +938,7 @@ pub fn encode_data_symbol(
     enc.attribute(15, &AttrValue::Bool(true));
     if readonly { enc.attribute(17, &AttrValue::Bool(true)); }
     if volatile { enc.attribute(65, &AttrValue::Bool(true)); }
-    enc.attribute(63, &AttrValue::Bool(false)); // merge — isolated == typelocked (always true here)
+    // Don't encode merge attribute — Java only encodes it when isIsolated() is true
     enc.attribute(61, &AttrValue::Signed(-1));
     if !encode_type_ref_any(&mut enc, prog, hit.datatype_id, hit.length, 0) {
         enc.close_element(6);
@@ -1878,7 +1878,7 @@ pub fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_f
         enc.attribute(14, &AttrValue::String("this".to_owned()));
         enc.attribute(23, &AttrValue::Bool(true)); // typelock
         enc.attribute(15, &AttrValue::Bool(true)); // namelock
-        enc.attribute(63, &AttrValue::Bool(false)); // merge
+        // Don't encode merge — Java only encodes it when isIsolated() is true
         enc.attribute(61, &AttrValue::Signed(0)); // cat = parameter
         enc.attribute(10, &AttrValue::Unsigned(0)); // index
         enc.attribute(21, &AttrValue::Bool(true)); // thisptr
