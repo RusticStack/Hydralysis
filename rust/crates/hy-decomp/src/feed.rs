@@ -1892,7 +1892,9 @@ pub fn encode_function(enc: &mut ghidra_packed::Encoder, prog: &Program<ghidra_f
         // isUserDefinedName(name) — machine-generated param_N/local_ names stay unlocked so
         // prototype recovery can rename them. includeDefaultNames is true only for the
         // decompile target itself; callee queries (the bulk) leave generated names unlocked.
-        let namelock = include_default_names || !is_generated_param_or_local_name(&pname);
+        // EXCEPTION: For thiscall functions, namelock generated param names to prevent the
+        // decompiler from renaming them based on index (which causes off-by-one errors).
+        let namelock = include_default_names || !is_generated_param_or_local_name(&pname) || is_thiscall;
         enc.open_element(76); // mapsym
         enc.open_element(6); // symbol
         if param.symbol_id != 0 {

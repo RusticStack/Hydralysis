@@ -17,7 +17,7 @@ ulonglong FUN_140001640(longlong param_1)
         (ulonglong)((pIVar1->Misc).PhysicalAddress + pIVar1->VirtualAddress))) break;
     pIVar1 = pIVar1 + 1;
   }
-  if (pIVar1->Characteristics < 0) {
+  if ((int)pIVar1->Characteristics < 0) {
     return (ulonglong)pIVar1 & 0xffffffffffffff00;
   }
   return CONCAT71((int7)((ulonglong)pIVar1 >> 8),1);

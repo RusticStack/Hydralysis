@@ -7,7 +7,7 @@
    Studio 2019 Release */
 
 _LocaleUpdate * __thiscall
-_LocaleUpdate::_LocaleUpdate(_LocaleUpdate *this,__crt_locale_pointers *param_2)
+_LocaleUpdate::_LocaleUpdate(_LocaleUpdate *this,__crt_locale_pointers *param_1)
 
 {
   _LocaleUpdate *p_Var1;
@@ -20,7 +20,7 @@ _LocaleUpdate::_LocaleUpdate(_LocaleUpdate *this,__crt_locale_pointers *param_2)
   
   this[0x18] = (_LocaleUpdate)0x0;
   p_Var1 = this + 8;
-  if (param_2 == (__crt_locale_pointers *)0x0) {
+  if (param_1 == (__crt_locale_pointers *)0x0) {
     if (DAT_14001ad90 != 0) {
       lVar3 = FUN_140005f60();
       *(longlong *)this = lVar3;
@@ -42,10 +42,10 @@ _LocaleUpdate::_LocaleUpdate(_LocaleUpdate *this,__crt_locale_pointers *param_2)
     uVar7 = PTR_DAT_14001a770._4_4_;
   }
   else {
-    uVar4 = *(undefined4 *)param_2;
-    uVar5 = *(undefined4 *)(param_2 + 4);
-    uVar6 = *(undefined4 *)(param_2 + 8);
-    uVar7 = *(undefined4 *)(param_2 + 0xc);
+    uVar4 = *(undefined4 *)param_1;
+    uVar5 = *(undefined4 *)(param_1 + 4);
+    uVar6 = *(undefined4 *)(param_1 + 8);
+    uVar7 = *(undefined4 *)(param_1 + 0xc);
   }
   *(undefined4 *)p_Var1 = uVar4;
   *(undefined4 *)(this + 0xc) = uVar5;

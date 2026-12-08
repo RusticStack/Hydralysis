@@ -1,0 +1,4 @@
+pefile>=2024.8.18
+capstone>=5
+
+[dev]
