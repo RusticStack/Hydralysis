@@ -1574,9 +1574,13 @@ pub fn encode_type_full_any(
         ghidra_progdb::DataTypeKind::Enum => {
             enc.open_element(60); // type
             encode_name_id(enc, &dt.name, dtid);
-            // The progdb facade does not yet expose enum signedness independently. Most Windows
-            // enums in this fixture are signed int-like values; enum_uint is refined in a later pass.
-            enc.attribute(12, &AttrValue::Signed(5)); // enum_int
+            // Determine enum signedness from values: if any value has the high bit set for the
+            // enum's size, it must be unsigned. Otherwise default to signed.
+            let is_unsigned = if let Ok(values) = prog.enum_values(dtid) {
+                let high_bit = 1i64 << (size * 8 - 1);
+                values.iter().any(|v| v.value >= high_bit)
+            } else { false };
+            enc.attribute(12, &AttrValue::Signed(if is_unsigned { 6 } else { 5 })); // enum_uint or enum_int
             enc.attribute(19, &AttrValue::Signed(size));
             if let Ok(values) = prog.enum_values(dtid) {
                 for val in values {
