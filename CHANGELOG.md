@@ -6,6 +6,21 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
+The Rust port-of-Ghidra campaign is removed from this repository. Hydralysis is the twenty-one-tool
+CLI/MCP product built on Hydra Engine (the Ghidra fork); it is not and was never a reimplementation
+of Ghidra. Removed: the `hy-decomp` crate (the byte-exact decompiler data-feed lane), the static
+decompile path in `hy-static` (decompile is the engine's own command again; the static read plane —
+xrefs, functions, types, data, blocks, orphans, scan — is unchanged), the `hy-fixture32` crate,
+`sweep_out/` and the sweep harness artifacts, `PORT-STATUS.md`, the probe examples that only served
+the lane, and committed debris files. Also fixed: `probe_sla` now declares its required `sla`
+feature (pre-existing broken test compilation), the unused `hy-static` dependency of `hy-orch` is
+dropped, and `oracle_diff`/`python_parity` tests expect `supports(decompile)` to be false.
+Verification: `cargo check --workspace` and `cargo test --workspace --no-run` both pass. Runtime
+behavior against a live engine was not re-tested for this change; the static read plane's own
+differential tests (`oracle_diff`, `python_parity_static_plane`) are unchanged in what they assert
+for the read actions.
+
+
 - **`hydralysis.exe` is the product, and the Python product is gone.** The Python package (`src/hydralysis`), its extension
   `hydralysis._native`, the wheel (`pip install` of `hydralysis-<v>-cp313-abi3-win_amd64.whl`) and the `rusticre` console script
   are removed. Install by copying `hydralysis.exe` (the release attaches it with its `.pdb` and `SHA256SUMS`); script it with

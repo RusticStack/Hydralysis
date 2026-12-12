@@ -21,7 +21,6 @@ mod program;
 mod rows;
 mod specs;
 mod data;
-mod decompile;
 mod orphans;
 mod scan;
 mod types;

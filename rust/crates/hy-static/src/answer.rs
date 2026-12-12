@@ -2,7 +2,7 @@
 //!
 //! `RusticQuery.java` answers with the program envelope (`id`, `program`, `sha256`, `image_base`, `address_kind`),
 //! then the rows of the action (`references`, `function`, `functions`), then `ok`. Anything else the script returns
-//! for other actions (`decompile`, `types`, ...) needs data this plane does not read, and is not answered here.
+//! for other actions needs data this plane does not read, and is not answered here.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -15,7 +15,7 @@ use crate::index::FunctionData;
 use crate::program::{ProgramInfo, StaticProgram, address_text};
 
 /// The actions [`answer`] can answer. Everything else goes to the engine.
-pub const ACTIONS: &[&str] = &["xrefs", "function", "functions", "types", "type", "data", "blocks", "orphans", "scan", "decompile"];
+pub const ACTIONS: &[&str] = &["xrefs", "function", "functions", "types", "type", "data", "blocks", "orphans", "scan"];
 
 /// The largest database file whose function rows the plane builds (once per program version, then cached).
 pub const INDEX_FILE_MAX: u64 = 48 << 20;
@@ -108,18 +108,6 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
     if action == "scan" {
         let address = parse_address(program.info(), text(request, "address"))?;
         crate::scan::scan_answer(program, address, limit, text(request, "cursor"), &mut out)?;
-        out.insert("ok".into(), json!(true));
-        return Ok(Value::Object(out));
-    }
-    if action == "decompile" {
-        let address = parse_address(program.info(), text(request, "address"))?;
-        index_allowed(program.located().stamp.len)?;
-        let data = FunctionData::build(program)?;
-        let found = data
-            .containing(address)
-            .ok_or_else(|| Error::unsupported("no function contains the address (the engine words that error)"))?;
-        let row = found.row.as_ref().map_err(Clone::clone)?;
-        crate::decompile::decompile_answer(program, found.entry, row.to_value(), request, &mut out)?;
         out.insert("ok".into(), json!(true));
         return Ok(Value::Object(out));
     }

@@ -10,7 +10,6 @@ hy-core = { path = "../hy-core" }
 hy-engine = { path = "../hy-engine" }
 hy-pe = { path = "../hy-pe" }
 hy-query = { path = "../hy-query" }
-hy-static = { path = "../hy-static" }
 hy-store = { path = "../hy-store" }
 hy-views = { path = "../hy-views" }
 hydra-client = { path = "../../../native/vendor/hydra-client" }

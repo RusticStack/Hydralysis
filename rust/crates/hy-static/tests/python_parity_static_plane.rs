@@ -140,11 +140,11 @@ fn a_thiscall_function_is_answered_with_its_auto_parameters() {
         json!("undefined exception(exception * this, exception * param_1)"),
         "{reply}"
     );
-    // `data` and `decompile` are served by the static plane now (byte-perfect against the
-    // recorded engine oracle for both).
+    // `data` is served by the static plane (byte-perfect against the recorded engine oracle);
+    // decompile is the engine's own command again — the static decompile path was removed with the port lane.
     let reply = call_json("answer", &[json!(gpr), json!("/flow_fixture.exe"), request("data", "0x140001030", 40, "")]);
     assert!(reply["ok"].is_object(), "data answers through the static plane: {reply}");
-    assert_eq!(call_json("supports", &[json!("decompile")]), json!({"ok": true}));
+    assert_eq!(call_json("supports", &[json!("decompile")]), json!({"ok": false}));
 }
 
 #[test]

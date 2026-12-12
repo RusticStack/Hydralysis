@@ -410,7 +410,7 @@ fn the_json_entry_point_agrees_with_the_typed_api() {
     let ok = |name: &str, extra: Vec<Value>| hy_static::call_json(name, &args(extra));
 
     assert_eq!(hy_static::call_json("supports", &[json!("xrefs")]), json!({"ok": true}));
-    assert_eq!(hy_static::call_json("supports", &[json!("decompile")]), json!({"ok": true}));
+    assert_eq!(hy_static::call_json("supports", &[json!("decompile")]), json!({"ok": false}));
     let info = ok("info", vec![]);
     assert_eq!(info["ok"]["sha256"], json!(p.info().sha256));
     assert_eq!(info["ok"]["image_base"], json!("0x140000000"));
