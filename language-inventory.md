@@ -6,8 +6,8 @@ Counted from `git ls-files` on the migration branch (tracked files only; generat
 
 | Language | Files | Lines | Where |
 |---|---:|---:|---|
-| Rust | 412 | 160,415 | `rust/`: 105,496 lines; `native/` product and vendored Rust: 54,919 lines |
-| Python | 60 | 20,813 | test harness: 46 files/15,835 lines; test fixtures: 7 files/2,221 lines; development tools: 5 files/2,438 lines; benchmark: 1 file/177 lines; generated Python binding: 1 file/142 lines |
+| Rust | 412 | 160,461 | `rust/`: 105,474 lines; `native/` product and vendored Rust: 54,987 lines |
+| Python | 60 | 20,916 | test harness: 46 files/15,938 lines; test fixtures: 7 files/2,221 lines; development tools: 5 files/2,438 lines; benchmark: 1 file/177 lines; generated Python binding: 1 file/142 lines |
 | Java | 3 | 3,006 | engine scripts: 2 files/2,801 lines; development oracle: 1 file/205 lines |
 | C | 19 | 1,719 | test fixtures |
 | C/C++ header | 2 | 113 | test fixtures |
@@ -17,12 +17,12 @@ Counted from `git ls-files` on the migration branch (tracked files only; generat
 
 | Area | Files | Lines | Notes |
 |---|---:|---:|---|
-| tests | 46 | 15,835 | unittest harness, fake engine/runtime, orchestration and assertions |
+| tests | 46 | 15,938 | unittest harness, fake engine/runtime, orchestration and assertions |
 | test fixtures | 7 | 2,221 | fixture builders and expected-output generators |
 | development tools | 5 | 2,438 | release/test/golden/soak utilities |
 | benchmark | 1 | 177 | Windows-only engine benchmark driver |
 | generated Python binding | 1 | 142 | rust-anything PyO3 wrapper, generated rather than handwritten product code |
-| **Total** | **60** | **20,813** | |
+| **Total** | **60** | **20,916** | |
 
 Progress since the first inventory: `tools/count_surfaces.py` is replaced by `cargo xtask surfaces`, and `.github/scripts/ci_engine.py` is replaced by `cargo xtask ci-engine`. The CI workflows now invoke those Rust implementations.
 
@@ -56,7 +56,7 @@ Progress since the first inventory: `tools/count_surfaces.py` is replaced by `ca
 
 ## Migration assessment
 
-- The production host and most product logic are already Rust. Python is concentrated in the test harness (about 15.8k lines), not the shipped executable. Porting it means rewriting the test orchestration itself while preserving Windows-only end-to-end coverage.
+- The production host and most product logic are already Rust. Python is concentrated in the test harness (about 15.9k lines), not the shipped executable. Porting it means rewriting the test orchestration itself while preserving Windows-only end-to-end coverage.
 
 - Java is small in file count but architecturally load-bearing: `RusticQuery.java` runs inside the Hydra/Ghidra JVM. Deleting Java literally is not just translation work; it requires engine protocol capabilities or engine-side Rust embedding that do not exist in this repository today.
 
