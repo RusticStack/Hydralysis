@@ -58,7 +58,7 @@ def fake_runtime(folder: Path) -> dict:
 
 
 class WireDaemon:
-    def __init__(self, root: Path, install: Path, instance: str = "rusticre", release: str = "12.3-hydra.6", engine=fakehydra.FakeEngine):
+    def __init__(self, root: Path, install: Path, instance: str = "rusticre", release: str = RELEASE, engine=fakehydra.FakeEngine):
         self.engine = engine
         self.token = secrets.token_hex(16)
         self.release = release

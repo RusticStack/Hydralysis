@@ -17,12 +17,10 @@ import unittest
 from pathlib import Path
 
 import fake_trace_daemon as fake
-from recordings import Recording, constant
+from recordings import Recording
 from test_mcp_differential import INITIALIZE, Workspace, children_of, native_host, request_line, run
 from test_mcp_native import needs_binary
-
-# What the fake install and daemon claim to be: the release, protocol and client version the recordings were made with.
-RELEASE, PROTOCOL, CLIENT_VERSION = constant("hydra.RELEASE, PROTOCOL, CLIENT_VERSION")
+from testlib import CLIENT_VERSION, PROTOCOL, RELEASE
 
 
 def write_segment(path: Path) -> None:

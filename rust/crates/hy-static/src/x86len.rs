@@ -17,10 +17,19 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
     loop {
         let &b = bytes.get(i)?;
         match b {
-            0x66 => { op66 = true; i += 1; }
-            0x67 => { ad67 = true; i += 1; }
+            0x66 => {
+                op66 = true;
+                i += 1;
+            }
+            0x67 => {
+                ad67 = true;
+                i += 1;
+            }
             0x2e | 0x36 | 0x3e | 0x26 | 0x64 | 0x65 | 0xf0 | 0xf2 | 0xf3 => i += 1,
-            0x40..=0x4f => { rex_w = b & 8 != 0; i += 1; }
+            0x40..=0x4f => {
+                rex_w = b & 8 != 0;
+                i += 1;
+            }
             _ => break,
         }
         if i > 15 {
@@ -34,10 +43,10 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
         let &lead = bytes.get(i)?;
         if lead == 0xc5 || lead == 0xc4 || lead == 0x62 {
             let (mut used, map_sel): (usize, u8) = match lead {
-                0xc5 => (2, 1),      // VEX2: implicit 0f map
+                0xc5 => (2, 1), // VEX2: implicit 0f map
                 0xc4 => {
                     let &b2 = bytes.get(i + 1)?;
-                    (3, b2 & 0x1f)   // VEX3: m-mmmm selects the map
+                    (3, b2 & 0x1f) // VEX3: m-mmmm selects the map
                 }
                 _ => {
                     let &b2 = bytes.get(i + 1)?;
@@ -81,10 +90,45 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
     let (modrm, mut imm): (bool, u64);
     match op {
         // One-byte register forms, no modrm.
-        0x50..=0x5f | 0x90 | 0x91..=0x97 | 0x98 | 0x99 | 0x9c | 0x9d | 0xc3 | 0xc9 | 0xcb
-        | 0xf4 | 0xf5 | 0xf8..=0xfd | 0xcc | 0x9e | 0x9f | 0x27 | 0x2f | 0x37 | 0x3f
-        | 0x60 | 0x61 | 0x6c | 0x6d | 0x6e | 0x6f | 0xa4 | 0xa5 | 0xaa | 0xab
-        | 0xac | 0xad | 0xae | 0xaf | 0xd7 | 0xec | 0xed | 0xee | 0xef => {
+        0x50..=0x5f
+        | 0x90
+        | 0x91..=0x97
+        | 0x98
+        | 0x99
+        | 0x9c
+        | 0x9d
+        | 0xc3
+        | 0xc9
+        | 0xcb
+        | 0xf4
+        | 0xf5
+        | 0xf8..=0xfd
+        | 0xcc
+        | 0x9e
+        | 0x9f
+        | 0x27
+        | 0x2f
+        | 0x37
+        | 0x3f
+        | 0x60
+        | 0x61
+        | 0x6c
+        | 0x6d
+        | 0x6e
+        | 0x6f
+        | 0xa4
+        | 0xa5
+        | 0xaa
+        | 0xab
+        | 0xac
+        | 0xad
+        | 0xae
+        | 0xaf
+        | 0xd7
+        | 0xec
+        | 0xed
+        | 0xee
+        | 0xef => {
             modrm = false;
             imm = 0;
         }
@@ -119,7 +163,13 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
         // mov r, imm
         0xb8..=0xbf => {
             modrm = false;
-            imm = if rex_w { 8 } else if osz_imm16 { 2 } else { 4 };
+            imm = if rex_w {
+                8
+            } else if osz_imm16 {
+                2
+            } else {
+                4
+            };
         }
         // rel8 control flow
         0x70..=0x7f | 0xe0..=0xe3 | 0xeb => {
@@ -173,8 +223,7 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
             i += 1;
             match op2 {
                 // No modrm at all: system/control/register-in-opcode forms.
-                0x05 | 0x07 | 0x08 | 0x09 | 0x0b | 0x30..=0x35 | 0x37
-                | 0xa0 | 0xa1 | 0xa2 | 0xa8 | 0xa9 | 0xc8..=0xcf | 0x77 => {
+                0x05 | 0x07 | 0x08 | 0x09 | 0x0b | 0x30..=0x35 | 0x37 | 0xa0 | 0xa1 | 0xa2 | 0xa8 | 0xa9 | 0xc8..=0xcf | 0x77 => {
                     modrm = false;
                     imm = 0;
                 }
@@ -219,10 +268,18 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
             imm = match op {
                 0x80 | 0x82 | 0x83 | 0xc0 | 0xc1 | 0xc6 | 0x6b => 1,
                 0x81 | 0xc7 => {
-                    if osz_imm16 { 2 } else { 4 }
+                    if osz_imm16 {
+                        2
+                    } else {
+                        4
+                    }
                 }
                 0x69 => {
-                    if osz_imm16 { 2 } else { 4 }
+                    if osz_imm16 {
+                        2
+                    } else {
+                        4
+                    }
                 }
                 0xf6 => 0, // group 3: test/neg/etc — imm only for /0,/1; handled after modrm below
                 0xf7 => 0,
@@ -233,7 +290,13 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
                 let modrm_byte = bytes.get(i).copied().unwrap_or(0);
                 let reg = (modrm_byte >> 3) & 7;
                 if reg <= 1 {
-                    imm = if op == 0xf6 { 1 } else if osz_imm16 { 2 } else { 4 };
+                    imm = if op == 0xf6 {
+                        1
+                    } else if osz_imm16 {
+                        2
+                    } else {
+                        4
+                    };
                 }
             }
         }
@@ -252,10 +315,12 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
             }
             total += match md {
                 0 => {
-                    if rm == 5 || (rm == 4 && {
-                        let sib = bytes.get(i + 1).copied().unwrap_or(0);
-                        sib & 7 == 5
-                    }) {
+                    if rm == 5
+                        || (rm == 4 && {
+                            let sib = bytes.get(i + 1).copied().unwrap_or(0);
+                            sib & 7 == 5
+                        })
+                    {
                         4
                     } else {
                         0

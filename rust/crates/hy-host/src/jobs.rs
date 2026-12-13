@@ -262,13 +262,24 @@ fn spawn_worker(worker: &WorkerLaunch, command: &'static str, path: &Path, outpu
     Ok(started.id())
 }
 
-/// The worker records its own identity too; this covers one that dies before it can.
+/// The worker records its own identity too; this covers one that dies before it can. Whatever state the worker has already reached,
+/// the starter still owns filling an absent identity: a worker that fails before `mark_running` must not leave an anonymous job.
 fn record_worker(path: &Path, pid: u32) -> Result<()> {
-    let current = read_json(path).map_err(Error::Core)?;
-    if current.get("state").and_then(Value::as_str) == Some("queued") && current.get("worker_pid").is_none() {
-        update(path, &[("worker_pid", json!(pid)), ("worker_started_ms", json!(process_start_ms(pid)))])?;
+    let mut result = Ok(());
+    for attempt in 0..20 {
+        let current = read_json(path).map_err(Error::Core)?;
+        if current.get("worker_pid").is_some() {
+            return Ok(());
+        }
+        result = update(path, &[("worker_pid", json!(pid)), ("worker_started_ms", json!(process_start_ms(pid)))]).map(|_| ());
+        if result.is_ok() {
+            return Ok(());
+        }
+        if attempt + 1 != 20 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
-    Ok(())
+    result.map(|_| ())
 }
 
 fn new_id(prefix: &str) -> String {
@@ -712,6 +723,26 @@ mod tests {
 
     fn settings_of(root: &Path) -> Settings {
         json!({"root": root.to_string_lossy()}).as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn the_starter_fills_an_absent_worker_identity_even_after_the_job_moves_on() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("job.json");
+        write_json(&path, &json!({"id": "job", "state": "failed", "worker_started_ms": 1})).unwrap();
+        record_worker(&path, 4242).unwrap();
+        let record = read_json(&path).unwrap();
+        assert_eq!(record["worker_pid"], json!(4242));
+        assert_eq!(record["state"], json!("failed"));
+    }
+
+    #[test]
+    fn the_starter_does_not_overwrite_the_workers_own_identity() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("job.json");
+        write_json(&path, &json!({"id": "job", "state": "running", "worker_pid": 777, "worker_started_ms": 1})).unwrap();
+        record_worker(&path, 4242).unwrap();
+        assert_eq!(read_json(&path).unwrap()["worker_pid"], json!(777));
     }
 
     #[test]

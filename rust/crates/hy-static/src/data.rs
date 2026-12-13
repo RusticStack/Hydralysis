@@ -6,10 +6,10 @@
 //! engine's error is a deterministic fact the plane answers with rather than declines.
 
 use ghidra_progdb::{Address, DataType, DataTypeKind, DataTypes};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::error::{Error, Result};
-use crate::program::{address_text, StaticProgram};
+use crate::program::{StaticProgram, address_text};
 
 fn clip(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
@@ -32,11 +32,7 @@ fn uint_le(bytes: &[u8]) -> u64 {
 /// with the `h` suffix; the undefined widths zero-pad to their width while the named integer
 /// classes print the minimal digits, uppercase. Pointers print lowercase without a suffix.
 fn scalar_hex(value: u64, width_bytes: i32, padded: bool) -> String {
-    if padded && width_bytes > 0 {
-        format!("{:0width$X}h", value, width = (width_bytes as usize) * 2)
-    } else {
-        format!("{value:X}h")
-    }
+    if padded && width_bytes > 0 { format!("{:0width$X}h", value, width = (width_bytes as usize) * 2) } else { format!("{value:X}h") }
 }
 
 /// The value text of a defined scalar/pointer/string row, `Data.getDefaultValueRepresentation`.
@@ -64,26 +60,13 @@ fn rich_header_components(program: &StaticProgram, start: u64, row_length: i32, 
         .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .unwrap_or(0);
     let dword_at = |off: u64| -> u32 {
-        program
-            .read_bytes(off, 4)
-            .ok()
-            .filter(|b| b.len() == 4)
-            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-            .unwrap_or(0)
+        program.read_bytes(off, 4).ok().filter(|b| b.len() == 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0)
     };
     // `StringUtilities.toQuotedString`: decoded bytes as a quoted string.
     let quoted = |value: u32| -> String {
         let bytes = value.to_le_bytes();
-        let text: String = bytes
-            .iter()
-            .map(|b| {
-                if (32..=126).contains(b) {
-                    (*b as char).to_string()
-                } else {
-                    format!("\\{b:02x}")
-                }
-            })
-            .collect();
+        let text: String =
+            bytes.iter().map(|b| if (32..=126).contains(b) { (*b as char).to_string() } else { format!("\\{b:02x}") }).collect();
         format!("\"{text}\"")
     };
     all.push(comp(start, "field0", 4, "/PE/DanS Field", quoted(dword_at(start) ^ mask)));
@@ -186,11 +169,7 @@ fn unw_flags_repr(flags: u64) -> String {
         return "UNW_FLAG_NHANDLER".to_owned();
     }
     let mut names = Vec::new();
-    for (bit, name) in [
-        (1u64, "UNW_FLAG_EHANDLER"),
-        (2, "UNW_FLAG_UHANDLER"),
-        (4, "UNW_FLAG_CHAININFO"),
-    ] {
+    for (bit, name) in [(1u64, "UNW_FLAG_EHANDLER"), (2, "UNW_FLAG_UHANDLER"), (4, "UNW_FLAG_CHAININFO")] {
         if flags & bit == bit {
             names.push(name);
         }
@@ -217,13 +196,7 @@ fn resolve_typedef<'a>(types: &'a DataTypes, t: &'a DataType) -> &'a DataType {
     cur
 }
 
-fn value_repr(
-    program: &StaticProgram,
-    types: &DataTypes,
-    t: &DataType,
-    offset: u64,
-    length: i32,
-) -> String {
+fn value_repr(program: &StaticProgram, types: &DataTypes, t: &DataType, offset: u64, length: i32) -> String {
     use DataTypeKind as K;
     if length <= 0 {
         return String::new();
@@ -234,14 +207,14 @@ fn value_repr(
     let t = resolve_typedef(types, t);
     if guidish || t.name == "GUID" || t.class_name.as_deref().map(|c| c.ends_with("GuidDataType")).unwrap_or(false) {
         // GUIDs render canonical UUID text: little-endian first fields, straight tail bytes.
-        if let Ok(bytes) = program.read_bytes(offset, 16) {
-            if bytes.len() >= 16 {
-                let d1 = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-                let d2 = u16::from_le_bytes([bytes[4], bytes[5]]);
-                let d3 = u16::from_le_bytes([bytes[6], bytes[7]]);
-                let tail: Vec<String> = bytes[8..16].iter().map(|b| format!("{b:02x}")).collect();
-                return format!("{d1:08x}-{d2:04x}-{d3:04x}-{}-{}", &tail[0..2].join(""), &tail[2..].join(""));
-            }
+        if let Ok(bytes) = program.read_bytes(offset, 16)
+            && bytes.len() >= 16
+        {
+            let d1 = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            let d2 = u16::from_le_bytes([bytes[4], bytes[5]]);
+            let d3 = u16::from_le_bytes([bytes[6], bytes[7]]);
+            let tail: Vec<String> = bytes[8..16].iter().map(|b| format!("{b:02x}")).collect();
+            return format!("{d1:08x}-{d2:04x}-{d3:04x}-{}-{}", tail[0..2].join(""), tail[2..].join(""));
         }
         return String::new();
     }
@@ -251,27 +224,39 @@ fn value_repr(
             // Builtins render only when their class is a scalar/pointer/string family; the
             // dynamic structure-like builtins (PE rich tables and friends) render empty.
             let class = t.class_name.as_deref().unwrap_or("");
-            let scalar = class.contains("DataType") && !class.contains("rich") && !class.contains("Rich")
-                && (class.contains("Word") || class.contains("Integer") || class.contains("Char")
-                    || class.contains("Long") || class.contains("Short") || class.contains("Byte")
-                    || class.contains("IBO") || class.contains("Float") || class.contains("Double")
-                    || class.contains("Boolean") || class.ends_with("UndefinedDataType"));
-            let is_stringy = class.ends_with("StringDataType") || class.ends_with("UnicodeDataType")
-                || t.name == "string" || t.name == "unicode" || t.name == "TerminatedCString";
+            let scalar = class.contains("DataType")
+                && !class.contains("rich")
+                && !class.contains("Rich")
+                && (class.contains("Word")
+                    || class.contains("Integer")
+                    || class.contains("Char")
+                    || class.contains("Long")
+                    || class.contains("Short")
+                    || class.contains("Byte")
+                    || class.contains("IBO")
+                    || class.contains("Float")
+                    || class.contains("Double")
+                    || class.contains("Boolean")
+                    || class.ends_with("UndefinedDataType"));
+            let is_stringy = class.ends_with("StringDataType")
+                || class.ends_with("UnicodeDataType")
+                || t.name == "string"
+                || t.name == "unicode"
+                || t.name == "TerminatedCString";
             if !scalar && !is_stringy && !t.name.starts_with("undefined") {
                 return String::new();
             }
         }
         K::Array => {
             // Arrays of char render as the quoted string when the content is printable.
-            if let Some(base_id) = t.base {
-                if let Some(bt) = types.get(base_id) {
-                    if matches!(bt.name.as_str(), "char" | "uchar") && t.elements.unwrap_or(0) > 0 {
-                        return string_repr(program, offset, len, false);
-                    }
-                    if matches!(bt.name.as_str(), "wchar_t" | "wchar16" | "wchar32") && t.elements.unwrap_or(0) > 0 {
-                        return string_repr(program, offset, len, true);
-                    }
+            if let Some(base_id) = t.base
+                && let Some(bt) = types.get(base_id)
+            {
+                if matches!(bt.name.as_str(), "char" | "uchar") && t.elements.unwrap_or(0) > 0 {
+                    return string_repr(program, offset, len, false);
+                }
+                if matches!(bt.name.as_str(), "wchar_t" | "wchar16" | "wchar32") && t.elements.unwrap_or(0) > 0 {
+                    return string_repr(program, offset, len, true);
                 }
             }
             return String::new();
@@ -287,7 +272,7 @@ fn value_repr(
     if t.name == "unicode" {
         return string_repr(program, offset, len, true);
     }
-    let read_len = len.min(8).max(1);
+    let read_len = len.clamp(1, 8);
     let Some(bytes) = program.read_bytes(offset, read_len).ok() else {
         return String::new();
     };
@@ -358,15 +343,19 @@ fn string_repr(program: &StaticProgram, offset: u64, len: usize, unicode: bool) 
     };
     let mut content = String::new();
     if unicode {
-        for pair in bytes.chunks_exact(2) {
+        for pair in bytes.as_chunks::<2>().0 {
             let c = u16::from_le_bytes([pair[0], pair[1]]);
-            if c == 0 { break; }
+            if c == 0 {
+                break;
+            }
             content.push_str(&escape_char(c as u32));
         }
         format!("u\"{content}\"")
     } else {
         for b in bytes.iter().copied() {
-            if b == 0 { break; }
+            if b == 0 {
+                break;
+            }
             content.push_str(&escape_char(b as u32));
         }
         format!("\"{content}\"")
@@ -379,25 +368,6 @@ fn escape_char(c: u32) -> String {
         32..=126 => char::from_u32(c).unwrap().to_string(),
         _ => format!("\\{c:02x}"),
     }
-}
-
-/// Characters allowed in ghidra label names: letters, digits, underscore, dot, dollar.
-/// Whitespace becomes underscore; other invalid characters are dropped.
-fn sanitize_label(text: &str) -> String {
-    let mut out = String::new();
-    for c in text.chars() {
-        if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$') {
-            out.push(c);
-        } else if c.is_whitespace() {
-            out.push('_');
-        } else {
-            out.push('_');
-        }
-    }
-    while out.contains("__") {
-        out = out.replace("__", "_");
-    }
-    out.trim_matches('_').to_owned()
 }
 
 /// `RusticQuery.dataSummary` for a data row (top-level or synthesized component).
@@ -428,24 +398,31 @@ fn data_summary(
     })
 }
 
-
 /// The raw string content at `offset` (without quotes), used for label generation.
 fn string_content(program: &StaticProgram, offset: u64, len: usize, unicode: bool) -> String {
-    let read_len = len.min(1024).max(1);
+    let read_len = len.clamp(1, 1024);
     let Ok(bytes) = program.read_bytes(offset, read_len) else {
         return String::new();
     };
     let mut content = String::new();
     if unicode {
-        for pair in bytes.chunks_exact(2) {
+        for pair in bytes.as_chunks::<2>().0 {
             let c = u16::from_le_bytes([pair[0], pair[1]]);
-            if c == 0 { break; }
-            if (32..=126).contains(&(c as u32)) { content.push(c as u8 as char); }
+            if c == 0 {
+                break;
+            }
+            if (32..=126).contains(&(c as u32)) {
+                content.push(c as u8 as char);
+            }
         }
     } else {
         for b in bytes.iter().copied() {
-            if b == 0 { break; }
-            if (32..=126).contains(&b) { content.push(b as char); }
+            if b == 0 {
+                break;
+            }
+            if (32..=126).contains(&b) {
+                content.push(b as char);
+            }
         }
     }
     content
@@ -466,11 +443,7 @@ fn ghidra_address_text(addr: &Address) -> String {
 /// `SymbolUtilities.getAddressString`: lowercase hex, at least four digits.
 fn address_label_hex(offset: u64) -> String {
     let text = format!("{offset:x}");
-    if text.len() < 4 {
-        "0".repeat(4 - text.len()) + &text
-    } else {
-        text
-    }
+    if text.len() < 4 { "0".repeat(4 - text.len()) + &text } else { text }
 }
 
 /// `StringDataInstance.makeStringLabel` sanitization: displayable non-space characters are
@@ -514,11 +487,8 @@ fn pointer_label_prefix(program: &StaticProgram, types: &DataTypes, offset: u64)
     let table = program.facade().symbol_table();
     // `SymbolTable.getSymbol(ref)`: the reference symbol id when it carries one, else the
     // primary symbol at the target address.
-    let sym: Option<&ghidra_progdb::Symbol> = if let Some(id) = primary.symbol_id {
-        table.get(id)
-    } else {
-        program.facade().symbols_at(&primary.to).into_iter().next()
-    };
+    let sym: Option<&ghidra_progdb::Symbol> =
+        if let Some(id) = primary.symbol_id { table.get(id) } else { program.facade().symbols_at(&primary.to).into_iter().next() };
     let (raw, default_source) = match sym {
         Some(sym) => {
             let raw = table.name(sym).filter(|n| !n.is_empty()).unwrap_or_else(|| sym.name.clone());
@@ -576,10 +546,7 @@ fn pointer_chain_classification(program: &StaticProgram, from_offset: u64, first
     }
     let mut current = first.clone();
     let mut depth = 1;
-    loop {
-        let Some(to) = ram_off(&current.to) else {
-            break;
-        };
+    while let Some(to) = ram_off(&current.to) {
         if !seen.insert(to) {
             return ChainClass::Loop;
         }
@@ -616,11 +583,7 @@ fn dynamic_target_name(program: &StaticProgram, types: &DataTypes, target: &Addr
     let toff = *offset;
     // The engine materializes dynamic symbols only for referenced locations; unreferenced
     // targets have no symbol at all and the caller falls back to the plain prefix.
-    let referenced = program
-        .db()
-        .references_to_at(&program.space_address(toff))
-        .map(|refs| !refs.is_empty())
-        .unwrap_or(false);
+    let referenced = program.db().references_to_at(&program.space_address(toff)).map(|refs| !refs.is_empty()).unwrap_or(false);
     if !referenced {
         return None;
     }
@@ -630,19 +593,18 @@ fn dynamic_target_name(program: &StaticProgram, types: &DataTypes, target: &Addr
     let in_code = program.blocks().iter().any(|b| {
         b.is_execute()
             && matches!(&b.start, ghidra_progdb::Address::Space { offset: start, .. } if {
-                let s = *start as u64;
+                let s = *start;
                 toff >= s && (toff - s) < b.length.max(0) as u64
             })
     });
     if in_code {
         return Some(format!("LAB_{}", address_label_hex(toff)));
     }
-    if let Some((datatype_id, start)) = containing_data_start(program, toff) {
-        if let Some(t) = types.get(datatype_id) {
-            if let Some(label) = dynamic_data_label(program, types, t, start, t.size.unwrap_or(0)) {
-                return Some(label);
-            }
-        }
+    if let Some((datatype_id, start)) = containing_data_start(program, toff)
+        && let Some(t) = types.get(datatype_id)
+        && let Some(label) = dynamic_data_label(program, types, t, start, t.size.unwrap_or(0))
+    {
+        return Some(label);
     }
     Some(format!("DAT_{}", address_label_hex(toff)))
 }
@@ -680,11 +642,9 @@ fn enum_repr(types: &DataTypes, t: &DataType, value: u64) -> String {
     let mut names: Vec<&str> = Vec::new();
     for entry in entries.iter().filter(|e| e.value != 0) {
         let bits = entry.value as u64;
-        if bits != 0 && value & bits == bits {
-            if names.is_empty() || bits & remaining == bits {
-                names.push(&entry.name);
-                remaining &= !bits;
-            }
+        if bits != 0 && value & bits == bits && (names.is_empty() || bits & remaining == bits) {
+            names.push(&entry.name);
+            remaining &= !bits;
         }
     }
     if remaining == 0 && !names.is_empty() {
@@ -703,13 +663,7 @@ fn enum_repr(types: &DataTypes, t: &DataType, value: u64) -> String {
 /// The datatype's `getDefaultLabelPrefix` for a data instance at `offset`, the memory-aware
 /// four-argument form. `None` means the class contributes no prefix and the caller falls back
 /// to the reference-level default name.
-fn type_label_prefix(
-    program: &StaticProgram,
-    types: &DataTypes,
-    t: &DataType,
-    offset: u64,
-    length: i32,
-) -> Option<String> {
+fn type_label_prefix(program: &StaticProgram, types: &DataTypes, t: &DataType, offset: u64, length: i32) -> Option<String> {
     use DataTypeKind as K;
     let base_name = t.path.rsplit('/').next().unwrap_or(&t.name);
     // Program-specific PE types carry custom prefixes the settings tables would hold; the
@@ -722,19 +676,19 @@ fn type_label_prefix(
         K::Pointer => Some(pointer_label_prefix(program, types, offset)),
         K::Array => {
             // `ArrayDataType`: the element prefix plus `_ARRAY`, or plain ARRAY for default elements.
-            if let Some(base_id) = t.base {
-                if let Some(bt) = types.get(base_id) {
-                    if bt.name == "char" || bt.class_name.as_deref().map(|c| c.ends_with("StringDataType")).unwrap_or(false) {
-                        // char arrays render their content like strings
-                        let content = string_content(program, offset, length.max(1) as usize, false);
-                        let clean = string_label_content(&content);
-                        if !clean.is_empty() {
-                            return Some(format!("s_{clean}"));
-                        }
+            if let Some(base_id) = t.base
+                && let Some(bt) = types.get(base_id)
+            {
+                if bt.name == "char" || bt.class_name.as_deref().map(|c| c.ends_with("StringDataType")).unwrap_or(false) {
+                    // char arrays render their content like strings
+                    let content = string_content(program, offset, length.max(1) as usize, false);
+                    let clean = string_label_content(&content);
+                    if !clean.is_empty() {
+                        return Some(format!("s_{clean}"));
                     }
-                    let inner = type_label_prefix(program, types, bt, offset, bt.size.unwrap_or(0));
-                    return inner.map(|p| format!("{p}_ARRAY")).or(Some("ARRAY".to_owned()));
                 }
+                let inner = type_label_prefix(program, types, bt, offset, bt.size.unwrap_or(0));
+                return inner.map(|p| format!("{p}_ARRAY")).or(Some("ARRAY".to_owned()));
             }
             Some("ARRAY".to_owned())
         }
@@ -758,10 +712,26 @@ fn type_label_prefix(
             }
             if matches!(
                 name,
-                "word" | "dword" | "qword" | "uint" | "int" | "long" | "ulong" | "short" | "ushort"
-                    | "byte" | "char" | "longlong" | "ulonglong" | "uchar" | "wchar_t"
-            ) || class.contains("Integer") || class.contains("CharDataType") || class.contains("Word")
-                || class.contains("DWord") || class.contains("QWord")
+                "word"
+                    | "dword"
+                    | "qword"
+                    | "uint"
+                    | "int"
+                    | "long"
+                    | "ulong"
+                    | "short"
+                    | "ushort"
+                    | "byte"
+                    | "char"
+                    | "longlong"
+                    | "ulonglong"
+                    | "uchar"
+                    | "wchar_t"
+            ) || class.contains("Integer")
+                || class.contains("CharDataType")
+                || class.contains("Word")
+                || class.contains("DWord")
+                || class.contains("QWord")
             {
                 return Some(name.to_uppercase());
             }
@@ -771,24 +741,13 @@ fn type_label_prefix(
 }
 
 /// `SymbolUtilities.getDynamicDataName` for a data row starting exactly at `offset`.
-fn dynamic_data_label(
-    program: &StaticProgram,
-    types: &DataTypes,
-    t: &DataType,
-    offset: u64,
-    length: i32,
-) -> Option<String> {
+fn dynamic_data_label(program: &StaticProgram, types: &DataTypes, t: &DataType, offset: u64, length: i32) -> Option<String> {
     let hexpart = address_label_hex(offset);
     if let Some(prefix) = type_label_prefix(program, types, t, offset, length) {
         return Some(format!("{prefix}_{hexpart}"));
     }
     // No class prefix: the reference-level default (`DAT_`, `LAB_`, ...).
-    let level = program
-        .db()
-        .reference_level_at(&program.space_address(offset))
-        .ok()
-        .flatten()
-        .unwrap_or(0);
+    let level = program.db().reference_level_at(&program.space_address(offset)).ok().flatten().unwrap_or(0);
     let prefix = match level {
         1 => "DAT_",
         2 => "LAB_",
@@ -819,12 +778,7 @@ fn containing_data_start(program: &StaticProgram, address: u64) -> Option<(i64, 
 }
 
 /// `RusticQuery.data` for the request's address.
-pub fn data_answer(
-    program: &StaticProgram,
-    address: u64,
-    limit: usize,
-    out: &mut serde_json::Map<String, Value>,
-) -> Result<()> {
+pub fn data_answer(program: &StaticProgram, address: u64, limit: usize, out: &mut serde_json::Map<String, Value>) -> Result<()> {
     out.insert("selected_address".into(), json!(format!("0x{}", address_text(address))));
 
     // Labels: the symbols at the address, `getName(true)` fully qualified, source, primary.
@@ -842,14 +796,15 @@ pub fn data_answer(
     }
     // `SymbolManager.getSymbols`: with no stored symbol at a memory address, the dynamic symbol
     // appears exactly when something references the address.
-    if labels.is_empty() && !program.xrefs_to(address)?.is_empty() {
-        if let Some((datatype_id, start)) = containing_data_start(program, address) {
-            let dtypes = facade.data_types().map_err(Error::from)?;
-            if let Some(t) = dtypes.get(datatype_id) {
-                if let Some(name) = dynamic_data_label(program, dtypes, t, start, t.size.unwrap_or(0)) {
-                    labels.push(json!({"name": clip(&name, 512), "source": "DEFAULT", "primary": true}));
-                }
-            }
+    if labels.is_empty()
+        && !program.xrefs_to(address)?.is_empty()
+        && let Some((datatype_id, start)) = containing_data_start(program, address)
+    {
+        let dtypes = facade.data_types().map_err(Error::from)?;
+        if let Some(t) = dtypes.get(datatype_id)
+            && let Some(name) = dynamic_data_label(program, dtypes, t, start, t.size.unwrap_or(0))
+        {
+            labels.push(json!({"name": clip(&name, 512), "source": "DEFAULT", "primary": true}));
         }
     }
     out.insert("labels".into(), Value::Array(labels));
@@ -871,14 +826,12 @@ pub fn data_answer(
         // `DataDB.computeLength` for the containment test as well: dynamic rows span their
         // stored length, fixed rows the datatype size.
         let mut length = types.get(row.datatype_id).and_then(|t| t.size).unwrap_or(0);
-        if length < 1 {
-            if let Some(t) = types.get(row.datatype_id) {
-                if !t.name.starts_with("undefined") {
-                    if let Ok(Some(stored)) = program.db().data_length_at(&program.space_address(start)) {
-                        length = stored;
-                    }
-                }
-            }
+        if length < 1
+            && let Some(t) = types.get(row.datatype_id)
+            && !t.name.starts_with("undefined")
+            && let Ok(Some(stored)) = program.db().data_length_at(&program.space_address(start))
+        {
+            length = stored;
         }
         let length = length.max(0) as u64;
         if address == start || (length > 0 && address < start + length) {
@@ -897,10 +850,11 @@ pub fn data_answer(
             // `DataDB.computeLength`: the datatype length, or the stored dynamic length for
             // types without one (never undefined); zero or less becomes one.
             let mut row_length = length_of(t);
-            if row_length < 1 && !t.name.starts_with("undefined") {
-                if let Ok(Some(stored)) = program.db().data_length_at(&program.space_address(start)) {
-                    row_length = stored;
-                }
+            if row_length < 1
+                && !t.name.starts_with("undefined")
+                && let Ok(Some(stored)) = program.db().data_length_at(&program.space_address(start))
+            {
+                row_length = stored;
             }
             if row_length <= 0 {
                 row_length = 1;
@@ -937,14 +891,14 @@ pub fn data_answer(
                     fields = f;
                 }
                 DataTypeKind::Array => {
-                    if let (Some(base_id), Some(n)) = (layout_t.base, layout_t.elements) {
-                        if let Some(bt) = types.get(base_id) {
-                            let stride = bt.size.unwrap_or(0).max(0) as u64;
-                            total_components = n.max(0) as usize;
-                            if stride > 0 {
-                                for i in 0..(n.max(0) as usize).min(limit.min(64)) {
-                                    fields.push(data_summary(program, types, start + stride * i as u64, bt, &format!("[{i}]"), bt.size));
-                                }
+                    if let (Some(base_id), Some(n)) = (layout_t.base, layout_t.elements)
+                        && let Some(bt) = types.get(base_id)
+                    {
+                        let stride = bt.size.unwrap_or(0).max(0) as u64;
+                        total_components = n.max(0) as usize;
+                        if stride > 0 {
+                            for i in 0..(n.max(0) as usize).min(limit.min(64)) {
+                                fields.push(data_summary(program, types, start + stride * i as u64, bt, &format!("[{i}]"), bt.size));
                             }
                         }
                     }

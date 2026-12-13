@@ -84,13 +84,23 @@ pub unsafe fn commit(pr: &Prepared) -> Result<(), u32> {
     }
 }
 
-/// Put the original bytes back. A thread already inside the stub finishes it and returns to the (restored) site.
+/// Put the original bytes back. A thread already inside the stub finishes it and returns to the (restored) site;
+/// one whose instruction pointer is still inside the patched bytes must first leave them, or restoring the site can
+/// resume it in the middle of an instruction.
 pub unsafe fn retire(pr: &Prepared) -> Result<(), u32> {
     unsafe {
-        let stopped = threads::suspend_others().map_err(|_| p::ERR_SUSPEND)?;
-        let r = write_site(pr.addr, &pr.orig, pr.len);
-        drop(stopped);
-        r
+        let mut result = Err(p::ERR_THREAD_IN_SITE);
+        for _ in 0..200 {
+            let stopped = threads::suspend_others().map_err(|_| p::ERR_SUSPEND)?;
+            if !stopped.any_in(pr.addr, pr.addr + pr.len) {
+                result = write_site(pr.addr, &pr.orig, pr.len);
+                drop(stopped);
+                break;
+            }
+            drop(stopped);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        result
     }
 }
 

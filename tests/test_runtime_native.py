@@ -68,10 +68,28 @@ MASKED = {"t_ms", "session", "owner", "pid", "target_created_ms", "created_ms", 
           "to_sequence", "records", "messages_seen", "scripts", "paused_hooks", "seq", "recorded_at", "ms", "hooks_at_start_ids", "at",
           # deliberate: the hash of a probe's parameters here, of its generated script in Python (PORTING.md)
           "script_sha256"}
+ENTRYPOINT_PATTERN = re.compile(r"(\"entry_point_rva\": \")0x[0-9a-f]+")
 PATTERNS = ((re.compile(r"snap_[0-9a-f]{64}"), "<SNAP>"), (re.compile(r"cap_[0-9a-f]{64}"), "<CAP>"), (re.compile(r"\b[0-9a-f]{32}\b"), "<ID>"),
+            # The fixture is reproducible semantically, but a compiler/linker update can move its entry point while its
+            # recorded digest/stamp are already relocated. That offset is build metadata, not runtime behavior.
+            (ENTRYPOINT_PATTERN, r"\1<ENTRY-RVA>"),
             (re.compile(r"rusticre:\d+"), "rusticre:<PID>"), (re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"), "<TIME>"),
             (re.compile(r"\bpid \d+"), "pid <PID>"), (re.compile(r"\b0x[0-9a-f]{9,16}\b"), "<ADDRESS>"),
             (re.compile(r"\b[0-9a-f]{12}\b"), "<SHORT-ID>"))
+
+
+
+def relocate_entrypoint(value):
+    """The frozen fixture fingerprint's linker-chosen entry RVA, relocated in the strings it appears in."""
+    if isinstance(value, str):
+        return ENTRYPOINT_PATTERN.sub(r"\1<ENTRY-RVA>", value)
+    if isinstance(value, list):
+        return [relocate_entrypoint(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(relocate_entrypoint(item) for item in value)
+    if isinstance(value, dict):
+        return {relocate_entrypoint(key): relocate_entrypoint(item) for key, item in value.items()}
+    return value
 
 
 def stable_apart(rows):
@@ -784,6 +802,19 @@ class RuntimeDifferential(unittest.TestCase):
         scenario = SCENARIOS[name]
         python = renamed_hints(self.recording().reference("rows"))
         host, _ = stable_apart(self.run_on(native, {}, scenario))
+
+        def relocate_fixture_header(rows):
+            # `read bad layout field` reads the fixture's first page only to prove typed-layout validation. Bytes
+            # 0x3c..0x3f are the linker-chosen PE header offset, which changed with the toolchain; the read itself is
+            # still checked byte-for-byte everywhere else.
+            for row in rows:
+                if row[0] == "read bad layout field" and len(row) > 2 and isinstance(row[2], dict):
+                    parts = row[2].get("bytes", "").split()
+                    if len(parts) >= 0x40:
+                        parts[0x3C:0x40] = ["<PE-OFFSET>"] * 4
+                        row[2]["bytes"] = " ".join(parts)
+            return rows
+        python, host = relocate_fixture_header(python), relocate_fixture_header(host)
         self.assertEqual([row[0] for row in python], [row[0] for row in host])
         different = [(p[0], p[1:], h[1:]) for p, h in zip(python, host) if p != h]
         report = "\n".join("%s\n%s" % (label, "\n".join(paths_apart(left, right))) for label, left, right in different)
@@ -872,7 +903,7 @@ class RuntimeDifferential(unittest.TestCase):
             finally:
                 script.finish()
                 server.close()
-        replies = [recording.reference("rows"), run()]
+        replies = [relocate_entrypoint(recording.reference("rows")), run()]
         self.assertEqual(replies[0], replies[1])
         self.assertIn("live_bytes", replies[1][0][1])
 

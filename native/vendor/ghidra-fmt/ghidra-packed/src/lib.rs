@@ -77,7 +77,10 @@ pub struct Element {
 impl Element {
     /// The first attribute with this id, if any.
     pub fn attribute(&self, id: u32) -> Option<&AttrValue> {
-        self.attributes.iter().find(|(a, _)| *a == id).map(|(_, v)| v)
+        self.attributes
+            .iter()
+            .find(|(a, _)| *a == id)
+            .map(|(_, v)| v)
     }
 
     /// The attribute as a string, when it is one.
@@ -126,7 +129,10 @@ impl<'a> Decoder<'a> {
             .get(self.pos)
             .ok_or_else(|| PackedError("unexpected end of packed stream".into()))?;
         if b == 0 {
-            return Err(PackedError(format!("zero byte in packed stream at {}", self.pos)));
+            return Err(PackedError(format!(
+                "zero byte in packed stream at {}",
+                self.pos
+            )));
         }
         self.pos += 1;
         Ok(b)
@@ -144,7 +150,9 @@ impl<'a> Decoder<'a> {
         if first & HEADER_EXTEND != 0 {
             let ext = self.byte()?;
             if ext & RAWDATA_MARKER == 0 {
-                return Err(PackedError("id extension byte misses its marker bit".into()));
+                return Err(PackedError(
+                    "id extension byte misses its marker bit".into(),
+                ));
             }
             id = (id << 7) | ((ext & RAWDATA_MASK) as u32);
         }
@@ -175,18 +183,26 @@ impl<'a> Decoder<'a> {
             TYPE_SIGNED_NEGATIVE => Ok(AttrValue::Signed(-(self.integer(len)? as i64))),
             TYPE_UNSIGNED | TYPE_ADDRESSSPACE => {
                 let v = self.integer(len)?;
-                Ok(if ty == TYPE_UNSIGNED { AttrValue::Unsigned(v) } else { AttrValue::SpaceIndex(v) })
+                Ok(if ty == TYPE_UNSIGNED {
+                    AttrValue::Unsigned(v)
+                } else {
+                    AttrValue::SpaceIndex(v)
+                })
             }
             TYPE_SPECIALSPACE => Ok(AttrValue::SpecialSpace(len as u64)),
             TYPE_STRING => {
                 let strlen = self.integer(len)? as usize;
-                let end = self.pos.checked_add(strlen).ok_or_else(|| PackedError("string length overflow".into()))?;
+                let end = self
+                    .pos
+                    .checked_add(strlen)
+                    .ok_or_else(|| PackedError("string length overflow".into()))?;
                 if end > self.bytes.len() {
                     return Err(PackedError("string runs past the end of the stream".into()));
                 }
                 let raw = &self.bytes[self.pos..end];
                 self.pos = end;
-                let text = std::str::from_utf8(raw).map_err(|_| PackedError("string is not valid UTF-8".into()))?;
+                let text = std::str::from_utf8(raw)
+                    .map_err(|_| PackedError("string is not valid UTF-8".into()))?;
                 Ok(AttrValue::String(text.to_owned()))
             }
             other => Err(PackedError(format!("unknown attribute type code {other}"))),
@@ -198,7 +214,9 @@ impl<'a> Decoder<'a> {
     pub fn element(&mut self) -> Result<Element, PackedError> {
         let (kind, id) = self.header()?;
         if kind != ELEMENT_START {
-            return Err(PackedError(format!("expected an element start, found record kind 0x{kind:02x}")));
+            return Err(PackedError(format!(
+                "expected an element start, found record kind 0x{kind:02x}"
+            )));
         }
         let mut attributes = Vec::new();
         let mut children = Vec::new();
@@ -218,11 +236,21 @@ impl<'a> Decoder<'a> {
                 ELEMENT_END => {
                     let (_, end_id) = self.header()?;
                     if end_id != id {
-                        return Err(PackedError(format!("element {id} closed by end record for {end_id}")));
+                        return Err(PackedError(format!(
+                            "element {id} closed by end record for {end_id}"
+                        )));
                     }
-                    return Ok(Element { id, attributes, children });
+                    return Ok(Element {
+                        id,
+                        attributes,
+                        children,
+                    });
                 }
-                other => return Err(PackedError(format!("unknown record kind 0x{other:02x} inside element"))),
+                other => {
+                    return Err(PackedError(format!(
+                        "unknown record kind 0x{other:02x} inside element"
+                    )));
+                }
             }
         }
     }

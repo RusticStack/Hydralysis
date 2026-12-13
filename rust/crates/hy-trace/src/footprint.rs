@@ -5,7 +5,7 @@
 //! `HKEY_CURRENT_USER` keys (every value: name, type, size, hash of the data; the data itself is never copied, so a secret
 //! value is not leaked into a snapshot). Snapshots are `Value` objects keyed as in the Python.
 
-use crate::profile::{Profile, hex_sha256};
+use crate::profile::Profile;
 use crate::pyvalue::{py_eq, repr_str};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -77,7 +77,8 @@ pub fn snapshot_registry(_keys: &[String]) -> Result<Map<String, Value>, KeyRefu
 /// The registry half: the only `unsafe` of this module, FFI to `advapi32`.
 #[cfg(windows)]
 mod registry {
-    use super::{Map, Value, hex_sha256, json};
+    use super::{Map, Value, json};
+    use crate::profile::hex_sha256;
     use crate::pyvalue::repr_str;
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{
@@ -446,6 +447,7 @@ pub fn footprint_report(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::profile::hex_sha256;
     use std::fs;
 
     struct Folder(PathBuf);

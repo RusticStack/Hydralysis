@@ -14,15 +14,15 @@ mod answer;
 mod blocks;
 pub mod cache;
 mod call;
+mod data;
 mod error;
 mod index;
 mod layout;
+mod orphans;
 mod program;
 mod rows;
-mod specs;
-mod data;
-mod orphans;
 mod scan;
+mod specs;
 mod types;
 mod x86len;
 

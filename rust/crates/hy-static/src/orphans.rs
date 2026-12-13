@@ -1,17 +1,12 @@
 //! The `orphans` lane: decoded instructions in the saved listing that no function contains,
 //! grouped into contiguous runs exactly as `RusticQuery.orphans` produces them.
 use ghidra_progdb::Address;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::error::{Error, Result};
 
 /// Answer the `orphans` action for the whole program.
-pub fn orphans_answer(
-    program: &crate::program::StaticProgram,
-    limit: usize,
-    cursor: &str,
-    out: &mut Map<String, Value>,
-) -> Result<()> {
+pub fn orphans_answer(program: &crate::program::StaticProgram, limit: usize, cursor: &str, out: &mut Map<String, Value>) -> Result<()> {
     let default_space = program.default_space().to_owned();
     if default_space != "ram" {
         return Err(Error::unsupported("orphans lane is verified for the flat ram space only"));
@@ -32,10 +27,12 @@ pub fn orphans_answer(
         }
     }
     ranges.sort_unstable();
-    let contained = |a: u64| ranges.partition_point(|&(_, hi)| hi < a).checked_sub(0).map_or(false, |_| {
-        let idx = ranges.partition_point(|&(_, hi)| hi < a);
-        idx < ranges.len() && ranges[idx].0 <= a && a <= ranges[idx].1
-    });
+    let contained = |a: u64| {
+        ranges.partition_point(|&(_, hi)| hi < a).checked_sub(0).is_some_and(|_| {
+            let idx = ranges.partition_point(|&(_, hi)| hi < a);
+            idx < ranges.len() && ranges[idx].0 <= a && a <= ranges[idx].1
+        })
+    };
 
     // All instruction rows in ram, sorted.
     let rows = program.db().instructions().map_err(|e| Error::failed(format!("instructions: {e}")))?;
@@ -57,10 +54,10 @@ pub fn orphans_answer(
                 continue;
             }
             for r in list {
-                if let Address::Space { space: ts, offset: to } = &r.to {
-                    if *ts == default_space {
-                        inbound.entry(*to).or_default().push((*fo, r.ref_type));
-                    }
+                if let Address::Space { space: ts, offset: to } = &r.to
+                    && *ts == default_space
+                {
+                    inbound.entry(*to).or_default().push((*fo, r.ref_type));
                 }
             }
         }
@@ -165,10 +162,8 @@ pub fn orphans_answer(
     out.insert("instructions_scanned".into(), json!(scanned));
     let more = idx < starts.len();
     out.insert("truncated".into(), json!(more));
-    if more {
-        if let Some(n) = next_cursor {
-            out.insert("next_cursor".into(), json!(format!("0x{n:x}")));
-        }
+    if more && let Some(n) = next_cursor {
+        out.insert("next_cursor".into(), json!(format!("0x{n:x}")));
     }
     out.insert("coverage".into(), json!("decoded instructions in the saved listing that no function contains; bytes the analysis never decoded are not listed. A run is evidence for function_create (exact entry bytes and ranges), not a proof of a function."));
     Ok(())
