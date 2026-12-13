@@ -135,11 +135,7 @@ fn a_thiscall_function_is_answered_with_its_auto_parameters() {
     // thiscall inserts the auto `this` parameter typed as a pointer to the class structure;
     // the answer equals the engine's byte for byte (engine_truth.rs covers all rows).
     let answer = &reply["ok"];
-    assert_eq!(
-        answer["function"]["signature"],
-        json!("undefined exception(exception * this, exception * param_1)"),
-        "{reply}"
-    );
+    assert_eq!(answer["function"]["signature"], json!("undefined exception(exception * this, exception * param_1)"), "{reply}");
     // `data` is served by the static plane (byte-perfect against the recorded engine oracle);
     // decompile is the engine's own command again — the static decompile path was removed with the port lane.
     let reply = call_json("answer", &[json!(gpr), json!("/flow_fixture.exe"), request("data", "0x140001030", 40, "")]);

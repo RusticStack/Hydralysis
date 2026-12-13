@@ -90,7 +90,12 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
             err.insert("sha256".into(), Value::String(program.info().sha256.clone()));
             err.insert("image_base".into(), json!(format!("0x{}", program.info().image_base)));
             err.insert("address_kind".into(), json!("VA"));
-            err.insert("error".into(), json!("java.lang.IllegalArgumentException: no defined data contains this address; table=true requests raw pointer candidates"));
+            err.insert(
+                "error".into(),
+                json!(
+                    "java.lang.IllegalArgumentException: no defined data contains this address; table=true requests raw pointer candidates"
+                ),
+            );
             err.insert("error_kind".into(), json!("not_found"));
             err.insert("recoverable".into(), json!(true));
             err.insert("ok".into(), json!(false));
@@ -116,9 +121,8 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
         // The function row rides along, exactly as RusticQuery embeds it; reuse the index path.
         index_allowed(program.located().stamp.len)?;
         let data = FunctionData::build(program)?;
-        let found = data
-            .containing(address)
-            .ok_or_else(|| Error::unsupported("no function contains the address (the engine words that error)"))?;
+        let found =
+            data.containing(address).ok_or_else(|| Error::unsupported("no function contains the address (the engine words that error)"))?;
         let row = found.row.as_ref().map_err(Clone::clone)?;
         crate::blocks::blocks_answer(program, address, limit, &mut out)?;
         out.insert("function".into(), row.to_value());
@@ -126,11 +130,7 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
         return Ok(Value::Object(out));
     }
     if action == "type" {
-        let path = request
-            .get("options")
-            .and_then(|o| o.get("path"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let path = request.get("options").and_then(|o| o.get("path")).and_then(Value::as_str).unwrap_or("");
         crate::types::type_detail(program.facade(), path, limit, &mut out)?;
         out.insert("ok".into(), json!(true));
         return Ok(Value::Object(out));

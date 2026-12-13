@@ -2,7 +2,7 @@
 //! (`x86:LE:64:default`) to its sla file, processor spec, endianness and compiler spec
 //! files. Mirrors what Java's `LanguageDefinition` exposes for spec resolution.
 
-use crate::cspec::{err, Element, SpecError};
+use crate::cspec::{Element, SpecError, err};
 
 /// One `<compiler>` entry inside a language definition.
 #[derive(Debug, Clone, PartialEq, Eq)]

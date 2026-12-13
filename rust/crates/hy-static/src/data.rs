@@ -6,10 +6,10 @@
 //! engine's error is a deterministic fact the plane answers with rather than declines.
 
 use ghidra_progdb::{Address, DataType, DataTypeKind, DataTypes};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::error::{Error, Result};
-use crate::program::{address_text, StaticProgram};
+use crate::program::{StaticProgram, address_text};
 
 fn clip(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
@@ -32,11 +32,7 @@ fn uint_le(bytes: &[u8]) -> u64 {
 /// with the `h` suffix; the undefined widths zero-pad to their width while the named integer
 /// classes print the minimal digits, uppercase. Pointers print lowercase without a suffix.
 fn scalar_hex(value: u64, width_bytes: i32, padded: bool) -> String {
-    if padded && width_bytes > 0 {
-        format!("{:0width$X}h", value, width = (width_bytes as usize) * 2)
-    } else {
-        format!("{value:X}h")
-    }
+    if padded && width_bytes > 0 { format!("{:0width$X}h", value, width = (width_bytes as usize) * 2) } else { format!("{value:X}h") }
 }
 
 /// The value text of a defined scalar/pointer/string row, `Data.getDefaultValueRepresentation`.
@@ -64,26 +60,13 @@ fn rich_header_components(program: &StaticProgram, start: u64, row_length: i32, 
         .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .unwrap_or(0);
     let dword_at = |off: u64| -> u32 {
-        program
-            .read_bytes(off, 4)
-            .ok()
-            .filter(|b| b.len() == 4)
-            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-            .unwrap_or(0)
+        program.read_bytes(off, 4).ok().filter(|b| b.len() == 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0)
     };
     // `StringUtilities.toQuotedString`: decoded bytes as a quoted string.
     let quoted = |value: u32| -> String {
         let bytes = value.to_le_bytes();
-        let text: String = bytes
-            .iter()
-            .map(|b| {
-                if (32..=126).contains(b) {
-                    (*b as char).to_string()
-                } else {
-                    format!("\\{b:02x}")
-                }
-            })
-            .collect();
+        let text: String =
+            bytes.iter().map(|b| if (32..=126).contains(b) { (*b as char).to_string() } else { format!("\\{b:02x}") }).collect();
         format!("\"{text}\"")
     };
     all.push(comp(start, "field0", 4, "/PE/DanS Field", quoted(dword_at(start) ^ mask)));
@@ -186,11 +169,7 @@ fn unw_flags_repr(flags: u64) -> String {
         return "UNW_FLAG_NHANDLER".to_owned();
     }
     let mut names = Vec::new();
-    for (bit, name) in [
-        (1u64, "UNW_FLAG_EHANDLER"),
-        (2, "UNW_FLAG_UHANDLER"),
-        (4, "UNW_FLAG_CHAININFO"),
-    ] {
+    for (bit, name) in [(1u64, "UNW_FLAG_EHANDLER"), (2, "UNW_FLAG_UHANDLER"), (4, "UNW_FLAG_CHAININFO")] {
         if flags & bit == bit {
             names.push(name);
         }
@@ -217,13 +196,7 @@ fn resolve_typedef<'a>(types: &'a DataTypes, t: &'a DataType) -> &'a DataType {
     cur
 }
 
-fn value_repr(
-    program: &StaticProgram,
-    types: &DataTypes,
-    t: &DataType,
-    offset: u64,
-    length: i32,
-) -> String {
+fn value_repr(program: &StaticProgram, types: &DataTypes, t: &DataType, offset: u64, length: i32) -> String {
     use DataTypeKind as K;
     if length <= 0 {
         return String::new();
@@ -251,13 +224,25 @@ fn value_repr(
             // Builtins render only when their class is a scalar/pointer/string family; the
             // dynamic structure-like builtins (PE rich tables and friends) render empty.
             let class = t.class_name.as_deref().unwrap_or("");
-            let scalar = class.contains("DataType") && !class.contains("rich") && !class.contains("Rich")
-                && (class.contains("Word") || class.contains("Integer") || class.contains("Char")
-                    || class.contains("Long") || class.contains("Short") || class.contains("Byte")
-                    || class.contains("IBO") || class.contains("Float") || class.contains("Double")
-                    || class.contains("Boolean") || class.ends_with("UndefinedDataType"));
-            let is_stringy = class.ends_with("StringDataType") || class.ends_with("UnicodeDataType")
-                || t.name == "string" || t.name == "unicode" || t.name == "TerminatedCString";
+            let scalar = class.contains("DataType")
+                && !class.contains("rich")
+                && !class.contains("Rich")
+                && (class.contains("Word")
+                    || class.contains("Integer")
+                    || class.contains("Char")
+                    || class.contains("Long")
+                    || class.contains("Short")
+                    || class.contains("Byte")
+                    || class.contains("IBO")
+                    || class.contains("Float")
+                    || class.contains("Double")
+                    || class.contains("Boolean")
+                    || class.ends_with("UndefinedDataType"));
+            let is_stringy = class.ends_with("StringDataType")
+                || class.ends_with("UnicodeDataType")
+                || t.name == "string"
+                || t.name == "unicode"
+                || t.name == "TerminatedCString";
             if !scalar && !is_stringy && !t.name.starts_with("undefined") {
                 return String::new();
             }
@@ -360,13 +345,17 @@ fn string_repr(program: &StaticProgram, offset: u64, len: usize, unicode: bool) 
     if unicode {
         for pair in bytes.chunks_exact(2) {
             let c = u16::from_le_bytes([pair[0], pair[1]]);
-            if c == 0 { break; }
+            if c == 0 {
+                break;
+            }
             content.push_str(&escape_char(c as u32));
         }
         format!("u\"{content}\"")
     } else {
         for b in bytes.iter().copied() {
-            if b == 0 { break; }
+            if b == 0 {
+                break;
+            }
             content.push_str(&escape_char(b as u32));
         }
         format!("\"{content}\"")
@@ -428,7 +417,6 @@ fn data_summary(
     })
 }
 
-
 /// The raw string content at `offset` (without quotes), used for label generation.
 fn string_content(program: &StaticProgram, offset: u64, len: usize, unicode: bool) -> String {
     let read_len = len.min(1024).max(1);
@@ -439,13 +427,21 @@ fn string_content(program: &StaticProgram, offset: u64, len: usize, unicode: boo
     if unicode {
         for pair in bytes.chunks_exact(2) {
             let c = u16::from_le_bytes([pair[0], pair[1]]);
-            if c == 0 { break; }
-            if (32..=126).contains(&(c as u32)) { content.push(c as u8 as char); }
+            if c == 0 {
+                break;
+            }
+            if (32..=126).contains(&(c as u32)) {
+                content.push(c as u8 as char);
+            }
         }
     } else {
         for b in bytes.iter().copied() {
-            if b == 0 { break; }
-            if (32..=126).contains(&b) { content.push(b as char); }
+            if b == 0 {
+                break;
+            }
+            if (32..=126).contains(&b) {
+                content.push(b as char);
+            }
         }
     }
     content
@@ -466,11 +462,7 @@ fn ghidra_address_text(addr: &Address) -> String {
 /// `SymbolUtilities.getAddressString`: lowercase hex, at least four digits.
 fn address_label_hex(offset: u64) -> String {
     let text = format!("{offset:x}");
-    if text.len() < 4 {
-        "0".repeat(4 - text.len()) + &text
-    } else {
-        text
-    }
+    if text.len() < 4 { "0".repeat(4 - text.len()) + &text } else { text }
 }
 
 /// `StringDataInstance.makeStringLabel` sanitization: displayable non-space characters are
@@ -514,11 +506,8 @@ fn pointer_label_prefix(program: &StaticProgram, types: &DataTypes, offset: u64)
     let table = program.facade().symbol_table();
     // `SymbolTable.getSymbol(ref)`: the reference symbol id when it carries one, else the
     // primary symbol at the target address.
-    let sym: Option<&ghidra_progdb::Symbol> = if let Some(id) = primary.symbol_id {
-        table.get(id)
-    } else {
-        program.facade().symbols_at(&primary.to).into_iter().next()
-    };
+    let sym: Option<&ghidra_progdb::Symbol> =
+        if let Some(id) = primary.symbol_id { table.get(id) } else { program.facade().symbols_at(&primary.to).into_iter().next() };
     let (raw, default_source) = match sym {
         Some(sym) => {
             let raw = table.name(sym).filter(|n| !n.is_empty()).unwrap_or_else(|| sym.name.clone());
@@ -616,11 +605,7 @@ fn dynamic_target_name(program: &StaticProgram, types: &DataTypes, target: &Addr
     let toff = *offset;
     // The engine materializes dynamic symbols only for referenced locations; unreferenced
     // targets have no symbol at all and the caller falls back to the plain prefix.
-    let referenced = program
-        .db()
-        .references_to_at(&program.space_address(toff))
-        .map(|refs| !refs.is_empty())
-        .unwrap_or(false);
+    let referenced = program.db().references_to_at(&program.space_address(toff)).map(|refs| !refs.is_empty()).unwrap_or(false);
     if !referenced {
         return None;
     }
@@ -703,13 +688,7 @@ fn enum_repr(types: &DataTypes, t: &DataType, value: u64) -> String {
 /// The datatype's `getDefaultLabelPrefix` for a data instance at `offset`, the memory-aware
 /// four-argument form. `None` means the class contributes no prefix and the caller falls back
 /// to the reference-level default name.
-fn type_label_prefix(
-    program: &StaticProgram,
-    types: &DataTypes,
-    t: &DataType,
-    offset: u64,
-    length: i32,
-) -> Option<String> {
+fn type_label_prefix(program: &StaticProgram, types: &DataTypes, t: &DataType, offset: u64, length: i32) -> Option<String> {
     use DataTypeKind as K;
     let base_name = t.path.rsplit('/').next().unwrap_or(&t.name);
     // Program-specific PE types carry custom prefixes the settings tables would hold; the
@@ -758,10 +737,26 @@ fn type_label_prefix(
             }
             if matches!(
                 name,
-                "word" | "dword" | "qword" | "uint" | "int" | "long" | "ulong" | "short" | "ushort"
-                    | "byte" | "char" | "longlong" | "ulonglong" | "uchar" | "wchar_t"
-            ) || class.contains("Integer") || class.contains("CharDataType") || class.contains("Word")
-                || class.contains("DWord") || class.contains("QWord")
+                "word"
+                    | "dword"
+                    | "qword"
+                    | "uint"
+                    | "int"
+                    | "long"
+                    | "ulong"
+                    | "short"
+                    | "ushort"
+                    | "byte"
+                    | "char"
+                    | "longlong"
+                    | "ulonglong"
+                    | "uchar"
+                    | "wchar_t"
+            ) || class.contains("Integer")
+                || class.contains("CharDataType")
+                || class.contains("Word")
+                || class.contains("DWord")
+                || class.contains("QWord")
             {
                 return Some(name.to_uppercase());
             }
@@ -771,24 +766,13 @@ fn type_label_prefix(
 }
 
 /// `SymbolUtilities.getDynamicDataName` for a data row starting exactly at `offset`.
-fn dynamic_data_label(
-    program: &StaticProgram,
-    types: &DataTypes,
-    t: &DataType,
-    offset: u64,
-    length: i32,
-) -> Option<String> {
+fn dynamic_data_label(program: &StaticProgram, types: &DataTypes, t: &DataType, offset: u64, length: i32) -> Option<String> {
     let hexpart = address_label_hex(offset);
     if let Some(prefix) = type_label_prefix(program, types, t, offset, length) {
         return Some(format!("{prefix}_{hexpart}"));
     }
     // No class prefix: the reference-level default (`DAT_`, `LAB_`, ...).
-    let level = program
-        .db()
-        .reference_level_at(&program.space_address(offset))
-        .ok()
-        .flatten()
-        .unwrap_or(0);
+    let level = program.db().reference_level_at(&program.space_address(offset)).ok().flatten().unwrap_or(0);
     let prefix = match level {
         1 => "DAT_",
         2 => "LAB_",
@@ -819,12 +803,7 @@ fn containing_data_start(program: &StaticProgram, address: u64) -> Option<(i64, 
 }
 
 /// `RusticQuery.data` for the request's address.
-pub fn data_answer(
-    program: &StaticProgram,
-    address: u64,
-    limit: usize,
-    out: &mut serde_json::Map<String, Value>,
-) -> Result<()> {
+pub fn data_answer(program: &StaticProgram, address: u64, limit: usize, out: &mut serde_json::Map<String, Value>) -> Result<()> {
     out.insert("selected_address".into(), json!(format!("0x{}", address_text(address))));
 
     // Labels: the symbols at the address, `getName(true)` fully qualified, source, primary.

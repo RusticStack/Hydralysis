@@ -301,8 +301,9 @@ fn decode_entities(raw: &[u8]) -> Result<String, String> {
             "quot" => out.push('"'),
             "apos" => out.push('\''),
             _ => {
-                let decoded = if let Some(num) =
-                    entity.strip_prefix("#x").or_else(|| entity.strip_prefix("#X"))
+                let decoded = if let Some(num) = entity
+                    .strip_prefix("#x")
+                    .or_else(|| entity.strip_prefix("#X"))
                 {
                     u32::from_str_radix(num, 16).ok().and_then(char::from_u32)
                 } else if let Some(num) = entity.strip_prefix('#') {
