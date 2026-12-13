@@ -130,7 +130,7 @@ fn synchronization_drains_only_new_entries_and_persists_its_cursor() {
     let fingerprint = BuildFingerprint { sha256: SHA.into(), pe_timestamp: 42, pe_size: 4096, image_base: 0x140000000, bits: 64 };
     let mut store = FactStore::open(&dir.path().join("facts.db"), &fingerprint).unwrap();
     let log = ChangeLog::open(&log_path);
-    let mut append = |rva, name: &str| {
+    let append = |rva, name: &str| {
         let mut entry = change(EngineSource::Hydra);
         entry.rva = Some(rva);
         entry.after = Some(name.into());
