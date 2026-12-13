@@ -26,14 +26,14 @@ from pathlib import Path
 from recordings import Recording
 from test_mcp_differential import INITIALIZE, Workspace, native_host, normalise, request_line
 from test_mcp_native import needs_binary
-from testlib import RELEASE
+from testlib import CLIENT_VERSION, PROTOCOL, RELEASE
 
 OLD = 1_000_000_000.0
 TOKEN = "f" * 32
 TERMINAL = ("done", "failed", "cancelled", "interrupted", "blocked")
-# The real client library, its release stamp pinned: Python imports the file, a file with the stamps alone does not load.
-REAL_CLIENT = Path(os.environ.get("HYDRALYSIS_INTEGRATION_CLIENT") or
-                   r"C:\dev-overflow\hydra-engines\h8-launcher\ghidra_12.3_DEV\Ghidra\Features\HeadlessSession\support\ghidra_session.py")
+# The unit job has no engine checkout. Python's side of these tests replays frozen answers rather than importing the client,
+# so the file only needs the release, protocol and client-version stamps the executable validates.
+CLIENT_SOURCE = 'PROTOCOL = %d\nCLIENT_VERSION = "%s"\nHYDRA_RELEASE = "%s"\n' % (PROTOCOL, CLIENT_VERSION, RELEASE)
 
 
 def timed(name: str) -> tuple:
@@ -358,8 +358,7 @@ class Seeded(Workspace):
             jar.writestr("hydra.properties", "hydra.version=%s\n" % RELEASE)
         client = self.root / "client" / "ghidra_session.py"
         client.parent.mkdir()
-        source = REAL_CLIENT.read_text(encoding="utf-8")
-        client.write_text(re.sub(r'(?m)^HYDRA_RELEASE = "[^"]*"', 'HYDRA_RELEASE = "%s"' % RELEASE, source), encoding="utf-8")
+        client.write_text(CLIENT_SOURCE, encoding="utf-8")
         (java / "bin").mkdir(parents=True)
         for name in ("java.exe", "javac.exe"):
             (java / "bin" / name).write_bytes(executable)
@@ -505,7 +504,7 @@ class OrchDifferential(unittest.TestCase):
         self.root = Path(self.temp) / "w"
         self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)
         # Python's side of every scenario, recorded (`recordings`); the fake daemon answers, the client library is the one named here
-        self.recording = Recording(self, relocate={"FOLDER": self.temp}, engine="none: the test's fake daemon, with the client library %s" % REAL_CLIENT.as_posix())
+        self.recording = Recording(self, relocate={"FOLDER": self.temp}, engine="none: the test's fake daemon, with the generated client library")
 
     def compare(self, labels: list, expected: list, actual: list) -> None:
         mismatches = [(label, left, right) for label, left, right in zip(labels, expected, actual) if left != right]
