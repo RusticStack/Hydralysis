@@ -203,23 +203,26 @@ def apart(raw: bytes) -> tuple[bytes, dict | None]:
 @needs_binary
 class Wire(unittest.TestCase):
     def test_control_messages_are_byte_identical_to_the_python_server(self):
-        recording = Recording(self)
-        with Host() as host:
-            for method, params in (("ping", None), ("tools/list", None), ("resources/list", None),
-                                   ("resources/templates/list", None), ("prompts/list", None),
-                                   ("nonsense/method", None),
-                                   ("initialize", {"protocolVersion": "2025-06-18"}),
-                                   ("initialize", {"protocolVersion": "1999-01-01", "capabilities": {}})):
-                with self.subTest(method=method, params=params):
-                    message = {"jsonrpc": "2.0", "id": 1, "method": method}
-                    if params is not None:
-                        message["params"] = params
-                    host.send(message)
-                    mine, theirs = apart(host.line()), apart(recording.reference(json.dumps(message)))
-                    self.assertEqual(mine[0], theirs[0])
-                    # the environment describes the machine and the data root of the run (its drive, its file system, the
-                    # warnings that follow from them): the same report, not the same machine
-                    self.assertEqual(list(mine[1] or {}), list(theirs[1] or {}))
+        with WorkDir("wire") as work:
+            root = str(Path(work) / "data")
+            config = str(Path(work) / "config.json")
+            recording = Recording(self, relocate={"HYDRALYSIS_ROOT": root, "HYDRALYSIS_CONFIG": config})
+            with Host({"HYDRALYSIS_ROOT": root, "HYDRALYSIS_CONFIG": config}) as host:
+                for method, params in (("ping", None), ("tools/list", None), ("resources/list", None),
+                                       ("resources/templates/list", None), ("prompts/list", None),
+                                       ("nonsense/method", None),
+                                       ("initialize", {"protocolVersion": "2025-06-18"}),
+                                       ("initialize", {"protocolVersion": "1999-01-01", "capabilities": {}})):
+                    with self.subTest(method=method, params=params):
+                        message = {"jsonrpc": "2.0", "id": 1, "method": method}
+                        if params is not None:
+                            message["params"] = params
+                        host.send(message)
+                        mine, theirs = apart(host.line()), apart(recording.reference(json.dumps(message)))
+                        self.assertEqual(mine[0], theirs[0])
+                        # the environment describes the machine and the data root of the run (its drive, its file system, the
+                        # warnings that follow from them): the same report, not the same machine
+                        self.assertEqual(list(mine[1] or {}), list(theirs[1] or {}))
 
     def test_notifications_and_requests_without_a_reply_stay_silent(self):
         with Host() as host:
@@ -409,6 +412,38 @@ class ErrorPaths(unittest.TestCase):
                     self.assertEqual(reply["isError"], not succeeds)
 
 @needs_binary
+def granted_cpus() -> int:
+    """The CPU count the server inherits, following the Python implementation's lane sizing."""
+    override = os.environ.get("PYTHON_CPU_COUNT")
+    if override and int(override) > 0:
+        return int(override)
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            process_mask, system_mask = ctypes.c_size_t(0), ctypes.c_size_t(0)
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            kernel32.GetProcessAffinityMask.argtypes = (wintypes.HANDLE, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t))
+            if kernel32.GetProcessAffinityMask(kernel32.GetCurrentProcess(), ctypes.byref(process_mask), ctypes.byref(system_mask)) and process_mask.value:
+                return bin(process_mask.value).count("1")
+            kernel32.GetActiveProcessorCount.restype = wintypes.DWORD
+            count = int(kernel32.GetActiveProcessorCount(0xFFFF))
+            if count:
+                return count
+        except (OSError, AttributeError, ValueError):
+            pass
+    count = os.process_cpu_count() if hasattr(os, "process_cpu_count") else None
+    if count is None and hasattr(os, "sched_getaffinity"):
+        count = len(os.sched_getaffinity(0))
+    return max(1, int(count or os.cpu_count() or 1))
+
+
+def fast_lane_limit() -> int:
+    fast = min(16, max(4, granted_cpus()))
+    return max(8, 2 * fast)
+
+
 class Lanes(unittest.TestCase):
     """No call starts a process, cancellation and lane limits. A call is held by an evidence ledger another connection holds
     exclusively: `evidence_add` waits for it (`BUSY_TIMEOUT_MS`) on the fast lane."""
@@ -480,7 +515,9 @@ class Lanes(unittest.TestCase):
     def test_a_full_lane_answers_server_busy_with_the_retry_hint(self):
         holder = self.held()
         try:
-            limits = Recording(self).reference("lane limits")
+            # Lane capacity is sized from the CPUs granted to this process, so the frozen 16-CPU recording cannot be
+            # replayed literally on a smaller runner. The formula itself is fixed by the Python implementation.
+            limits = (fast_lane_limit(), 2000)
             with Host(self.env) as host:
                 held = limits[0]
                 for number in range(held):

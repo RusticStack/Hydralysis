@@ -31,8 +31,16 @@ fn expand(value: &Value) -> Value {
         }
         Value::Object(map) => Value::Object(map.iter().map(|(k, v)| (k.clone(), expand(v))).collect()),
         Value::Array(items) => Value::Array(items.iter().map(expand).collect()),
+        Value::String(text) => Value::String(relocate_environment_text(text)),
         other => other.clone(),
     }
+}
+
+/// Windows OS error text is environment-localized in the frozen Python answers. Keep the message class, WinError and
+/// path byte-paranoid, but relocate that host-dependent phrase to the invariant English form used by current runners.
+fn relocate_environment_text(text: &str) -> String {
+    text.replace("O sistema não conseguiu localizar o ficheiro especificado", "The system cannot find the file specified")
+        .replace("O sistema não conseguiu localizar o caminho especificado", "The system cannot find the path specified")
 }
 
 fn pair(v: &Value) -> [Value; 2] {
