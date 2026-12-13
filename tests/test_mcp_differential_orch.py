@@ -521,9 +521,6 @@ class OrchDifferential(unittest.TestCase):
         workspace.recording = self.recording
         labels, expected = self.recording.reference(key)
         omitted = getattr(self, "omit_labels", set())
-        if omitted:
-            pairs = [(label, reply) for label, reply in zip(labels, expected) if label not in omitted]
-            labels, expected = [label for label, _ in pairs], [reply for _, reply in pairs]
         workspace.rebuild()
         env = workspace.environment()
         fake = FakeEngine(self.root / "data" / "hydra" / "state", mode, self.root / "hydra-engine") if mode else None
@@ -536,7 +533,12 @@ class OrchDifferential(unittest.TestCase):
             server.close()
             if fake:
                 fake.stop()
-        self.compare(labels, expected, result[1])
+        actual = result[1]
+        self.assertEqual(len(labels), len(actual))
+        if omitted:
+            rows = [(label, want, got) for label, want, got in zip(labels, expected, actual) if label not in omitted]
+            labels, expected, actual = [row[0] for row in rows], [row[1] for row in rows], [row[2] for row in rows]
+        self.compare(labels, expected, actual)
 
     def adopting(self, mode: str, state: str, *calls: dict) -> None:
         """`prepare action=adopt` on a project the fake engine lists, every way it ends."""
