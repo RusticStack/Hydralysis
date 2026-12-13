@@ -141,10 +141,10 @@ pub fn assign_fallback(
         if status[grp] < 0 {
             continue;
         }
-        if resource != entry.storage_class {
-            if match_exact || entry.storage_class != StorageClass::General {
-                continue;
-            }
+        if resource != entry.storage_class
+            && (match_exact || entry.storage_class != StorageClass::General)
+        {
+            continue;
         }
         let (newslot, storage) = addr_by_slot(entry, status[grp], dt);
         status[grp] = newslot;

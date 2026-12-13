@@ -57,7 +57,6 @@ pub fn own_started_ms() -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
     #[test]
     #[cfg(windows)]

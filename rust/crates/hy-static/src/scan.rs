@@ -129,7 +129,7 @@ pub fn scan_answer(
         let Some(insn) = decoded.iter().next() else {
             return Err(Error::unsupported("capstone declines an instruction the listing holds"));
         };
-        let detail = cs.insn_detail(&insn).map_err(|e| Error::failed(format!("capstone detail: {e}")))?;
+        let detail = cs.insn_detail(insn).map_err(|e| Error::failed(format!("capstone detail: {e}")))?;
         let arch = detail.arch_detail();
         let raw0 = insn.mnemonic().unwrap_or("").to_uppercase();
         let mut raw_mnemonic = raw0.clone();
@@ -191,12 +191,12 @@ pub fn scan_answer(
         ) {
             let mut regs: Vec<String> = Vec::new();
             for op in arch.operands() {
-                if let ArchOperand::X86Operand(xop) = op {
-                    if let X86OperandType::Mem(mem) = xop.op_type {
-                        let reg = cs.reg_name(mem.base()).unwrap_or_default().to_uppercase();
-                        if matches!(reg.as_str(), "RSI" | "RDI" | "ESI" | "EDI" | "SI" | "DI") {
-                            regs.push(reg);
-                        }
+                if let ArchOperand::X86Operand(xop) = op
+                    && let X86OperandType::Mem(mem) = xop.op_type
+                {
+                    let reg = cs.reg_name(mem.base()).unwrap_or_default().to_uppercase();
+                    if matches!(reg.as_str(), "RSI" | "RDI" | "ESI" | "EDI" | "SI" | "DI") {
+                        regs.push(reg);
                     }
                 }
             }
@@ -244,10 +244,8 @@ pub fn scan_answer(
     out.insert("scanned".into(), json!(scanned));
     let more = idx < starts.len() && (hit_limit || scanned >= 2000);
     out.insert("truncated".into(), json!(more));
-    if more {
-        if let Some(n) = next {
-            out.insert("next_cursor".into(), json!(format!("0x{n:x}")));
-        }
+    if more && let Some(n) = next {
+        out.insert("next_cursor".into(), json!(format!("0x{n:x}")));
     }
     out.insert("provenance".into(), json!("decoded instructions in saved Ghidra listing; mnemonic/operand are literal substrings, regex (case-insensitive) is matched against 'MNEMONIC operands'; no new disassembly"));
     Ok(())

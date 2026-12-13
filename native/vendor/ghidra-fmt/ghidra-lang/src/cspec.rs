@@ -324,7 +324,7 @@ impl ParamEntry {
                 if vn.space != space {
                     continue;
                 }
-                if vn.offset <= offset && offset + size - 1 <= vn.offset + vn.size as u64 - 1 {
+                if vn.offset <= offset && offset + size - 1 < vn.offset + vn.size as u64 {
                     return true;
                 }
             }
@@ -620,32 +620,22 @@ impl Element {
     /// Parse a whole document into its root element.
     pub fn parse_document(input: &str) -> Result<Element, SpecError> {
         let mut parser = Parser::new(input);
-        loop {
-            match parser.next_event() {
-                Ok(Event::Start {
-                    name,
-                    attributes,
-                    self_closed,
-                }) => {
-                    let root = Element::build(&mut parser, name, attributes, self_closed)?;
-                    return Ok(root);
-                }
-                Ok(Event::EndOfDocument) => {
-                    return Err(err("document has no root element"));
-                }
-                Ok(Event::Text(_)) | Ok(Event::Cdata(_)) => {
-                    return Err(err("content before the root element"));
-                }
-                Ok(Event::End { name }) => {
-                    return Err(err(format!("stray end tag </{name}>")));
-                }
-                Err(e) => {
-                    return Err(SpecError {
-                        position: e.position,
-                        message: e.message,
-                    });
-                }
+        match parser.next_event() {
+            Ok(Event::Start {
+                name,
+                attributes,
+                self_closed,
+            }) => {
+                let root = Element::build(&mut parser, name, attributes, self_closed)?;
+                Ok(root)
             }
+            Ok(Event::EndOfDocument) => Err(err("document has no root element")),
+            Ok(Event::Text(_)) | Ok(Event::Cdata(_)) => Err(err("content before the root element")),
+            Ok(Event::End { name }) => Err(err(format!("stray end tag </{name}>"))),
+            Err(e) => Err(SpecError {
+                position: e.position,
+                message: e.message,
+            }),
         }
     }
 }
@@ -785,17 +775,15 @@ impl ParamEntry {
             EntryAddress::Join { .. } => "join".to_string(),
         };
         let is_stack = space_name == "stack";
-        if alignment != 0 {
-            if is_stack {
-                flags |= IS_STACKSPILL;
-            }
+        if alignment != 0 && is_stack {
+            flags |= IS_STACKSPILL;
         }
         if is_stack && !lang.stack_right_justified && lang.big_endian {
             flags |= FORCE_LEFT_JUSTIFY;
         }
         if !lang.stack_grows_negative {
             flags |= REVERSE_STACK;
-            if alignment != 0 && (size as u32 % alignment) != 0 {
+            if alignment != 0 && !(size as u32).is_multiple_of(alignment) {
                 return Err(err(
                     "for positive stack growth, <pentry> size must match alignment",
                 ));
@@ -804,11 +792,7 @@ impl ParamEntry {
         if grouped {
             flags |= IS_GROUPED;
         }
-        let numslots = if alignment != 0 {
-            size as u32 / alignment
-        } else {
-            1
-        };
+        let numslots = (size as u32).checked_div(alignment).unwrap_or(1);
         let mut entry = ParamEntry {
             storage_class,
             groups: vec![groupid],
@@ -834,18 +818,17 @@ impl ParamEntry {
                 let mut newset: Vec<usize> = Vec::new();
                 for piece in pieces {
                     for prev in prior.iter().rev() {
-                        if let EntryAddress::Simple(pv) = &prev.address {
-                            if pv.space == piece.space
-                                && pv.offset == piece.offset
-                                && prev.size == piece.size
-                            {
-                                for g in &prev.groups {
-                                    if !newset.contains(g) {
-                                        newset.push(*g);
-                                    }
+                        if let EntryAddress::Simple(pv) = &prev.address
+                            && pv.space == piece.space
+                            && pv.offset == piece.offset
+                            && prev.size == piece.size
+                        {
+                            for g in &prev.groups {
+                                if !newset.contains(g) {
+                                    newset.push(*g);
                                 }
-                                break;
                             }
+                            break;
                         }
                     }
                 }
@@ -1172,14 +1155,13 @@ impl CompilerSpec {
                             }
                         } else if sub.name.as_str() == "size_alignment_map" {
                             for entry in &sub.children {
-                                if entry.name.as_str() == "entry" {
-                                    if let (Some(sz), Some(al)) =
+                                if entry.name.as_str() == "entry"
+                                    && let (Some(sz), Some(al)) =
                                         (entry.attr("size"), entry.attr("alignment"))
-                                    {
-                                        data_org
-                                            .size_alignment_map
-                                            .push((decode_int(sz)? as u32, decode_int(al)? as u32));
-                                    }
+                                {
+                                    data_org
+                                        .size_alignment_map
+                                        .push((decode_int(sz)? as u32, decode_int(al)? as u32));
                                 }
                             }
                         }

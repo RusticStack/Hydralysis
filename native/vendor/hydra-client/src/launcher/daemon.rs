@@ -601,7 +601,9 @@ impl Daemon {
                 repr_str(&instance)
             )
             .into(),
-            format!("stop it first: hydralysis backend action=stop").into(),
+            "stop it first: hydralysis backend action=stop"
+                .to_string()
+                .into(),
             "allow a second daemon: leave singleton at \"warn\" (config.json \"singleton\" or \
              GHIDRA_SESSION_SINGLETON)"
                 .into(),

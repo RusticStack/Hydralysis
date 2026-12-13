@@ -282,13 +282,12 @@ pub fn type_detail(prog: &Program<BufferFile>, path: &str, limit: usize, out: &m
                 row.insert("base_type".into(), json!(path));
             }
         }
-        K::BuiltIn => {
+        K::BuiltIn
             // IBO32DataType is a TypeDef subclass in Java (base the pointer32 built-in);
             // progdb stores it as a plain built-in, so the target is class-driven here.
-            if t.class_name.as_deref().and_then(|c| c.rsplit('.').next()) == Some("IBO32DataType") {
+            if t.class_name.as_deref().and_then(|c| c.rsplit('.').next()) == Some("IBO32DataType") => {
                 row.insert("base_type".into(), json!("/pointer32"));
             }
-        }
         _ => {}
     }
     row.insert("authority".into(), json!("saved analysis or explicitly cited user overlay; original source layout is not established"));

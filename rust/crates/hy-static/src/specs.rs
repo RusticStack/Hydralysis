@@ -5,7 +5,6 @@
 //! vendored crates). Parsing is `ghidra-lang`, validated byte for byte against the Java
 //! engine in the engine repo.
 
-use ghidra_lang::assign::DataTypeSpec;
 use ghidra_lang::cspec::{CompilerSpec, LanguageInfo, PrototypeModel, RegisterTable};
 use std::sync::OnceLock;
 
