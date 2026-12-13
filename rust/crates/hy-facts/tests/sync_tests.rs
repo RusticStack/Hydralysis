@@ -60,3 +60,46 @@ fn a_preallocated_sequence_is_refused() {
     bad.seq = 7;
     assert!(log.append(&mut bad).is_err());
 }
+
+#[test]
+fn a_hydra_rename_is_applied_to_the_ida_side_once() {
+    use hy_facts::{BuildFingerprint, FactStore, apply_change};
+
+    let dir = tempfile::tempdir().unwrap();
+    let fingerprint = BuildFingerprint { sha256: SHA.into(), pe_timestamp: 42, pe_size: 4096, image_base: 0x140000000, bits: 64 };
+    let mut store = FactStore::open(&dir.path().join("facts.sqlite"), &fingerprint).unwrap();
+    let log = ChangeLog::open(dir.path().join("changelog.log"));
+    let mut entry = change(EngineSource::Hydra);
+    log.append(&mut entry).unwrap();
+
+    assert!(!apply_change(&mut store, &entry, EngineSource::Hydra).unwrap());
+    assert!(apply_change(&mut store, &entry, EngineSource::Ida).unwrap());
+    let names = store.names_at(0x142a0, EngineSource::Ida).unwrap();
+    assert_eq!(names.len(), 1);
+    assert_eq!(names[0].name, "CServerExoApp::Update");
+    assert_eq!(names[0].name_source, NameSource::UserLabel);
+}
+
+#[test]
+fn a_type_definition_change_is_applied_as_canonical_ir() {
+    use hy_facts::{BuildFingerprint, FactStore, FieldDef, TypeDef, TypeKind, apply_change};
+
+    let dir = tempfile::tempdir().unwrap();
+    let fingerprint = BuildFingerprint { sha256: SHA.into(), pe_timestamp: 42, pe_size: 4096, image_base: 0x140000000, bits: 64 };
+    let mut store = FactStore::open(&dir.path().join("facts.sqlite"), &fingerprint).unwrap();
+    let mut entry = change(EngineSource::Ida);
+    entry.kind = ChangeKind::TypeDef;
+    entry.rva = None;
+    entry.payload = serde_json::to_value(TypeDef {
+        name: "Widget".into(),
+        kind: TypeKind::Struct,
+        size: 8,
+        alignment: 4,
+        fields: vec![FieldDef { offset: 4, size: 4, bit_offset: None, bit_width: None, field_type: "int".into(), name: "count".into() }],
+        extra: json!({}),
+    })
+    .unwrap();
+    assert!(apply_change(&mut store, &entry, EngineSource::Hydra).unwrap());
+    let stored = store.type_named("Widget", EngineSource::Hydra).unwrap().unwrap();
+    assert_eq!(stored.definition.fields[0].offset, 4);
+}
