@@ -25,6 +25,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod ci_engine;
 mod pgo;
 mod surfaces;
 
@@ -43,7 +44,8 @@ const USAGE: &str = "usage: cargo xtask dist [--out DIR] [--jobs N] [--offline]
        cargo xtask dist --pgo --engine DIR [--client FILE] [--java-home DIR] [--pgo-binaries A B] [--out DIR] [--jobs N] [--offline]
        cargo xtask dist --pgo-profile FILE [--out DIR] [--jobs N] [--offline]
        cargo xtask dev [--fixtures] [--jobs N] [--offline]
-       cargo xtask surfaces [--check] [--ghidramcp PATH] [--rea-metadata PATH] [--output PATH]";
+       cargo xtask surfaces [--check] [--ghidramcp PATH] [--rea-metadata PATH] [--output PATH]
+       cargo xtask ci-engine [--exe PATH] pins|install ROOT|hermetic [ROOT] [--java JDK]";
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
@@ -68,9 +70,25 @@ fn main() -> ExitCode {
             }
         };
     }
+    if task == "ci-engine" {
+        let options = match ci_engine::parse(args, &workspace()) {
+            Ok(options) => options,
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        return match ci_engine::run(&workspace(), &options) {
+            Ok(code) => ExitCode::from(code as u8),
+            Err(message) => {
+                eprintln!("xtask ci-engine: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if task != "dist" && task != "dev" {
         eprintln!(
-            "unknown task {task}; the tasks are dist, dev and surfaces
+            "unknown task {task}; the tasks are dist, dev, surfaces and ci-engine
 {USAGE}"
         );
         return ExitCode::from(2);

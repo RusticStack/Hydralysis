@@ -101,7 +101,7 @@ jobs:
           sha256sum hydralysis.exe hydralysis.pdb > SHA256SUMS
           cat SHA256SUMS
       - name: Download and verify the pinned engine (the same helper as tests.yml)
-        run: python .github/scripts/ci_engine.py --exe dist/hydralysis.exe install "${{ runner.temp }}\hydra-root"
+        run: cargo xtask ci-engine --exe dist/hydralysis.exe install "${{ runner.temp }}\hydra-root"
       - name: Verify the executable alone in an empty folder
         shell: bash
         env:

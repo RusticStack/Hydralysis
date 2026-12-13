@@ -81,7 +81,7 @@ jobs:
       - name: Build the executable, both agent libraries and the runtime fixtures (cargo xtask dev)
         run: cargo xtask dev --fixtures
       - name: Hermetic - no stock Ghidra is visible
-        run: python .github/scripts/ci_engine.py hermetic
+        run: cargo xtask ci-engine hermetic
       - name: Unit tests (the executable's suites, the synthetic golden-harness tests, the source and document guards)
         env:
           PYTHONPATH: tests
@@ -112,16 +112,16 @@ jobs:
         run: cargo xtask dev --fixtures
       - name: Read the pinned release from the executable's source (rust/crates/hy-orch)
         id: pins
-        run: python .github/scripts/ci_engine.py pins
+        run: cargo xtask ci-engine pins
       - name: Cache the pinned engine and client archives
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}\hydra-root\downloads
           key: hydra-archives-${{ steps.pins.outputs.engine_sha }}-${{ steps.pins.outputs.client_sha }}
       - name: Download (on a cache miss), verify SHA-256, unpack, through hydralysis backend install
-        run: python .github/scripts/ci_engine.py install "${{ runner.temp }}\hydra-root"
+        run: cargo xtask ci-engine install "${{ runner.temp }}\hydra-root"
       - name: Hermetic - the pinned Hydra is the only engine; a stock-Ghidra variable is ignored
-        run: python .github/scripts/ci_engine.py hermetic "${{ runner.temp }}\hydra-root" --java "$env:JAVA_HOME"
+        run: cargo xtask ci-engine hermetic "${{ runner.temp }}\hydra-root" --java "$env:JAVA_HOME"
       - name: The executable on the real engine (prepare, cold sessions, concurrent hosts)
         env:
           PYTHONPATH: tests
