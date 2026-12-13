@@ -175,6 +175,18 @@ class AnalysisDifferential(unittest.TestCase):
         self.assertEqual([row[0] for row in python], [row[0] for row in host])
         # the agent library's folder differs by how a server finds it, and the fake numbers each project it is given
         def plain(rows):
+            # The module inventory proves that the snapshot walks the target's modules. The exact build and on-disk
+            # spelling of Windows' own DLLs belongs to the runner image, and the agent DLL's size belongs to the current
+            # Rust build rather than the deleted Python build; neither is what this comparison tests.
+            for row in rows:
+                modules = row[2].get("modules") if len(row) > 2 and isinstance(row[2], dict) else None
+                for module in modules or []:
+                    path = str(module.get("path", ""))
+                    if "\\system32\\" in path.lower():
+                        module["path"] = "<SYSTEM32>\\" + module.get("name", "")
+                        module["size"] = "<SYSTEM-IMAGE-SIZE>"
+                    if str(module.get("name", "")).lower() == "hy_agent_dll.dll":
+                        module["size"] = "<AGENT-SIZE>"
             text = re.sub(r"[^ \"]*hy_agent_dll[.]dll", "<agent>", json.dumps(rows))
             text = re.sub(r"p[0-9]+:/fixture", "p:/fixture", text)
             return json.loads(re.sub(r"query_s[^0-9]{1,8}[0-9.]+", "query_s", text))

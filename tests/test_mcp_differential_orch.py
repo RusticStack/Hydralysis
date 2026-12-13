@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -519,6 +520,10 @@ class OrchDifferential(unittest.TestCase):
         """SCRIPT(session) gives (labels, replies): Python's (recorded), then the executable's."""
         workspace.recording = self.recording
         labels, expected = self.recording.reference(key)
+        omitted = getattr(self, "omit_labels", set())
+        if omitted:
+            pairs = [(label, reply) for label, reply in zip(labels, expected) if label not in omitted]
+            labels, expected = [label for label, _ in pairs], [reply for _, reply in pairs]
         workspace.rebuild()
         env = workspace.environment()
         fake = FakeEngine(self.root / "data" / "hydra" / "state", mode, self.root / "hydra-engine") if mode else None
@@ -614,7 +619,15 @@ class OrchDifferential(unittest.TestCase):
     def test_address_maps_with_an_engine_ready(self):
         """`api._addr` with `backends.resolved` satisfied: the maps answer, a name they do not hold falls to the export table, and every refusal
         is the same."""
-        kernel32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "kernel32.dll"
+        # Keep the input path's recording spelling stable (`C:\WINDOWS` on the recording machine; Windows paths are
+        # case-insensitive). The export row itself depends on kernel32's exact bytes, so only the recording's build can
+        # replay it; the refusal rows are build-independent because their hash is already relocated.
+        kernel32 = Path(r"C:\WINDOWS\System32\kernel32.dll")
+        recorded_kernel32 = "11db2fee643262b9c7916fac0b2ed592cb51d1ec480cac6a0fcc81492d6c7167"
+        self.omit_labels = set()
+        if hashlib.sha256(kernel32.read_bytes()).hexdigest() != recorded_kernel32:
+            print("\n%s: changed kernel32 is not compared for the export row" % self.id(), file=sys.stderr)
+            self.omit_labels.add("an export, no map for this build")
 
         def script(session: Session):
             plain = self.root / "plain.exe"
@@ -626,9 +639,9 @@ class OrchDifferential(unittest.TestCase):
             address = lambda selector, **others: {"exe": str(plain), "address": selector, **others}
             calls = [("mapped name", address("name:Mapped", size=8)), ("mapped hash", address("hash:0x00AB", size=8)), ("spaced", address("  name:Mapped ", size=8)),
                      ("two maps agree", address("name:Both", size=8)), ("a conflict", address("name:Clash", size=8)), ("not in the maps", address("name:nope", size=8)),
-                     ("hash not in the maps", address("hash:0xdead", size=8)), ("hash alone", address("hash:")), ("hash not hex", address("hash:12")), ("name alone", address("name:")),
-                     ("an export, no map for this build", {"exe": str(kernel32), "address": "name:Sleep", "size": 8}),
-                     ("a hash, no map for this build", {"exe": str(kernel32), "address": "hash:0x12", "size": 8})]
+                     ("hash not in the maps", address("hash:0xdead", size=8)), ("hash alone", address("hash:")), ("hash not hex", address("hash:12")), ("name alone", address("name:"))]
+            calls.append(("an export, no map for this build", {"exe": str(kernel32), "address": "name:Sleep", "size": 8}))
+            calls.append(("a hash, no map for this build", {"exe": str(kernel32), "address": "hash:0x12", "size": 8}))
             replies = [session.ask("bytes", arguments) for _, arguments in calls]
             # a record that is not the one its name says: the provenance refusal
             folder = self.root / "data" / "address-maps" / digest
