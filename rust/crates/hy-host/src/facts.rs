@@ -101,6 +101,13 @@ pub fn ingest_reply(db: &Path, action: &str, reply: &Value) -> Result<usize> {
     Ok(count)
 }
 
+/// Parse and record one serialized query reply in the configured shared fact index.
+pub fn ingest_reply_text(action: &str, reply: &str) -> Result<usize> {
+    let value: Value = serde_json::from_str(reply).map_err(|error| EvidenceError::value(format!("query reply is not JSON: {error}")))?;
+    let path = hy_store::config::facts_path("")?;
+    ingest_reply(&path, action, &value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

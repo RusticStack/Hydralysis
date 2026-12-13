@@ -553,6 +553,22 @@ pub fn evidence_path(explicit: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(py_str(&settings["root"])).join("evidence.db"))
 }
 
+/// The shared build-keyed fact index. Unlike the evidence ledger this is a cache/index of engine observations, so it lives
+/// beside the other derived state under the root unless explicitly directed elsewhere.
+pub fn facts_path(explicit: &str) -> Result<PathBuf> {
+    if !explicit.is_empty() {
+        return Ok(PathBuf::from(explicit));
+    }
+    if let Some(path) = env("FACTS") {
+        return Ok(PathBuf::from(path));
+    }
+    let settings = load()?;
+    if let Some(path) = settings.get("facts").filter(|v| py_truthy(v)) {
+        return Ok(PathBuf::from(py_str(path)));
+    }
+    Ok(PathBuf::from(py_str(&settings["root"])).join("facts.db"))
+}
+
 #[cfg(test)]
 mod tests {
 
