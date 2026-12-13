@@ -129,3 +129,30 @@ fn a_name_difference_is_explicitly_labelled_with_its_source() {
     assert_eq!(report.disagreements_count, 1);
     assert!(matches!(report.items[0].disagreements[0], Disagreement::FunctionName { .. }));
 }
+
+#[test]
+fn decompile_both_returns_labelled_engine_outputs_without_matching_text() {
+    use hy_facts::{DecompileFact, decompile_both};
+
+    let (_dir, mut store) = store();
+    for (engine, text) in [(EngineSource::Hydra, "int entry(void) { return 1; }"), (EngineSource::Ida, "__int64 entry() { return 1i64; }")]
+    {
+        store
+            .upsert_decompile(&DecompileFact {
+                sha256: SHA.into(),
+                rva: 0x1000,
+                source_engine: engine,
+                signature: "entry".into(),
+                pseudocode: text.into(),
+                truncated: false,
+                revision: 1,
+            })
+            .unwrap();
+    }
+    let both = decompile_both(&store, 0x1000).unwrap();
+    assert_eq!(both.hydra.unwrap().pseudocode, "int entry(void) { return 1; }");
+    assert_eq!(both.ida.unwrap().pseudocode, "__int64 entry() { return 1i64; }");
+    let missing = decompile_both(&store, 0x2000).unwrap();
+    assert!(missing.hydra.is_none());
+    assert!(missing.ida.is_none());
+}

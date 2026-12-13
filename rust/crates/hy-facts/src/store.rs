@@ -110,7 +110,7 @@ pub struct VtableFact {
     pub slots: Vec<VtableSlot>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DecompileFact {
     pub sha256: String,
     pub rva: u32,
