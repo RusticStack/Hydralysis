@@ -1,0 +1,15 @@
+//! Shared build-keyed facts for Hydra and IDA.
+
+pub mod changelog;
+pub mod diff;
+pub mod error;
+pub mod key;
+pub mod schema;
+pub mod store;
+pub mod types_ir;
+
+pub use changelog::{ChangeEntry, ChangeKind, ChangeLog};
+pub use error::{FactError, Result};
+pub use key::{BuildFingerprint, EngineSource, NameSource};
+pub use store::{CodeChunk, DecompileFact, FactStore, FunctionFact, NameFact, TypeFact, VtableFact, XrefFact, XrefKind};
+pub use types_ir::{FieldDef, TypeDef, TypeKind, VtableDef, VtableSlot};

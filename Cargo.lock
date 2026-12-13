@@ -467,6 +467,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hy-facts"
+version = "0.1.0"
+dependencies = [
+ "hy-core",
+ "hy-store",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
 name = "hy-fixture32"
 version = "0.1.0"
 dependencies = [
