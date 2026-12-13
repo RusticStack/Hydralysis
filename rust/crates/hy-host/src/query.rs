@@ -307,6 +307,16 @@ fn shared_diff_request(call: &Call) -> std::result::Result<SharedDiffRequest, Er
     Ok(Some((rvas, type_names)))
 }
 
+fn fact_address_rva(text: &str, image_base: u64) -> std::result::Result<u32, Error> {
+    if text.trim_start().starts_with("rva:") {
+        return parse_rva_value(&Value::String(text.to_owned()));
+    }
+    let digits = text.trim().strip_prefix("va:").unwrap_or(text.trim());
+    let value = hex_value(digits)?;
+    let rva = if value >= u128::from(image_base) { value - u128::from(image_base) } else { value };
+    u32::try_from(rva).map_err(|_| Error::value(format!("address {text} is outside the 32-bit RVA space")))
+}
+
 fn decompile_both_requested(call: &Call) -> bool {
     call.action == "decompile"
         && call.options.as_ref().and_then(Value::as_object).and_then(|options| options.get("engine")).and_then(Value::as_str)
@@ -1595,13 +1605,13 @@ pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>)
         }
         let hydra_reply = Runner::new(settings).cancelled_by(cancelled).inline().query(&hydra_call)?;
         let _ = crate::facts::ingest_reply_text_for_target(&Value::Object(target.clone()), &call.action, &hydra_reply);
-        let rva = parse_rva_value(&Value::String(call.address.clone()))?;
         let path = hy_store::config::facts_path("").map_err(|error| Error::value(error.to_string()))?;
         let Some((store, _image)) =
             crate::facts::typed_store_for_target(&path, &Value::Object(target)).map_err(|error| Error::value(error.to_string()))?
         else {
             return Err(Error::value("decompile engine=both requires a target whose executable is recorded").into());
         };
+        let rva = fact_address_rva(&call.address, store.fingerprint().image_base)?;
         let both = hy_facts::decompile::decompile_both(&store, rva).map_err(|error| Error::value(error.to_string()))?;
         let value = serde_json::to_value(both).map_err(|error| Error::value(error.to_string()))?;
         return Ok(py_dumps_text(&value));
@@ -1703,6 +1713,9 @@ mod tests {
         assert_eq!(parse_rva_value(&json!("rva:0x1000")).unwrap(), 0x1000);
         assert_eq!(parse_rva_value(&json!("1000")).unwrap(), 0x1000);
         assert_eq!(parse_rva_value(&json!(1000)).unwrap(), 1000);
+        assert_eq!(fact_address_rva("va:0x140001000", 0x140000000).unwrap(), 0x1000);
+        assert_eq!(fact_address_rva("0x140001000", 0x140000000).unwrap(), 0x1000);
+        assert_eq!(fact_address_rva("rva:0x1000", 0x140000000).unwrap(), 0x1000);
     }
 
     #[test]
