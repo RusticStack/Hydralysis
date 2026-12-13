@@ -157,8 +157,8 @@ pub unsafe fn prepare(site: u16, cfg: *mut u8, addr: usize) -> Result<Prepared, 
         let flags = (cfg.add(p::S_FLAGS) as *const u32).read_unaligned();
         // Read through the kernel: the site may be the last bytes before an unmapped page. The checks refuse a function that ends
         // inside the 5 bytes (the jump would overwrite the next one) and a branch back into them from the code that follows.
-        let (code, got) = read_code(addr);
-        let (stolen, len) = stolen_instructions(64, &code[..got], addr, false)?;
+        let (site_code, got) = read_code(addr);
+        let (stolen, len) = stolen_instructions(64, &site_code[..got], addr, false)?;
         let mem = alloc_near(addr, 4096).ok_or(p::ERR_NO_STUB_ROOM)?;
         let hook = Box::leak(Box::new(Hook { site, cfg, addr })) as *const Hook as u64;
         let stack = flags & p::F_STACK != 0;
@@ -213,15 +213,15 @@ pub unsafe fn prepare(site: u16, cfg: *mut u8, addr: usize) -> Result<Prepared, 
             enc(a.add_instruction(i))?;
         }
         enc(a.jmp((addr + len) as u64))?;
-        let code = enc(a.assemble(mem as u64))?;
-        core::ptr::copy_nonoverlapping(code.as_ptr(), mem as *mut u8, code.len());
-        FlushInstructionCache(-1isize as _, mem as *const _, code.len());
+        let stub = enc(a.assemble(mem as u64))?;
+        core::ptr::copy_nonoverlapping(stub.as_ptr(), mem as *mut u8, stub.len());
+        FlushInstructionCache(-1isize as _, mem as *const _, stub.len());
 
         let rel = i32::try_from(mem as i64 - (addr as i64 + 5)).map_err(|_| p::ERR_NO_STUB_ROOM)?;
         // Only the bytes read are kept, and only the stolen ones are ever written.
         let mut orig = [0u8; 16];
         let kept = got.min(16);
-        orig[..kept].copy_from_slice(&code[..kept]);
+        orig[..kept].copy_from_slice(&site_code[..kept]);
         Ok(hook::patch_from(addr, len, orig, rel))
     }
 }
