@@ -3,6 +3,10 @@
 //! The extractor is deliberately conservative: it records only what the engine reply itself states. In particular a Ghidra
 //! name is marked as coming from the engine symbol table, not guessed to be RTTI, import, export or analyst input.
 
+use hy_facts::{
+    BuildFingerprint, CodeChunk, DecompileFact, EngineSource, FactStore, FunctionFact, NameFact, NameSource, XrefFact, XrefKind,
+};
+use hy_pe::Image;
 use hy_store::evidence::{EvidenceError, Result};
 use hy_store::facts::{self, Fact};
 use serde_json::{Value, json};
@@ -101,6 +105,180 @@ pub fn ingest_reply(db: &Path, action: &str, reply: &Value) -> Result<usize> {
     Ok(count)
 }
 
+fn rva32(value: u64) -> Result<u32> {
+    u32::try_from(value).map_err(|_| EvidenceError::value(format!("RVA {value:#x} exceeds 32 bits")))
+}
+
+fn fact_error(error: hy_facts::FactError) -> EvidenceError {
+    EvidenceError::value(error.to_string())
+}
+
+fn pe_error(error: hy_pe::PeError) -> EvidenceError {
+    EvidenceError::value(error.to_string())
+}
+
+/// The build identity `hy-facts` keys on, read from the PE itself rather than trusted to a target record.
+pub fn build_fingerprint(image: &Image) -> BuildFingerprint {
+    BuildFingerprint {
+        sha256: image.fingerprint().sha256.clone(),
+        pe_timestamp: image.time_date_stamp,
+        pe_size: image.data().len() as u64,
+        image_base: image.base,
+        bits: image.bits,
+    }
+}
+
+fn prologue(image: Option<&Image>, rva: u32) -> String {
+    image.and_then(|image| image.read_rva(i64::from(rva), 16).ok()).map(hex::encode).unwrap_or_default()
+}
+
+fn typed_function_facts(
+    sha256: &str,
+    image_base: u64,
+    row: &Value,
+    image: Option<&Image>,
+    functions: &mut Vec<FunctionFact>,
+    names: &mut Vec<NameFact>,
+) -> Result<Option<u64>> {
+    let Some(address) = row.get("address").and_then(Value::as_str) else { return Ok(None) };
+    let entry64 = va_to_rva(address, image_base)?;
+    let entry = rva32(entry64)?;
+    let mut chunks = Vec::new();
+    if let Some(body) = row.get("body").and_then(Value::as_array) {
+        for range in body.iter().filter_map(Value::as_str) {
+            if let Some((start, end)) = range_parts(range, image_base)? {
+                chunks.push(CodeChunk { start_rva: rva32(start)?, end_rva: rva32(end)? });
+            }
+        }
+    }
+    if !chunks.is_empty() {
+        let end = chunks.iter().map(|chunk| chunk.end_rva).max().unwrap_or(entry);
+        functions.push(FunctionFact {
+            sha256: sha256.to_owned(),
+            rva: entry,
+            source_engine: EngineSource::Hydra,
+            end_rva: end,
+            size: end.saturating_sub(entry).saturating_add(1),
+            chunks,
+            prologue_hex: prologue(image, entry),
+        });
+    }
+    if let Some(name) = row.get("name").and_then(Value::as_str).filter(|name| !name.is_empty()) {
+        names.push(NameFact {
+            sha256: sha256.to_owned(),
+            rva: entry,
+            source_engine: EngineSource::Hydra,
+            name_source: NameSource::EngineReflection,
+            name: name.to_owned(),
+            demangled: None,
+        });
+    }
+    Ok(Some(entry64))
+}
+
+fn typed_xref_kind(text: &str) -> XrefKind {
+    let upper = text.to_ascii_uppercase();
+    if upper.contains("CALL") {
+        XrefKind::Call
+    } else if upper.contains("JUMP") || upper.contains("FLOW") {
+        XrefKind::Jump
+    } else {
+        XrefKind::DataOffset
+    }
+}
+
+/// Ingest one decoded Ghidra query reply into the typed cross-engine fact store. Only facts stated by the reply are written.
+pub fn ingest_typed_reply(store: &mut FactStore, action: &str, reply: &Value, image: Option<&Image>) -> Result<usize> {
+    let sha256 = store.fingerprint().sha256.clone();
+    let Some(image_base) = reply.get("image_base").and_then(Value::as_str) else { return Ok(0) };
+    let image_base = hex_u64(image_base)?;
+    let mut functions = Vec::new();
+    let mut names = Vec::new();
+    let mut xrefs = Vec::new();
+    let mut decompiles = Vec::new();
+    let mut function_entry = None;
+    if action == "functions"
+        && let Some(rows) = reply.get("functions").and_then(Value::as_array)
+    {
+        for row in rows {
+            typed_function_facts(&sha256, image_base, row, image, &mut functions, &mut names)?;
+        }
+    }
+    if let Some(row) = reply.get("function").filter(|row| row.is_object()) {
+        function_entry = typed_function_facts(&sha256, image_base, row, image, &mut functions, &mut names)?;
+    }
+    if action == "xrefs"
+        && let Some(rows) = reply.get("references").and_then(Value::as_array)
+    {
+        for row in rows {
+            let (Some(from), Some(to)) = (row.get("from").and_then(Value::as_str), row.get("to").and_then(Value::as_str)) else {
+                continue;
+            };
+            let (Ok(from), Ok(to)) = (va_to_rva(from, image_base), va_to_rva(to, image_base)) else { continue };
+            xrefs.push(XrefFact {
+                sha256: sha256.clone(),
+                from_rva: rva32(from)?,
+                to_rva: rva32(to)?,
+                source_engine: EngineSource::Hydra,
+                kind: typed_xref_kind(row.get("type").and_then(Value::as_str).unwrap_or_default()),
+                is_indirect: false,
+                resolved_via: None,
+            });
+        }
+    }
+    if action == "decompile"
+        && let (Some(entry), Some(text)) = (function_entry, reply.get("c").and_then(Value::as_str))
+    {
+        decompiles.push(DecompileFact {
+            sha256: sha256.clone(),
+            rva: rva32(entry)?,
+            source_engine: EngineSource::Hydra,
+            signature: reply.get("function").and_then(|row| row.get("signature")).and_then(Value::as_str).unwrap_or_default().to_owned(),
+            pseudocode: text.to_owned(),
+            truncated: reply.get("truncated").is_some_and(hy_store::evidence::truthy),
+            revision: 0,
+        });
+    }
+    let mut count = 0;
+    for fact in functions {
+        store.upsert_function(&fact).map_err(fact_error)?;
+        count += 1;
+    }
+    for fact in names {
+        store.upsert_name(&fact).map_err(fact_error)?;
+        count += 1;
+    }
+    if !xrefs.is_empty() {
+        count += xrefs.len();
+        store.upsert_xrefs(&xrefs).map_err(fact_error)?;
+    }
+    for fact in decompiles {
+        store.upsert_decompile(&fact).map_err(fact_error)?;
+        count += 1;
+    }
+    Ok(count)
+}
+
+/// Open the target's PE, verify it is the target build, and ingest one decoded reply into the typed shared fact index.
+pub fn ingest_reply_for_target(db: &Path, target: &Value, action: &str, reply: &Value) -> Result<usize> {
+    let Some(exe) = target.get("exe").and_then(Value::as_str).filter(|exe| !exe.is_empty()) else { return Ok(0) };
+    let image = Image::open(exe).map_err(pe_error)?;
+    let fingerprint = build_fingerprint(&image);
+    let expected = target.get("sha256").and_then(Value::as_str).unwrap_or_default();
+    if !expected.is_empty() && expected != fingerprint.sha256 {
+        return Err(EvidenceError::value(format!("target exe sha256 {} differs from the target build {expected}", fingerprint.sha256)));
+    }
+    let mut store = FactStore::open(db, &fingerprint).map_err(fact_error)?;
+    ingest_typed_reply(&mut store, action, reply, Some(&image))
+}
+
+/// Parse and record one serialized query reply in the configured typed shared fact index.
+pub fn ingest_reply_text_for_target(target: &Value, action: &str, reply: &str) -> Result<usize> {
+    let value: Value = serde_json::from_str(reply).map_err(|error| EvidenceError::value(format!("query reply is not JSON: {error}")))?;
+    let path = hy_store::config::facts_path("")?;
+    ingest_reply_for_target(&path, target, action, &value)
+}
+
 /// Parse and record one serialized query reply in the configured shared fact index.
 pub fn ingest_reply_text(action: &str, reply: &str) -> Result<usize> {
     let value: Value = serde_json::from_str(reply).map_err(|error| EvidenceError::value(format!("query reply is not JSON: {error}")))?;
@@ -173,5 +351,37 @@ mod tests {
         let compared = diff(&path, SHA, &[0x1000]).unwrap();
         let rows = compared["differences"].as_array().unwrap();
         assert!(rows.iter().any(|row| row["kind"] == "decompile.text"));
+    }
+
+    #[test]
+    fn a_target_reply_enters_the_typed_shared_fact_store() {
+        let path = db("typed-target");
+        let exe = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/data/tool_golden/fixtures/cc_issues_pe.exe");
+        let target = json!({"exe": exe.to_string_lossy(), "sha256": SHA});
+        let reply = json!({
+            "sha256": SHA,
+            "image_base": "0x140000000",
+            "function": {
+                "address": "0x140001000",
+                "body": ["[140001000, 140001038]"],
+                "name": "entry",
+                "signature": "undefined entry()"
+            },
+            "references": [
+                {"from": "0x140002000", "to": "0x140001000", "type": "UNCONDITIONAL_CALL"},
+                {"from": "0x140000068", "to": "0x140001000", "type": "DATA"}
+            ]
+        });
+        assert_eq!(ingest_reply_for_target(&path, &target, "xrefs", &reply).unwrap(), 4);
+        let image = Image::open(&exe).unwrap();
+        let store = FactStore::open(&path, &build_fingerprint(&image)).unwrap();
+        let fact = store.function_at(0x1000, EngineSource::Hydra).unwrap().unwrap();
+        assert_eq!(fact.end_rva, 0x1038);
+        assert_eq!(fact.prologue_hex.len(), 32);
+        assert_eq!(store.names_at(0x1000, EngineSource::Hydra).unwrap()[0].name, "entry");
+        let callers = store.xrefs_to(0x1000, EngineSource::Hydra).unwrap();
+        assert_eq!(callers.len(), 2);
+        assert!(callers.iter().any(|xref| xref.kind == XrefKind::Call));
+        assert!(callers.iter().any(|xref| xref.kind == XrefKind::DataOffset));
     }
 }

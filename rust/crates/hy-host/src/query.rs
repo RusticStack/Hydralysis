@@ -1504,8 +1504,10 @@ pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>)
         call.address = format!("rva:{}", found.get("rva").and_then(Value::as_str).unwrap_or_default());
         resolution = Some(found);
     }
+    let target = runner.target(&call.target)?;
     let reply = runner.query(&call)?;
-    let facts_error = crate::facts::ingest_reply_text(&call.action, &reply).err().map(|error| error.to_string());
+    let facts_error =
+        crate::facts::ingest_reply_text_for_target(&Value::Object(target), &call.action, &reply).err().map(|error| error.to_string());
     if resolution.is_none() && facts_error.is_none() {
         return Ok(reply);
     }
