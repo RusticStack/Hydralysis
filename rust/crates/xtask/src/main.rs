@@ -28,6 +28,7 @@ use std::process::{Command, ExitCode};
 mod bump;
 mod ci_engine;
 mod pgo;
+mod run_tests;
 mod surfaces;
 
 const X86_TARGET: &str = "i686-pc-windows-msvc";
@@ -47,6 +48,7 @@ const USAGE: &str = "usage: cargo xtask dist [--out DIR] [--jobs N] [--offline]
        cargo xtask dev [--fixtures] [--jobs N] [--offline]
        cargo xtask surfaces [--check] [--ghidramcp PATH] [--rea-metadata PATH] [--output PATH]
        cargo xtask bump-hydra --release RELEASE (--dist DIR | --engine-zip ZIP --client-zip ZIP) [--root ROOT] [--site-root ROOT] [--write|--check]
+       cargo xtask run-tests [-j N] [--root DIR] [-k TEXT] [--record] [--list] [--strict]
        cargo xtask ci-engine [--exe PATH] pins|install ROOT|hermetic [ROOT] [--java JDK]";
 
 fn main() -> ExitCode {
@@ -91,6 +93,22 @@ fn main() -> ExitCode {
             }
         };
     }
+    if task == "run-tests" {
+        let options = match run_tests::parse(args) {
+            Ok(options) => options,
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        return match run_tests::run(&workspace(), &options) {
+            Ok(code) => ExitCode::from(code as u8),
+            Err(message) => {
+                eprintln!("xtask run-tests: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if task == "ci-engine" {
         let options = match ci_engine::parse(args, &workspace()) {
             Ok(options) => options,
@@ -109,7 +127,7 @@ fn main() -> ExitCode {
     }
     if task != "dist" && task != "dev" {
         eprintln!(
-            "unknown task {task}; the tasks are dist, dev, surfaces, ci-engine and bump-hydra
+            "unknown task {task}; the tasks are dist, dev, surfaces, ci-engine, bump-hydra and run-tests
 {USAGE}"
         );
         return ExitCode::from(2);
