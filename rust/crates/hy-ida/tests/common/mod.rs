@@ -206,7 +206,19 @@ impl IdaWorkerHandle for FakeHandle {
                 "next_cursor": null
             })),
             METHOD_TYPES => Ok(json!({
-                "types": [{"name": "CServerExoApp", "kind": "struct", "size": 64}],
+                "types": [
+                    {"name": "CServerExoApp", "kind": "struct", "size": 64},
+                    {
+                        "name": "CServerExoApp",
+                        "kind": "vtable",
+                        "vtable_rva": "0x50000",
+                        "slot_count": 3,
+                        "slots": [
+                            {"slot_index": 0, "fn_rva": "0x142a0", "fn_name": "CServerExoApp__Update"},
+                            {"slot_index": 2, "fn_rva": "0x142b0", "fn_name": "sub_4142B0"}
+                        ]
+                    }
+                ],
                 "applied": req.params.get("action").and_then(Value::as_str) == Some("apply")
             })),
             METHOD_EXECUTE_PYTHON => {

@@ -98,6 +98,12 @@ pub enum Disagreement {
         ida_fn_rva: Option<String>,
         shifted_to_slot: Option<u32>,
     },
+    VtableSlotCount {
+        vtable_rva: String,
+        class_name: String,
+        hydra_count: u32,
+        ida_count: u32,
+    },
     StructFieldOffset {
         type_name: String,
         field_name: String,
@@ -163,6 +169,14 @@ fn add_vtables(into: &mut BTreeMap<u32, VtableFact>, facts: Vec<VtableFact>) {
 }
 
 fn compare_vtables(rva: u32, hydra: &VtableFact, ida: &VtableFact, out: &mut Vec<Disagreement>) {
+    if hydra.slot_count != ida.slot_count {
+        out.push(Disagreement::VtableSlotCount {
+            vtable_rva: hex_rva(hydra.vtable_rva),
+            class_name: if hydra.class_name.is_empty() { ida.class_name.clone() } else { hydra.class_name.clone() },
+            hydra_count: hydra.slot_count,
+            ida_count: ida.slot_count,
+        });
+    }
     let hydra_slots: BTreeMap<u32, _> = hydra.slots.iter().map(|slot| (slot.slot_index, slot)).collect();
     let ida_slots: BTreeMap<u32, _> = ida.slots.iter().map(|slot| (slot.slot_index, slot)).collect();
     let indexes = hydra_slots.keys().chain(ida_slots.keys()).copied().collect::<BTreeSet<_>>();

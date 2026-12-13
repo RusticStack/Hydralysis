@@ -4,8 +4,8 @@ use crate::cache::CachedDecompile;
 use crate::error::{IdaError, Result};
 use crate::lifecycle::WorkerMetadata;
 use hy_facts::key::{BuildFingerprint, EngineSource, NameSource};
-use hy_facts::store::{CodeChunk, DecompileFact, FactStore, FunctionFact, NameFact, TypeFact, XrefFact, XrefKind};
-use hy_facts::types_ir::{FieldDef, TypeDef, TypeKind};
+use hy_facts::store::{CodeChunk, DecompileFact, FactStore, FunctionFact, NameFact, TypeFact, VtableFact, XrefFact, XrefKind};
+use hy_facts::types_ir::{FieldDef, TypeDef, TypeKind, VtableSlot};
 use serde_json::{Map, Value};
 use std::path::Path;
 
@@ -227,8 +227,41 @@ fn type_field(row: &Value) -> Option<FieldDef> {
     })
 }
 
+fn vtable_slot(row: &Value) -> Option<VtableSlot> {
+    Some(VtableSlot {
+        slot_index: u32_field(row, "slot_index").or_else(|| u32_field(row, "slot")).or_else(|| u32_field(row, "index"))?,
+        fn_rva: u32_field(row, "fn_rva").or_else(|| u32_field(row, "function_rva")).or_else(|| u32_field(row, "target_rva"))?,
+        fn_name: text(row, "fn_name").or_else(|| text(row, "function_name")),
+    })
+}
+
+fn ingest_vtable_type(store: &mut FactStore, row: &Value, class_name: &str) -> Result<bool> {
+    let Some(vtable_rva) = u32_field(row, "vtable_rva").or_else(|| u32_field(row, "table_rva")).or_else(|| u32_field(row, "address"))
+    else {
+        return Ok(false);
+    };
+    let slots =
+        row.get("slots").and_then(Value::as_array).map(|rows| rows.iter().filter_map(vtable_slot).collect::<Vec<_>>()).unwrap_or_default();
+    if slots.is_empty() {
+        return Ok(false);
+    }
+    store
+        .upsert_vtable(&VtableFact {
+            sha256: store.fingerprint().sha256.clone(),
+            vtable_rva,
+            source_engine: EngineSource::Ida,
+            class_name: class_name.to_owned(),
+            name_source: NameSource::EngineReflection,
+            slot_count: u32_field(row, "slot_count")
+                .unwrap_or_else(|| slots.iter().map(|slot| slot.slot_index).max().map_or(0, |index| index + 1)),
+            slots,
+        })
+        .map_err(facts)?;
+    Ok(true)
+}
+
 /// Type rows of `ida.types` in canonical type IR. Unknown extra member/prototype/typedef data stays in `extra`; it is not
-/// flattened into field offsets.
+/// flattened into field offsets. Rows whose kind is `vtable` additionally record their concrete slot-to-function mapping.
 pub fn ingest_types(store: &mut FactStore, rows: &[Value]) -> Result<usize> {
     let sha256 = store.fingerprint().sha256.clone();
     let mut count = 0;
@@ -245,12 +278,15 @@ pub fn ingest_types(store: &mut FactStore, rows: &[Value]) -> Result<usize> {
                 }
             }
         }
+        let is_vtable = kind == TypeKind::Vtable;
+        let class_name = name.clone();
+        let type_key = if is_vtable { format!("{name}::vtable") } else { name };
         store
             .upsert_type(&TypeFact {
                 sha256: sha256.clone(),
                 source_engine: EngineSource::Ida,
                 definition: TypeDef {
-                    name,
+                    name: type_key,
                     kind,
                     size: u32_field(row, "size").unwrap_or(0),
                     alignment: u32_field(row, "alignment").unwrap_or(0),
@@ -259,6 +295,9 @@ pub fn ingest_types(store: &mut FactStore, rows: &[Value]) -> Result<usize> {
                 },
             })
             .map_err(facts)?;
+        if is_vtable {
+            ingest_vtable_type(store, row, &class_name)?;
+        }
         count += 1;
     }
     Ok(count)

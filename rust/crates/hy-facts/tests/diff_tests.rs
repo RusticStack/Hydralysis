@@ -69,6 +69,7 @@ fn boundary_prologue_caller_vtable_type_and_missing_facts_are_reported() {
                 source_engine: engine,
                 class_name: "Widget".into(),
                 name_source: NameSource::MsvcRtti,
+                slot_count: 2,
                 slots: vec![VtableSlot { slot_index: index, fn_rva: target, fn_name: None }],
             })
             .unwrap();
@@ -100,6 +101,7 @@ fn boundary_prologue_caller_vtable_type_and_missing_facts_are_reported() {
             Disagreement::FunctionName { .. } => "function_name",
             Disagreement::CallerCount { .. } => "caller_count",
             Disagreement::VtableSlot { .. } => "vtable_slot",
+            Disagreement::VtableSlotCount { .. } => "vtable_slot_count",
             Disagreement::StructFieldOffset { .. } => "struct_field_offset",
             Disagreement::MissingInEngine { .. } => "missing_in_engine",
         })

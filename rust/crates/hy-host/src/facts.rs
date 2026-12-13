@@ -4,7 +4,9 @@
 //! name is marked as coming from the engine symbol table, not guessed to be RTTI, import, export or analyst input.
 
 use hy_facts::{
-    BuildFingerprint, CodeChunk, DecompileFact, EngineSource, FactStore, FunctionFact, NameFact, NameSource, XrefFact, XrefKind,
+    BuildFingerprint, CodeChunk, DecompileFact, EngineSource, FactStore, FunctionFact, NameFact, NameSource, TypeFact, VtableFact,
+    XrefFact, XrefKind,
+    types_ir::{FieldDef, TypeDef, TypeKind, VtableSlot},
 };
 use hy_pe::Image;
 use hy_store::evidence::{EvidenceError, Result};
@@ -187,6 +189,112 @@ fn typed_xref_kind(text: &str) -> XrefKind {
     }
 }
 
+fn number_u32(value: Option<&Value>) -> Option<u32> {
+    match value? {
+        Value::Number(number) => number.as_u64().and_then(|value| u32::try_from(value).ok()),
+        Value::String(text) => {
+            let text = text.trim().strip_prefix("rva:").unwrap_or(text.trim());
+            if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+                u32::from_str_radix(hex, 16).ok()
+            } else {
+                text.parse().ok()
+            }
+        }
+        _ => None,
+    }
+}
+
+fn type_kind(text: &str) -> Option<TypeKind> {
+    match text.to_ascii_lowercase().as_str() {
+        "structure" | "struct" => Some(TypeKind::Struct),
+        "union" => Some(TypeKind::Union),
+        "enum" => Some(TypeKind::Enum),
+        "typedef" => Some(TypeKind::Typedef),
+        "functiondefinition" | "function_definition" | "prototype" => Some(TypeKind::Prototype),
+        "vtable" => Some(TypeKind::Vtable),
+        _ => None,
+    }
+}
+
+fn type_field(row: &Value) -> Option<FieldDef> {
+    let offset = number_u32(row.get("offset"))?;
+    let size = number_u32(row.get("length")).or_else(|| number_u32(row.get("size"))).unwrap_or(0);
+    Some(FieldDef {
+        offset,
+        size,
+        bit_offset: number_u32(row.get("bit_offset")).and_then(|value| u8::try_from(value).ok()),
+        bit_width: number_u32(row.get("bit_width")).and_then(|value| u8::try_from(value).ok()),
+        field_type: row
+            .get("path")
+            .or_else(|| row.get("type"))
+            .or_else(|| row.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        name: row.get("field").or_else(|| row.get("name")).and_then(Value::as_str).unwrap_or_default().to_owned(),
+    })
+}
+
+fn type_name(row: &Value) -> Option<String> {
+    if let Some(name) = row.get("name").and_then(Value::as_str).filter(|name| !name.is_empty()) {
+        return Some(name.to_owned());
+    }
+    let path = row.get("path").and_then(Value::as_str)?.trim_start_matches('/');
+    path.rsplit('/').next().filter(|name| !name.is_empty()).map(str::to_owned)
+}
+
+/// One canonical type row of a `type` or `types` reply. Ghidra uses Java class names (`Structure`, `TypeDef`,
+/// `FunctionDefinition`); unknown implementation-specific classes are not forced into the shared model.
+fn typed_type_fact(sha256: &str, row: &Value) -> Option<TypeFact> {
+    let name = type_name(row)?;
+    let kind = type_kind(row.get("kind").and_then(Value::as_str).unwrap_or_default())?;
+    let fields = row.get("fields").and_then(Value::as_array).map(|rows| rows.iter().filter_map(type_field).collect()).unwrap_or_default();
+    let mut extra = serde_json::Map::new();
+    if let Some(object) = row.as_object() {
+        for (key, value) in object {
+            if !matches!(key.as_str(), "path" | "name" | "length" | "size" | "alignment" | "kind" | "fields") {
+                extra.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Some(TypeFact {
+        sha256: sha256.to_owned(),
+        source_engine: EngineSource::Hydra,
+        definition: TypeDef {
+            name,
+            kind,
+            size: number_u32(row.get("length")).or_else(|| number_u32(row.get("size"))).unwrap_or(0),
+            alignment: number_u32(row.get("alignment")).unwrap_or(0),
+            fields,
+            extra: Value::Object(extra),
+        },
+    })
+}
+
+fn simple_vtable_class(label: &str) -> String {
+    // MSVC's vtable symbol is `??_7Class@@6B@`; keep namespaces/operators in the label rather than pretending to demangle them.
+    label
+        .strip_prefix("??_7")
+        .and_then(|rest| rest.split_once("@@6B").map(|(name, _)| name))
+        .filter(|name| !name.is_empty())
+        .unwrap_or(label)
+        .to_owned()
+}
+
+fn upsert_vtable_merged(store: &mut FactStore, fact: &VtableFact) -> Result<()> {
+    let mut merged = fact.clone();
+    if let Some(existing) = store.vtable_at(fact.vtable_rva, fact.source_engine).map_err(fact_error)? {
+        merged.slot_count = merged.slot_count.max(existing.slot_count);
+        for slot in existing.slots {
+            if !merged.slots.iter().any(|known| known.slot_index == slot.slot_index) {
+                merged.slots.push(slot);
+            }
+        }
+    }
+    merged.slots.sort_by_key(|slot| slot.slot_index);
+    store.upsert_vtable(&merged).map_err(fact_error)
+}
+
 /// Ingest one decoded Ghidra query reply into the typed cross-engine fact store. Only facts stated by the reply are written.
 pub fn ingest_typed_reply(store: &mut FactStore, action: &str, reply: &Value, image: Option<&Image>) -> Result<usize> {
     let sha256 = store.fingerprint().sha256.clone();
@@ -196,6 +304,8 @@ pub fn ingest_typed_reply(store: &mut FactStore, action: &str, reply: &Value, im
     let mut names = Vec::new();
     let mut xrefs = Vec::new();
     let mut decompiles = Vec::new();
+    let mut type_facts = Vec::new();
+    let mut vtables = Vec::new();
     let mut function_entry = None;
     if action == "functions"
         && let Some(rows) = reply.get("functions").and_then(Value::as_array)
@@ -239,6 +349,43 @@ pub fn ingest_typed_reply(store: &mut FactStore, action: &str, reply: &Value, im
             revision: 0,
         });
     }
+    if action == "type"
+        && let Some(row) = reply.get("type").filter(|row| row.is_object())
+        && let Some(fact) = typed_type_fact(&sha256, row)
+    {
+        type_facts.push(fact);
+    }
+    if action == "types"
+        && let Some(rows) = reply.get("types").and_then(Value::as_array)
+    {
+        type_facts.extend(rows.iter().filter_map(|row| typed_type_fact(&sha256, row)));
+    }
+    if action == "vtables"
+        && let Some(rows) = reply.get("vtables").and_then(Value::as_array)
+        && let Some(entry) = function_entry
+    {
+        let fn_rva = rva32(entry)?;
+        let fn_name = reply.get("function").and_then(|row| row.get("name")).and_then(Value::as_str).map(str::to_owned);
+        for row in rows {
+            let table_rva = number_u32(row.get("table_rva")).or_else(|| {
+                row.get("table")
+                    .and_then(Value::as_str)
+                    .and_then(|table| va_to_rva(table, image_base).ok())
+                    .and_then(|rva| u32::try_from(rva).ok())
+            });
+            let (Some(table_rva), Some(slot_index)) = (table_rva, number_u32(row.get("slot"))) else { continue };
+            let label = row.get("label").and_then(Value::as_str).unwrap_or_default();
+            vtables.push(VtableFact {
+                sha256: sha256.clone(),
+                vtable_rva: table_rva,
+                source_engine: EngineSource::Hydra,
+                class_name: simple_vtable_class(label),
+                name_source: NameSource::EngineReflection,
+                slot_count: slot_index.saturating_add(1),
+                slots: vec![VtableSlot { slot_index, fn_rva, fn_name: fn_name.clone() }],
+            });
+        }
+    }
     let mut count = 0;
     for fact in functions {
         store.upsert_function(&fact).map_err(fact_error)?;
@@ -254,6 +401,14 @@ pub fn ingest_typed_reply(store: &mut FactStore, action: &str, reply: &Value, im
     }
     for fact in decompiles {
         store.upsert_decompile(&fact).map_err(fact_error)?;
+        count += 1;
+    }
+    for fact in type_facts {
+        store.upsert_type(&fact).map_err(fact_error)?;
+        count += 1;
+    }
+    for fact in vtables {
+        upsert_vtable_merged(store, &fact)?;
         count += 1;
     }
     Ok(count)
@@ -363,6 +518,49 @@ mod tests {
         let compared = diff(&path, SHA, &[0x1000]).unwrap();
         let rows = compared["differences"].as_array().unwrap();
         assert!(rows.iter().any(|row| row["kind"] == "decompile.text"));
+    }
+
+    #[test]
+    fn type_and_vtable_replies_enter_the_shared_model() {
+        let path = db("types-vtables");
+        let exe = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/data/tool_golden/fixtures/cc_issues_pe.exe");
+        let target = json!({"exe": exe.to_string_lossy(), "sha256": SHA});
+        let type_reply = json!({
+            "image_base": "0x140000000",
+            "type": {
+                "path": "/Shapes/Square",
+                "name": "Square",
+                "kind": "Structure",
+                "length": 16,
+                "alignment": 8,
+                "fields": [
+                    {"path": "/void *", "name": "void *", "kind": "Pointer", "field": "vfptr", "offset": 0, "length": 8},
+                    {"path": "/int", "name": "int", "kind": "Integer", "field": "sides", "offset": 8, "length": 4}
+                ]
+            }
+        });
+        assert_eq!(ingest_reply_for_target(&path, &target, "type", &type_reply).unwrap(), 1);
+
+        let vtable = |slot| {
+            json!({
+                "image_base": "0x140000000",
+                "function": {"address": "0x140001000", "name": "Square__sides"},
+                "vtables": [{"table": "0x140020000", "table_rva": "0x20000", "label": "??_7Square@@6B@", "slot": slot, "offset": "0x8"}]
+            })
+        };
+        assert_eq!(ingest_reply_for_target(&path, &target, "vtables", &vtable(1)).unwrap(), 2);
+        assert_eq!(ingest_reply_for_target(&path, &target, "vtables", &vtable(2)).unwrap(), 2);
+
+        let image = Image::open(&exe).unwrap();
+        let store = FactStore::open(&path, &build_fingerprint(&image)).unwrap();
+        let fact = store.type_named("Square", EngineSource::Hydra).unwrap().unwrap();
+        assert_eq!(fact.definition.kind, hy_facts::types_ir::TypeKind::Struct);
+        assert_eq!(fact.definition.fields[1].offset, 8);
+        assert_eq!(fact.definition.fields[1].field_type, "/int");
+        let table = store.vtable_at(0x20000, EngineSource::Hydra).unwrap().unwrap();
+        assert_eq!(table.class_name, "Square");
+        assert_eq!(table.slots.iter().map(|slot| slot.slot_index).collect::<Vec<_>>(), [1, 2]);
+        assert!(table.slots.iter().all(|slot| slot.fn_rva == 0x1000));
     }
 
     #[test]

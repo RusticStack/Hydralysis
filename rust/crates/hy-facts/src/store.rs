@@ -107,6 +107,8 @@ pub struct VtableFact {
     pub source_engine: EngineSource,
     pub class_name: String,
     pub name_source: NameSource,
+    /// The table's full slot count, including slots whose targets are not yet known.
+    pub slot_count: u32,
     pub slots: Vec<VtableSlot>,
 }
 
@@ -373,9 +375,34 @@ impl FactStore {
         Ok(out)
     }
 
+    fn decode_vtable_slots(text: &str) -> Result<(u32, Vec<VtableSlot>)> {
+        let value: serde_json::Value = serde_json::from_str(text)?;
+        if value.is_array() {
+            let slots: Vec<VtableSlot> = serde_json::from_value(value)?;
+            let count = slots.iter().map(|slot| slot.slot_index).max().map_or(0, |index| index + 1);
+            return Ok((count, slots));
+        }
+        let count = value
+            .get("slot_count")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|count| u32::try_from(count).ok())
+            .ok_or_else(|| FactError::value("stored vtable has no valid slot_count"))?;
+        let slots: Vec<VtableSlot> = serde_json::from_value(value.get("slots").cloned().unwrap_or(serde_json::Value::Array(Vec::new())))?;
+        Ok((count, slots))
+    }
+
     pub fn upsert_vtable(&mut self, fact: &VtableFact) -> Result<()> {
         self.check_build(&fact.sha256)?;
-        let slots = serde_json::to_string(&fact.slots)?;
+        let highest = fact.slots.iter().map(|slot| slot.slot_index).max();
+        if highest.is_some_and(|index| index >= fact.slot_count) {
+            return Err(FactError::value(format!(
+                "vtable {:#x} slot index {} is outside its slot count {}",
+                fact.vtable_rva,
+                highest.unwrap_or_default(),
+                fact.slot_count
+            )));
+        }
+        let slots = serde_json::to_string(&serde_json::json!({"slot_count": fact.slot_count, "slots": fact.slots}))?;
         self.connection.execute(
             "INSERT OR REPLACE INTO vtables (sha256, vtable_rva, source_engine, class_name, name_source, slots_json, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -402,13 +429,15 @@ impl FactStore {
             )
             .optional()?;
         row.map(|(class, source, slots)| {
+            let (slot_count, slots) = Self::decode_vtable_slots(&slots)?;
             Ok(VtableFact {
                 sha256: self.fingerprint.sha256.clone(),
                 vtable_rva: rva,
                 source_engine: engine,
                 class_name: class,
                 name_source: NameSource::parse(&source)?,
-                slots: serde_json::from_str(&slots)?,
+                slot_count,
+                slots,
             })
         })
         .transpose()
@@ -425,7 +454,7 @@ impl FactStore {
         let mut out = Vec::new();
         for row in rows {
             let (vtable_rva, class, source, slots) = row?;
-            let slots: Vec<VtableSlot> = serde_json::from_str(&slots)?;
+            let (slot_count, slots) = Self::decode_vtable_slots(&slots)?;
             if slots.iter().any(|slot| slot.fn_rva == fn_rva) {
                 out.push(VtableFact {
                     sha256: self.fingerprint.sha256.clone(),
@@ -433,6 +462,7 @@ impl FactStore {
                     source_engine: engine,
                     class_name: class,
                     name_source: NameSource::parse(&source)?,
+                    slot_count,
                     slots,
                 });
             }

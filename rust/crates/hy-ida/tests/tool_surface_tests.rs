@@ -82,6 +82,8 @@ fn all_eight_tools_carry_sha256_engine_and_citations() {
     );
     assert!(facts.xrefs_to(0x142a0, EngineSource::Ida).unwrap().iter().any(|edge| edge.from_rva == 0x10010));
     assert_eq!(facts.type_named("CServerExoApp", EngineSource::Ida).unwrap().unwrap().definition.size, 64);
+    let vtable = facts.vtable_at(0x50000, EngineSource::Ida).unwrap().unwrap();
+    assert_eq!(vtable.slots.iter().map(|slot| (slot.slot_index, slot.fn_rva)).collect::<Vec<_>>(), [(0, 0x142a0), (2, 0x142b0)]);
 
     // 8. ida.script
     let script = ctx.script(&idb, "print('hello')", &[], Some(10), Some(true)).unwrap();
