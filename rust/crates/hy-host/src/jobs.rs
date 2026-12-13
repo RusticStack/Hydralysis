@@ -266,17 +266,20 @@ fn spawn_worker(worker: &WorkerLaunch, command: &'static str, path: &Path, outpu
 /// the starter still owns filling an absent identity: a worker that fails before `mark_running` must not leave an anonymous job.
 fn record_worker(path: &Path, pid: u32) -> Result<()> {
     let mut result = Ok(());
-    for attempt in 0..20 {
-        let current = read_json(path).map_err(Error::Core)?;
-        if current.get("worker_pid").is_some() {
+    for attempt in 0..40 {
+        // A torn or transiently locked read (the worker rewrites the record as it starts) is retried, not propagated: one
+        // unlucky read must not throw away every later attempt under a process storm.
+        if let Ok(current) = read_json(path)
+            && current.get("worker_pid").is_some()
+        {
             return Ok(());
         }
         result = update(path, &[("worker_pid", json!(pid)), ("worker_started_ms", json!(process_start_ms(pid)))]).map(|_| ());
         if result.is_ok() {
             return Ok(());
         }
-        if attempt + 1 != 20 {
-            std::thread::sleep(Duration::from_millis(5));
+        if attempt + 1 != 40 {
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
     result.map(|_| ())
