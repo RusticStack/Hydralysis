@@ -17,7 +17,7 @@ The version lives in `native/hydralysis-mcp/Cargo.toml` (what `hydralysis --vers
 The engine release, protocol and client archive are pinned in the executable's source: `RELEASE`, `PROTOCOL` and
 `CLIENT_VERSION` in `rust/crates/hy-orch/src/connection.rs` (and `RELEASE`, `PROTOCOL` in `rust/crates/hy-host/src/link.rs`),
 the archives' SHA-256 and size in `rust/crates/hy-orch/src/backends.rs`, and `hydra_release`/`hydra_protocol` in
-`native/hydralysis-mcp/catalog.json`. Only `tools/bump_hydra.py` changes them, together with the two pin statements in
+`native/hydralysis-mcp/catalog.json`. Only `cargo xtask bump-hydra` changes them, together with the two pin statements in
 `README.md` and `THIRD_PARTY.md`.
 
 | Hydralysis | Pinned engine | Protocol | Notes |
@@ -51,9 +51,9 @@ b8dd152); `native/vendor/hydra-client/tests/python_parity_engine_client.rs` hold
 ## Rolling back a pin
 
 1. Check out the Hydralysis release that carries the older pin (`git checkout vX.Y.Z`), or run
-   `python tools/bump_hydra.py --release <older release> --write` against the older engine's distribution and
+   `cargo xtask bump-hydra --release <older release> --dist <folder> --write` against the older engine's distribution and
    review the diff.
-2. Run `python tools/bump_hydra.py --release <older release> --dist <folder> --check`: exit 0 means the pin statements agree.
+2. Run `cargo xtask bump-hydra --release <older release> --dist <folder> --check`: exit 0 means the pin statements agree.
 3. Run `hydralysis backend install`, then `hydralysis backend inspect`.
 4. Read "Upgrade and backup" below before opening a project with the older engine.
 

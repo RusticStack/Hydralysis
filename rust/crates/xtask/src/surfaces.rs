@@ -87,7 +87,10 @@ pub fn surfaces(root: &Path, options: &Options) -> Result<(), String> {
     }
     let output = options.output.clone().unwrap_or(path);
     if options.check {
-        let same = output.is_file() && std::fs::read_to_string(&output).is_ok_and(|text| text == wanted);
+        // Python's universal-newline `read_text` is the reference behavior: a checkout or temporary copy that uses CRLF
+        // is the same JSON document, while the writer itself always emits LF.
+        let normalize = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n");
+        let same = output.is_file() && std::fs::read_to_string(&output).is_ok_and(|text| normalize(&text) == wanted);
         if !same {
             eprintln!("docs/data/tool-surfaces.json is out of date");
             return Err("tool surfaces are out of date".into());
@@ -134,6 +137,21 @@ mod tests {
         assert_eq!(result["surfaces"][0]["kept"], true);
         assert_eq!(result["surfaces"][1]["count"], 2);
         assert_eq!(result["surfaces"][2]["count"], 11);
+        let _ = std::fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn check_accepts_universal_newlines_but_not_a_changed_count() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap().to_path_buf();
+        let tmp = std::env::temp_dir().join(format!("xtask-surfaces-check-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let output = tmp.join("tool-surfaces.json");
+        surfaces(&root, &Options { check: false, ghidramcp: None, rea_metadata: None, output: Some(output.clone()) }).unwrap();
+        let lf = std::fs::read_to_string(&output).unwrap();
+        std::fs::write(&output, lf.replace('\n', "\r\n")).unwrap();
+        assert!(surfaces(&root, &Options { check: true, ghidramcp: None, rea_metadata: None, output: Some(output.clone()) }).is_ok());
+        std::fs::write(&output, lf.replacen("\"count\": 21", "\"count\": 22", 1)).unwrap();
+        assert!(surfaces(&root, &Options { check: true, ghidramcp: None, rea_metadata: None, output: Some(output.clone()) }).is_err());
         let _ = std::fs::remove_dir_all(tmp);
     }
 }

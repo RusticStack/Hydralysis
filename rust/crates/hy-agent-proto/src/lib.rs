@@ -39,6 +39,7 @@ pub const H_EVENT_HEAD: usize = 64; // u32 next event slot to claim
 pub const H_WATCH_SEEN: usize = 68; // u32 nonzero once any watch was ever armed (single-steps are ours from then on)
 pub const H_VEH_FOREIGN: usize = 72; // u32 single-steps seen while no watch was armed
 pub const H_STALL_BUDGET: usize = 80; // u64 how long a hit may wait for a full ring, in the record clock's ticks
+pub const H_WATCH_THREADS: usize = 88; // u32 agent high-water count of threads it has programmed for watches
 
 // Site table.
 pub const SITES_OFF: usize = 0x100;

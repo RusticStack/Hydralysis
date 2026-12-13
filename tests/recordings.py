@@ -37,7 +37,7 @@ CONSTANTS = FOLDER / "constants.json"
 
 #: What the environment of the recording runs held that a reply reflects without naming its value. `backend inspect` and `doctor`
 #: list a set GHIDRA_INSTALL_DIR as ignored (by its presence alone: the value is never shown), and the recordings were made with one
-#: set. A replay sets one when the run has none (tools/run_tests.py removes every GHIDRA* variable), so it sees what they saw.
+#: set. A replay sets one when the run has none (cargo xtask run-tests removes every GHIDRA* variable), so it sees what they saw.
 #: The other condition of the recordings: the work folders a test makes with `tempfile` were on the system drive (the default
 #: TEMP), which the `environment` and `doctor` findings describe (`root_on_system_drive`); run them with TEMP there.
 RECORDED_ENVIRONMENT = {"GHIDRA_INSTALL_DIR": r"C:\stock-ghidra-the-recordings-saw-set"}

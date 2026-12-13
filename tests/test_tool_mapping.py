@@ -159,7 +159,8 @@ class ToolMapping(unittest.TestCase):
             self.assertEqual([(s["id"], s["count"]) for s in written["surfaces"]],
                              [(s["id"], s["count"]) for s in self.surfaces["surfaces"]])
             self.assertEqual(run_surfaces(["--check", "--output", str(out)]), 0)
-            out.write_text(out.read_text(encoding="utf-8").replace('"count": 20', '"count": 21'), encoding="utf-8")
+            count = len(TOOL_NAMES)
+            out.write_text(out.read_text(encoding="utf-8").replace('"count": %d' % count, '"count": %d' % (count + 1), 1), encoding="utf-8")
             self.assertEqual(run_surfaces(["--check", "--output", str(out)]), 1)
         self.assertEqual(run_surfaces(["--check"]), 0, "docs/data/tool-surfaces.json is out of date: run cargo xtask surfaces")
 
