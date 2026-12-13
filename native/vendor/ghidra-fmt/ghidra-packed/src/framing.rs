@@ -36,14 +36,18 @@ pub fn hex_doubled(bytes: &[u8]) -> Vec<u8> {
 /// The inverse of [`hex_doubled`]; odd input length or non-letter bytes are format errors.
 pub fn hex_halved(bytes: &[u8]) -> Result<Vec<u8>, crate::PackedError> {
     if bytes.len() % 2 != 0 {
-        return Err(crate::PackedError("hex-letter payload has odd length".into()));
+        return Err(crate::PackedError(
+            "hex-letter payload has odd length".into(),
+        ));
     }
     let mut out = Vec::with_capacity(bytes.len() / 2);
     for pair in bytes.chunks_exact(2) {
         let hi = pair[0].wrapping_sub(65);
         let lo = pair[1].wrapping_sub(65);
         if hi > 15 || lo > 15 {
-            return Err(crate::PackedError("hex-letter payload carries a byte outside A-P".into()));
+            return Err(crate::PackedError(
+                "hex-letter payload carries a byte outside A-P".into(),
+            ));
         }
         out.push((hi << 4) | lo);
     }
@@ -65,7 +69,11 @@ mod tests {
 
     #[test]
     fn hex_doubling_roundtrips_and_avoids_zero() {
-        for case in [&b""[..], &[0u8, 1, 255, 0xab][..], b"registerProgram".as_slice()] {
+        for case in [
+            &b""[..],
+            &[0u8, 1, 255, 0xab][..],
+            b"registerProgram".as_slice(),
+        ] {
             let doubled = hex_doubled(case);
             assert!(doubled.iter().all(|b| (65..=80).contains(b)));
             assert_eq!(hex_halved(&doubled).unwrap(), case);

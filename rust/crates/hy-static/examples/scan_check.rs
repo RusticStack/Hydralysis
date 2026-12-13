@@ -1,14 +1,13 @@
 //! Validate scan-lane rendering against every instruction row in the scan oracle.
+use hy_static::{StaticProgram, answer};
+use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::Path;
-use hy_static::{answer, StaticProgram};
-use serde_json::json;
 
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let p = StaticProgram::open(&root.join("legacy-12.1.4-analysed"), "/flow_fixture.exe").unwrap();
-    let oracle: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(root.join("engine/scan.json")).unwrap()).unwrap();
+    let oracle: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join("engine/scan.json")).unwrap()).unwrap();
 
     // Gather every oracle row keyed by address.
     let mut rows: BTreeMap<String, (String, String, String)> = BTreeMap::new();

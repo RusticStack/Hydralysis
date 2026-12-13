@@ -8,9 +8,9 @@
 //! anything the classification cannot answer exactly is declined to the engine.
 
 use ghidra_fmt_gbf::BufferFile;
-use ghidra_progdb::query::Program;
 use ghidra_progdb::Address;
-use serde_json::{json, Map, Value};
+use ghidra_progdb::query::Program;
+use serde_json::{Map, Value, json};
 
 use crate::error::{Error, Result};
 use crate::program::address_text;
@@ -45,11 +45,7 @@ impl Flow {
     fn is_jump(self) -> bool {
         matches!(
             self,
-            Flow::ConditionalJump
-                | Flow::UnconditionalJump
-                | Flow::ComputedJump
-                | Flow::ConditionalComputedJump
-                | Flow::JumpTerminator
+            Flow::ConditionalJump | Flow::UnconditionalJump | Flow::ComputedJump | Flow::ConditionalComputedJump | Flow::JumpTerminator
         )
     }
     /// `RefType.isCall`.
@@ -81,7 +77,11 @@ impl Flow {
     fn is_computed(self) -> bool {
         matches!(
             self,
-            Flow::ComputedJump | Flow::ComputedCall | Flow::ComputedCallTerminator | Flow::ConditionalComputedJump | Flow::ConditionalComputedCall
+            Flow::ComputedJump
+                | Flow::ComputedCall
+                | Flow::ComputedCallTerminator
+                | Flow::ConditionalComputedJump
+                | Flow::ConditionalComputedCall
         )
     }
     /// `RefType.isConditional`.
@@ -221,11 +221,7 @@ fn apply_override(flow: Flow, flags: u8) -> Flow {
                     Flow::ConditionalCall
                 }
             } else if flow.is_computed() {
-                if flow.is_terminal() && (flow.is_call() || flow.is_jump()) {
-                    Flow::ComputedCallTerminator
-                } else {
-                    Flow::ComputedCall
-                }
+                if flow.is_terminal() && (flow.is_call() || flow.is_jump()) { Flow::ComputedCallTerminator } else { Flow::ComputedCall }
             } else if flow.is_terminal() && (flow.is_call() || flow.is_jump()) {
                 Flow::CallTerminator
             } else if flow.is_terminal() {
@@ -273,16 +269,11 @@ struct Insn {
 /// One partitioned block.
 struct Block {
     start: u64,
-    end: u64, // inclusive
+    end: u64,  // inclusive
     last: u64, // address of last instruction
 }
 
-pub fn blocks_answer(
-    program: &crate::program::StaticProgram,
-    address: u64,
-    limit: usize,
-    out: &mut Map<String, Value>,
-) -> Result<()> {
+pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limit: usize, out: &mut Map<String, Value>) -> Result<()> {
     let default_space = program.default_space().to_owned();
     // The function at or containing the address, from the joined function rows.
     let functions = program.facade().functions();
@@ -587,11 +578,7 @@ pub fn blocks_answer(
             }
         }
         let edges_truncated = dests.len() > 16;
-        let dests: Vec<Value> = dests
-            .into_iter()
-            .take(16)
-            .map(|(to, fl)| json!({"address": to, "flow": fl}))
-            .collect();
+        let dests: Vec<Value> = dests.into_iter().take(16).map(|(to, fl)| json!({"address": to, "flow": fl})).collect();
         rows_out.push(json!({
             "address": format!("0x{}", address_text(block.start)),
             "min": format!("0x{}", address_text(block.start)),

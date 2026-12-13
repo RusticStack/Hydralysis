@@ -315,7 +315,10 @@ impl<S: BufferStore> ProgramDb<S> {
 
     /// HYDRALYSIS ADDITION (not in the engine): the names of every table in the database.
     pub fn table_names(&self) -> Vec<String> {
-        self.db.tables().map(|t| t.table_record().name.clone()).collect()
+        self.db
+            .tables()
+            .map(|t| t.table_record().name.clone())
+            .collect()
     }
 
     /// HYDRALYSIS ADDITION (not in the engine): the stored reference level of one default-space
