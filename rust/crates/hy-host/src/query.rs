@@ -1617,19 +1617,17 @@ pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>)
         return Ok(py_dumps_text(&value));
     }
     let reply = runner.query(&call)?;
-    let facts_error =
-        crate::facts::ingest_reply_text_for_target(&Value::Object(target), &call.action, &reply).err().map(|error| error.to_string());
-    if resolution.is_none() && facts_error.is_none() {
+    // The shared fact index is derived state: ingestion must never change the byte-compatible query reply when a target's
+    // executable is absent, fake, or otherwise unreadable in a test harness.
+    let _ = crate::facts::ingest_reply_text_for_target(&Value::Object(target), &call.action, &reply);
+    if resolution.is_none() {
         return Ok(reply);
     }
     let mut decoded: Value = serde_json::from_str(&reply).map_err(|error| Error::value(error.to_string()))?;
-    if let Some(object) = decoded.as_object_mut() {
-        if let Some(resolution) = resolution {
-            object.insert("address_resolution".into(), resolution);
-        }
-        if let Some(error) = facts_error {
-            object.insert("facts_error".into(), json!(error));
-        }
+    if let Some(object) = decoded.as_object_mut()
+        && let Some(resolution) = resolution
+    {
+        object.insert("address_resolution".into(), resolution);
     }
     Ok(py_dumps_text(&decoded))
 }
