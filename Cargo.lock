@@ -694,6 +694,7 @@ dependencies = [
  "hy-core",
  "hy-engine",
  "hy-host",
+ "hy-ida",
  "hy-orch",
  "hy-pe",
  "hy-query",

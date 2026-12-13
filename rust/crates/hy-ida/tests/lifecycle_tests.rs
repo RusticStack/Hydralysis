@@ -309,7 +309,15 @@ fn backend_config_save_resolve_and_seal_verification() {
     assert_eq!(resolved.engine_version, "9.5.0");
 
     let report = inspect_ida_backend(&json!({}), dir.path()).unwrap();
-    assert!(report.ready, "expected ready report: {report:?}");
+    assert!(!report.ready, "idat alone cannot speak the newline-JSON worker protocol: {report:?}");
+    assert!(report.seal_ok);
+    assert!(report.reason.as_deref().is_some_and(|reason| reason.contains("worker_command")));
+
+    let mut configured = resolve_ida_config(&json!({}), dir.path()).unwrap().unwrap();
+    configured.worker_command = vec!["worker".into()];
+    save_ida_config(dir.path(), &configured).unwrap();
+    let report = inspect_ida_backend(&json!({}), dir.path()).unwrap();
+    assert!(report.ready, "expected ready report once a worker command is configured: {report:?}");
     assert!(report.seal_ok);
 
     // Mutate idat file so seal no longer matches.

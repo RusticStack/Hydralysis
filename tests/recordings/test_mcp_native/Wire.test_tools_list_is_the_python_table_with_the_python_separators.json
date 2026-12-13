@@ -510,6 +510,34 @@
     }
    },
    {
+    "name": "ida",
+    "description": "IDA operations; args in options.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "action": {
+       "type": "string",
+       "enum": [
+        "install",
+        "status",
+        "open",
+        "close",
+        "functions",
+        "decompile",
+        "disasm",
+        "xrefs",
+        "strings",
+        "types",
+        "script"
+       ]
+      }
+     },
+     "required": [
+      "action"
+     ]
+    }
+   },
+   {
     "name": "backend",
     "description": "Use for setup, when a tool reports a missing engine, or to look up options. inspect: what is installed; install: a durable job (private engines, never other MCPs); status, stop: the shared engine; doctor and backups take options. help lists all options (about 10 KB); options.topic returns one section.",
     "inputSchema": {
