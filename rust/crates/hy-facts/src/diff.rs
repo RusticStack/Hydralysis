@@ -33,6 +33,7 @@ pub struct Coverage {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DiffReport {
+    pub schema: String,
     pub sha256: String,
     pub engines: [String; 2],
     pub coverage: Coverage,
@@ -357,6 +358,7 @@ pub fn diff_rvas(store: &FactStore, request: &DiffRequest) -> Result<DiffReport>
     }
 
     Ok(DiffReport {
+        schema: "hydralysis.facts.diff/1".into(),
         sha256: store.fingerprint().sha256.clone(),
         engines: [left_engine.to_string(), right_engine.to_string()],
         coverage: Coverage {

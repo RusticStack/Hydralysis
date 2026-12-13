@@ -259,17 +259,29 @@ pub fn ingest_typed_reply(store: &mut FactStore, action: &str, reply: &Value, im
     Ok(count)
 }
 
-/// Open the target's PE, verify it is the target build, and ingest one decoded reply into the typed shared fact index.
-pub fn ingest_reply_for_target(db: &Path, target: &Value, action: &str, reply: &Value) -> Result<usize> {
-    let Some(exe) = target.get("exe").and_then(Value::as_str).filter(|exe| !exe.is_empty()) else { return Ok(0) };
+fn target_image(target: &Value) -> Result<Option<Image>> {
+    let Some(exe) = target.get("exe").and_then(Value::as_str).filter(|exe| !exe.is_empty()) else { return Ok(None) };
     let image = Image::open(exe).map_err(pe_error)?;
     let fingerprint = build_fingerprint(&image);
     let expected = target.get("sha256").and_then(Value::as_str).unwrap_or_default();
     if !expected.is_empty() && expected != fingerprint.sha256 {
         return Err(EvidenceError::value(format!("target exe sha256 {} differs from the target build {expected}", fingerprint.sha256)));
     }
-    let mut store = FactStore::open(db, &fingerprint).map_err(fact_error)?;
-    ingest_typed_reply(&mut store, action, reply, Some(&image))
+    Ok(Some(image))
+}
+
+/// The typed fact store of TARGET's exact build, or `None` when the target record does not name its executable.
+pub fn typed_store_for_target(db: &Path, target: &Value) -> Result<Option<(FactStore, Option<Image>)>> {
+    let Some(image) = target_image(target)? else { return Ok(None) };
+    let fingerprint = build_fingerprint(&image);
+    let store = FactStore::open(db, &fingerprint).map_err(fact_error)?;
+    Ok(Some((store, Some(image))))
+}
+
+/// Open the target's PE, verify it is the target build, and ingest one decoded reply into the typed shared fact index.
+pub fn ingest_reply_for_target(db: &Path, target: &Value, action: &str, reply: &Value) -> Result<usize> {
+    let Some((mut store, image)) = typed_store_for_target(db, target)? else { return Ok(0) };
+    ingest_typed_reply(&mut store, action, reply, image.as_ref())
 }
 
 /// Parse and record one serialized query reply in the configured typed shared fact index.
