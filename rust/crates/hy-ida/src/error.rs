@@ -28,6 +28,8 @@ pub enum IdaError {
     InvalidArgument(String),
     #[error(transparent)]
     Core(#[from] hy_core::Error),
+    #[error("shared fact store error: {0}")]
+    Facts(String),
     #[error(transparent)]
     Evidence(#[from] hy_store::evidence::EvidenceError),
     #[error(transparent)]

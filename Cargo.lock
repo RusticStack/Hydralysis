@@ -515,6 +515,8 @@ name = "hy-ida"
 version = "0.1.0"
 dependencies = [
  "hy-core",
+ "hy-facts",
+ "hy-pe",
  "hy-store",
  "serde",
  "serde_json",

@@ -135,6 +135,8 @@ impl IdaWorkerHandle for FakeHandle {
                     "image_base": format!("{:#x}", self.transport.image_base),
                     "bits": self.transport.bits,
                     "functions": self.transport.functions,
+                    "pe_timestamp": 0x5f5e1000u32,
+                    "pe_size": 4096u32,
                     "resumed": resumed,
                 }))
             }

@@ -1,6 +1,8 @@
 mod common;
 
 use common::{FakeIdaTransport, SharedFakeTransport, sample_config};
+use hy_facts::key::{BuildFingerprint, EngineSource};
+use hy_facts::store::FactStore;
 use hy_ida::cache::{AnalysisCache, CachedDecompile};
 use hy_ida::error::IdaError;
 use hy_ida::lifecycle::{IdaPool, OpenIdbRequest, PoolConfig};
@@ -65,6 +67,21 @@ fn all_eight_tools_carry_sha256_engine_and_citations() {
     let types = ctx.types(&idb, "list", None, None, None, 20).unwrap();
     assert_eq!(types["sha256"], sha);
     assert_eq!(types["action"], "list");
+
+    for (tool, reply) in [("functions", &funcs), ("decompile", &dec), ("xrefs", &xrefs), ("types", &types)] {
+        assert!(reply.get("facts_error").is_none(), "{tool} did not record shared facts: {reply}");
+    }
+    let fingerprint = BuildFingerprint { sha256: sha.clone(), pe_timestamp: 0x5f5e1000, pe_size: 4096, image_base: 0x0040_0000, bits: 32 };
+    let facts = FactStore::open(&dir.path().join("facts.db"), &fingerprint).unwrap();
+    let function = facts.function_at(0x142a0, EngineSource::Ida).unwrap().unwrap();
+    assert_eq!(function.end_rva, 0x14310);
+    assert_eq!(facts.names_at(0x142a0, EngineSource::Ida).unwrap()[0].name, "CServerExoApp__Update");
+    assert_eq!(
+        facts.decompile_at(0x142a0, EngineSource::Ida).unwrap().unwrap().signature,
+        "int __thiscall CServerExoApp__Update(void *this)"
+    );
+    assert!(facts.xrefs_to(0x142a0, EngineSource::Ida).unwrap().iter().any(|edge| edge.from_rva == 0x10010));
+    assert_eq!(facts.type_named("CServerExoApp", EngineSource::Ida).unwrap().unwrap().definition.size, 64);
 
     // 8. ida.script
     let script = ctx.script(&idb, "print('hello')", &[], Some(10), Some(true)).unwrap();
