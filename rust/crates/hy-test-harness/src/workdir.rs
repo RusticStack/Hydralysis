@@ -100,6 +100,7 @@ fn clear_readonly(path: &Path, meta: &std::fs::Metadata) {
 }
 
 #[cfg(not(unix))]
+#[allow(clippy::permissions_set_readonly_false)]
 fn clear_readonly(path: &Path, meta: &std::fs::Metadata) {
     let mut perms = meta.permissions();
     if perms.readonly() {
