@@ -3,7 +3,7 @@
 //! The applier is deliberately small: process placement, cursor persistence and the engine write that makes the change real are
 //! orchestration concerns. Given that the destination engine accepted a change, this module records exactly that fact.
 
-use crate::changelog::{ChangeEntry, ChangeKind};
+use crate::changelog::{ChangeEntry, ChangeKind, ChangeLog};
 use crate::error::{FactError, Result};
 use crate::key::EngineSource;
 use crate::store::{FactStore, NameFact, TypeFact};
@@ -86,4 +86,30 @@ pub fn advance_cursor(path: &Path, destination: EngineSource, through: u64) -> R
         .insert(destination.as_str().into(), serde_json::json!(through));
     hy_core::sealed::write_sealed_default(path, &value).map_err(core)?;
     Ok(())
+}
+
+/// The result of draining a changelog into one destination side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyncOutcome {
+    pub entries_seen: usize,
+    pub applied: usize,
+    pub through: u64,
+}
+
+/// Apply every previously unseen changelog entry to DESTINATION's side and durably advance its cursor. The cursor moves only
+/// after all entries through it were processed; a failing entry is retried on the next synchronization instead of being skipped.
+pub fn synchronize(store: &mut FactStore, log: &ChangeLog, cursor_path: &Path, destination: EngineSource) -> Result<SyncOutcome> {
+    let cursor = read_cursor(cursor_path, destination)?;
+    let entries = log.entries_after(cursor)?;
+    let mut outcome = SyncOutcome { entries_seen: entries.len(), applied: 0, through: cursor };
+    for entry in &entries {
+        if apply_change(store, entry, destination)? {
+            outcome.applied += 1;
+        }
+        outcome.through = entry.seq;
+    }
+    if outcome.through != cursor {
+        advance_cursor(cursor_path, destination, outcome.through)?;
+    }
+    Ok(outcome)
 }
