@@ -195,7 +195,7 @@ class ToolMapping(unittest.TestCase):
 
     def test_catalog_stays_small_in_bytes_as_well_as_count(self):
         catalog = tool_table()
-        self.assertEqual(len(catalog), 21)
+        self.assertEqual(len(catalog), 22)
         self.assertLess(len(json.dumps(catalog).encode("utf-8")), 13312)
         for tool in catalog:
             self.assertLess(len(json.dumps(tool["inputSchema"]).encode("utf-8")), 1024, tool["name"])
@@ -206,6 +206,13 @@ class ToolMapping(unittest.TestCase):
         """catalog.json is edited by hand now: its `hash` must still be the SHA-256 of the canonical tool table."""
         canonical = json.dumps(tool_table(), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         self.assertEqual(CATALOG["hash"], hashlib.sha256(canonical.encode("ascii")).hexdigest())
+
+    def test_ida_is_the_only_catalog_change_from_epoch_7(self):
+        """Epoch 8 adds one feature; every legacy tool schema stays byte-for-byte the frozen Python one."""
+        legacy = json.loads((REPOSITORY / "tests" / "data" / "catalog-epoch7-tools.json").read_text(encoding="utf-8"))
+        current = tool_table()
+        self.assertEqual([tool for tool in current if tool["name"] != "ida"], legacy)
+        self.assertEqual([tool["name"] for tool in current].index("ida"), [tool["name"] for tool in legacy].index("backend"))
 
     def test_third_party_figures_are_dated_and_labelled_not_reproduced(self):
         self.assertEqual(check_not_reproduced(MAPPING.read_text(encoding="utf-8")), [])

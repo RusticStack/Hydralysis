@@ -26,7 +26,7 @@ pub enum Outcome {
 
 /// The tools `body` answers (`trace` and `runtime` are `TraceHost`'s).
 #[cfg(test)]
-const NATIVE_TOOLS: [&str; 20] = [
+const NATIVE_TOOLS: [&str; 21] = [
     "fingerprint",
     "imports",
     "disasm",
@@ -47,6 +47,7 @@ const NATIVE_TOOLS: [&str; 20] = [
     "ghidra_run",
     "ghidra_query",
     "ghidra_jobs",
+    "ida",
 ];
 
 /// Why a body stopped before its reply.
@@ -908,6 +909,9 @@ fn body(
         }
         "ghidra_run" => ghidra_run(args, harness, cancelled),
         "ghidra_query" => ghidra_query(args, harness, cancelled),
+        "ida" => Ok(crate::ida_tool::reply_text(&crate::ida_tool::call(
+            args, cancelled,
+        )?)),
         _ => Err(Stop::Delegate),
     }
 }
@@ -1181,7 +1185,7 @@ mod tests {
     /// instead of handing it on.
     #[test]
     fn exactly_the_listed_tools_have_a_body_here_and_nothing_is_handed_on() {
-        assert_eq!(NATIVE_TOOLS.len(), 20);
+        assert_eq!(NATIVE_TOOLS.len(), 21);
         for tool in ["trace", "runtime"] {
             assert!(!NATIVE_TOOLS.contains(&tool));
             let text = refused(tool, json!({}));

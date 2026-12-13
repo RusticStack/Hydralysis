@@ -5,7 +5,10 @@ after its answers were recorded under `tests/recordings/<module>/<case>.json` (a
 b8dd152 (the last tree with `src/hydralysis`). A test reads them back here; nothing runs Python's code any more.
 
 What a test compares did not change: `Recording.reference` gives back the very value the Python side gave (already normalised
-by the test when it was recorded), and the test compares the executable's side with it as it always did.
+by the test when it was recorded), and the test compares the executable's side with it as it always did. The one deliberate
+exception is catalog epoch 8: catalog-bearing reference answers carry the inserted `ida` tool, because the deleted Python
+implementation cannot supply a reference for a feature it never had. `tests/data/catalog-epoch7-tools.json` and
+`test_tool_mapping` hold every legacy schema unchanged; no other reply semantics were rewritten.
 
 What differs per run but is not normalised by the test (the temporary folder a test works in, the interpreter, the digest of
 a fixture built on this machine, the JDK, the build of a Windows system image) was stored as a token and is put back here:
