@@ -496,6 +496,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hy-ida"
+version = "0.1.0"
+dependencies = [
+ "hy-core",
+ "hy-store",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "hy-orch"
 version = "0.1.0"
 dependencies = [
