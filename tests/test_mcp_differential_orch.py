@@ -23,12 +23,10 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from recordings import Recording, constant
+from recordings import Recording
 from test_mcp_differential import INITIALIZE, Workspace, native_host, normalise, request_line
 from test_mcp_native import needs_binary
-
-# The release the fake engine and install claim to be: the one the recordings were made with (`recordings.constant`).
-RELEASE = constant("hydra.RELEASE")
+from testlib import RELEASE
 
 OLD = 1_000_000_000.0
 TOKEN = "f" * 32

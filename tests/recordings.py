@@ -261,6 +261,28 @@ def _walk(value, change):
 # ---- a recording --------------------------------------------------------------------------------------------------
 
 
+def _release_migrated(text: str) -> str:
+    """TEXT of a recorded answer with the recording's pinned engine release moved to this tree's pin.
+
+    The fake engines a differential test builds must claim the executable's current pin, or every backend check fails before
+    the behavior under test starts. Release stamps inside the frozen reference answers therefore move with the pin. Two mentions
+    of hydra.6 are not pin stamps and stay unchanged: the minimum release named by the trace-capability refusal, and the
+    provenance string of the vendored hydra.6 trace library.
+    """
+    try:
+        recorded = json.loads(CONSTANTS.read_text(encoding="utf-8"))["hydra.RELEASE"]
+    except (OSError, KeyError, ValueError):
+        return text
+    from testlib import RELEASE as current
+    if recorded == current:
+        return text
+    out = text.replace(recorded, current)
+    out = out.replace("it needs %s or later" % current, "it needs %s or later" % recorded)
+    out = out.replace("hydra-trace library of engine v%s, in-process" % current,
+                      "hydra-trace library of engine v%s, in-process" % recorded)
+    return out
+
+
 class Recording:
     """The reference answers of one test, by key. `reference(key)` is the one call a test makes."""
 
@@ -281,7 +303,7 @@ class Recording:
         """Python's answer for KEY. VERBATIM: the answer's texts were recorded as they were, with no relocation (bytes that a hash
         or a checksum seals, which a replaced path would break)."""
         key = self.relocation.tokenize(key)     # a key may name a path of this run
-        return self._replayed(key, (lambda text: text) if verbatim else self.relocation.restore)
+        return self._replayed(key, (lambda text: text) if verbatim else lambda text: _release_migrated(self.relocation.restore(text)))
 
     def tree(self, key: str, folder: Path, *, verbatim: bool = False) -> None:
         """The files Python wrote under FOLDER for a setup only Python could do, written back with their recorded bytes."""
