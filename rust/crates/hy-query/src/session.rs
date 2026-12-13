@@ -552,27 +552,10 @@ fn split_drive(t: &str) -> (&str, &str) {
     ("", t)
 }
 
-/// `Path.resolve()` (non-strict): the longest existing ancestor is canonicalised, the rest appended.
+/// `Path.resolve()` (non-strict) for Hydralysis paths. This deliberately keeps a user-spelled Windows 8.3 component:
+/// Python's resolved text did too, while Rust `canonicalize` expands it and makes otherwise identical answers differ.
 fn resolve(path: &Path) -> PathBuf {
-    let mut tail = Vec::new();
-    let mut cur = path.to_path_buf();
-    loop {
-        if let Ok(real) = std::fs::canonicalize(&cur) {
-            let s = real.to_string_lossy().to_string();
-            let mut base = PathBuf::from(s.strip_prefix(r"\\?\").unwrap_or(&s));
-            for part in tail.iter().rev() {
-                base.push(part);
-            }
-            return base;
-        }
-        match (cur.file_name().map(|n| n.to_owned()), cur.parent().map(Path::to_path_buf)) {
-            (Some(name), Some(parent)) if parent != cur => {
-                tail.push(name);
-                cur = parent;
-            }
-            _ => return path.to_path_buf(),
-        }
-    }
+    hy_store::config::resolved(path)
 }
 
 fn is_relative_to(path: &Path, root: &Path) -> bool {

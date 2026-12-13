@@ -266,22 +266,6 @@ pub fn write_json(path: &Path, value: &Value) -> Result<()> {
 
 // ------------------------------------------------------------------------------------------------------------ paths
 
-#[cfg(windows)]
-fn strip_verbatim(text: String) -> String {
-    if let Some(rest) = text.strip_prefix("\\\\?\\UNC\\") {
-        format!("\\\\{rest}")
-    } else if let Some(rest) = text.strip_prefix("\\\\?\\") {
-        rest.to_string()
-    } else {
-        text
-    }
-}
-
-#[cfg(not(windows))]
-fn strip_verbatim(text: String) -> String {
-    text
-}
-
 /// `Path(path).expanduser().resolve()`: absolute, symlinks resolved as far as the path exists, `..` removed.
 pub fn resolved(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
@@ -294,24 +278,26 @@ pub fn resolved(path: &Path) -> PathBuf {
         path.to_path_buf()
     };
     let absolute = std::path::absolute(&expanded).unwrap_or(expanded);
-    let mut existing = absolute.clone();
-    let mut tail: Vec<std::ffi::OsString> = Vec::new();
-    loop {
-        if let Ok(real) = std::fs::canonicalize(&existing) {
-            let mut out = PathBuf::from(strip_verbatim(real.to_string_lossy().into_owned()));
-            for part in tail.iter().rev() {
-                out.push(part);
+    normalize_lexically(&absolute)
+}
+
+/// Python `Path.resolve()` on the paths Hydralysis uses: absolute with `.`/`..` folded, but without turning an 8.3
+/// component into its long name. Rust's `canonicalize` does that expansion on Windows, which makes every path in a reply
+/// differ from Python when `%TEMP%` is a short path. Symlink resolution is deliberately not reproduced here.
+fn normalize_lexically(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::Prefix(prefix) => out.push(prefix.as_os_str()),
+            std::path::Component::RootDir => out.push(component.as_os_str()),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
             }
-            return out;
-        }
-        match (existing.file_name().map(std::ffi::OsString::from), existing.parent().map(Path::to_path_buf)) {
-            (Some(name), Some(parent)) => {
-                tail.push(name);
-                existing = parent;
-            }
-            _ => return absolute,
+            std::path::Component::Normal(part) => out.push(part),
         }
     }
+    if out.as_os_str().is_empty() { path.to_path_buf() } else { out }
 }
 
 /// `paths.validate_project_path`: Ghidra rejects dot-prefixed path components.

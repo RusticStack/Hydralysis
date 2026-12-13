@@ -262,25 +262,33 @@ def _walk(value, change):
 
 
 def _release_migrated(text: str) -> str:
-    """TEXT of a recorded answer with the recording's pinned engine release moved to this tree's pin.
+    """TEXT of a recorded answer with environment-dependent stamps moved to this run.
 
     The fake engines a differential test builds must claim the executable's current pin, or every backend check fails before
     the behavior under test starts. Release stamps inside the frozen reference answers therefore move with the pin. Two mentions
     of hydra.6 are not pin stamps and stay unchanged: the minimum release named by the trace-capability refusal, and the
     provenance string of the vendored hydra.6 trace library.
+
+    The machine that recorded Python also spoke Portuguese. Windows error text is environmental, like a path or JDK build: move
+    the two frozen phrases present in the recordings to the English words current runners and the native implementation produce.
     """
+    out = text
     try:
         recorded = json.loads(CONSTANTS.read_text(encoding="utf-8"))["hydra.RELEASE"]
+        from testlib import RELEASE as current
     except (OSError, KeyError, ValueError):
-        return text
-    from testlib import RELEASE as current
-    if recorded == current:
-        return text
-    out = text.replace(recorded, current)
-    out = out.replace("it needs %s or later" % current, "it needs %s or later" % recorded)
-    out = out.replace("hydra-trace library of engine v%s, in-process" % current,
-                      "hydra-trace library of engine v%s, in-process" % recorded)
+        recorded = current = None
+    if recorded and recorded != current:
+        out = out.replace(recorded, current)
+        out = out.replace("it needs %s or later" % current, "it needs %s or later" % recorded)
+        out = out.replace("hydra-trace library of engine v%s, in-process" % current,
+                          "hydra-trace library of engine v%s, in-process" % recorded)
+    # Both the raw UTF-8 and the JSON-escaped spellings occur inside `$bytes` entries.
+    for notfound in ("não", "n\\u00e3o"):
+        out = out.replace("O sistema %s conseguiu localizar o ficheiro especificado" % notfound, "The system cannot find the file specified")
+        out = out.replace("O sistema %s conseguiu localizar o caminho especificado" % notfound, "The system cannot find the path specified")
     return out
+
 
 
 class Recording:
