@@ -43,10 +43,10 @@ use std::sync::OnceLock;
 use ghidra_fmt_gbf::{BufferFile, BufferStore};
 
 use crate::{
-    Address, AddressRange, AddressSpaces, Bookmark, Comments, Component, DataType, DataTypes, EnumValue,
-    Equate, ExternalLibrary, ExternalLocation, Function, FunctionDef, NamespaceInfo, ProgError,
-    ProgramDb, ProgramOption, PropertyMap, Reference, RegisterValueRange, Relocation, Result,
-    Symbol, SymbolTable, Variable,
+    Address, AddressRange, AddressSpaces, Bookmark, Comments, Component, DataType, DataTypes,
+    EnumValue, Equate, ExternalLibrary, ExternalLocation, Function, FunctionDef, NamespaceInfo,
+    ProgError, ProgramDb, ProgramOption, PropertyMap, Reference, RegisterValueRange, Relocation,
+    Result, Symbol, SymbolTable, Variable,
 };
 
 /// A function with everything the stored tables say about it.

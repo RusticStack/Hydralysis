@@ -14,12 +14,7 @@ const WIN_CSPEC: &str = include_str!("../data/x86-64-win.cspec");
 
 fn language_info() -> LanguageInfo {
     let table = RegisterTable::parse_oracle_text(REGISTERS).expect("embedded register table parses");
-    LanguageInfo {
-        big_endian: false,
-        stack_grows_negative: true,
-        stack_right_justified: false,
-        registers: table,
-    }
+    LanguageInfo { big_endian: false, stack_grows_negative: true, stack_right_justified: false, registers: table }
 }
 
 /// The parsed `x86-64-win.cspec`, parsed once.

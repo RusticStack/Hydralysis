@@ -230,7 +230,9 @@ fn addr_by_slot(
         offset
     };
     let join_pieces = match &entry.address {
-        EntryAddress::Join { pieces, .. } => join_pieces_for(pieces, sz as u32, entry.is_big_endian()),
+        EntryAddress::Join { pieces, .. } => {
+            join_pieces_for(pieces, sz as u32, entry.is_big_endian())
+        }
         EntryAddress::Simple(_) => Vec::new(),
     };
     (
@@ -421,7 +423,14 @@ pub fn assign_prototype_auto(
     pointer_size: u32,
     auto_params: bool,
 ) -> Vec<Option<ParamStorage>> {
-    assign_prototype_full(input_list, output_list, types, pointer_size, auto_params, false)
+    assign_prototype_full(
+        input_list,
+        output_list,
+        types,
+        pointer_size,
+        auto_params,
+        false,
+    )
 }
 
 /// Like [`assign_prototype_auto`], with the model's `this`-pointer behavior explicit:

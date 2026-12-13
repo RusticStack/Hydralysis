@@ -129,7 +129,9 @@ fn types_pages_equal_the_engine_or_are_declined() {
                             eprintln!("  want {}", serde_json::to_string(&w).unwrap());
                             eprintln!("  have {}", serde_json::to_string(&h).unwrap());
                             shown += 1;
-                            if shown > 40 { break; }
+                            if shown > 40 {
+                                break;
+                            }
                         }
                     }
                     eprintln!("page {page_index} total rows want {} have {}", want.len(), have.len());
@@ -196,8 +198,16 @@ fn data_answers_equal_the_engine_or_are_declined() {
     for (address, want) in entries.as_object().unwrap() {
         match answer(&p, &request("data", address, 40, "", "")) {
             Ok(got) => {
-                let keys = ["selected_address", "labels", "labels_truncated", "data",
-                            "references_to", "references_from", "references_truncated", "provenance"];
+                let keys = [
+                    "selected_address",
+                    "labels",
+                    "labels_truncated",
+                    "data",
+                    "references_to",
+                    "references_from",
+                    "references_truncated",
+                    "provenance",
+                ];
                 let mut bad = false;
                 for key in keys {
                     if got.get(key) != want.get(key) {
@@ -212,12 +222,18 @@ fn data_answers_equal_the_engine_or_are_declined() {
                 if want.get("ok") == Some(&json!(false)) {
                     for key in ["error", "error_kind", "recoverable", "ok"] {
                         if got.get(key) != want.get(key) {
-                            if mismatches < 3 { eprintln!("ERRKEY {key}: want {:?} have {:?}", want.get(key), got.get(key)); }
+                            if mismatches < 3 {
+                                eprintln!("ERRKEY {key}: want {:?} have {:?}", want.get(key), got.get(key));
+                            }
                             bad = true;
                         }
                     }
                 }
-                if bad { mismatches += 1; } else { equal += 1; }
+                if bad {
+                    mismatches += 1;
+                } else {
+                    equal += 1;
+                }
             }
             Err(Error::Unsupported(_)) => declined += 1,
             Err(other) => panic!("{address}: {other}"),
