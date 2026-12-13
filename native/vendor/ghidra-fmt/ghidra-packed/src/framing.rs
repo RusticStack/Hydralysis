@@ -35,13 +35,13 @@ pub fn hex_doubled(bytes: &[u8]) -> Vec<u8> {
 
 /// The inverse of [`hex_doubled`]; odd input length or non-letter bytes are format errors.
 pub fn hex_halved(bytes: &[u8]) -> Result<Vec<u8>, crate::PackedError> {
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return Err(crate::PackedError(
             "hex-letter payload has odd length".into(),
         ));
     }
     let mut out = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.chunks_exact(2) {
+    for pair in bytes.as_chunks::<2>().0 {
         let hi = pair[0].wrapping_sub(65);
         let lo = pair[1].wrapping_sub(65);
         if hi > 15 || lo > 15 {
@@ -88,8 +88,8 @@ mod tests {
 
     #[test]
     fn bad_payloads_error() {
-        assert!(hex_halved(&[b'A']).is_err());
-        assert!(hex_halved(&[b'A', b'Z']).is_err());
+        assert!(hex_halved(b"A").is_err());
+        assert!(hex_halved(b"AZ").is_err());
     }
 
     #[test]
