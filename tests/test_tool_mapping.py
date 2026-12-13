@@ -1,7 +1,7 @@
 """The tool-mapping page, the surface counts and the numbers the documents quote (Z13b).
 
  - the Hydralysis table of docs/tool-mapping.md equals the executable's tool names (catalog.json), name for name,
- - docs/data/tool-surfaces.json holds the three counts and tools/count_surfaces.py writes them,
+ - docs/data/tool-surfaces.json holds the three counts and cargo xtask surfaces writes them,
  - once the page is declared complete no row says "to verify" (and while it is a skeleton it says so),
  - every "N tools" sentence of the governed documents and the catalog size come from the tool table of catalog.json,
  - the 8-outstanding-per-lane MCP cap is documented and equals the catalog's constants,
@@ -13,9 +13,9 @@ The checks are plain functions of text, so the last class plants violations and 
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,11 +36,8 @@ DOCUMENTS = ("README.md", "THIRD_PARTY.md", "docs/tool-mapping.md")
 THIRD_PARTY_HEADING = "## Owner-reported third-party figures"
 
 
-def load_script():
-    spec = importlib.util.spec_from_file_location("count_surfaces", REPOSITORY / "tools" / "count_surfaces.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def run_surfaces(arguments):
+    return subprocess.run(["cargo", "xtask", "surfaces", *arguments], cwd=REPOSITORY, capture_output=True, text=True).returncode
 
 
 def section(text: str, heading: str) -> str:
@@ -154,27 +151,28 @@ class ToolMapping(unittest.TestCase):
             self.assertIsNotNone(match, surface)
             self.assertEqual(int(match.group(1)), counts[surface], surface)
 
-    def test_the_script_writes_the_three_counts_and_check_agrees(self):
-        script = load_script()
+    def test_the_xtask_writes_the_three_counts_and_check_agrees(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "tool-surfaces.json"
-            self.assertEqual(script.main(["--output", str(out)]), 0)
+            self.assertEqual(run_surfaces(["--output", str(out)]), 0)
             written = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual([(s["id"], s["count"]) for s in written["surfaces"]],
                              [(s["id"], s["count"]) for s in self.surfaces["surfaces"]])
-            self.assertEqual(script.main(["--check", "--output", str(out)]), 0)
-            out.write_text(out.read_text(encoding="utf-8").replace('"count": 20', '"count": 21'), encoding="utf-8")
-            self.assertEqual(script.main(["--check", "--output", str(out)]), 1)
-        self.assertEqual(script.main(["--check"]), 0, "docs/data/tool-surfaces.json is out of date: run tools/count_surfaces.py")
+            self.assertEqual(run_surfaces(["--check", "--output", str(out)]), 0)
+            count = len(TOOL_NAMES)
+            out.write_text(out.read_text(encoding="utf-8").replace('"count": %d' % count, '"count": %d' % (count + 1), 1), encoding="utf-8")
+            self.assertEqual(run_surfaces(["--check", "--output", str(out)]), 1)
+        self.assertEqual(run_surfaces(["--check"]), 0, "docs/data/tool-surfaces.json is out of date: run cargo xtask surfaces")
 
-    def test_the_script_recounts_the_bridge_and_the_skill_metadata_when_given_them(self):
-        script = load_script()
+    def test_the_xtask_recounts_the_bridge_and_the_skill_metadata_when_given_them(self):
         with tempfile.TemporaryDirectory() as tmp:
             server = Path(tmp) / "server.py"
             server.write_text("@mcp.tool()\ndef a(): pass\n\n@mcp.tool()\ndef b(): pass\n# @mcp.tool() in a comment\n", encoding="utf-8")
             meta = Path(tmp) / "meta.json"
             meta.write_text(json.dumps({"tool_count": 11}), encoding="utf-8")
-            result = script.compute(self.surfaces, server, meta)
+            out = Path(tmp) / "tool-surfaces.json"
+            self.assertEqual(run_surfaces(["--output", str(out), "--ghidramcp", str(server), "--rea-metadata", str(meta)]), 0)
+            result = json.loads(out.read_text(encoding="utf-8"))
             counts = {s["id"]: s["count"] for s in result["surfaces"]}
             self.assertEqual(counts, {"hydralysis": len(TOOL_NAMES), "ghidramcp": 2, "rea": 11})
 

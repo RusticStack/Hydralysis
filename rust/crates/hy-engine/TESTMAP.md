@@ -68,7 +68,7 @@ drives; bounded shared reads; address parsing.
 ## Not ported (stays Python)
 
 * Process spawning and the engine client: `hydra.Launcher` start, daemon sockets, client loading (`importlib`), install
-  (download and unzip), `bump_hydra.py` pin rewriting. Pins stay in `hydra.py` and are passed to Rust as arguments.
+  (download and unzip), `cargo xtask bump-hydra` pin rewriting. Pins stay in `hydra.py` and are passed to Rust as arguments.
 * The tool bodies of `api.py` that call the engine, the image or the stores (`_workflow`, `_addr` after the image lookup,
   `dispatch`, `handler`): they are glue over modules routed elsewhere.
 * `localio` Windows error paths (kernel32 error codes and filenames on `PermissionError`): Rust answers `None` and the original

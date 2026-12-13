@@ -4,7 +4,7 @@ How the Hydralysis surface relates to the two tools it replaced in agent session
 
 ## Counts, and where each comes from
 
-The counts below are written by `tools/count_surfaces.py` into `docs/data/tool-surfaces.json`, and `tests/test_tool_mapping.py` checks this page against it and against `api.TOOL_NAMES`. Only the Hydralysis count is reproduced from this repository; the other two are third-party figures, listed with the date and the label "not reproduced" [below](#owner-reported-third-party-figures-2026-10-28).
+The counts below are written by `cargo xtask surfaces` into `docs/data/tool-surfaces.json`, and `tests/test_tool_mapping.py` checks this page against it and against `api.TOOL_NAMES`. Only the Hydralysis count is reproduced from this repository; the other two are third-party figures, listed with the date and the label "not reproduced" [below](#owner-reported-third-party-figures-2026-10-28).
 
 | Surface | Count | Source | Status |
 | --- | --- | --- | --- |
@@ -96,4 +96,4 @@ Figures that came from the owner or from a third party's own metadata. None was 
 | 207 tools in `reverse-engineer-anything` | the skill's `tool_count` metadata | no live `tools/list` was enumerated | not reproduced |
 | 7.0-7.8 s for the same question through the upstream command-line launcher (Ghidra 12.1.4) | the owner | no upstream launcher is used or run by this repository | not reproduced |
 
-The Hydralysis figure next to them is reproduced: 21 tools, counted from the executable's catalog (`native/hydralysis-mcp/catalog.json`) by `tools/count_surfaces.py`.
+The Hydralysis figure next to them is reproduced: 21 tools, counted from the executable's catalog (`native/hydralysis-mcp/catalog.json`) by `cargo xtask surfaces`.

@@ -20,11 +20,11 @@ Each engine-backed test uses its own private data root and daemon and stops it a
 
 The executable's source is the only place that names the Hydra release, its asset URLs, SHA-256 values and sizes
 (`RELEASE` in `rust/crates/hy-orch/src/connection.rs`, `engine_asset` and `client_asset` in
-`rust/crates/hy-orch/src/backends.rs`). The workflow never repeats them. `.github/scripts/ci_engine.py` reads them from there:
+`rust/crates/hy-orch/src/backends.rs`). The workflow never repeats them. `cargo xtask ci-engine` reads them from there:
 
 1. `pins` writes the release and the two SHA-256 values to the step outputs.
 2. `actions/cache` keeps `hydra-root/downloads` (the ~380 MB engine zip and the small client zip) under the key
-   `hydra-archives-<engine sha>-<client sha>`. Bumping the pin (`tools/bump_hydra.py`) changes the key, so the old archive
+   `hydra-archives-<engine sha>-<client sha>`. Bumping the pin (`cargo xtask bump-hydra`) changes the key, so the old archive
    is never reused.
 3. `install` runs the product's own installer, `hydralysis backend install` with that folder as the data root, and waits
    for the job. A cache hit is re-hashed against the pin before use; a cold download is checked for size and SHA-256 before it
@@ -32,15 +32,15 @@ The executable's source is the only place that names the Hydra release, its asse
    `HYDRALYSIS_INTEGRATION_ENGINE` and `HYDRALYSIS_INTEGRATION_CLIENT` (from `backend inspect`) for the test step.
 4. The test step also sets `HYDRALYSIS_INTEGRATION_JAVA` (the setup-java JDK) and `HYDRALYSIS_TEST_ROOT`.
 
-To upgrade the engine: run `tools/bump_hydra.py` against the release files. CI follows.
+To upgrade the engine: run `cargo xtask bump-hydra` against the release files. CI follows.
 
 ### The hermetic check: no stock Ghidra
 
 Hydralysis never uses a stock Ghidra. CI proves it in three places:
 
 - `unit` and `engine` set the stock-Ghidra environment hook to an empty value at job level, and
-  `ci_engine.py hermetic` fails if the hook is set, or if a stock launcher is on `PATH`.
-- `engine` then runs `ci_engine.py hermetic <root> --java <jdk>`: with a deliberately bogus stock hook set, `hydralysis
+  `cargo xtask ci-engine hermetic` fails if the hook is set, or if a stock launcher is on `PATH`.
+- `engine` then runs `cargo xtask ci-engine hermetic <root> --java <jdk>`: with a deliberately bogus stock hook set, `hydralysis
   backend inspect` must still select the pinned Hydra engine, must report the hook as ignored, and must not have probed the
   bogus path.
 - `tests/test_no_stock_ghidra.py` (in `unit`) scans what the executable is built from (its crate and resources, the source
@@ -50,12 +50,12 @@ The end-to-end no-stock proof with a planted decoy install (`tests/test_engine_n
 (`tools/audit_harness.py`) drove the deleted Python package and were removed with it (`tests/REMOVED.md`); b8dd152 is the
 last tree with them.
 
-The CI helper script lives under `.github/`, outside the scanned roots, because it has to name the hook it forbids.
+The CI helper is part of `cargo xtask`; it builds the forbidden hook names from fragments so the shipped-source scan still proves that no shipped execution path names them directly.
 
 ## Limits
 
 - **Not yet run on GitHub Actions.** The workflow was validated for YAML syntax and its commands were run
-  by hand against the same pinned release (download with `gh release download`, SHA-256 check, `ci_engine.py`,
+  by hand against the same pinned release (download with `gh release download`, SHA-256 check, `cargo xtask ci-engine`,
   the integration tests). It has not run on GitHub Actions. The first hosted run may still find a problem that
   only the hosted image shows, for example a different default shell quoting or Temurin 25 availability in
   `setup-java`.
