@@ -77,7 +77,8 @@ pub fn snapshot_registry(_keys: &[String]) -> Result<Map<String, Value>, KeyRefu
 /// The registry half: the only `unsafe` of this module, FFI to `advapi32`.
 #[cfg(windows)]
 mod registry {
-    use super::{Map, Value, hex_sha256, json};
+    use super::{Map, Value, json};
+    use crate::profile::hex_sha256;
     use crate::pyvalue::repr_str;
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{
