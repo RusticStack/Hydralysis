@@ -1,0 +1,13 @@
+//! Shared test-only helpers ported from `tests/support.py`, `tests/testlib.py`,
+//! `tests/recordings.py`, and the stdio MCP host helpers of `tests/test_mcp_differential.py`
+//! and `tests/engine_world.py`.
+
+pub mod env;
+pub mod host;
+pub mod recordings;
+pub mod workdir;
+
+pub use env::{Pins, exe_path, pins, read_json, write_json};
+pub use host::{Host, HostError, INITIALIZE, Pipe, Refused, request_line};
+pub use recordings::{FORMAT, RECORDED_ENVIRONMENT, RecordedValue, Recording, Relocation, constant};
+pub use workdir::{WorkDir, repository, test_root, workdir};

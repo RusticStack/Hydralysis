@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 mod ci_engine;
+mod fixtures;
 mod pgo;
 mod surfaces;
 
@@ -45,7 +46,11 @@ const USAGE: &str = "usage: cargo xtask dist [--out DIR] [--jobs N] [--offline]
        cargo xtask dist --pgo-profile FILE [--out DIR] [--jobs N] [--offline]
        cargo xtask dev [--fixtures] [--jobs N] [--offline]
        cargo xtask surfaces [--check] [--ghidramcp PATH] [--rea-metadata PATH] [--output PATH]
-       cargo xtask ci-engine [--exe PATH] pins|install ROOT|hermetic [ROOT] [--java JDK]";
+       cargo xtask ci-engine [--exe PATH] pins|install ROOT|hermetic [ROOT] [--java JDK]
+       cargo xtask fixtures build <out_dir> [--arch x64|x86] [--only NAME[,NAME...]]
+       cargo xtask fixtures gen-fnv-names [--output PATH]
+       cargo xtask fixtures make-trace-expected [--out-dir DIR]
+       cargo xtask fixtures prepare <out_dir> [--exe PATH]";
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
@@ -86,9 +91,25 @@ fn main() -> ExitCode {
             }
         };
     }
+    if task == "fixtures" {
+        let command = match fixtures::parse(args) {
+            Ok(command) => command,
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        return match fixtures::run(&workspace(), &command) {
+            Ok(code) => ExitCode::from(code as u8),
+            Err(message) => {
+                eprintln!("xtask fixtures: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if task != "dist" && task != "dev" {
         eprintln!(
-            "unknown task {task}; the tasks are dist, dev, surfaces and ci-engine
+            "unknown task {task}; the tasks are dist, dev, surfaces, ci-engine and fixtures
 {USAGE}"
         );
         return ExitCode::from(2);
