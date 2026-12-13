@@ -40,13 +40,8 @@ fn classify(types: &ghidra_progdb::DataTypes, mut id: i64) -> Option<ghidra_lang
     for _ in 0..16 {
         let t = types.get(id)?;
         let length = t.size.and_then(|s| u32::try_from(s).ok()).unwrap_or(0);
-        let spec = |class, length: u32| DataTypeSpec {
-            class,
-            length,
-            alignment: length.min(8).max(1),
-            is_default: false,
-            zero_length: length == 0,
-        };
+        let spec =
+            |class, length: u32| DataTypeSpec { class, length, alignment: length.clamp(1, 8), is_default: false, zero_length: length == 0 };
         match t.kind {
             K::Structure => return Some(spec(TypeClass::Struct, length)),
             K::Union => return Some(spec(TypeClass::Union, length)),
@@ -58,10 +53,10 @@ fn classify(types: &ghidra_progdb::DataTypes, mut id: i64) -> Option<ghidra_lang
                 let floating = matches!(t.name.as_str(), "float" | "double" | "longdouble" | "long double") || t.name.starts_with("float");
                 return Some(spec(if floating { TypeClass::Float } else { TypeClass::General }, length.max(1)));
             }
-            K::TypeDef => match t.base {
-                Some(base) => id = base,
-                None => return None,
-            },
+            K::TypeDef => {
+                let base = t.base?;
+                id = base
+            }
             _ => return None,
         }
     }

@@ -41,7 +41,7 @@ fn main() {
                     if mmn == *mn && mop == *op && mins == *ins {
                         good += 1;
                     } else {
-                        let key = format!("{mn}");
+                        let key = mn.to_string();
                         bad.entry(key).or_default().push((format!("oracle: {ins} |{op}|"), format!("mine  : {mins} |{mop}|")));
                     }
                 } else {

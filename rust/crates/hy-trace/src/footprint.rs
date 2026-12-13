@@ -5,7 +5,7 @@
 //! `HKEY_CURRENT_USER` keys (every value: name, type, size, hash of the data; the data itself is never copied, so a secret
 //! value is not leaked into a snapshot). Snapshots are `Value` objects keyed as in the Python.
 
-use crate::profile::{Profile, hex_sha256};
+use crate::profile::Profile;
 use crate::pyvalue::{py_eq, repr_str};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -446,6 +446,7 @@ pub fn footprint_report(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::profile::hex_sha256;
     use std::fs;
 
     struct Folder(PathBuf);
