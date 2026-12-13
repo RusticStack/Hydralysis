@@ -604,6 +604,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hy-test-harness"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "sha2",
+ "uuid",
+ "wait-timeout",
+ "windows-sys",
+]
+
+[[package]]
 name = "hy-trace"
 version = "0.1.0"
 dependencies = [
