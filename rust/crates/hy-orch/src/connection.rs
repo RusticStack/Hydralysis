@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 /// `hydra.RELEASE`.
-pub const RELEASE: &str = "12.3-hydra.6";
+pub const RELEASE: &str = "12.3-hydra.7";
 /// `hydra.PROTOCOL`.
 pub const PROTOCOL: i64 = 3;
 /// `hydra.PROTOCOL_MIN`.

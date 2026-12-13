@@ -50,8 +50,8 @@ const RELEASE_BASE: &str = "https://github.com/RusticStack/hydra-engine/releases
 pub fn engine_asset() -> Asset {
     Asset {
         url: format!("{RELEASE_BASE}{RELEASE}/hydra-engine-{RELEASE}-win_x86_64.zip"),
-        sha256: "06469b20f84fcbd4691e22bed627fcca78659acef0d14eeb8882b823c7326874".to_owned(),
-        size: 383_429_213,
+        sha256: "27793613266f9efc7c6f62153fced020da828d2de786bf7a3edcb4114313fe75".to_owned(),
+        size: 380_560_452,
     }
 }
 
@@ -60,8 +60,8 @@ pub fn engine_asset() -> Asset {
 pub fn client_asset() -> Asset {
     Asset {
         url: format!("{RELEASE_BASE}{RELEASE}/hydra-client-{RELEASE}.zip"),
-        sha256: "527924842c5f678d5e1f556140fb96044bded1b6970dd9d5bc7d53fb93cc7c81".to_owned(),
-        size: 53_197,
+        sha256: "d0ba3d9ce2cbada58cab4f2bc4b59c81429f8d8e3c110d1e6f4b2d119025bea8".to_owned(),
+        size: 53_198,
     }
 }
 

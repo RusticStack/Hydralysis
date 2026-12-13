@@ -6,6 +6,14 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
+The engine pin moves to **12.3-hydra.7** (the upstream-sync release): `tools/bump_hydra.py` rewrote
+`RELEASE`/`PROTOCOL`/`CLIENT_VERSION` in `hy-orch`/`hy-host`, the archive SHA-256 and sizes in
+`backends.rs`, `hydra_release`/`hydra_protocol` in `catalog.json`, the `fakehydra` stamp, and the
+pin sentences of `README.md`/`THIRD_PARTY.md`, verified against the published archives themselves.
+Verification: `cargo check` on the touched crates, `tests/test_bump_hydra.py` 22/22, and a real
+`backend install` of the pinned release followed by `backend inspect` reporting `ready` for
+engine, client and JDK. No tool behavior changes; protocol stays 3, client 1.1.0.
+
 The Rust port-of-Ghidra campaign is removed from this repository. Hydralysis is the twenty-one-tool
 CLI/MCP product built on Hydra Engine (the Ghidra fork); it is not and was never a reimplementation
 of Ghidra. Removed: the `hy-decomp` crate (the byte-exact decompiler data-feed lane), the static
