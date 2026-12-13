@@ -602,7 +602,7 @@ impl Daemon {
             )
             .into(),
             format!(
-                "stop it first: python ghidra_session.py --state {state} --instance {instance} stop"
+                "stop it first: hydralysis backend action=stop"
             )
             .into(),
             "allow a second daemon: leave singleton at \"warn\" (config.json \"singleton\" or \

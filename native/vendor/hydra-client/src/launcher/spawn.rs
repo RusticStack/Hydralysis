@@ -232,8 +232,15 @@ fn cmd_line(
     ))
 }
 
+/// The spawn helpers' own channels, set on the helper's environment only; never caller
+/// configuration and never carried to the daemon (`env_to_carry`).
+const SPAWN_HELPER_VARS: [&str; 4] =
+    ["HYDRA_WMI_CMD", "HYDRA_WMI_CWD", "HYDRA_TASK_ARGS", "HYDRA_TASK_CWD"];
+
 /// `env_to_carry`: the variables worth putting on the command line of an environment-free route:
-/// `ENVVARS` and the JVM option variables.
+/// `ENVVARS`, the JVM option variables and the launcher's own `HYDRA_*` variables
+/// (`HYDRA_CPU_PROFILE`, the `HYDRA_TEST_*` hooks), which the daemon and its native library read
+/// from the real environment; a caller in a job used to lose them on the WMI and task routes.
 #[must_use]
 pub(crate) fn env_to_carry(
     launch_env: &Environ,
@@ -244,6 +251,14 @@ pub(crate) fn env_to_carry(
         if let Some(v) = launch_env.non_empty(k) {
             match out.iter_mut().find(|(n, _)| n == k) {
                 Some(slot) => v.clone_into(&mut slot.1),
+                None => out.push((k.to_owned(), v.to_owned())),
+            }
+        }
+    }
+    for (k, v) in launch_env.iter() {
+        if k.starts_with("HYDRA_") && !SPAWN_HELPER_VARS.contains(&k) {
+            match out.iter_mut().find(|(n, _)| n == k) {
+                Some(slot) => v.to_owned().clone_into(&mut slot.1),
                 None => out.push((k.to_owned(), v.to_owned())),
             }
         }
@@ -654,14 +669,20 @@ mod tests {
     }
 
     #[test]
-    fn env_to_carry_adds_only_the_jvm_option_variables() {
-        let env = Environ::from_pairs([("JAVA_TOOL_OPTIONS", "-Da=1"), ("OTHER", "x")]);
+    fn env_to_carry_adds_the_jvm_option_variables_and_hydra() {
+        let env = Environ::from_pairs([
+            ("JAVA_TOOL_OPTIONS", "-Da=1"),
+            ("OTHER", "x"),
+            ("HYDRA_CPU_PROFILE", "generic"),
+            ("HYDRA_WMI_CMD", "helper"),
+        ]);
         let carried = env_to_carry(&env, &[("K".to_owned(), "V".to_owned())]);
         assert_eq!(
             carried,
             [
                 ("K".to_owned(), "V".to_owned()),
-                ("JAVA_TOOL_OPTIONS".to_owned(), "-Da=1".to_owned())
+                ("JAVA_TOOL_OPTIONS".to_owned(), "-Da=1".to_owned()),
+                ("HYDRA_CPU_PROFILE".to_owned(), "generic".to_owned())
             ]
         );
     }

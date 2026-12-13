@@ -6,6 +6,13 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
+The vendored `hydra-client` launcher's `env_to_carry` now carries the caller's `HYDRA_*`
+variables onto the command line of the environment-free daemon routes (WMI, scheduled task),
+matching the same fix in the engine's Python `ghidra_session.py` (`HYDRA_CPU_PROFILE` and the
+`HYDRA_TEST_*` hooks were lost when the caller sat inside a job object). A duplicate-daemon hint
+now names `hydralysis backend action=stop` instead of the Python CLI. Verified:
+`cargo test -p hydra-client` green including a new `env_to_carry` case that asserts the carry set.
+
 The engine pin moves to **12.3-hydra.7** (the upstream-sync release): `tools/bump_hydra.py` rewrote
 `RELEASE`/`PROTOCOL`/`CLIENT_VERSION` in `hy-orch`/`hy-host`, the archive SHA-256 and sizes in
 `backends.rs`, `hydra_release`/`hydra_protocol` in `catalog.json`, the `fakehydra` stamp, and the
