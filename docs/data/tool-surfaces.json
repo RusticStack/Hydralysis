@@ -5,7 +5,7 @@
   "surfaces": [
     {
       "id": "hydralysis",
-      "count": 21,
+      "count": 22,
       "source": "the tools of native/hydralysis-mcp/catalog.json (names: tool_names), which hydralysis.exe embeds",
       "reproduced": true
     },

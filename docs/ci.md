@@ -24,7 +24,7 @@ The executable's source is the only place that names the Hydra release, its asse
 
 1. `pins` writes the release and the two SHA-256 values to the step outputs.
 2. `actions/cache` keeps `hydra-root/downloads` (the ~380 MB engine zip and the small client zip) under the key
-   `hydra-archives-<engine sha>-<client sha>`. Bumping the pin (`tools/bump_hydra.py`) changes the key, so the old archive
+   `hydra-archives-<engine sha>-<client sha>`. Bumping the pin (`cargo xtask bump-hydra`) changes the key, so the old archive
    is never reused.
 3. `install` runs the product's own installer, `hydralysis backend install` with that folder as the data root, and waits
    for the job. A cache hit is re-hashed against the pin before use; a cold download is checked for size and SHA-256 before it
@@ -32,7 +32,7 @@ The executable's source is the only place that names the Hydra release, its asse
    `HYDRALYSIS_INTEGRATION_ENGINE` and `HYDRALYSIS_INTEGRATION_CLIENT` (from `backend inspect`) for the test step.
 4. The test step also sets `HYDRALYSIS_INTEGRATION_JAVA` (the setup-java JDK) and `HYDRALYSIS_TEST_ROOT`.
 
-To upgrade the engine: run `tools/bump_hydra.py` against the release files. CI follows.
+To upgrade the engine: run `cargo xtask bump-hydra` against the release files. CI follows.
 
 ### The hermetic check: no stock Ghidra
 

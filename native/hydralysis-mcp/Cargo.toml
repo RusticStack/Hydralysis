@@ -19,6 +19,7 @@ hy-pe = { path = "../../rust/crates/hy-pe" }
 hy-query = { path = "../../rust/crates/hy-query" }
 hy-store = { path = "../../rust/crates/hy-store" }
 hy-host = { path = "../../rust/crates/hy-host" }
+hy-ida = { path = "../../rust/crates/hy-ida" }
 hy-trace = { path = "../../rust/crates/hy-trace" }
 hy-views = { path = "../../rust/crates/hy-views" }
 hydra-client = { path = "../vendor/hydra-client" }

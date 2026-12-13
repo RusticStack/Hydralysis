@@ -201,10 +201,14 @@ unsafe fn control_loop() -> u32 {
             if a32(sec, p::H_SHUTDOWN).load(Ordering::Acquire) != 0 {
                 return 0;
             }
+            watch::service_watch_threads();
             if cmd_ev.is_null() {
                 Sleep(POLL_MS);
             } else {
-                WaitForSingleObject(cmd_ev, 200);
+                // A watch has a hard timing requirement: debug registers are per-thread, so the control thread scans
+                // often while one is armed instead of relying on the host's next poll.
+                let timeout = if watch::watches_active() { POLL_MS } else { 200 };
+                WaitForSingleObject(cmd_ev, timeout);
             }
             let seq = a32(mb, p::MB_SEQ).load(Ordering::Acquire);
             if seq == a32(mb, p::MB_RSEQ).load(Ordering::Acquire) {

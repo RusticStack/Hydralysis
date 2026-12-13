@@ -77,7 +77,7 @@ CORPUS = HERE / "data" / "tool_golden"
 REQUESTS = CORPUS / "requests.json"
 FORMAT = "hydralysis-tool-golden/1"
 PROTOCOL = "2025-11-25"
-CATALOG_EPOCH = 7
+CATALOG_EPOCH = 8
 CATALOG_BUDGET = 13312
 DEFAULT_ENGINE = "C:/dev-overflow/hydra-engines/v12.3-hydra.6-published/install/ghidra_12.3_DEV"
 DEFAULT_DATA = "D:/Projects/Hydra/_data/h7-toolgolden"
@@ -410,8 +410,8 @@ def record(out: Path, data: Path, engine: str, keep: bool, server: list[str], cl
             failures.append("tools/list hash %s differs from initialize catalog %s" % (catalog["hash"], catalog_meta.get("hash")))
         if catalog["bytes"] >= CATALOG_BUDGET:
             failures.append("tool table is %d bytes; the budget is under %d" % (catalog["bytes"], CATALOG_BUDGET))
-        if len(tools) != 21:
-            failures.append("tools/list has %d tools; expected 21" % len(tools))
+        if len(tools) != 22:
+            failures.append("tools/list has %d tools; expected 22" % len(tools))
         requests_sha = hashlib.sha256(REQUESTS.read_bytes()).hexdigest()
         lines.append({"kind": "header", "format": FORMAT, "requests_sha256": requests_sha,
                       "fixture_sha256": {"cc_issues_pe.exe": hashlib.sha256(

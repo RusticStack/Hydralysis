@@ -435,7 +435,7 @@ mod replace_window {
                 let target = target.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_millis(100));
-                    fs::write(&target, b"new").expect("publish");
+                    crate::fsio::atomic_write(&target, b"new").expect("publish");
                     drop(held);
                 })
             };
