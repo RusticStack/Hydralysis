@@ -61,11 +61,11 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn own_process_is_live_and_a_wrong_start_is_not() {
-        let started = own_started_ms();
+        let started = super::own_started_ms();
         assert!(started > 1_600_000_000_000);
-        assert!(identity(i64::from(std::process::id()), started));
-        assert!(!identity(i64::from(std::process::id()), started + 5000));
-        assert!(!identity(0, started));
-        assert!(!identity(i64::from(std::process::id()), 0));
+        assert!(super::identity(i64::from(std::process::id()), started));
+        assert!(!super::identity(i64::from(std::process::id()), started + 5000));
+        assert!(!super::identity(0, started));
+        assert!(!super::identity(i64::from(std::process::id()), 0));
     }
 }
