@@ -108,21 +108,33 @@ pub fn put_binary(path: &Path, fingerprint: &BinaryFingerprint) -> Result<()> {
     Ok(())
 }
 
-/// Insert or replace one engine observation. The value is stored in canonical JSON, so comparison is semantic rather than an
-/// artifact of object key order or whitespace.
-pub fn put_fact(path: &Path, fact: &Fact) -> Result<()> {
+fn checked_fact_parts(fact: &Fact) -> Result<(i64, String, String)> {
     check_sha256(&fact.binary_sha256)?;
     check_ident(&fact.kind, "fact kind")?;
     check_ident(&fact.source_engine, "source engine")?;
     let rva = integer_i64(fact.rva, "RVA")?;
     let value = evidence::canonical_json(&fact.value)?;
     let recorded = fact.recorded.clone().unwrap_or_else(evidence::now);
+    Ok((rva, value, recorded))
+}
+
+/// Insert or replace a batch of observations in one connection. The value is stored in canonical JSON, so comparison is
+/// semantic rather than an artifact of object key order or whitespace.
+pub fn put_facts(path: &Path, facts: &[Fact]) -> Result<()> {
     let connection = connect(path)?;
-    connection.execute(
-        "INSERT OR REPLACE INTO facts (binary_sha256, rva, kind, source_engine, value, recorded) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        (&fact.binary_sha256, rva, &fact.kind, &fact.source_engine, value, recorded),
-    )?;
+    for fact in facts {
+        let (rva, value, recorded) = checked_fact_parts(fact)?;
+        connection.execute(
+            "INSERT OR REPLACE INTO facts (binary_sha256, rva, kind, source_engine, value, recorded) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            (&fact.binary_sha256, rva, &fact.kind, &fact.source_engine, value, recorded),
+        )?;
+    }
     Ok(())
+}
+
+/// Insert or replace one engine observation.
+pub fn put_fact(path: &Path, fact: &Fact) -> Result<()> {
+    put_facts(path, std::slice::from_ref(fact))
 }
 
 fn rows_for_rva(connection: &Connection, sha256: &str, rva: u64) -> Result<Vec<(String, String, Value, String)>> {

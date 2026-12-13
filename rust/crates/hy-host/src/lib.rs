@@ -8,6 +8,7 @@ pub mod candidate;
 pub mod commit;
 pub mod copies;
 pub mod crossbuild;
+pub mod facts;
 pub mod host;
 pub mod jobs;
 pub mod link;
