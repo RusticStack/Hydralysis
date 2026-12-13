@@ -245,9 +245,8 @@ fn parse_rva_value(value: &Value) -> std::result::Result<u32, Error> {
         let digits = trimmed.strip_prefix("rva:").unwrap_or(trimmed);
         if let Some(hex) = digits.strip_prefix("0x").or_else(|| digits.strip_prefix("0X")) {
             u32::from_str_radix(hex, 16).ok()
-        } else if digits.bytes().all(|byte| byte.is_ascii_digit()) {
-            digits.parse::<u32>().ok()
         } else {
+            // Bare address text follows the rest of Hydralysis: hexadecimal digits. JSON numbers are the decimal input.
             u32::from_str_radix(digits, 16).ok()
         }
     };
@@ -1689,11 +1688,7 @@ mod tests {
     fn a_shared_diff_request_reads_rvas_and_types_without_changing_legacy_diff() {
         let legacy = query_call("diff", "", json!({"bases": ["a", "b"]}));
         assert_eq!(shared_diff_request(&legacy).unwrap(), None);
-        let shared = query_call(
-            "diff",
-            "rva:0x1000,0x2000",
-            json!({"rvas": ["0x3000", 16], "type_names": ["Ctx"], "types": ["Vtbl"]}),
-        );
+        let shared = query_call("diff", "rva:0x1000,0x2000", json!({"rvas": ["0x3000", 16], "type_names": ["Ctx"], "types": ["Vtbl"]}));
         let (rvas, types) = shared_diff_request(&shared).unwrap().unwrap();
         assert_eq!(rvas, [0x3000, 0x10]);
         assert_eq!(types, ["Ctx", "Vtbl"]);
@@ -1706,6 +1701,8 @@ mod tests {
         assert!(decompile_both_requested(&query_call("decompile", "rva:0x1000", json!({"engine": "both"}))));
         assert!(!decompile_both_requested(&query_call("function", "rva:0x1000", json!({"engine": "both"}))));
         assert_eq!(parse_rva_value(&json!("rva:0x1000")).unwrap(), 0x1000);
+        assert_eq!(parse_rva_value(&json!("1000")).unwrap(), 0x1000);
+        assert_eq!(parse_rva_value(&json!(1000)).unwrap(), 1000);
     }
 
     #[test]
