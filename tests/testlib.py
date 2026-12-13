@@ -1,7 +1,7 @@
 """Small helpers the tests share in place of what they used to import from the deleted Python package.
 
 Test code only: nothing here is product code, and nothing imports a product package. The engine pins are read from the
-executable's own source (`rust/crates/hy-orch/src/connection.rs`), so a bump of the pin (`tools/bump_hydra.py`) moves them too.
+executable's own source (`rust/crates/hy-orch/src/connection.rs`), so a bump of the pin (`cargo xtask bump-hydra`) moves them too.
 """
 
 from __future__ import annotations

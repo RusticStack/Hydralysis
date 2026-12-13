@@ -25,6 +25,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod bump;
 mod ci_engine;
 mod pgo;
 mod surfaces;
@@ -45,6 +46,7 @@ const USAGE: &str = "usage: cargo xtask dist [--out DIR] [--jobs N] [--offline]
        cargo xtask dist --pgo-profile FILE [--out DIR] [--jobs N] [--offline]
        cargo xtask dev [--fixtures] [--jobs N] [--offline]
        cargo xtask surfaces [--check] [--ghidramcp PATH] [--rea-metadata PATH] [--output PATH]
+       cargo xtask bump-hydra --release RELEASE (--dist DIR | --engine-zip ZIP --client-zip ZIP) [--root ROOT] [--site-root ROOT] [--write|--check]
        cargo xtask ci-engine [--exe PATH] pins|install ROOT|hermetic [ROOT] [--java JDK]";
 
 fn main() -> ExitCode {
@@ -70,6 +72,25 @@ fn main() -> ExitCode {
             }
         };
     }
+    if task == "bump-hydra" {
+        let options = match bump::parse(args, workspace()) {
+            Ok(options) => options,
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        return match bump::run(&options) {
+            Ok((code, report)) => {
+                println!("{}", serde_json::to_string_pretty(&report).expect("report"));
+                ExitCode::from(code)
+            }
+            Err(error) => {
+                eprintln!("bump_hydra: refused, nothing written: {error}");
+                ExitCode::from(2)
+            }
+        };
+    }
     if task == "ci-engine" {
         let options = match ci_engine::parse(args, &workspace()) {
             Ok(options) => options,
@@ -88,7 +109,7 @@ fn main() -> ExitCode {
     }
     if task != "dist" && task != "dev" {
         eprintln!(
-            "unknown task {task}; the tasks are dist, dev, surfaces and ci-engine
+            "unknown task {task}; the tasks are dist, dev, surfaces, ci-engine and bump-hydra
 {USAGE}"
         );
         return ExitCode::from(2);

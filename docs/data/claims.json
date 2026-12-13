@@ -122,7 +122,7 @@
      "text": "Parallel at the connection only; no commit-back yet; the same saved state is not a byte check; an orphaned shared writer keeps the project; the 1,971 changed KotOR functions are a golden diff, not a regression count.",
      "evidence": "README.md",
      "appears_in": [{"path": "README.md", "contains": "nothing yet commits those corrections back"}]},
-    {"id": "U13", "surface": "site", "class": "true_today", "flips": "R1 (bump_hydra.py extended to the site)",
+    {"id": "U13", "surface": "site", "class": "true_today", "flips": "R1 (cargo xtask bump-hydra extended to the site)",
      "text": "The site names the current release and protocol.",
      "evidence": "external:PROTOCOL-3.md section 8.3 (website; owned by S1 and S2)"},
     {"id": "U14", "surface": "hydralysis", "class": "true_today", "flips": "",
