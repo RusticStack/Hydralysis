@@ -57,6 +57,7 @@ impl Shared {
 pub struct Daemon {
     shared: Arc<Shared>,
     port: u16,
+    accepting: Mutex<Option<thread::JoinHandle<()>>>,
 }
 
 /// The default script: `{"id", "ok": true, "result": {"echo": <the request>}}`.
@@ -91,8 +92,12 @@ impl Daemon {
             stopped: AtomicBool::new(false),
         });
         let accepting = Arc::clone(&shared);
-        thread::spawn(move || accept(&accepting, &listener));
-        Self { shared, port }
+        let accepting = thread::spawn(move || accept(&accepting, &listener));
+        Self {
+            shared,
+            port,
+            accepting: Mutex::new(Some(accepting)),
+        }
     }
 
     pub fn port(&self) -> u16 {
@@ -138,8 +143,12 @@ impl Daemon {
 
     pub fn stop(&self) {
         if !self.shared.stopped.swap(true, Ordering::SeqCst) {
-            // wakes the accept loop, which then sees `stopped` and lets the listener go
+            // Wake the accept loop, then wait for it to let the listener go. Without the join a caller that drops
+            // the daemon and immediately reuses its port races the loop's next iteration.
             let _ = TcpStream::connect(("127.0.0.1", self.port));
+            if let Some(accepting) = lock(&self.accepting).take() {
+                let _ = accepting.join();
+            }
         }
         self.drop_all();
     }
