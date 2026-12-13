@@ -113,18 +113,10 @@ pub fn process_path(pid: u32) -> std::result::Result<String, OsFailure> {
     Ok(String::from_utf16_lossy(&buffer[..size as usize]))
 }
 
-/// `Path.resolve()` as text: the absolute path without the extended prefix `canonicalize` adds, or the path made absolute
-/// when it does not exist.
+/// `Path.resolve()` as text for Hydralysis paths: absolute with `.`/`..` folded, without Rust `canonicalize` expanding
+/// user-spelled Windows 8.3 components into their long names.
 pub fn resolve(path: &Path) -> PathBuf {
-    let full = std::fs::canonicalize(path).unwrap_or_else(|_| hy_core::fsio::abspath(path));
-    let text = full.to_string_lossy();
-    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-        return PathBuf::from(format!(r"\\{rest}"));
-    }
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) => PathBuf::from(rest),
-        None => full,
-    }
+    hy_store::config::resolved(path)
 }
 
 /// `os.path.normcase` for a Windows path.
