@@ -191,29 +191,66 @@ pub(super) fn abspath(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// `Path(path).resolve()`: junctions and symlinks followed, case as on disk, and a tail that does
-/// not exist kept as written.
+/// `Path(path).resolve()` as Python spells it: links followed, `.`/`..` folded, and a tail that does
+/// not exist kept as written. Unlike Rust `canonicalize`, this does not turn a user-spelled Windows
+/// 8.3 component into its long name: that spelling is part of the answer Hydralysis compares.
 #[must_use]
 pub fn resolve(path: &Path) -> PathBuf {
-    let full = abspath(path);
-    let mut head = full.as_path();
-    let mut tail: Vec<&std::ffi::OsStr> = Vec::new();
-    loop {
-        if let Ok(real) = head.canonicalize() {
-            let mut out = strip_verbatim(&real);
-            for part in tail.iter().rev() {
-                out.push(part);
+    resolve_links(&normalize_lexically(&abspath(path)), 0)
+}
+
+fn normalize_lexically(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::Prefix(_)
+            | std::path::Component::RootDir
+            | std::path::Component::Normal(_) => {
+                out.push(component.as_os_str());
             }
-            return out;
-        }
-        match (head.parent(), head.file_name()) {
-            (Some(parent), Some(name)) => {
-                tail.push(name);
-                head = parent;
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
             }
-            _ => return full,
         }
     }
+    if out.as_os_str().is_empty() {
+        path.to_path_buf()
+    } else {
+        out
+    }
+}
+
+fn resolve_links(path: &Path, depth: usize) -> PathBuf {
+    if depth >= 40 {
+        return path.to_path_buf();
+    }
+    let mut current = PathBuf::new();
+    let components: Vec<_> = path.components().collect();
+    for (index, component) in components.iter().enumerate() {
+        current.push(component.as_os_str());
+        let link = std::fs::symlink_metadata(&current)
+            .ok()
+            .is_some_and(|meta| meta.file_type().is_symlink());
+        if !link {
+            continue;
+        }
+        let Ok(target) = std::fs::read_link(&current) else {
+            continue;
+        };
+        let mut base = current.clone();
+        base.pop();
+        let mut rest = if target.is_absolute() {
+            normalize_lexically(&target)
+        } else {
+            normalize_lexically(&base.join(target))
+        };
+        for remaining in &components[index + 1..] {
+            rest.push(remaining.as_os_str());
+        }
+        return resolve_links(&rest, depth + 1);
+    }
+    strip_verbatim(&current)
 }
 
 /// `\\?\C:\x` is `C:\x`, `\\?\UNC\s\x` is `\\s\x`.
@@ -294,6 +331,37 @@ mod tests {
         ] {
             assert_eq!(pure(given), PathBuf::from(want), "{given}");
         }
+    }
+
+    #[test]
+    fn resolve_folds_dotdot_without_touching_the_disk() {
+        let missing =
+            std::env::temp_dir().join(format!("hydra-client-no-such-{}", std::process::id()));
+        assert_eq!(
+            resolve(&missing.join("one").join("..").join("tail")),
+            missing.join("tail")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_follows_a_symlink_and_keeps_the_tail() {
+        let unique = format!(
+            "hydra-client-resolve-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let root = std::env::temp_dir().join(unique);
+        let real = root.join("real");
+        let link = root.join("link");
+        std::fs::create_dir_all(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(resolve(&link.join("tail")), real.join("tail"));
+        std::fs::remove_file(&link).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
