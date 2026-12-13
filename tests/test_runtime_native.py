@@ -71,7 +71,7 @@ MASKED = {"t_ms", "session", "owner", "pid", "target_created_ms", "created_ms", 
 PATTERNS = ((re.compile(r"snap_[0-9a-f]{64}"), "<SNAP>"), (re.compile(r"cap_[0-9a-f]{64}"), "<CAP>"), (re.compile(r"\b[0-9a-f]{32}\b"), "<ID>"),
             # The fixture is reproducible semantically, but a compiler/linker update can move its entry point while its
             # recorded digest/stamp are already relocated. That offset is build metadata, not runtime behavior.
-            (re.compile(r"(\"entry_point_rva\": \")0x[0-9a-f]+"), "\1<ENTRY-RVA>"),
+            (re.compile(r"(\"entry_point_rva\": \")0x[0-9a-f]+"), r"\1<ENTRY-RVA>"),
             (re.compile(r"rusticre:\d+"), "rusticre:<PID>"), (re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"), "<TIME>"),
             (re.compile(r"\bpid \d+"), "pid <PID>"), (re.compile(r"\b0x[0-9a-f]{9,16}\b"), "<ADDRESS>"),
             (re.compile(r"\b[0-9a-f]{12}\b"), "<SHORT-ID>"))
