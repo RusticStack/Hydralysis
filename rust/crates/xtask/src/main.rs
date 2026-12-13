@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 mod pgo;
+mod surfaces;
 
 const X86_TARGET: &str = "i686-pc-windows-msvc";
 const PROFILE: &str = "exe";
@@ -41,7 +42,8 @@ struct Options {
 const USAGE: &str = "usage: cargo xtask dist [--out DIR] [--jobs N] [--offline]
        cargo xtask dist --pgo --engine DIR [--client FILE] [--java-home DIR] [--pgo-binaries A B] [--out DIR] [--jobs N] [--offline]
        cargo xtask dist --pgo-profile FILE [--out DIR] [--jobs N] [--offline]
-       cargo xtask dev [--fixtures] [--jobs N] [--offline]";
+       cargo xtask dev [--fixtures] [--jobs N] [--offline]
+       cargo xtask surfaces [--check] [--ghidramcp PATH] [--rea-metadata PATH] [--output PATH]";
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
@@ -50,9 +52,25 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let task = task.to_string_lossy().into_owned();
+    if task == "surfaces" {
+        let options = match surfaces::parse(args) {
+            Ok(options) => options,
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        return match surfaces::surfaces(&workspace(), &options) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("xtask surfaces: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if task != "dist" && task != "dev" {
         eprintln!(
-            "unknown task {task}; the tasks are dist and dev
+            "unknown task {task}; the tasks are dist, dev and surfaces
 {USAGE}"
         );
         return ExitCode::from(2);
