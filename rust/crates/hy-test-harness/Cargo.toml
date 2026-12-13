@@ -1,0 +1,21 @@
+[package]
+name = "hy-test-harness"
+description = "Shared test-only helpers for Rust integration suites: work directories, executable/pin resolution, MCP stdio host, and frozen Python recording replay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+regex.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+wait-timeout = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[lints]
+workspace = true
