@@ -8,6 +8,12 @@ use crate::error::{FactError, Result};
 use crate::key::EngineSource;
 use crate::store::{FactStore, NameFact, TypeFact};
 use crate::types_ir::TypeDef;
+use hy_core::lock;
+use std::path::Path;
+
+fn core(error: hy_core::error::Error) -> FactError {
+    FactError::value(error.to_string())
+}
 
 /// Whether ENTRY changed DESTINATION's side of STORE.
 pub fn apply_change(store: &mut FactStore, entry: &ChangeEntry, destination: EngineSource) -> Result<bool> {
@@ -48,4 +54,36 @@ pub fn apply_change(store: &mut FactStore, entry: &ChangeEntry, destination: Eng
         }
         ChangeKind::Comment | ChangeKind::EvidenceNote => Ok(false),
     }
+}
+
+/// Durable per-engine replay cursors, stored as one sealed JSON record beside the changelog.
+pub fn read_cursor(path: &Path, destination: EngineSource) -> Result<u64> {
+    let value =
+        hy_core::sealed::read_sealed_info(path, &hy_core::sealed::ReadOptions::default(), Some(serde_json::json!({}))).map_err(core)?.0;
+    Ok(value.get("cursors").and_then(|cursors| cursors.get(destination.as_str())).and_then(serde_json::Value::as_u64).unwrap_or(0))
+}
+
+/// Advance DESTINATION's cursor. A regression is refused rather than silently rewinding replay state.
+pub fn advance_cursor(path: &Path, destination: EngineSource, through: u64) -> Result<()> {
+    let lock_path = path.with_extension("lock");
+    let _guard = lock::lock(&lock_path, 30.0, "sync cursor").map_err(core)?;
+    let current = read_cursor(path, destination)?;
+    if through < current {
+        return Err(FactError::value(format!("{} cursor would regress from {current} to {through}", destination.as_str())));
+    }
+    let mut value =
+        hy_core::sealed::read_sealed_info(path, &hy_core::sealed::ReadOptions::default(), Some(serde_json::json!({}))).map_err(core)?.0;
+    if !value.is_object() {
+        value = serde_json::json!({});
+    }
+    let object = value.as_object_mut().ok_or_else(|| FactError::value("sync cursor record is not an object"))?;
+    object.insert("format".into(), serde_json::json!("hydralysis.facts.sync/1"));
+    object
+        .entry("cursors")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .ok_or_else(|| FactError::value("sync cursors are not an object"))?
+        .insert(destination.as_str().into(), serde_json::json!(through));
+    hy_core::sealed::write_sealed_default(path, &value).map_err(core)?;
+    Ok(())
 }

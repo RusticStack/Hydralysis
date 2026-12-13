@@ -103,3 +103,18 @@ fn a_type_definition_change_is_applied_as_canonical_ir() {
     let stored = store.type_named("Widget", EngineSource::Hydra).unwrap().unwrap();
     assert_eq!(stored.definition.fields[0].offset, 4);
 }
+
+#[test]
+fn sync_cursors_advance_without_regressing() {
+    use hy_facts::sync::{advance_cursor, read_cursor};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sync.json");
+    assert_eq!(read_cursor(&path, EngineSource::Ida).unwrap(), 0);
+    advance_cursor(&path, EngineSource::Ida, 2).unwrap();
+    advance_cursor(&path, EngineSource::Hydra, 1).unwrap();
+    assert_eq!(read_cursor(&path, EngineSource::Ida).unwrap(), 2);
+    assert_eq!(read_cursor(&path, EngineSource::Hydra).unwrap(), 1);
+    assert!(advance_cursor(&path, EngineSource::Ida, 1).is_err());
+    advance_cursor(&path, EngineSource::Ida, 2).unwrap();
+}
