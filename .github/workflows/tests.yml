@@ -53,7 +53,7 @@ jobs:
         env:
           HY_FIXTURES: ${{ runner.temp }}\fx\x64
         # The vendored ghidra-fmt crates keep unit tests that read the engine's testdata, which VENDORED.md leaves out; hy-static tests that reader.
-        run: cargo test --locked --workspace --exclude ghidra-fmt-btree --exclude ghidra-fmt-chain --exclude ghidra-fmt-db --exclude ghidra-fmt-gbf --exclude ghidra-progdb
+        run: cargo test --locked --workspace --exclude ghidra-fmt-btree --exclude ghidra-fmt-chain --exclude ghidra-fmt-db --exclude ghidra-fmt-gbf --exclude ghidra-lang --exclude ghidra-progdb
 
   unit:
     # Hydralysis targets Windows PEs on Windows hosts. This job needs no engine or game data. A fixed JDK 25 is part of
