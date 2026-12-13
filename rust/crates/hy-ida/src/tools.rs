@@ -82,6 +82,10 @@ impl IdaContext {
     /// `ida.open`: open/analyze or resume an IDB, persist build metadata in `AnalysisCache`, and optionally record evidence.
     pub fn open(&self, target: &str, req: &OpenIdbRequest, record_evidence: bool) -> Result<Value> {
         let opened = self.pool.open(req, None)?;
+        let sync_report = self
+            .pool
+            .worker_metadata(&opened.idb)
+            .map(|meta| crate::sync::synchronize_open_database(&self.pool, &opened.idb, &meta, &self.facts_db));
         let cache_meta = CacheMeta {
             sha256: opened.sha256.clone(),
             pe_timestamp: opened.pe_timestamp,
@@ -118,6 +122,7 @@ impl IdaContext {
             "resumed": opened.resumed,
             "reused": opened.reused,
             "worker_pid": opened.worker_pid,
+            "sync": sync_report.as_ref().map(crate::sync::IdaSyncReport::as_json),
             "evidence": evidence_row,
         }))
     }

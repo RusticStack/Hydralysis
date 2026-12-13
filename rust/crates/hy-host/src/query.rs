@@ -913,7 +913,20 @@ impl Runner {
             let (rebased, revision) = self.auto_rebase(&selected, expect, call.timeout_s)?;
             let mut with_revision = options;
             with_revision.insert("expect_revision".into(), revision.map_or(Value::Null, |value| json!(value)));
+            let shared_rename = if matches!(valid_kind.as_str(), "rename" | "label") {
+                with_revision.get("name").and_then(Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned)
+            } else {
+                None
+            };
             let edited = workcopy::edit(&self.host, &self.settings, &selected, &address, Value::Object(with_revision), call.timeout_s)?;
+            if let Some(name) = shared_rename
+                && let Ok(va) = hex_value(&address)
+                && let Ok(va) = u64::try_from(va)
+            {
+                // Best-effort: the overlay edit is already durable in Hydra's store; a propagation failure must not change the reply.
+                let target_value = Value::Object(selected.clone());
+                let _ = crate::facts::record_shared_rename(&target_value, va, &name);
+            }
             let mut out = edited.as_object().cloned().unwrap_or_default();
             if let Some(rebased) = rebased {
                 let picked: Map<String, Value> = ["outcome", "from_generation", "to_generation", "kept", "dropped_in_master"]

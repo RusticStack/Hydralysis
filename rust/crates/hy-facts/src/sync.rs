@@ -9,7 +9,7 @@ use crate::key::EngineSource;
 use crate::store::{FactStore, NameFact, TypeFact};
 use crate::types_ir::TypeDef;
 use hy_core::lock;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn core(error: hy_core::error::Error) -> FactError {
     FactError::value(error.to_string())
@@ -54,6 +54,16 @@ pub fn apply_change(store: &mut FactStore, entry: &ChangeEntry, destination: Eng
         }
         ChangeKind::Comment | ChangeKind::EvidenceNote => Ok(false),
     }
+}
+
+/// The append-only changelog shared by the builds of one data root, beside `facts.db`.
+pub fn changelog_path(facts_db: &Path) -> PathBuf {
+    facts_db.with_file_name("facts-changes.jsonl")
+}
+
+/// The durable per-engine replay cursors shared by the builds of one data root.
+pub fn cursor_path(facts_db: &Path) -> PathBuf {
+    facts_db.with_file_name("facts-sync-cursors.json")
 }
 
 /// Durable per-engine replay cursors, stored as one sealed JSON record beside the changelog.

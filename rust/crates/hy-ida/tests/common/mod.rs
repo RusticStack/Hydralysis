@@ -2,7 +2,7 @@ use hy_ida::config::IdaConfig;
 use hy_ida::error::{IdaError, Result};
 use hy_ida::protocol::{
     METHOD_CLOSE_DATABASE, METHOD_DECOMPILE, METHOD_DISASM, METHOD_EXECUTE_PYTHON, METHOD_FUNCTIONS, METHOD_OPEN_DATABASE, METHOD_PING,
-    METHOD_SAVE_DATABASE, METHOD_STRINGS, METHOD_TYPES, METHOD_XREFS, WorkerRequest,
+    METHOD_RENAME, METHOD_SAVE_DATABASE, METHOD_STRINGS, METHOD_TYPES, METHOD_XREFS, WorkerRequest,
 };
 use hy_ida::transport::{IdaTransport, IdaWorkerHandle};
 use serde_json::{Value, json};
@@ -204,6 +204,11 @@ impl IdaWorkerHandle for FakeHandle {
                     {"rva": "0x90000", "va": "0x490000", "encoding": "ascii", "text": "swkotor", "xref_count": 3, "sample_xref_rvas": ["0x142a0"]}
                 ],
                 "next_cursor": null
+            })),
+            METHOD_RENAME => Ok(json!({
+                "renamed": true,
+                "rva": req.params.get("rva").cloned().unwrap_or(Value::Null),
+                "name": req.params.get("name").cloned().unwrap_or(Value::Null),
             })),
             METHOD_TYPES => Ok(json!({
                 "types": [

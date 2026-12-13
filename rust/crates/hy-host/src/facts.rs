@@ -4,8 +4,8 @@
 //! name is marked as coming from the engine symbol table, not guessed to be RTTI, import, export or analyst input.
 
 use hy_facts::{
-    BuildFingerprint, CodeChunk, DecompileFact, EngineSource, FactStore, FunctionFact, NameFact, NameSource, TypeFact, VtableFact,
-    XrefFact, XrefKind,
+    BuildFingerprint, ChangeEntry, ChangeKind, ChangeLog, CodeChunk, DecompileFact, EngineSource, FactStore, FunctionFact, NameFact,
+    NameSource, TypeFact, VtableFact, XrefFact, XrefKind,
     types_ir::{FieldDef, TypeDef, TypeKind, VtableSlot},
 };
 use hy_pe::Image;
@@ -451,6 +451,38 @@ pub fn ingest_reply_text(action: &str, reply: &str) -> Result<usize> {
     let value: Value = serde_json::from_str(reply).map_err(|error| EvidenceError::value(format!("query reply is not JSON: {error}")))?;
     let path = hy_store::config::facts_path("")?;
     ingest_reply(&path, action, &value)
+}
+
+/// Record a rename made through Hydralysis in the shared append-only changelog, so IDA replays it the next time it opens this
+/// build's database. Best-effort by the caller: the overlay edit itself is already durable in Hydra's own store.
+pub fn record_shared_rename(target: &Value, address_va: u64, name: &str) -> Result<()> {
+    let Some(image) = target_image(target)? else {
+        return Err(EvidenceError::value("target record does not name its executable"));
+    };
+    let fingerprint = build_fingerprint(&image);
+    if address_va < fingerprint.image_base {
+        return Err(EvidenceError::value(format!("rename address {address_va:#x} is below the image base {:#x}", fingerprint.image_base)));
+    }
+    let rva = u32::try_from(address_va - fingerprint.image_base).map_err(|_| EvidenceError::value("rename RVA does not fit in 32 bits"))?;
+    let db = hy_store::config::facts_path("")?;
+    let log = ChangeLog::open(hy_facts::sync::changelog_path(&db));
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let mut entry = ChangeEntry {
+        seq: 0,
+        id: format!("hydra-rename-{rva:#x}-{nanos}"),
+        sha256: fingerprint.sha256,
+        origin: EngineSource::Hydra,
+        kind: ChangeKind::Rename,
+        rva: Some(rva),
+        before: None,
+        after: Some(name.to_owned()),
+        name_source: Some(NameSource::UserLabel),
+        payload: json!({}),
+        author: json!({}),
+        ts: String::new(),
+    };
+    log.append(&mut entry).map_err(fact_error)?;
+    Ok(())
 }
 
 #[cfg(test)]
