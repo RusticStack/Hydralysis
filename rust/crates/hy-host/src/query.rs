@@ -1551,7 +1551,7 @@ pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>)
     if call.action == "export" {
         return Err(Stop::NotNative("export runs a Python worker"));
     }
-    let runner = Runner::new(settings).cancelled_by(cancelled);
+    let runner = Runner::new(settings).cancelled_by(cancelled.clone());
     if call.action == "address_map" {
         let options = call.options.as_ref().and_then(Value::as_object);
         let path = options.filter(|options| options.len() == 1).and_then(|options| options.get("path")).and_then(Value::as_str);
@@ -1588,12 +1588,12 @@ pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>)
         return Ok(py_dumps_text(&report));
     }
     if decompile_both_requested(&call) {
-        // Populate the Hydra side through the ordinary query first; the combined answer then labels what each engine has stored.
+        // Populate the Hydra side first. This waits for the engine path instead of returning a decompile job placeholder.
         let mut hydra_call = call.clone();
         if let Some(options) = hydra_call.options.as_mut().and_then(Value::as_object_mut) {
             options.remove("engine");
         }
-        let hydra_reply = runner.query(&hydra_call)?;
+        let hydra_reply = Runner::new(settings).cancelled_by(cancelled).inline().query(&hydra_call)?;
         let _ = crate::facts::ingest_reply_text_for_target(&Value::Object(target.clone()), &call.action, &hydra_reply);
         let rva = parse_rva_value(&Value::String(call.address.clone()))?;
         let path = hy_store::config::facts_path("").map_err(|error| Error::value(error.to_string()))?;
