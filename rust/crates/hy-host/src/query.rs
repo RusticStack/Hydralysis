@@ -1114,10 +1114,10 @@ impl Runner {
         // and host library; the resolved settings know it. The copy never reaches the engine:
         // a declined or failed static answer retries with the original request below.
         let mut wired = request.clone();
-        if let Some(dir) = self.settings.get("hydra_dir").and_then(Value::as_str).filter(|text| !text.is_empty()) {
-            if let Some(object) = wired.as_object_mut() {
-                object.entry("engine_dir").or_insert(json!(dir));
-            }
+        if let Some(dir) = self.settings.get("hydra_dir").and_then(Value::as_str).filter(|text| !text.is_empty())
+            && let Some(object) = wired.as_object_mut()
+        {
+            object.entry("engine_dir").or_insert(json!(dir));
         }
         let started = Instant::now();
         let Ok(mut reply) = hy_static::call("answer", &[json!(gpr), json!(text_of(selected, "program")), wired]) else {

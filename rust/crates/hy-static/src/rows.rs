@@ -40,13 +40,8 @@ fn classify(types: &ghidra_progdb::DataTypes, mut id: i64) -> Option<ghidra_lang
     for _ in 0..16 {
         let t = types.get(id)?;
         let length = t.size.and_then(|s| u32::try_from(s).ok()).unwrap_or(0);
-        let spec = |class, length: u32| DataTypeSpec {
-            class,
-            length,
-            alignment: length.min(8).max(1),
-            is_default: false,
-            zero_length: length == 0,
-        };
+        let spec =
+            |class, length: u32| DataTypeSpec { class, length, alignment: length.clamp(1, 8), is_default: false, zero_length: length == 0 };
         match t.kind {
             K::Structure => return Some(spec(TypeClass::Struct, length)),
             K::Union => return Some(spec(TypeClass::Union, length)),
@@ -55,14 +50,13 @@ fn classify(types: &ghidra_progdb::DataTypes, mut id: i64) -> Option<ghidra_lang
             K::BuiltIn => {
                 // AbstractFloatDataType in Java: the float family is classified by name in the
                 // built-in table; everything else is integer-class for assignment.
-                let floating = matches!(t.name.as_str(), "float" | "double" | "longdouble" | "long double")
-                    || t.name.starts_with("float");
+                let floating = matches!(t.name.as_str(), "float" | "double" | "longdouble" | "long double") || t.name.starts_with("float");
                 return Some(spec(if floating { TypeClass::Float } else { TypeClass::General }, length.max(1)));
             }
-            K::TypeDef => match t.base {
-                Some(base) => id = base,
-                None => return None,
-            },
+            K::TypeDef => {
+                let base = t.base?;
+                id = base
+            }
             _ => return None,
         }
     }
@@ -119,11 +113,9 @@ pub fn signature(prog: &Program<BufferFile>, f: &FunctionInfo, name: &str, defau
     // assignment converts the return type to a pointer, and a `this` when the model has one.
     // The assignment core is ghidra-lang's, validated byte for byte against the Java engine.
     let mut autos: Vec<String> = Vec::new();
-    let ret_spec = classify(types, source.return_datatype_id)
-        .ok_or_else(|| Error::unsupported("return type that does not classify"))?;
+    let ret_spec = classify(types, source.return_datatype_id).ok_or_else(|| Error::unsupported("return type that does not classify"))?;
     let mut output_status = vec![0i32; model.output.numgroup];
-    let (_, _, hidden) =
-        ghidra_lang::assign::assign_output_full(&model.output, &ret_spec, &mut output_status, 8);
+    let (_, _, hidden) = ghidra_lang::assign::assign_output_full(&model.output, &ret_spec, &mut output_status, 8);
     if hidden {
         autos.push(format!("{returns} * __return_storage_ptr__"));
     }
@@ -140,10 +132,7 @@ pub fn signature(prog: &Program<BufferFile>, f: &FunctionInfo, name: &str, defau
             .and_then(|cn| {
                 types
                     .all()
-                    .find(|t| {
-                        t.name == cn
-                            && matches!(t.kind, ghidra_progdb::DataTypeKind::Structure | ghidra_progdb::DataTypeKind::Union)
-                    })
+                    .find(|t| t.name == cn && matches!(t.kind, ghidra_progdb::DataTypeKind::Structure | ghidra_progdb::DataTypeKind::Union))
                     .map(|t| t.name.clone())
             })
             .unwrap_or_else(|| "void".to_owned());

@@ -125,22 +125,25 @@ impl RegisterTable {
                 continue;
             }
             let mut parts = line.split_whitespace();
-            let (Some(name), Some(off), Some(sz), None) = (
-                parts.next(),
-                parts.next(),
-                parts.next(),
-                parts.next(),
-            ) else {
+            let (Some(name), Some(off), Some(sz), None) =
+                (parts.next(), parts.next(), parts.next(), parts.next())
+            else {
                 return Err(err(format!(
                     "register table line {} is malformed: {line:?}",
                     lineno + 1
                 )));
             };
             let offset = u64::from_str_radix(off, 16).map_err(|_| {
-                err(format!("register table line {}: bad offset {off:?}", lineno + 1))
+                err(format!(
+                    "register table line {}: bad offset {off:?}",
+                    lineno + 1
+                ))
             })?;
             let size = u32::from_str_radix(sz, 16).map_err(|_| {
-                err(format!("register table line {}: bad size {sz:?}", lineno + 1))
+                err(format!(
+                    "register table line {}: bad size {sz:?}",
+                    lineno + 1
+                ))
             })?;
             entries.insert(name.to_string(), (offset, size));
         }
@@ -321,9 +324,7 @@ impl ParamEntry {
                 if vn.space != space {
                     continue;
                 }
-                if vn.offset <= offset
-                    && offset + size - 1 <= vn.offset + vn.size as u64 - 1
-                {
+                if vn.offset <= offset && offset + size - 1 < vn.offset + vn.size as u64 {
                     return true;
                 }
             }
@@ -592,10 +593,7 @@ impl Element {
                     if name != el.name {
                         return Err(SpecError {
                             position: parser.position(),
-                            message: format!(
-                                "end tag </{name}> does not match <{}>",
-                                el.name
-                            ),
+                            message: format!("end tag </{name}> does not match <{}>", el.name),
                         });
                     }
                     return Ok(el);
@@ -613,7 +611,7 @@ impl Element {
                     return Err(SpecError {
                         position: e.position,
                         message: e.message,
-                    })
+                    });
                 }
             }
         }
@@ -622,32 +620,22 @@ impl Element {
     /// Parse a whole document into its root element.
     pub fn parse_document(input: &str) -> Result<Element, SpecError> {
         let mut parser = Parser::new(input);
-        loop {
-            match parser.next_event() {
-                Ok(Event::Start {
-                    name,
-                    attributes,
-                    self_closed,
-                }) => {
-                    let root = Element::build(&mut parser, name, attributes, self_closed)?;
-                    return Ok(root);
-                }
-                Ok(Event::EndOfDocument) => {
-                    return Err(err("document has no root element"));
-                }
-                Ok(Event::Text(_)) | Ok(Event::Cdata(_)) => {
-                    return Err(err("content before the root element"));
-                }
-                Ok(Event::End { name }) => {
-                    return Err(err(format!("stray end tag </{name}>")));
-                }
-                Err(e) => {
-                    return Err(SpecError {
-                        position: e.position,
-                        message: e.message,
-                    })
-                }
+        match parser.next_event() {
+            Ok(Event::Start {
+                name,
+                attributes,
+                self_closed,
+            }) => {
+                let root = Element::build(&mut parser, name, attributes, self_closed)?;
+                Ok(root)
             }
+            Ok(Event::EndOfDocument) => Err(err("document has no root element")),
+            Ok(Event::Text(_)) | Ok(Event::Cdata(_)) => Err(err("content before the root element")),
+            Ok(Event::End { name }) => Err(err(format!("stray end tag </{name}>"))),
+            Err(e) => Err(SpecError {
+                position: e.position,
+                message: e.message,
+            }),
         }
     }
 }
@@ -684,8 +672,7 @@ fn resolve_address_xml(el: &Element, lang: &LanguageInfo) -> Result<EntryAddress
                 pieces.push(VarnodeRef::new("register", offset, size));
             } else {
                 let mut parts = val.splitn(3, ':');
-                let (Some(spc), Some(off), Some(sz)) =
-                    (parts.next(), parts.next(), parts.next())
+                let (Some(spc), Some(off), Some(sz)) = (parts.next(), parts.next(), parts.next())
                 else {
                     return Err(err(format!("join piece attribute malformed: {val:?}")));
                 };
@@ -743,7 +730,8 @@ impl ParamEntry {
                         .ok_or_else(|| err(format!("bad storage class {value:?}")))?;
                 }
                 "extension" => {
-                    flags &= !(SMALLSIZE_ZEXT | SMALLSIZE_SEXT | SMALLSIZE_INTTYPE | SMALLSIZE_FLOAT);
+                    flags &=
+                        !(SMALLSIZE_ZEXT | SMALLSIZE_SEXT | SMALLSIZE_INTTYPE | SMALLSIZE_FLOAT);
                     match value.as_str() {
                         "sign" => flags |= SMALLSIZE_SEXT,
                         "zero" => flags |= SMALLSIZE_ZEXT,
@@ -787,17 +775,15 @@ impl ParamEntry {
             EntryAddress::Join { .. } => "join".to_string(),
         };
         let is_stack = space_name == "stack";
-        if alignment != 0 {
-            if is_stack {
-                flags |= IS_STACKSPILL;
-            }
+        if alignment != 0 && is_stack {
+            flags |= IS_STACKSPILL;
         }
         if is_stack && !lang.stack_right_justified && lang.big_endian {
             flags |= FORCE_LEFT_JUSTIFY;
         }
         if !lang.stack_grows_negative {
             flags |= REVERSE_STACK;
-            if alignment != 0 && (size as u32 % alignment) != 0 {
+            if alignment != 0 && !(size as u32).is_multiple_of(alignment) {
                 return Err(err(
                     "for positive stack growth, <pentry> size must match alignment",
                 ));
@@ -806,11 +792,7 @@ impl ParamEntry {
         if grouped {
             flags |= IS_GROUPED;
         }
-        let numslots = if alignment != 0 {
-            size as u32 / alignment
-        } else {
-            1
-        };
+        let numslots = (size as u32).checked_div(alignment).unwrap_or(1);
         let mut entry = ParamEntry {
             storage_class,
             groups: vec![groupid],
@@ -836,18 +818,17 @@ impl ParamEntry {
                 let mut newset: Vec<usize> = Vec::new();
                 for piece in pieces {
                     for prev in prior.iter().rev() {
-                        if let EntryAddress::Simple(pv) = &prev.address {
-                            if pv.space == piece.space
-                                && pv.offset == piece.offset
-                                && prev.size == piece.size
-                            {
-                                for g in &prev.groups {
-                                    if !newset.contains(g) {
-                                        newset.push(*g);
-                                    }
+                        if let EntryAddress::Simple(pv) = &prev.address
+                            && pv.space == piece.space
+                            && pv.offset == piece.offset
+                            && prev.size == piece.size
+                        {
+                            for g in &prev.groups {
+                                if !newset.contains(g) {
+                                    newset.push(*g);
                                 }
-                                break;
                             }
+                            break;
                         }
                     }
                 }
@@ -945,8 +926,7 @@ impl ParamList {
                     let entry = ParamEntry::parse(child, lang, numgroup, false, &entries)?;
                     if split_metatype {
                         let currentclass = entry.storage_class;
-                        if lastclass != currentclass && lastclass.value() < currentclass.value()
-                        {
+                        if lastclass != currentclass && lastclass.value() < currentclass.value() {
                             return Err(err(
                                 "parameter list entries must be ordered by storage class",
                             ));
@@ -991,9 +971,7 @@ impl ParamList {
                     rules.push(parse_rule(child)?);
                 }
                 other => {
-                    return Err(err(format!(
-                        "unexpected <{other}> in parameter list"
-                    )));
+                    return Err(err(format!("unexpected <{other}> in parameter list")));
                 }
             }
         }
@@ -1023,15 +1001,10 @@ fn parse_rule(el: &Element) -> Result<ModelRule, SpecError> {
     for child in &el.children {
         match child.name.as_str() {
             "datatype" => {
-                datatype = child
-                    .attr("name")
-                    .unwrap_or_default()
-                    .to_string();
+                datatype = child.attr("name").unwrap_or_default().to_string();
                 if let Some(sz) = child.attr("sizes") {
                     for part in sz.split(',') {
-                        sizes.push(
-                            decode_int(part)? as u32,
-                        );
+                        sizes.push(decode_int(part)? as u32);
                     }
                 }
             }
@@ -1175,17 +1148,20 @@ impl CompilerSpec {
                                 "absolute_max_alignment" => data_org.absolute_max_alignment = v,
                                 "machine_alignment" => data_org.machine_alignment = v,
                                 "default_alignment" => data_org.default_alignment = v,
-                                "default_pointer_alignment" => data_org.default_pointer_alignment = v,
+                                "default_pointer_alignment" => {
+                                    data_org.default_pointer_alignment = v
+                                }
                                 _ => {}
                             }
                         } else if sub.name.as_str() == "size_alignment_map" {
                             for entry in &sub.children {
-                                if entry.name.as_str() == "entry" {
-                                    if let (Some(sz), Some(al)) = (entry.attr("size"), entry.attr("alignment")) {
-                                        data_org
-                                            .size_alignment_map
-                                            .push((decode_int(sz)? as u32, decode_int(al)? as u32));
-                                    }
+                                if entry.name.as_str() == "entry"
+                                    && let (Some(sz), Some(al)) =
+                                        (entry.attr("size"), entry.attr("alignment"))
+                                {
+                                    data_org
+                                        .size_alignment_map
+                                        .push((decode_int(sz)? as u32, decode_int(al)? as u32));
                                 }
                             }
                         }

@@ -234,8 +234,12 @@ fn cmd_line(
 
 /// The spawn helpers' own channels, set on the helper's environment only; never caller
 /// configuration and never carried to the daemon (`env_to_carry`).
-const SPAWN_HELPER_VARS: [&str; 4] =
-    ["HYDRA_WMI_CMD", "HYDRA_WMI_CWD", "HYDRA_TASK_ARGS", "HYDRA_TASK_CWD"];
+const SPAWN_HELPER_VARS: [&str; 4] = [
+    "HYDRA_WMI_CMD",
+    "HYDRA_WMI_CWD",
+    "HYDRA_TASK_ARGS",
+    "HYDRA_TASK_CWD",
+];
 
 /// `env_to_carry`: the variables worth putting on the command line of an environment-free route:
 /// `ENVVARS`, the JVM option variables and the launcher's own `HYDRA_*` variables

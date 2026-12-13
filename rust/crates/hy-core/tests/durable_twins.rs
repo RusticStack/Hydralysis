@@ -3,7 +3,6 @@
 
 use hy_core::appendlog::{self, AppendLog, frame};
 use hy_core::error::Error;
-use hy_core::fsio::atomic_write;
 use serde_json::json;
 use std::sync::Mutex;
 
@@ -53,6 +52,7 @@ fn other_errors_are_not_retried() {
 #[cfg(windows)]
 #[test]
 fn a_replace_that_stays_denied_raises_after_the_budget_and_leaves_the_old_file() {
+    use hy_core::fsio::atomic_write;
     use std::os::windows::fs::OpenOptionsExt;
     let dir = tmp();
     let target = dir.path().join("held.json");

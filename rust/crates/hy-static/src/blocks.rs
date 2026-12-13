@@ -7,10 +7,8 @@
 //! the stored bytes — the static plane has no sleigh — adjusted by the stored flow overrides;
 //! anything the classification cannot answer exactly is declined to the engine.
 
-use ghidra_fmt_gbf::BufferFile;
-use ghidra_progdb::query::Program;
 use ghidra_progdb::Address;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::error::{Error, Result};
 use crate::program::address_text;
@@ -33,6 +31,7 @@ pub enum Flow {
     ConditionalComputedJump,
     ConditionalComputedCall,
     ConditionalCallTerminator,
+    #[expect(dead_code)]
     JumpTerminator,
     /// ret and friends: execution does not continue.
     Terminator,
@@ -45,11 +44,7 @@ impl Flow {
     fn is_jump(self) -> bool {
         matches!(
             self,
-            Flow::ConditionalJump
-                | Flow::UnconditionalJump
-                | Flow::ComputedJump
-                | Flow::ConditionalComputedJump
-                | Flow::JumpTerminator
+            Flow::ConditionalJump | Flow::UnconditionalJump | Flow::ComputedJump | Flow::ConditionalComputedJump | Flow::JumpTerminator
         )
     }
     /// `RefType.isCall`.
@@ -81,7 +76,11 @@ impl Flow {
     fn is_computed(self) -> bool {
         matches!(
             self,
-            Flow::ComputedJump | Flow::ComputedCall | Flow::ComputedCallTerminator | Flow::ConditionalComputedJump | Flow::ConditionalComputedCall
+            Flow::ComputedJump
+                | Flow::ComputedCall
+                | Flow::ComputedCallTerminator
+                | Flow::ConditionalComputedJump
+                | Flow::ConditionalComputedCall
         )
     }
     /// `RefType.isConditional`.
@@ -200,9 +199,7 @@ fn apply_override(flow: Flow, flags: u8) -> Flow {
                 flow
             } else if flow.is_conditional() {
                 if flow.is_terminal() { Flow::ConditionalComputedJump } else { Flow::ConditionalJump }
-            } else if flow.is_computed() {
-                Flow::ComputedJump
-            } else if flow.is_terminal() {
+            } else if flow.is_computed() || flow.is_terminal() {
                 Flow::ComputedJump
             } else {
                 Flow::UnconditionalJump
@@ -221,11 +218,7 @@ fn apply_override(flow: Flow, flags: u8) -> Flow {
                     Flow::ConditionalCall
                 }
             } else if flow.is_computed() {
-                if flow.is_terminal() && (flow.is_call() || flow.is_jump()) {
-                    Flow::ComputedCallTerminator
-                } else {
-                    Flow::ComputedCall
-                }
+                if flow.is_terminal() && (flow.is_call() || flow.is_jump()) { Flow::ComputedCallTerminator } else { Flow::ComputedCall }
             } else if flow.is_terminal() && (flow.is_call() || flow.is_jump()) {
                 Flow::CallTerminator
             } else if flow.is_terminal() {
@@ -244,9 +237,7 @@ fn apply_override(flow: Flow, flags: u8) -> Flow {
                 } else {
                     flow
                 }
-            } else if flow.is_computed() {
-                Flow::ComputedCallTerminator
-            } else if flow.is_terminal() {
+            } else if flow.is_computed() || flow.is_terminal() {
                 Flow::ComputedCallTerminator
             } else {
                 Flow::CallTerminator
@@ -273,16 +264,11 @@ struct Insn {
 /// One partitioned block.
 struct Block {
     start: u64,
-    end: u64, // inclusive
+    end: u64,  // inclusive
     last: u64, // address of last instruction
 }
 
-pub fn blocks_answer(
-    program: &crate::program::StaticProgram,
-    address: u64,
-    limit: usize,
-    out: &mut Map<String, Value>,
-) -> Result<()> {
+pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limit: usize, out: &mut Map<String, Value>) -> Result<()> {
     let default_space = program.default_space().to_owned();
     // The function at or containing the address, from the joined function rows.
     let functions = program.facade().functions();
@@ -348,40 +334,39 @@ pub fn blocks_answer(
     // the function row, externals included.
     let mut noreturn_entries = std::collections::BTreeSet::new();
     for fun in functions.iter() {
-        if fun.has_no_return() {
-            if let ghidra_progdb::Address::Space { space, offset } = &fun.entry {
-                if *space == default_space {
-                    noreturn_entries.insert(*offset);
-                }
-            }
+        if fun.has_no_return()
+            && let ghidra_progdb::Address::Space { space, offset } = &fun.entry
+            && *space == default_space
+        {
+            noreturn_entries.insert(*offset);
         }
     }
     {
         let refs_from = program.db().references_from().map_err(|e| Error::failed(format!("references: {e}")))?;
         let mut at_call: std::collections::BTreeMap<u64, Vec<u64>> = std::collections::BTreeMap::new();
         for (from, list) in &refs_from {
-            if let Address::Space { space, offset } = from {
-                if *space == default_space && body_contains(*offset) {
-                    for r in list {
-                        if r.ref_type == 3 {
-                            // UNCONDITIONAL_CALL reference
-                            if let Address::Space { space: ts, offset: to } = &r.to {
-                                if *ts == default_space {
-                                    at_call.entry(*offset).or_default().push(*to);
-                                }
-                            }
+            if let Address::Space { space, offset } = from
+                && *space == default_space
+                && body_contains(*offset)
+            {
+                for r in list {
+                    if r.ref_type == 3 {
+                        // UNCONDITIONAL_CALL reference
+                        if let Address::Space { space: ts, offset: to } = &r.to
+                            && *ts == default_space
+                        {
+                            at_call.entry(*offset).or_default().push(*to);
                         }
                     }
                 }
             }
         }
         for insn in insns.iter_mut() {
-            if matches!(insn.flow, Flow::UnconditionalCall) {
-                if let Some(targets) = at_call.get(&insn.addr) {
-                    if targets.iter().any(|t| noreturn_entries.contains(t)) {
-                        insn.flow = Flow::ComputedCallTerminator;
-                    }
-                }
+            if matches!(insn.flow, Flow::UnconditionalCall)
+                && let Some(targets) = at_call.get(&insn.addr)
+                && targets.iter().any(|t| noreturn_entries.contains(t))
+            {
+                insn.flow = Flow::ComputedCallTerminator;
             }
         }
     }
@@ -390,10 +375,11 @@ pub fn blocks_answer(
     let symbols = program.db().symbols().map_err(|e| Error::failed(format!("symbols: {e}")))?;
     let mut symbol_at = std::collections::BTreeSet::new();
     for sym in &symbols {
-        if let Address::Space { ref space, offset } = sym.address {
-            if *space == default_space && body_contains(offset) {
-                symbol_at.insert(offset);
-            }
+        if let Address::Space { ref space, offset } = sym.address
+            && *space == default_space
+            && body_contains(offset)
+        {
+            symbol_at.insert(offset);
         }
     }
 
@@ -432,19 +418,19 @@ pub fn blocks_answer(
     // indirection expansion tests both.
     let mut insn_starts: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
     for r in rows.iter() {
-        if let Address::Space { ref space, offset } = r.address {
-            if *space == default_space {
-                insn_starts.insert(offset);
-            }
+        if let Address::Space { ref space, offset } = r.address
+            && *space == default_space
+        {
+            insn_starts.insert(offset);
         }
     }
     let mut data_starts: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
     if let Ok(data_rows) = program.db().data() {
         for d in &data_rows {
-            if let Address::Space { ref space, offset } = d.address {
-                if *space == default_space {
-                    data_starts.insert(offset);
-                }
+            if let Address::Space { ref space, offset } = d.address
+                && *space == default_space
+            {
+                data_starts.insert(offset);
             }
         }
     }
@@ -500,11 +486,9 @@ pub fn blocks_answer(
                     || ref_targets.contains(&insn.addr)
             }
         };
-        if starts {
-            if let Some(s) = cur_start.replace(insn.addr) {
-                let prev = &insns[idx - 1];
-                blocks.push(Block { start: s, end: prev.end, last: prev.addr });
-            }
+        if starts && let Some(s) = cur_start.replace(insn.addr) {
+            let prev = &insns[idx - 1];
+            blocks.push(Block { start: s, end: prev.end, last: prev.addr });
         }
     }
     if let Some(s) = cur_start {
@@ -522,13 +506,13 @@ pub fn blocks_answer(
         // Block flow: the last instruction's flow, or the first flow reference type when the
         // instruction itself merely falls through (SimpleBlockModel.getFlowType).
         let mut flow_name: Option<&'static str> = last.flow.ref_type_name();
-        if flow_name.is_none() {
-            if let Some(refs) = ref_map.get(&last.addr) {
-                for r in refs {
-                    if (0..=15).contains(&r.3) {
-                        flow_name = Some(ghidra_progdb::ref_type_name(r.3));
-                        break;
-                    }
+        if flow_name.is_none()
+            && let Some(refs) = ref_map.get(&last.addr)
+        {
+            for r in refs {
+                if (0..=15).contains(&r.3) {
+                    flow_name = Some(ghidra_progdb::ref_type_name(r.3));
+                    break;
                 }
             }
         }
@@ -567,31 +551,27 @@ pub fn blocks_answer(
         }
         // Computed block with no queued destinations: examine every reference of the last
         // instruction for indirection expansion.
-        if dests.is_empty() && last.flow.is_computed() {
-            if let Some(refs) = ref_map.get(&last.addr) {
-                let computed: &'static str = if last.flow.is_call() { "COMPUTED_CALL" } else { "COMPUTED_JUMP" };
-                let targets: Vec<u64> = refs.iter().map(|r| r.0).collect();
-                for t in targets {
-                    for (_, _, etext, eflow) in expand_indirection(t, computed) {
-                        dests.push((etext, eflow));
-                    }
+        if dests.is_empty()
+            && last.flow.is_computed()
+            && let Some(refs) = ref_map.get(&last.addr)
+        {
+            let computed: &'static str = if last.flow.is_call() { "COMPUTED_CALL" } else { "COMPUTED_JUMP" };
+            let targets: Vec<u64> = refs.iter().map(|r| r.0).collect();
+            for t in targets {
+                for (_, _, etext, eflow) in expand_indirection(t, computed) {
+                    dests.push((etext, eflow));
                 }
             }
         }
         // Fall-through edge: the next block start when the last instruction falls through.
-        if last.flow.falls_through() {
-            if let Some(next) = blocks.get(bi + 1) {
-                if last.end + 1 == next.start {
-                    dests.push((format!("0x{}", address_text(next.start)), "FALL_THROUGH"));
-                }
-            }
+        if last.flow.falls_through()
+            && let Some(next) = blocks.get(bi + 1)
+            && last.end + 1 == next.start
+        {
+            dests.push((format!("0x{}", address_text(next.start)), "FALL_THROUGH"));
         }
         let edges_truncated = dests.len() > 16;
-        let dests: Vec<Value> = dests
-            .into_iter()
-            .take(16)
-            .map(|(to, fl)| json!({"address": to, "flow": fl}))
-            .collect();
+        let dests: Vec<Value> = dests.into_iter().take(16).map(|(to, fl)| json!({"address": to, "flow": fl})).collect();
         rows_out.push(json!({
             "address": format!("0x{}", address_text(block.start)),
             "min": format!("0x{}", address_text(block.start)),

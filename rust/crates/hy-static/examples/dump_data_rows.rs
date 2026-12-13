@@ -12,10 +12,10 @@ fn main() {
     }
     println!("total {} spaces {:?}", rows.len(), spaces);
     for r in rows {
-        if let Address::Space { space, offset } = r.address {
-            if space == "ram" {
-                println!("{offset:x}");
-            }
+        if let Address::Space { space, offset } = r.address
+            && space == "ram"
+        {
+            println!("{offset:x}");
         }
     }
 }
