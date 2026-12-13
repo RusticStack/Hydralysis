@@ -1,0 +1,538 @@
+//! Per-database IDA worker pool: single-flight open, cross-process `.i64` lease, reuse, crash recovery, and close/resume.
+
+use crate::cache::{normalize_sha256, sha256_file};
+use crate::config::IdaConfig;
+use crate::error::{IdaError, Result};
+use crate::protocol::{
+    METHOD_CLOSE_DATABASE, METHOD_OPEN_DATABASE, METHOD_PING, METHOD_SAVE_DATABASE, WorkerRequest, is_idempotent_method,
+};
+use crate::transport::{IdaTransport, IdaWorkerHandle};
+use hy_core::lock::{self, LockGuard};
+use hy_store::config::resolved;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// Tuning parameters for [`IdaPool`].
+#[derive(Debug, Clone)]
+pub struct PoolConfig {
+    /// After this idle period, issue a `ping` before dispatching a call.
+    pub stale_ping_after: Duration,
+    /// Seconds to wait for the cross-process `.ida.lock` lease before returning `DatabaseBusy`.
+    pub lease_timeout_s: f64,
+    /// Default per-RPC timeout in milliseconds.
+    pub default_call_timeout_ms: u64,
+}
+
+impl Default for PoolConfig {
+    fn default() -> Self {
+        Self { stale_ping_after: Duration::from_secs(30), lease_timeout_s: 10.0, default_call_timeout_ms: 60_000 }
+    }
+}
+
+/// Request to open (or reuse) an IDA worker for one database.
+#[derive(Debug, Clone)]
+pub struct OpenIdbRequest {
+    /// Optional source executable path; when given, hashed and verified against the IDB.
+    pub exe: Option<PathBuf>,
+    /// Path to the `.i64` / `.idb` database file.
+    pub idb: PathBuf,
+    /// Optional expected build SHA-256 (verified against `exe` and worker-reported `sha256`).
+    pub expected_sha256: Option<String>,
+    /// Force re-analysis instead of resuming an existing saved IDB.
+    pub reanalyze: bool,
+    /// Optional open/analysis timeout in seconds.
+    pub timeout_s: Option<u64>,
+}
+
+/// Summary returned by [`IdaPool::open`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenIdbResult {
+    pub sha256: String,
+    pub idb: PathBuf,
+    pub image_base: u64,
+    pub bits: u32,
+    pub functions: u64,
+    /// True when opening resumed an existing `.i64`/`.idb` file without re-analysis.
+    pub resumed: bool,
+    /// True when an already-live worker in this pool was reused without spawning.
+    pub reused: bool,
+    pub worker_pid: Option<u32>,
+    pub engine_version: String,
+}
+
+/// Summary returned by [`IdaPool::close`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloseIdbResult {
+    pub idb: PathBuf,
+    pub saved: bool,
+    pub closed: bool,
+}
+
+/// Metadata snapshot of a live worker in the pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerMetadata {
+    pub idb: PathBuf,
+    pub sha256: String,
+    pub image_base: u64,
+    pub bits: u32,
+    pub functions: u64,
+    pub revision: u64,
+}
+
+struct LiveWorker {
+    handle: Arc<dyn IdaWorkerHandle>,
+    _lease: LockGuard,
+    idb: PathBuf,
+    sha256: String,
+    image_base: u64,
+    bits: u32,
+    functions: u64,
+    revision: u64,
+    last_used: Instant,
+}
+
+impl LiveWorker {
+    fn metadata(&self) -> WorkerMetadata {
+        WorkerMetadata {
+            idb: self.idb.clone(),
+            sha256: self.sha256.clone(),
+            image_base: self.image_base,
+            bits: self.bits,
+            functions: self.functions,
+            revision: self.revision,
+        }
+    }
+}
+
+type FlightOutcome = std::result::Result<OpenIdbResult, String>;
+
+struct Flight {
+    outcome: Mutex<Option<FlightOutcome>>,
+    done: Condvar,
+}
+
+impl Flight {
+    fn new() -> Self {
+        Self { outcome: Mutex::new(None), done: Condvar::new() }
+    }
+
+    fn finish(&self, outcome: FlightOutcome) {
+        *lock_mutex(&self.outcome) = Some(outcome);
+        self.done.notify_all();
+    }
+
+    fn wait(&self) -> FlightOutcome {
+        let mut guard = lock_mutex(&self.outcome);
+        loop {
+            if let Some(outcome) = guard.as_ref() {
+                return outcome.clone();
+            }
+            guard = self.done.wait(guard).unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+}
+
+#[derive(Default)]
+struct PoolState {
+    workers: HashMap<String, LiveWorker>,
+    opening: HashMap<String, Arc<Flight>>,
+}
+
+/// Manages one persistent IDA worker per database path with single-flight open,
+/// cross-process `.ida.lock` leasing, reuse, crash recovery, and clean save/close.
+pub struct IdaPool {
+    config: IdaConfig,
+    pool_cfg: PoolConfig,
+    transport: Arc<dyn IdaTransport>,
+    state: Mutex<PoolState>,
+    next_id: AtomicU64,
+}
+
+fn lock_mutex<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn canonical_key(idb: &Path) -> (PathBuf, String) {
+    let abs = resolved(idb);
+    let key = abs.to_string_lossy().to_lowercase();
+    (abs, key)
+}
+
+/// Lease lock file path for a database (e.g. `<idb>.ida.lock`).
+#[must_use]
+pub fn lease_path_for(idb: &Path) -> PathBuf {
+    let mut name = idb.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(".ida.lock");
+    idb.with_file_name(name)
+}
+
+struct FlightGuard<'a> {
+    pool: &'a IdaPool,
+    key: String,
+    flight: Arc<Flight>,
+    outcome: Option<FlightOutcome>,
+}
+
+impl Drop for FlightGuard<'_> {
+    fn drop(&mut self) {
+        lock_mutex(&self.pool.state).opening.remove(&self.key);
+        let outcome = self.outcome.take().unwrap_or_else(|| Err("open_database aborted unexpectedly".into()));
+        self.flight.finish(outcome);
+    }
+}
+
+impl IdaPool {
+    #[must_use]
+    pub fn new(config: IdaConfig, pool_cfg: PoolConfig, transport: Arc<dyn IdaTransport>) -> Self {
+        Self { config, pool_cfg, transport, state: Mutex::new(PoolState::default()), next_id: AtomicU64::new(1) }
+    }
+
+    #[must_use]
+    pub fn config(&self) -> &IdaConfig {
+        &self.config
+    }
+
+    fn next_req(&self, method: &str, params: Map<String, Value>, timeout_ms: Option<u64>) -> WorkerRequest {
+        WorkerRequest {
+            id: self.next_id.fetch_add(1, Ordering::Relaxed),
+            method: method.to_owned(),
+            params,
+            timeout_ms: timeout_ms.unwrap_or(self.pool_cfg.default_call_timeout_ms),
+        }
+    }
+
+    /// Return metadata for a currently open worker, if any.
+    #[must_use]
+    pub fn worker_metadata(&self, idb: &Path) -> Option<WorkerMetadata> {
+        let (_, key) = canonical_key(idb);
+        lock_mutex(&self.state).workers.get(&key).map(LiveWorker::metadata)
+    }
+
+    /// Number of currently live workers in this pool.
+    #[must_use]
+    pub fn active_count(&self) -> usize {
+        lock_mutex(&self.state).workers.len()
+    }
+
+    /// Open a database or reuse its live worker, verifying the binary SHA-256.
+    pub fn open(&self, req: &OpenIdbRequest, cancel: Option<&dyn Fn() -> bool>) -> Result<OpenIdbResult> {
+        if cancel.is_some_and(|c| c()) {
+            return Err(IdaError::Cancelled("ida.open cancelled".into()));
+        }
+        let expected_sha = resolve_expected_sha256(req)?;
+        let (idb_abs, key) = canonical_key(&req.idb);
+
+        loop {
+            let existing = {
+                let mut state = lock_mutex(&self.state);
+                if let Some(worker) = state.workers.get(&key) {
+                    let needs_ping = worker.last_used.elapsed() >= self.pool_cfg.stale_ping_after;
+                    Some((Arc::clone(&worker.handle), worker.metadata(), needs_ping))
+                } else if let Some(flight) = state.opening.get(&key) {
+                    let flight = Arc::clone(flight);
+                    drop(state);
+                    return match flight.wait() {
+                        Ok(mut res) => {
+                            if let Some(want) = &expected_sha
+                                && &res.sha256 != want
+                            {
+                                return Err(IdaError::WrongBuild {
+                                    idb: idb_abs,
+                                    expected_sha256: want.clone(),
+                                    actual_sha256: res.sha256,
+                                });
+                            }
+                            res.reused = true;
+                            Ok(res)
+                        }
+                        Err(msg) => Err(IdaError::WorkerDead(msg)),
+                    };
+                } else {
+                    let flight = Arc::new(Flight::new());
+                    state.opening.insert(key.clone(), Arc::clone(&flight));
+                    drop(state);
+                    return self.open_fresh(&idb_abs, &key, req, expected_sha.as_deref(), flight, cancel);
+                }
+            };
+
+            if let Some((handle, meta, needs_ping)) = existing {
+                let alive =
+                    handle.is_alive() && (!needs_ping || handle.call(&self.next_req(METHOD_PING, Map::new(), Some(5_000)), cancel).is_ok());
+                if alive {
+                    if let Some(want) = &expected_sha
+                        && &meta.sha256 != want
+                    {
+                        return Err(IdaError::WrongBuild { idb: idb_abs, expected_sha256: want.clone(), actual_sha256: meta.sha256 });
+                    }
+                    if let Some(worker) = lock_mutex(&self.state).workers.get_mut(&key) {
+                        worker.last_used = Instant::now();
+                    }
+                    return Ok(OpenIdbResult {
+                        sha256: meta.sha256,
+                        idb: meta.idb,
+                        image_base: meta.image_base,
+                        bits: meta.bits,
+                        functions: meta.functions,
+                        resumed: false,
+                        reused: true,
+                        worker_pid: handle.pid(),
+                        engine_version: self.config.engine_version.clone(),
+                    });
+                }
+                // Evict dead worker and loop to spawn fresh under single-flight gate.
+                self.evict(&key);
+            }
+        }
+    }
+
+    fn open_fresh(
+        &self,
+        idb_abs: &Path,
+        key: &str,
+        req: &OpenIdbRequest,
+        expected_sha: Option<&str>,
+        flight: Arc<Flight>,
+        cancel: Option<&dyn Fn() -> bool>,
+    ) -> Result<OpenIdbResult> {
+        let mut guard = FlightGuard { pool: self, key: key.to_owned(), flight, outcome: None };
+
+        let lease_path = lease_path_for(idb_abs);
+        let lease = lock::lock(&lease_path, self.pool_cfg.lease_timeout_s, "IDA database").map_err(|err| match err {
+            hy_core::Error::LockBusy { waited_s, .. } => IdaError::DatabaseBusy { idb: idb_abs.to_path_buf(), waited_s },
+            other => IdaError::Core(other),
+        })?;
+
+        let resumed = idb_abs.is_file() && !req.reanalyze;
+        let handle = self.transport.spawn(&self.config, idb_abs)?;
+
+        let mut params = Map::new();
+        params.insert("idb".into(), json!(idb_abs.to_string_lossy()));
+        if let Some(exe) = &req.exe {
+            params.insert("exe".into(), json!(resolved(exe).to_string_lossy()));
+        }
+        params.insert("reanalyze".into(), json!(req.reanalyze));
+        params.insert("resumed".into(), json!(resumed));
+
+        let timeout_ms = req.timeout_s.map(|s| s.saturating_mul(1000));
+        let reply = match handle.call(&self.next_req(METHOD_OPEN_DATABASE, params, timeout_ms), cancel) {
+            Ok(val) => val,
+            Err(err) => {
+                let _ = handle.terminate();
+                guard.outcome = Some(Err(err.to_string()));
+                return Err(err);
+            }
+        };
+
+        let reported_sha = reply
+            .get("sha256")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                let _ = handle.terminate();
+                IdaError::WorkerProtocol("open_database reply missing `sha256`".into())
+            })
+            .and_then(normalize_sha256)?;
+
+        if let Some(want) = expected_sha
+            && reported_sha != want
+        {
+            let _ = handle.terminate();
+            let err = IdaError::WrongBuild { idb: idb_abs.to_path_buf(), expected_sha256: want.to_owned(), actual_sha256: reported_sha };
+            guard.outcome = Some(Err(err.to_string()));
+            return Err(err);
+        }
+
+        let image_base = parse_u64_field(&reply, "image_base").unwrap_or(0);
+        let bits = reply.get("bits").and_then(Value::as_u64).unwrap_or(64) as u32;
+        let functions = reply.get("functions").and_then(Value::as_u64).unwrap_or(0);
+        let worker_resumed = reply.get("resumed").and_then(Value::as_bool).unwrap_or(resumed);
+        let pid = handle.pid();
+
+        let live = LiveWorker {
+            handle,
+            _lease: lease,
+            idb: idb_abs.to_path_buf(),
+            sha256: reported_sha.clone(),
+            image_base,
+            bits,
+            functions,
+            revision: 1,
+            last_used: Instant::now(),
+        };
+        lock_mutex(&self.state).workers.insert(key.to_owned(), live);
+
+        let result = OpenIdbResult {
+            sha256: reported_sha,
+            idb: idb_abs.to_path_buf(),
+            image_base,
+            bits,
+            functions,
+            resumed: worker_resumed,
+            reused: false,
+            worker_pid: pid,
+            engine_version: self.config.engine_version.clone(),
+        };
+        guard.outcome = Some(Ok(result.clone()));
+        Ok(result)
+    }
+
+    /// Dispatch an RPC call to a live worker, transparently recovering once from a dead worker
+    /// for idempotent read methods.
+    pub fn call(
+        &self,
+        idb: &Path,
+        method: &str,
+        params: Map<String, Value>,
+        timeout_ms: Option<u64>,
+        cancel: Option<&dyn Fn() -> bool>,
+    ) -> Result<Value> {
+        let (idb_abs, key) = canonical_key(idb);
+        let max_attempts = if is_idempotent_method(method) { 2 } else { 1 };
+
+        for attempt in 0..max_attempts {
+            let (handle, meta, needs_ping) = {
+                let state = lock_mutex(&self.state);
+                let worker = state
+                    .workers
+                    .get(&key)
+                    .ok_or_else(|| IdaError::NotFound(format!("no open IDA worker for {}; call ida.open first", idb_abs.display())))?;
+                (Arc::clone(&worker.handle), worker.metadata(), worker.last_used.elapsed() >= self.pool_cfg.stale_ping_after)
+            };
+
+            let healthy =
+                handle.is_alive() && (!needs_ping || handle.call(&self.next_req(METHOD_PING, Map::new(), Some(5_000)), cancel).is_ok());
+
+            let active_handle = if healthy {
+                handle
+            } else {
+                // Worker died between calls: evict and transparently resume the IDB with its verified sha256.
+                self.evict(&key);
+                self.open(
+                    &OpenIdbRequest {
+                        exe: None,
+                        idb: idb_abs.clone(),
+                        expected_sha256: Some(meta.sha256.clone()),
+                        reanalyze: false,
+                        timeout_s: None,
+                    },
+                    cancel,
+                )?;
+                let state = lock_mutex(&self.state);
+                Arc::clone(
+                    &state
+                        .workers
+                        .get(&key)
+                        .ok_or_else(|| IdaError::WorkerDead("worker vanished immediately after respawn".into()))?
+                        .handle,
+                )
+            };
+
+            let req = self.next_req(method, params.clone(), timeout_ms);
+            match active_handle.call(&req, cancel) {
+                Ok(val) => {
+                    if let Some(worker) = lock_mutex(&self.state).workers.get_mut(&key) {
+                        worker.last_used = Instant::now();
+                    }
+                    return Ok(val);
+                }
+                Err(IdaError::WorkerDead(reason)) if attempt + 1 < max_attempts => {
+                    self.evict(&key);
+                    self.open(
+                        &OpenIdbRequest {
+                            exe: None,
+                            idb: idb_abs.clone(),
+                            expected_sha256: Some(meta.sha256.clone()),
+                            reanalyze: false,
+                            timeout_s: None,
+                        },
+                        cancel,
+                    )
+                    .map_err(|respawn_err| IdaError::WorkerDead(format!("worker died ({reason}); respawn failed: {respawn_err}")))?;
+                }
+                Err(IdaError::WorkerDead(reason)) => {
+                    self.evict(&key);
+                    return Err(IdaError::WorkerDead(reason));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+
+        Err(IdaError::WorkerDead("exhausted retry attempts".into()))
+    }
+
+    /// Save the IDB, close the worker, terminate the process, and release the cross-process `.ida.lock` lease.
+    pub fn close(&self, idb: &Path) -> Result<CloseIdbResult> {
+        let (idb_abs, key) = canonical_key(idb);
+        let removed = lock_mutex(&self.state).workers.remove(&key);
+        let Some(worker) = removed else {
+            return Ok(CloseIdbResult { idb: idb_abs, saved: false, closed: false });
+        };
+
+        let saved = if worker.handle.is_alive() {
+            let mut save_params = Map::new();
+            save_params.insert("idb".into(), json!(idb_abs.to_string_lossy()));
+            worker.handle.call(&self.next_req(METHOD_SAVE_DATABASE, save_params, Some(30_000)), None).is_ok()
+        } else {
+            false
+        };
+
+        if worker.handle.is_alive() {
+            let mut close_params = Map::new();
+            close_params.insert("idb".into(), json!(idb_abs.to_string_lossy()));
+            let _ = worker.handle.call(&self.next_req(METHOD_CLOSE_DATABASE, close_params, Some(15_000)), None);
+        }
+        let _ = worker.handle.terminate();
+        drop(worker);
+
+        Ok(CloseIdbResult { idb: idb_abs, saved, closed: true })
+    }
+
+    /// Save and close every active worker in the pool (for graceful shutdown or `backend action=stop`).
+    pub fn close_all(&self) -> Vec<Result<CloseIdbResult>> {
+        let idbs: Vec<PathBuf> = lock_mutex(&self.state).workers.values().map(|w| w.idb.clone()).collect();
+        idbs.into_iter().map(|idb| self.close(&idb)).collect()
+    }
+
+    fn evict(&self, key: &str) {
+        if let Some(worker) = lock_mutex(&self.state).workers.remove(key) {
+            let _ = worker.handle.terminate();
+            drop(worker);
+        }
+    }
+}
+
+fn resolve_expected_sha256(req: &OpenIdbRequest) -> Result<Option<String>> {
+    let explicit = match &req.expected_sha256 {
+        Some(raw) if !raw.trim().is_empty() => Some(normalize_sha256(raw)?),
+        _ => None,
+    };
+    let from_exe = match &req.exe {
+        Some(path) => Some(sha256_file(path)?),
+        None => None,
+    };
+    match (explicit, from_exe) {
+        (Some(exp), Some(actual)) if exp != actual => {
+            Err(IdaError::WrongBuild { idb: req.idb.clone(), expected_sha256: exp, actual_sha256: actual })
+        }
+        (Some(exp), _) => Ok(Some(exp)),
+        (None, Some(actual)) => Ok(Some(actual)),
+        (None, None) => Ok(None),
+    }
+}
+
+pub(crate) fn parse_u64_field(value: &Value, field: &str) -> Option<u64> {
+    let raw = value.get(field)?;
+    if let Some(n) = raw.as_u64() {
+        return Some(n);
+    }
+    let text = raw.as_str()?.trim();
+    if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16).ok()
+    } else {
+        text.parse::<u64>().ok()
+    }
+}
