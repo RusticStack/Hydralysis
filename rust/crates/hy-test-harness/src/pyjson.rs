@@ -1,0 +1,84 @@
+//! Python `json.dumps` byte-exact serialization, lifted verbatim from the proven
+//! implementation in `native/hydralysis-mcp/tests/tool_mapping.rs`.
+
+use serde_json::Value;
+
+/// `json.dumps` of a value with the Python defaults: `, ` and `: ` separators, ensure_ascii, insertion order.
+pub fn py_dumps(value: &Value) -> String {
+    dump(value, ", ", ": ", false)
+}
+
+/// `json.dumps` canonical: compact separators, sorted keys, ensure_ascii — the form the catalog hash covers.
+pub fn canonical_dumps(value: &Value) -> String {
+    dump(value, ",", ":", true)
+}
+
+/// Python's json.dumps for the value kinds the catalog holds: objects, arrays, strings, integers, booleans.
+/// ensure_ascii always applies: control characters use the short escapes, everything non-ASCII is \uXXXX
+/// (non-BMP as a surrogate pair), exactly as CPython emits them.
+pub fn dump(value: &Value, comma: &str, colon: &str, sort_keys: bool) -> String {
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+            if sort_keys {
+                entries.sort_by(|a, b| a.0.cmp(b.0));
+            }
+            let inner: Vec<String> = entries
+                .iter()
+                .map(|(key, item)| {
+                    format!(
+                        "{}{}{}",
+                        dump_string(key),
+                        colon,
+                        dump(item, comma, colon, sort_keys)
+                    )
+                })
+                .collect();
+            format!("{{{}}}", inner.join(comma))
+        }
+        Value::Array(items) => {
+            let inner: Vec<String> = items
+                .iter()
+                .map(|item| dump(item, comma, colon, sort_keys))
+                .collect();
+            format!("[{}]", inner.join(comma))
+        }
+        Value::String(text) => dump_string(text),
+        Value::Number(number) => number.to_string(),
+        Value::Bool(flag) => {
+            if *flag {
+                "true".to_string()
+            } else {
+                "false".to_string()
+            }
+        }
+        Value::Null => "null".to_string(),
+    }
+}
+
+pub fn dump_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\x08' => out.push_str("\\b"),
+            '\x0c' => out.push_str("\\f"),
+            ch if (ch as u32) < 0x20 || (ch as u32) == 0x7f => {
+                out.push_str(&format!("\\u{:04x}", ch as u32))
+            }
+            ch if (ch as u32) < 0x7f => out.push(ch),
+            ch => {
+                let mut encoded = [0u16; 2];
+                for unit in ch.encode_utf16(&mut encoded) {
+                    out.push_str(&format!("\\u{:04x}", unit));
+                }
+            }
+        }
+    }
+    out.push('"');
+    out
+}

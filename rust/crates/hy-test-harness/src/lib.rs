@@ -6,6 +6,7 @@ pub mod clidriver;
 pub mod env;
 pub mod host;
 pub mod pe;
+pub mod pyjson;
 pub mod recordings;
 pub mod workdir;
 pub mod workspace;
