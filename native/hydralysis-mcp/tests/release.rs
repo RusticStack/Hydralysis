@@ -88,6 +88,7 @@ fn workflow_steps(text: &str) -> Vec<Step> {
     let mut item_indent: Option<usize> = None;
     let mut key_indent = 0usize;
     let mut in_with = false;
+    let comment = Regex::new(r"\s+#.*$").unwrap();
     let mut i = start + 1;
     while i < lines.len() {
         let line = lines[i];
@@ -139,10 +140,7 @@ fn workflow_steps(text: &str) -> Vec<Step> {
         } else if key == "with" {
             in_with = true;
         } else {
-            let cleaned = Regex::new(r"\s+#.*$")
-                .unwrap()
-                .replace(&value, "")
-                .to_string();
+            let cleaned = comment.replace(&value, "").to_string();
             match key.as_str() {
                 "name" => step.name = Some(cleaned),
                 "uses" => step.uses = Some(cleaned),
