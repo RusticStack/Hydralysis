@@ -1309,7 +1309,7 @@
       "$bytes": ""
      },
      {
-      "$bytes": "ValueError: no help topic 'nope'; topics: actions, address_map, attach, backend, blocks, break, carriers, catalog, continue, data, decompile, decompile/function/functions/xrefs, detach, diff, dossier, export, flow_limits, function, functions, ghidra_query, ghidra_run, ida, job, jobs, modules, observe, observe/break, orphans, patches, pcode, prepare, processes, prologue, queries, read, resume, resume/detach, runtime, scan, setup, spawn, status, threads, trace, trace_tool, type, type_edit, type_persistence, types, unload, variables, vcalls, vtables, writers, writes, xrefs\r\n"
+      "$bytes": "ValueError: no help topic 'nope'; topics: actions, address_map, attach, backend, blocks, break, carriers, catalog, continue, data, decompile, decompile/function/functions/xrefs, detach, diff, dossier, export, flow_limits, function, functions, ghidra_query, ghidra_run, job, jobs, modules, observe, observe/break, orphans, patches, pcode, prepare, processes, prologue, queries, read, resume, resume/detach, runtime, scan, setup, spawn, status, threads, trace, trace_tool, type, type_edit, type_persistence, types, unload, variables, vcalls, vtables, writers, writes, xrefs\r\n"
      }
     ]
    },
