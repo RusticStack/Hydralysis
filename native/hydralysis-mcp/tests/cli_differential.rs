@@ -375,13 +375,17 @@ fn compare_rows(
         let want = without_mode(&reference_answer(want));
         if want != got {
             mismatches.push(format!(
-                "{argv:?}\n  python: code {} out {} bytes err {} bytes\n  native: code {} out {} bytes err {} bytes",
+                "{argv:?}\n  python: code {} out {} bytes err {} bytes\n  native: code {} out {} bytes err {} bytes\n  python stdout: {}\n  native stdout: {}\n  python stderr: {}\n  native stderr: {}",
                 want.0,
                 want.1.len(),
                 want.2.len(),
                 got.0,
                 got.1.len(),
                 got.2.len(),
+                String::from_utf8_lossy(&want.1),
+                String::from_utf8_lossy(&got.1),
+                String::from_utf8_lossy(&want.2),
+                String::from_utf8_lossy(&got.2),
             ));
         }
     }
