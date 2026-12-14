@@ -175,3 +175,9 @@ fn dump_string_utf8(text: &str) -> String {
     out.push('"');
     out
 }
+
+/// `json.dumps(value, sort_keys=True)` with the Python default separators — the key form of the
+/// native differential's recorded calls.
+pub fn dump_sorted_spaced(value: &Value) -> String {
+    dump(value, ", ", ": ", true)
+}

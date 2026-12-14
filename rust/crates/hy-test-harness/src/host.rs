@@ -141,6 +141,22 @@ impl Pipe {
         }
     }
 
+    /// Writes `raw` to stdin without waiting for a reply.
+    pub fn write(&mut self, raw: &[u8]) -> Result<(), String> {
+        let stdin = self.stdin.as_mut().ok_or("pipe stdin is already closed")?;
+        stdin.write_all(raw).map_err(|error| format!("write to child stdin failed: {error}"))?;
+        stdin.flush().map_err(|error| format!("flush of child stdin failed: {error}"))
+    }
+
+    /// Reads one `\n`-terminated stdout line, waiting up to `timeout`.
+    pub fn read_line(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, String> {
+        match self.lines.recv_timeout(timeout) {
+            Ok(line) => Ok(line),
+            Err(RecvTimeoutError::Timeout) => Err(format!("child did not answer within {} ms", timeout.as_millis())),
+            Err(RecvTimeoutError::Disconnected) => Ok(None),
+        }
+    }
+
     /// Closes stdin and waits up to 30 seconds for exit before killing the child.
     pub fn close(&mut self) {
         self.stdin.take();
