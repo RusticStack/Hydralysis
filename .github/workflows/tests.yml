@@ -54,11 +54,19 @@ jobs:
         run: cargo xtask dev --fixtures
       - name: Build the frameloop fixture of the live runtime tests
         run: python tests/fixtures/build_fixtures.py "${{ runner.temp }}\fx" --arch x64 --only frameloop
+      - name: cargo-nextest
+        # Pinned binary: nextest runs every test binary of the workspace concurrently, so the big
+        # differential suites overlap instead of queueing behind one another.
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.152/cargo-nextest-0.9.152-x86_64-pc-windows-msvc.zip -OutFile "$env:RUNNER_TEMP\nextest.zip"
+          Expand-Archive "$env:RUNNER_TEMP\nextest.zip" -DestinationPath "$env:RUNNER_TEMP\nextest"
+          echo "$env:RUNNER_TEMP\nextest" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Tests
         env:
           HY_FIXTURES: ${{ runner.temp }}\fx\x64
         # The vendored ghidra-fmt crates keep unit tests that read the engine's testdata, which VENDORED.md leaves out; hy-static tests that reader.
-        run: cargo test --locked --workspace --exclude ghidra-fmt-btree --exclude ghidra-fmt-chain --exclude ghidra-fmt-db --exclude ghidra-fmt-gbf --exclude ghidra-lang --exclude ghidra-progdb
+        run: cargo nextest run --locked --workspace --no-fail-fast --exclude ghidra-fmt-btree --exclude ghidra-fmt-chain --exclude ghidra-fmt-db --exclude ghidra-fmt-gbf --exclude ghidra-lang --exclude ghidra-progdb
 
   unit:
     # Hydralysis targets Windows PEs on Windows hosts. This job needs no engine or game data. A fixed JDK 25 is part of

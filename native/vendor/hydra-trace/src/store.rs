@@ -279,6 +279,7 @@ impl Store {
     /// A read-only handle on an existing index; it sees committed snapshots only.
     pub fn reader(path: &Path, session: &str) -> Result<Self> {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         // A query, group, diff or check in progress stops at the next check after a cancel.
         conn.progress_handler(4096, Some(crate::cancel::cancelled as fn() -> bool));
         Ok(Self {
@@ -311,6 +312,9 @@ impl Store {
         conn.pragma_update(None, "cache_size", -131_072_i64)?;
         conn.pragma_update(None, "wal_autocheckpoint", 65_536_i64)?;
         conn.pragma_update(None, "temp_store", "MEMORY")?;
+        // Readers and the background checkpointer share this database; a contended lock must wait
+        // (as the checkpointer's own connection already does), never error or spin.
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(DDL)?;
         conn.execute(
             "INSERT OR IGNORE INTO meta(key,value) VALUES('schema_version',?1),('session',?2),('revision','0'),('ingested_bytes','0')",

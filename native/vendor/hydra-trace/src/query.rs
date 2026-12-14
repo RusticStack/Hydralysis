@@ -681,15 +681,22 @@ mod tests {
         let handle = {
             let (known, done) = (known.clone(), done.clone());
             std::thread::spawn(move || {
-                for (i, chunk) in scan.records.chunks(2).enumerate() {
-                    let stats = writer.ingest(&segment.id, (i * 2) as u64, chunk).unwrap();
-                    let top: i64 = writer
-                        .conn()
-                        .query_row("SELECT COALESCE(MAX(seq),0) FROM events", [], |r| r.get(0))
-                        .unwrap();
-                    known.lock().unwrap().insert(stats.revision, top);
-                }
+                // `done` is set on every path: an ingest failure must fail the test through the
+                // join, never strand the reader loop below in an endless spin.
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    for (i, chunk) in scan.records.chunks(2).enumerate() {
+                        let stats = writer.ingest(&segment.id, (i * 2) as u64, chunk).unwrap();
+                        let top: i64 = writer
+                            .conn()
+                            .query_row("SELECT COALESCE(MAX(seq),0) FROM events", [], |r| r.get(0))
+                            .unwrap();
+                        known.lock().unwrap().insert(stats.revision, top);
+                    }
+                }));
                 done.store(true, Ordering::SeqCst);
+                if let Err(payload) = outcome {
+                    std::panic::resume_unwind(payload);
+                }
             })
         };
         let mut seen: Vec<(u64, i64, usize)> = Vec::new();
