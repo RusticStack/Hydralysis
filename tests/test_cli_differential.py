@@ -32,12 +32,20 @@ WITHOUT_MODE = ((b",mcp,mode,call}", b",mcp,call}"), (b"'mcp', 'mode', 'call')",
                 (b"    mode                Which implementation runs (rust or python, and why),\r\n"
                  b"                        and where its binaries were found\r\n", b""))
 
+# Catalog epoch 8 inserted the `ida` tool between `ghidra_query` and `backend` (`tests/recordings.py` documents the exception for
+# catalog-bearing answers). The recordings predate it, and the deleted Python implementation cannot answer for a tool it never had, so
+# every enumeration of the epoch-7 tool list in a recorded answer gains `ida` in its catalog position. The usage line holds the choice
+# list in one unwrapped brace group either way (argparse renders both forms byte-identically but for the insertion, verified against
+# Python's argparse); the invalid-choice error quotes the same list.
+WITH_IDA = ((b"ghidra_query,backend,prepare,job,runtime,trace}", b"ghidra_query,ida,backend,prepare,job,runtime,trace}"),
+            (b"'ghidra_query', 'backend', 'prepare'", b"'ghidra_query', 'ida', 'backend', 'prepare'"))
+
 
 def without_mode(answer: tuple) -> tuple:
-    """Python's (code, stdout, stderr) with the `mode` command taken out (`WITHOUT_MODE`)."""
+    """Python's (code, stdout, stderr) with the `mode` command taken out (`WITHOUT_MODE`) and `ida` added (`WITH_IDA`)."""
     def edit(part):
         if isinstance(part, bytes):
-            for old, new in WITHOUT_MODE:
+            for old, new in WITHOUT_MODE + WITH_IDA:
                 part = part.replace(old, new)
         return part
     return tuple(edit(part) for part in answer)

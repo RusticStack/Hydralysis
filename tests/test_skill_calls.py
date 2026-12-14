@@ -558,7 +558,7 @@ class Descriptions(unittest.TestCase):
 
     def test_each_description_says_when_to_use_and_promotes_nothing(self):
         tools = tool_table()
-        self.assertEqual(len(tools), 21)
+        self.assertEqual(len(tools), 22)
         for name, tool in tools.items():
             with self.subTest(tool=name):
                 self.assertTrue(tool["description"].startswith(("Use ", "Use to ", "Use for ")), tool["description"][:40])

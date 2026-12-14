@@ -13,15 +13,30 @@ fn count(needle: &str, text: &str) -> usize {
     text.matches(needle).count()
 }
 
+/// The method body of SIGNATURE, brace-counted from its opening brace exactly like the Python original.
 fn body<'a>(text: &'a str, signature: &str) -> &'a str {
     let start = text
         .find(signature)
         .unwrap_or_else(|| panic!("{signature} not found", signature = signature));
-    let end = text[start..]
-        .find("\n    }\n")
+    let open = text[start..]
+        .find('{')
         .map(|i| start + i)
-        .unwrap_or(text.len());
-    &text[start..end]
+        .unwrap_or_else(|| panic!("{signature} has no opening brace", signature = signature));
+    let bytes = text.as_bytes();
+    let mut depth = 0usize;
+    for (index, byte) in bytes.iter().enumerate().skip(open) {
+        match byte {
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &text[open..=index];
+                }
+            }
+            _ => {}
+        }
+    }
+    &text[open..]
 }
 
 #[test]

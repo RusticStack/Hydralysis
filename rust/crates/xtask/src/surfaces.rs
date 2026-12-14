@@ -150,7 +150,9 @@ mod tests {
         let lf = std::fs::read_to_string(&output).unwrap();
         std::fs::write(&output, lf.replace('\n', "\r\n")).unwrap();
         assert!(surfaces(&root, &Options { check: true, ghidramcp: None, rea_metadata: None, output: Some(output.clone()) }).is_ok());
-        std::fs::write(&output, lf.replacen("\"count\": 21", "\"count\": 22", 1)).unwrap();
+        let count = regex::Regex::new("\"count\": (\\d+)").unwrap().captures(&lf).unwrap()[1].parse::<u64>().unwrap();
+        let wrong = format!("\"count\": {}", count + 1);
+        std::fs::write(&output, lf.replacen(&format!("\"count\": {count}"), &wrong, 1)).unwrap();
         assert!(surfaces(&root, &Options { check: true, ghidramcp: None, rea_metadata: None, output: Some(output.clone()) }).is_err());
         let _ = std::fs::remove_dir_all(tmp);
     }
