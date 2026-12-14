@@ -5,6 +5,16 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+// Python's pathlib treats `/` in a joined segment as a separator and renders with the platform separator; Rust keeps the
+// slash, so every multi-segment join goes component by component for byte-identical stringifications.
+fn join_segments(base: &std::path::Path, segments: &str) -> std::path::PathBuf {
+    let mut out = base.to_path_buf();
+    for segment in segments.split('/') {
+        out.push(segment);
+    }
+    out
+}
+
 /// What `tests/recordings.py` sets into the process environment at import when the run has none:
 /// the recordings were made with a stock-Ghidra variable set and `backend inspect` answers list it
 /// as ignored, so a replay must see what they saw. Mutates this test process exactly as the import
@@ -110,17 +120,17 @@ fn race_rules() -> Vec<(regex::bytes::Regex, Vec<u8>)> {
         ),
         (
             regex::bytes::Regex::new(
-                r#"\n[ \t\n\x0b\x0c\r]*\\"worker_(?:pid|started_ms)\\": (?:<N>|[0-9]+),?"#,
+                r#"\\n[ \t\n\x0b\x0c\r]*\\"worker_(?:pid|started_ms)\\": (?:<N>|[0-9]+),?"#,
             )
             .unwrap(),
             b"".to_vec(),
         ),
         (
-            regex::bytes::Regex::new(r#"\n[ \t\n\x0b\x0c\r]*\\"next\\": \{.*?\}\}?"#).unwrap(),
+            regex::bytes::Regex::new(r#"\\n[ \t\n\x0b\x0c\r]*\\"next\\": \{.*?\}\}?"#).unwrap(),
             b"".to_vec(),
         ),
         (
-            regex::bytes::Regex::new(r#",(\n[ \t\n\x0b\x0c\r]*\})"#).unwrap(),
+            regex::bytes::Regex::new(r#",(\\n[ \t\n\x0b\x0c\r]*\})"#).unwrap(),
             b"$1".to_vec(),
         ),
     ]
@@ -545,18 +555,21 @@ impl Seeded {
     fn installed(&self) {
         let engine = self.root().join("hydra-engine");
         let java = self.root().join("jdk");
-        let native = engine.join("Ghidra/Features/Decompiler/os/win_x86_64/decompile.exe");
+        let native = join_segments(
+            &engine,
+            "Ghidra/Features/Decompiler/os/win_x86_64/decompile.exe",
+        );
         std::fs::create_dir_all(native.parent().unwrap()).unwrap();
         std::fs::write(&native, executable_bytes()).unwrap();
         std::fs::write(
-            engine.join("Ghidra/application.properties"),
+            join_segments(&engine, "Ghidra/application.properties"),
             "application.version=12.3\napplication.java.min=25\n",
         )
         .unwrap();
-        let utility = engine.join("Ghidra/Framework/Utility/lib");
+        let utility = join_segments(&engine, "Ghidra/Framework/Utility/lib");
         std::fs::create_dir_all(&utility).unwrap();
         std::fs::write(utility.join("Utility.jar"), b"").unwrap();
-        let lib = engine.join("Ghidra/Features/HeadlessSession/lib");
+        let lib = join_segments(&engine, "Ghidra/Features/HeadlessSession/lib");
         std::fs::create_dir_all(&lib).unwrap();
         testlib::write_stored_zip(
             &lib.join("HeadlessSession.jar"),
@@ -635,10 +648,7 @@ impl Seeded {
     }
 
     fn record(&self, folder: &str, name: &str, age: i64, fields: Value) {
-        let path = self
-            .root()
-            .join("data")
-            .join(folder)
+        let path = join_segments(&self.root().join("data"), folder)
             .join(name)
             .join("job.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -934,17 +944,29 @@ impl Harness {
             .collect();
         let mut report = String::new();
         for index in mismatches.iter().take(30) {
+            // The first differing byte with its neighborhood pinpoints the divergence; head-truncation hides it.
+            let (python, native) = (&expected[*index], &actual[*index]);
+            let width = python.len().min(native.len());
+            let first = (0..width)
+                .find(|&byte| python[byte] != native[byte])
+                .unwrap_or(width);
+            let window = |bytes: &[u8]| {
+                let start = first.saturating_sub(120);
+                let end = (first + 280).min(bytes.len());
+                format!(
+                    "len {} bytes {}..{}: {:?}",
+                    bytes.len(),
+                    start,
+                    end,
+                    String::from_utf8_lossy(&bytes[start..end])
+                )
+            };
             report.push_str(&format!(
-                "{}\n  python: {:?}\n  native: {:?}\n",
+                "{}\n  first diff at byte {}\n  python: {}\n  native: {}\n",
                 labels[*index],
-                String::from_utf8_lossy(&expected[*index])
-                    .chars()
-                    .take(1500)
-                    .collect::<String>(),
-                String::from_utf8_lossy(&actual[*index])
-                    .chars()
-                    .take(1500)
-                    .collect::<String>()
+                first,
+                window(python),
+                window(native)
             ));
         }
         assert!(
