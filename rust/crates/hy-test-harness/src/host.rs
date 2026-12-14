@@ -19,6 +19,25 @@ use wait_timeout::ChildExt;
 pub const INITIALIZE: &[u8] =
     br#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"difftest/1"}}}"#;
 
+/// The executable the suites drive, exactly as `tests/testlib.py`'s `exe_path`:
+/// HYDRALYSIS_MCP_BIN when it names a file, else the release build, else the dev build.
+/// (The debug binary `CARGO_BIN_EXE` points at is far too slow to answer pipe requests
+/// in time; Python never used it either.)
+pub fn exe_path() -> Option<std::path::PathBuf> {
+    if let Ok(explicit) = std::env::var("HYDRALYSIS_MCP_BIN") {
+        if std::path::Path::new(&explicit).is_file() {
+            return Some(std::path::PathBuf::from(explicit));
+        }
+    }
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    for candidate in [repository.join("target/release/hydralysis.exe"), repository.join("target/dev-bin/hydralysis.exe")] {
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 /// Formats a single JSON-RPC `tools/call` request line terminated by `\n`.
 pub fn request_line(id: i64, tool: &str, arguments: Option<&Value>, omit_arguments: bool) -> Vec<u8> {
     let mut params = Map::new();

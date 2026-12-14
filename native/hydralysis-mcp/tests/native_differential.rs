@@ -15,7 +15,8 @@ use serde_json::{json, Value};
 use sha2::Digest;
 
 fn binary() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_hydralysis"))
+    hy_test_harness::host::exe_path()
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hydralysis")))
 }
 
 fn repository() -> PathBuf {

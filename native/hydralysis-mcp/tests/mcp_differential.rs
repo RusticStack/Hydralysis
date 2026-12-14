@@ -9,20 +9,17 @@ use std::time::Duration;
 
 /// What `tests/recordings.py` sets into the process environment at import when the run has none:
 /// the recordings were made with a stock-Ghidra variable set and `backend inspect` answers list it
-/// as ignored, so a replay must see what they saw. Lives here rather than in the harness crate
-/// because the no-stock-Ghidra source guard scans every rust crate's src for this variable's name.
-fn witness_environment(
-    env: &mut std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>,
-) {
-    let key = std::ffi::OsString::from("GHIDRA_INSTALL_DIR");
-    if env.get(&key).is_none_or(|value| value.is_empty()) {
-        env.insert(
-            key,
-            std::ffi::OsString::from(r"C:\stock-ghidra-the-recordings-saw-set"),
+/// as ignored, so a replay must see what they saw. Mutates this test process exactly as the import
+/// did, so `Workspace::environment` inherits it wherever it builds. Lives here rather than in the
+/// harness crate because the no-stock-Ghidra source guard scans every rust crate's src for the name.
+fn witness_process_environment() {
+    if std::env::var_os("GHIDRA_INSTALL_DIR").is_none_or(|value| value.is_empty()) {
+        std::env::set_var(
+            "GHIDRA_INSTALL_DIR",
+            r"C:\stock-ghidra-the-recordings-saw-set",
         );
     }
 }
-
 use hy_test_harness::host::{request_line, Pipe, INITIALIZE};
 use hy_test_harness::oracle::substitute_value;
 use hy_test_harness::recordings::{RecordedValue, Recording};
@@ -31,7 +28,8 @@ use serde_json::{json, Value};
 use sha2::Digest;
 
 fn binary() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_hydralysis"))
+    hy_test_harness::host::exe_path()
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hydralysis")))
 }
 
 // The server's process id in a claim's author, and the creation time of a claim. Python's bytes
@@ -236,7 +234,6 @@ impl Differential {
         }
         self.workspace.rebuild();
         let mut env = self.workspace.environment();
-        witness_environment(&mut env);
         let mut server =
             Pipe::spawn(&binary(), &["mcp"], Some(&env), &self.root).expect("the server starts");
         let actual = run(&mut server, requests);
@@ -328,6 +325,7 @@ fn skip() -> bool {
 
 #[test]
 fn initialize_and_envelopes_byte_identical() {
+    witness_process_environment();
     if skip() {
         return;
     }
@@ -342,6 +340,7 @@ fn initialize_and_envelopes_byte_identical() {
 
 #[test]
 fn native_tools_with_no_python_at_all_byte_identical() {
+    witness_process_environment();
     if skip() {
         return;
     }
@@ -360,6 +359,7 @@ fn native_tools_with_no_python_at_all_byte_identical() {
 
 #[test]
 fn address_maps_with_no_engine_byte_identical() {
+    witness_process_environment();
     if skip() {
         return;
     }
@@ -417,7 +417,6 @@ fn address_maps_with_no_engine_byte_identical() {
         )
         .expect("the maps are written");
     let mut env = fixture.workspace.environment();
-    witness_environment(&mut env);
     let mut server =
         Pipe::spawn(&binary(), &["mcp"], Some(&env), &fixture.root).expect("the server starts");
     let actual = run(&mut server, &requests);
@@ -438,6 +437,7 @@ fn differs_here() -> BTreeMap<&'static str, (bool, &'static str)> {
 
 #[test]
 fn the_former_worker_corners_with_no_python_byte_identical() {
+    witness_process_environment();
     if skip() {
         return;
     }
@@ -511,6 +511,7 @@ fn all_tools() -> Vec<String> {
 
 #[test]
 fn every_tool_refuses_arguments_that_are_not_an_object_and_bad_bounds() {
+    witness_process_environment();
     if skip() {
         return;
     }
@@ -547,6 +548,7 @@ fn every_tool_refuses_arguments_that_are_not_an_object_and_bad_bounds() {
 
 #[test]
 fn system_images_byte_identical() {
+    witness_process_environment();
     if skip() {
         return;
     }
@@ -593,6 +595,7 @@ fn system_images_byte_identical() {
 /// Every native case and every corner a Python worker used to answer: none starts a child process.
 #[test]
 fn no_call_starts_a_process() {
+    witness_process_environment();
     if skip() {
         return;
     }
@@ -602,7 +605,6 @@ fn no_call_starts_a_process() {
     let root = temp.join("w");
     let workspace = Workspace::new(root.clone());
     let mut env = workspace.environment();
-    witness_environment(&mut env);
     let mut server =
         Pipe::spawn(&binary(), &["mcp"], Some(&env), &root).expect("the server starts");
     let ask = |server: &mut Pipe, raw: &[u8]| -> Vec<u8> {

@@ -7,20 +7,17 @@ use std::time::Duration;
 
 /// What `tests/recordings.py` sets into the process environment at import when the run has none:
 /// the recordings were made with a stock-Ghidra variable set and `backend inspect` answers list it
-/// as ignored, so a replay must see what they saw. Lives here rather than in the harness crate
-/// because the no-stock-Ghidra source guard scans every rust crate's src for this variable's name.
-fn witness_environment(
-    env: &mut std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>,
-) {
-    let key = std::ffi::OsString::from("GHIDRA_INSTALL_DIR");
-    if env.get(&key).is_none_or(|value| value.is_empty()) {
-        env.insert(
-            key,
-            std::ffi::OsString::from(r"C:\stock-ghidra-the-recordings-saw-set"),
+/// as ignored, so a replay must see what they saw. Mutates this test process exactly as the import
+/// did, so `Workspace::environment` inherits it wherever it builds. Lives here rather than in the
+/// harness crate because the no-stock-Ghidra source guard scans every rust crate's src for the name.
+fn witness_process_environment() {
+    if std::env::var_os("GHIDRA_INSTALL_DIR").is_none_or(|value| value.is_empty()) {
+        std::env::set_var(
+            "GHIDRA_INSTALL_DIR",
+            r"C:\stock-ghidra-the-recordings-saw-set",
         );
     }
 }
-
 use hy_test_harness::host::{request_line, Pipe, INITIALIZE};
 use hy_test_harness::oracle::substitute_value;
 use hy_test_harness::recordings::Recording;
@@ -31,7 +28,8 @@ use serde_json::{json, Value};
 use sha2::Digest;
 
 fn binary() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_hydralysis"))
+    hy_test_harness::host::exe_path()
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hydralysis")))
 }
 
 const OLD: f64 = 1_000_000_000.0;
@@ -535,7 +533,6 @@ impl Seeded {
 
     fn environment(&self) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
         let mut env = self.workspace.environment();
-        witness_environment(&mut env);
         if self.install {
             env.insert(
                 "HYDRALYSIS_CONFIG".into(),
@@ -983,7 +980,6 @@ impl Harness {
             .collect();
         workspace.rebuild(&mut self.recording);
         let mut env = workspace.environment();
-        witness_environment(&mut env);
         let fake = mode.map(|mode| {
             FakeEngine::new(
                 &self.root.join("data").join("hydra").join("state"),
@@ -1061,6 +1057,7 @@ fn sha256_of(path: &Path) -> String {
 
 #[test]
 fn no_engine_installed() {
+    witness_process_environment();
     let mut harness = Harness::new("no_engine_installed");
     let rows = [
         case_rows(&harness.root, "backend_calls"),
@@ -1074,6 +1071,7 @@ fn no_engine_installed() {
 
 #[test]
 fn installed_with_no_daemon() {
+    witness_process_environment();
     let mut harness = Harness::new("installed_with_no_daemon");
     let rows = [
         case_rows(&harness.root, "backend_calls"),
@@ -1086,6 +1084,7 @@ fn installed_with_no_daemon() {
 
 #[test]
 fn a_running_daemon() {
+    witness_process_environment();
     let mut harness = Harness::new("a_running_daemon");
     let mut rows = case_rows(&harness.root, "backend_calls");
     rows.push(("backend".to_owned(), json!({"action": "stop"})));
@@ -1100,6 +1099,7 @@ fn a_running_daemon() {
 
 #[test]
 fn job_records_of_every_kind() {
+    witness_process_environment();
     let mut harness = Harness::new("job_records_of_every_kind");
     let rows = case_rows(&harness.root, "seeded_calls");
     let workspace = Seeded::new(harness.root.clone(), false, true, false, "25.0.4.1");
@@ -1148,6 +1148,7 @@ fn adopting(mode: &str, state: &str, calls: Vec<Value>, test: &str) {
 
 #[test]
 fn adopt_registers_a_program_of_this_build() {
+    witness_process_environment();
     adopting(
         "ok",
         "\"registered\": true",
@@ -1162,6 +1163,7 @@ fn adopt_registers_a_program_of_this_build() {
 
 #[test]
 fn adopt_with_no_build_named_lists_the_candidates() {
+    witness_process_environment();
     adopting(
         "ok",
         "needs_build_hash",
@@ -1172,6 +1174,7 @@ fn adopt_with_no_build_named_lists_the_candidates() {
 
 #[test]
 fn adopt_of_another_build_matches_nothing() {
+    witness_process_environment();
     adopting(
         "ok",
         "no_match",
@@ -1182,6 +1185,7 @@ fn adopt_of_another_build_matches_nothing() {
 
 #[test]
 fn adopt_of_two_programs_asks_which() {
+    witness_process_environment();
     adopting(
         "two_programs",
         "ambiguous",
@@ -1192,6 +1196,7 @@ fn adopt_of_two_programs_asks_which() {
 
 #[test]
 fn adopt_refuses_a_program_reporting_another_hash() {
+    witness_process_environment();
     adopting(
         "other_hash",
         "nothing registered",
@@ -1202,6 +1207,7 @@ fn adopt_refuses_a_program_reporting_another_hash() {
 
 #[test]
 fn adopt_refuses_a_program_not_analysed() {
+    witness_process_environment();
     adopting(
         "not_analyzed",
         "not analysed",
@@ -1212,6 +1218,7 @@ fn adopt_refuses_a_program_not_analysed() {
 
 #[test]
 fn backups_of_a_lineage() {
+    witness_process_environment();
     let mut harness = Harness::new("backups_of_a_lineage");
     harness.run_both(
         &Seeded::new(harness.root.clone(), true, false, true, "25.0.4.1"),
@@ -1257,6 +1264,7 @@ fn backups_of_a_lineage() {
 
 #[test]
 fn address_maps_with_an_engine_ready() {
+    witness_process_environment();
     let mut harness = Harness::new("address_maps_with_an_engine_ready");
     let kernel32 = PathBuf::from(r"C:\WINDOWS\System32\kernel32.dll");
     let recorded_kernel32 = "11db2fee643262b9c7916fac0b2ed592cb51d1ec480cac6a0fcc81492d6c7167";
@@ -1388,6 +1396,7 @@ fn prepared(
 
 #[test]
 fn prepare_through_create_project() {
+    witness_process_environment();
     prepared(
         "ok",
         "done",
@@ -1407,6 +1416,7 @@ fn prepare_through_create_project() {
 
 #[test]
 fn prepare_falls_back_to_the_setup_script() {
+    witness_process_environment();
     prepared(
         "no_create_command",
         "done",
@@ -1420,6 +1430,7 @@ fn prepare_falls_back_to_the_setup_script() {
 
 #[test]
 fn prepare_with_the_default_name() {
+    witness_process_environment();
     prepared(
         "ok",
         "done",
@@ -1433,6 +1444,7 @@ fn prepare_with_the_default_name() {
 
 #[test]
 fn prepare_refused_by_the_engine() {
+    witness_process_environment();
     for (mode, sent, error) in [
         (
             "open_fails",
@@ -1524,6 +1536,7 @@ fn findings_of(test: &str, wear: bool, java: &str, mode: Option<&str>, wanted: &
 
 #[test]
 fn doctor_on_what_sessions_leave_behind() {
+    witness_process_environment();
     findings_of(
         "doctor_on_what_sessions_leave_behind",
         true,
@@ -1544,6 +1557,7 @@ fn doctor_on_what_sessions_leave_behind() {
 
 #[test]
 fn doctor_on_an_old_jdk_with_a_good_one_to_discover() {
+    witness_process_environment();
     findings_of(
         "doctor_on_an_old_jdk_with_a_good_one_to_discover",
         false,
@@ -1555,6 +1569,7 @@ fn doctor_on_an_old_jdk_with_a_good_one_to_discover() {
 
 #[test]
 fn jdk_too_old_is_not_reported_through_a_server_because_it_would_be_false() {
+    witness_process_environment();
     let mut harness =
         Harness::new("jdk_too_old_is_not_reported_through_a_server_because_it_would_be_false");
     let workspace = Seeded::new(harness.root.clone(), true, false, false, "21.0.2");
@@ -1591,6 +1606,7 @@ fn jdk_too_old_is_not_reported_through_a_server_because_it_would_be_false() {
 
 #[test]
 fn doctor_joins_a_running_daemon() {
+    witness_process_environment();
     findings_of(
         "doctor_joins_a_running_daemon",
         false,
@@ -1606,6 +1622,7 @@ fn doctor_joins_a_running_daemon() {
 
 #[test]
 fn doctor_on_a_suspect_daemon() {
+    witness_process_environment();
     findings_of(
         "doctor_on_a_suspect_daemon",
         false,
@@ -1617,6 +1634,7 @@ fn doctor_on_a_suspect_daemon() {
 
 #[test]
 fn doctor_on_an_engine_without_health() {
+    witness_process_environment();
     findings_of(
         "doctor_on_an_engine_without_health",
         false,
@@ -1628,6 +1646,7 @@ fn doctor_on_an_engine_without_health() {
 
 #[test]
 fn doctor_when_a_read_only_call_fails() {
+    witness_process_environment();
     findings_of(
         "doctor_when_a_read_only_call_fails",
         false,
@@ -1639,6 +1658,7 @@ fn doctor_when_a_read_only_call_fails() {
 
 #[test]
 fn doctor_on_an_engine_older_than_hydra4() {
+    witness_process_environment();
     findings_of(
         "doctor_on_an_engine_older_than_hydra4",
         false,
@@ -1650,6 +1670,7 @@ fn doctor_on_an_engine_older_than_hydra4() {
 
 #[test]
 fn install_finds_the_backend_ready() {
+    witness_process_environment();
     let mut harness = Harness::new("install_finds_the_backend_ready");
     harness.run_both(
         &Seeded::new(harness.root.clone(), false, false, false, "25.0.4.1"),
@@ -1668,6 +1689,7 @@ fn install_finds_the_backend_ready() {
 
 #[test]
 fn start_and_cancel_in_one_session_needs_no_owner() {
+    witness_process_environment();
     let mut harness = Harness::new("start_and_cancel_in_one_session_needs_no_owner");
     harness.run_both(
         &Seeded::new(harness.root.clone(), true, false, false, "25.0.4.1"),
@@ -1744,6 +1766,7 @@ fn start_and_cancel_in_one_session_needs_no_owner() {
 
 #[test]
 fn adopt_launching_a_stub_java_needs_no_python() {
+    witness_process_environment();
     // no recording; the two servers do not take the same route, so only the refusal shape is checked
     let root = fresh_root("adopt_launching_a_stub_java_needs_no_python");
     let workspace = Seeded::new(root.clone(), true, false, false, "25.0.4.1");
@@ -1755,7 +1778,6 @@ fn adopt_launching_a_stub_java_needs_no_python() {
         .expect("recording"),
     );
     let mut env = workspace.environment();
-    witness_environment(&mut env);
     let mut server = native_host(&env, &root);
     let reply = {
         let mut session = Session::new(&mut server);

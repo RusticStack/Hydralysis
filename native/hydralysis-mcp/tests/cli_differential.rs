@@ -8,20 +8,17 @@ use std::path::PathBuf;
 
 /// What `tests/recordings.py` sets into the process environment at import when the run has none:
 /// the recordings were made with a stock-Ghidra variable set and `backend inspect` answers list it
-/// as ignored, so a replay must see what they saw. Lives here rather than in the harness crate
-/// because the no-stock-Ghidra source guard scans every rust crate's src for this variable's name.
-fn witness_environment(
-    env: &mut std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>,
-) {
-    let key = std::ffi::OsString::from("GHIDRA_INSTALL_DIR");
-    if env.get(&key).is_none_or(|value| value.is_empty()) {
-        env.insert(
-            key,
-            std::ffi::OsString::from(r"C:\stock-ghidra-the-recordings-saw-set"),
+/// as ignored, so a replay must see what they saw. Mutates this test process exactly as the import
+/// did, so `Workspace::environment` inherits it wherever it builds. Lives here rather than in the
+/// harness crate because the no-stock-Ghidra source guard scans every rust crate's src for the name.
+fn witness_process_environment() {
+    if std::env::var_os("GHIDRA_INSTALL_DIR").is_none_or(|value| value.is_empty()) {
+        std::env::set_var(
+            "GHIDRA_INSTALL_DIR",
+            r"C:\stock-ghidra-the-recordings-saw-set",
         );
     }
 }
-
 use hy_test_harness::clidriver::{native_cli, without_mode, Answer};
 use hy_test_harness::recordings::{RecordedValue, Recording};
 use hy_test_harness::workspace::Workspace;
@@ -281,7 +278,8 @@ fn rows() -> Vec<Vec<String>> {
 }
 
 fn binary() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_hydralysis"))
+    hy_test_harness::host::exe_path()
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hydralysis")))
 }
 
 fn as_bytes(value: &RecordedValue) -> Vec<u8> {
@@ -316,6 +314,7 @@ fn refused_as_unknown(got: &Answer, context: &str) -> Result<(), String> {
 
 #[test]
 fn parser_refusals_and_help_byte_identical() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -424,6 +423,7 @@ fn fresh_folder(tag: &str) -> (PathBuf, Workspace) {
 
 #[test]
 fn commands_the_host_answers_byte_identical() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -442,6 +442,7 @@ fn commands_the_host_answers_byte_identical() {
 
 #[test]
 fn the_same_commands_with_no_python_byte_identical() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -460,6 +461,7 @@ fn the_same_commands_with_no_python_byte_identical() {
 
 #[test]
 fn the_former_worker_commands_with_no_python_byte_identical() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -594,6 +596,7 @@ fn fresh_temp(tag: &str) -> PathBuf {
 
 #[test]
 fn environment_byte_identical() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -640,6 +643,7 @@ fn environment_byte_identical() {
 
 #[test]
 fn the_config_file_init_writes_byte_identical() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -667,6 +671,7 @@ fn the_config_file_init_writes_byte_identical() {
 
 #[test]
 fn evidence_bundle_byte_identical() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -749,7 +754,6 @@ fn workspace_env(
     workspace: &Workspace,
 ) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
     let mut env = workspace.environment();
-    witness_environment(&mut env);
     env
 }
 
@@ -814,6 +818,7 @@ impl Drop for NoPython {
 
 #[test]
 fn with_no_arguments_it_prints_the_help_as_python_does() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -837,6 +842,7 @@ fn with_no_arguments_it_prints_the_help_as_python_does() {
 
 #[test]
 fn the_old_name_with_no_arguments_is_still_the_server() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -854,6 +860,7 @@ fn the_old_name_with_no_arguments_is_still_the_server() {
 
 #[test]
 fn hydralysis_mcp_serves_in_this_process_with_no_python() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -896,6 +903,7 @@ fn hydralysis_mcp_serves_in_this_process_with_no_python() {
 
 #[test]
 fn version_byte_identical() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -918,6 +926,7 @@ fn version_byte_identical() {
 
 #[test]
 fn a_native_command_starts_no_process() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -953,6 +962,7 @@ fn a_native_command_starts_no_process() {
 
 #[test]
 fn asking_for_python_changes_nothing() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
@@ -975,6 +985,7 @@ fn asking_for_python_changes_nothing() {
 
 #[test]
 fn there_is_no_mode_command() {
+    witness_process_environment();
     if cfg!(not(windows)) {
         eprintln!("the executable is Windows-only; skipping on this host");
         return;
