@@ -5,6 +5,7 @@
 pub mod clidriver;
 pub mod env;
 pub mod host;
+pub mod oracle;
 pub mod pe;
 pub mod processes;
 pub mod pyjson;
