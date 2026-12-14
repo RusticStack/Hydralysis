@@ -382,9 +382,9 @@ fn the_surface_counts_equal_their_sources() {
             )
         })
         .collect();
-    assert_eq!(reproduced["hydralysis"], true);
-    assert_eq!(reproduced["ghidramcp"], false);
-    assert_eq!(reproduced["rea"], false);
+    assert!(reproduced["hydralysis"]);
+    assert!(!reproduced["ghidramcp"]);
+    assert!(!reproduced["rea"]);
     // The page's counts table says the same numbers.
     let counts_table = section(&text, "## Counts, and where each comes from");
     for (surface, pattern) in [
@@ -521,7 +521,7 @@ fn format_thousands(number: usize) -> String {
     let digits = number.to_string();
     let mut out = String::new();
     for (index, digit) in digits.chars().enumerate() {
-        if index != 0 && (digits.len() - index) % 3 == 0 {
+        if index != 0 && (digits.len() - index).is_multiple_of(3) {
             out.push(',');
         }
         out.push(digit);
