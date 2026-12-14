@@ -68,3 +68,62 @@ pub fn dump_string(text: &str) -> String {
     out.push('"');
     out
 }
+
+/// `json.dumps(value, indent=indent, sort_keys=true)` as CPython writes it: newline and indent
+/// after each comma and opening bracket, `": "` after a key, empty containers collapsed.
+pub fn py_dumps_indent(value: &Value, indent: usize) -> String {
+    let mut out = String::new();
+    dump_indent(value, indent, 0, &mut out);
+    out
+}
+
+fn dump_indent(value: &Value, indent: usize, depth: usize, out: &mut String) {
+    let pad = |depth: usize| " ".repeat(indent * depth);
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(true) => out.push_str("true"),
+        Value::Bool(false) => out.push_str("false"),
+        Value::Number(number) => out.push_str(&number.to_string()),
+        Value::String(text) => out.push_str(&dump_string(text)),
+        Value::Array(items) => {
+            if items.is_empty() {
+                out.push_str("[]");
+                return;
+            }
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push('\n');
+                out.push_str(&pad(depth + 1));
+                dump_indent(item, indent, depth + 1, out);
+            }
+            out.push('\n');
+            out.push_str(&pad(depth));
+            out.push(']');
+        }
+        Value::Object(map) => {
+            if map.is_empty() {
+                out.push_str("{}");
+                return;
+            }
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            out.push('{');
+            for (index, key) in keys.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push('\n');
+                out.push_str(&pad(depth + 1));
+                out.push_str(&dump_string(key));
+                out.push_str(": ");
+                dump_indent(&map[*key], indent, depth + 1, out);
+            }
+            out.push('\n');
+            out.push_str(&pad(depth));
+            out.push('}');
+        }
+    }
+}
