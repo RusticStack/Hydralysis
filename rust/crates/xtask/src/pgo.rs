@@ -46,11 +46,7 @@ fn profdata_tool() -> Result<PathBuf, String> {
     let output = Command::new(&rustc).args(["--print", "sysroot"]).output().map_err(|error| format!("cannot run rustc: {error}"))?;
     let sysroot = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     let tool = Path::new(&sysroot).join("lib/rustlib/x86_64-pc-windows-msvc/bin/llvm-profdata.exe");
-    if tool.is_file() {
-        Ok(tool)
-    } else {
-        Err(format!("{} is missing; run `rustup component add llvm-tools`", tool.display()))
-    }
+    if tool.is_file() { Ok(tool) } else { Err(format!("{} is missing; run `rustup component add llvm-tools`", tool.display())) }
 }
 
 /// Merges every `.profraw` of `raw` into `profile`.
@@ -332,8 +328,7 @@ pub fn train(exe: &Path, pgo: &Pgo, binaries: (&Path, &Path), work: &Path, raw: 
     }
     let config_path = work.join("config.json");
     std::fs::write(&config_path, config.to_string()).map_err(|error| format!("cannot write {}: {error}", config_path.display()))?;
-    let setup =
-        Setup { exe: exe.to_path_buf(), root, config: config_path, profile_file: raw.join("%p-%m.profraw"), logs: logs.clone() };
+    let setup = Setup { exe: exe.to_path_buf(), root, config: config_path, profile_file: raw.join("%p-%m.profraw"), logs: logs.clone() };
     let started = Instant::now();
     let mut tally = Tally::default();
 
@@ -423,7 +418,11 @@ pub fn train(exe: &Path, pgo: &Pgo, binaries: (&Path, &Path), work: &Path, raw: 
         }
     }
     if free.len() < AGENTS * ROUNDS {
-        return Err(format!("only {} functions of target a have no code references; the publish training needs {}", free.len(), AGENTS * ROUNDS));
+        return Err(format!(
+            "only {} functions of target a have no code references; the publish training needs {}",
+            free.len(),
+            AGENTS * ROUNDS
+        ));
     }
     server.close()?;
 

@@ -107,7 +107,7 @@
     "$tuple": [
      0,
      {
-      "$bytes": "fingerprint\r\nimports\r\ndisasm\r\ninspect\r\nxrefs\r\ncallers\r\ncallees\r\nfunction\r\nbytes\r\nstrings\r\nsigscan\r\nprologue\r\nevidence_add\r\nevidence_list\r\nghidra_run\r\nghidra_query\r\nbackend\r\nprepare\r\njob\r\nruntime\r\ntrace\r\n"
+      "$bytes": "fingerprint\r\nimports\r\ndisasm\r\ninspect\r\nxrefs\r\ncallers\r\ncallees\r\nfunction\r\nbytes\r\nstrings\r\nsigscan\r\nprologue\r\nevidence_add\r\nevidence_list\r\nghidra_run\r\nghidra_query\r\nida\r\nbackend\r\nprepare\r\njob\r\nruntime\r\ntrace\r\n"
      },
      {
       "$bytes": ""

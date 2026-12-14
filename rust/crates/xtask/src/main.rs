@@ -25,7 +25,12 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod bump;
+mod ci_engine;
+mod fixtures;
 mod pgo;
+mod run_tests;
+mod surfaces;
 
 const X86_TARGET: &str = "i686-pc-windows-msvc";
 const PROFILE: &str = "exe";
@@ -41,7 +46,15 @@ struct Options {
 const USAGE: &str = "usage: cargo xtask dist [--out DIR] [--jobs N] [--offline]
        cargo xtask dist --pgo --engine DIR [--client FILE] [--java-home DIR] [--pgo-binaries A B] [--out DIR] [--jobs N] [--offline]
        cargo xtask dist --pgo-profile FILE [--out DIR] [--jobs N] [--offline]
-       cargo xtask dev [--fixtures] [--jobs N] [--offline]";
+       cargo xtask dev [--fixtures] [--jobs N] [--offline]
+       cargo xtask surfaces [--check] [--ghidramcp PATH] [--rea-metadata PATH] [--output PATH]
+       cargo xtask ci-engine [--exe PATH] pins|install ROOT|hermetic [ROOT] [--java JDK]
+       cargo xtask bump-hydra --release RELEASE (--dist DIR | --engine-zip ZIP --client-zip ZIP) [--root ROOT] [--site-root ROOT] [--write|--check]
+       cargo xtask run-tests [-j N] [--root DIR] [-k TEXT] [--record] [--list] [--strict]
+       cargo xtask fixtures build <out_dir> [--arch x64|x86] [--only NAME[,NAME...]]
+       cargo xtask fixtures gen-fnv-names [--output PATH]
+       cargo xtask fixtures make-trace-expected [--out-dir DIR]
+       cargo xtask fixtures prepare <out_dir> [--exe PATH]";
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
@@ -50,9 +63,92 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let task = task.to_string_lossy().into_owned();
+    if task == "surfaces" {
+        let options = match surfaces::parse(args) {
+            Ok(options) => options,
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        return match surfaces::surfaces(&workspace(), &options) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("xtask surfaces: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if task == "bump-hydra" {
+        let options = match bump::parse(args, workspace()) {
+            Ok(options) => options,
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        return match bump::run(&options) {
+            Ok((code, report)) => {
+                println!("{}", serde_json::to_string_pretty(&report).expect("report"));
+                ExitCode::from(code)
+            }
+            Err(error) => {
+                eprintln!("bump_hydra: refused, nothing written: {error}");
+                ExitCode::from(2)
+            }
+        };
+    }
+    if task == "run-tests" {
+        let options = match run_tests::parse(args) {
+            Ok(options) => options,
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        return match run_tests::run(&workspace(), &options) {
+            Ok(code) => ExitCode::from(code as u8),
+            Err(message) => {
+                eprintln!("xtask run-tests: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if task == "ci-engine" {
+        let options = match ci_engine::parse(args, &workspace()) {
+            Ok(options) => options,
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        return match ci_engine::run(&workspace(), &options) {
+            Ok(code) => ExitCode::from(code as u8),
+            Err(message) => {
+                eprintln!("xtask ci-engine: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if task == "fixtures" {
+        let command = match fixtures::parse(args) {
+            Ok(command) => command,
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        return match fixtures::run(&workspace(), &command) {
+            Ok(code) => ExitCode::from(code as u8),
+            Err(message) => {
+                eprintln!("xtask fixtures: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if task != "dist" && task != "dev" {
         eprintln!(
-            "unknown task {task}; the tasks are dist and dev
+            "unknown task {task}; the tasks are dist, dev, surfaces, ci-engine, fixtures, bump-hydra and run-tests
 {USAGE}"
         );
         return ExitCode::from(2);

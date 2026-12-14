@@ -263,6 +263,7 @@ impl Server {
                     // as Python's `Engine.stop` closes its pool: this host's own connections are not "other clients"
                     self.trace.reset();
                     hy_host::link::close_all();
+                    crate::ida_tool::close_all();
                     tools::native_call(
                         name,
                         params.get("arguments"),

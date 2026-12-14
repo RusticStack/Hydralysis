@@ -1,7 +1,7 @@
 //! Print the blocks answer for one function address as JSON (diagnostic for oracle diffs).
-use std::path::Path;
-use hy_static::{answer, StaticProgram};
+use hy_static::{StaticProgram, answer};
 use serde_json::json;
+use std::path::Path;
 
 fn main() {
     let addr = std::env::args().nth(1).unwrap_or_else(|| "0x140001000".into());

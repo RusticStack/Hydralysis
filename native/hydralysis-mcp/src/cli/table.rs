@@ -61,6 +61,7 @@ const TOOL_NAMES: &[&str] = &[
     "evidence_list",
     "ghidra_run",
     "ghidra_query",
+    "ida",
     "backend",
     "prepare",
     "job",
@@ -579,4 +580,22 @@ pub fn evidence_bundle() -> Parser {
 /// `api.TOOL_NAMES`, what `hydralysis tools` prints.
 pub fn tool_names() -> &'static [&'static str] {
     TOOL_NAMES
+}
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+
+    #[test]
+    fn cli_tool_names_are_the_catalog_order() {
+        let catalog = crate::catalog::Catalog::load();
+        let names: Vec<&str> = catalog
+            .tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        assert_eq!(TOOL_NAMES, names.as_slice());
+    }
 }

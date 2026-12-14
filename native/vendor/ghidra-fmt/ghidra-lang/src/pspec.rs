@@ -10,7 +10,7 @@
 //! Reference: `ghidra.app.plugin.processors.sleigh` `ProgramProcessorSpec` /
 //! `SleighLanguage` pspec handling in the Java engine.
 
-use crate::cspec::{err, Element, SpecError};
+use crate::cspec::{Element, SpecError, err};
 
 /// A `<symbol>` inside `<default_symbols>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,7 +78,8 @@ fn decode_val(s: &str) -> Result<u64, SpecError> {
     if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
         u64::from_str_radix(hex, 16).map_err(|_| err(format!("bad hex value '{s}'")))
     } else {
-        s.parse::<u64>().map_err(|_| err(format!("bad value '{s}'")))
+        s.parse::<u64>()
+            .map_err(|_| err(format!("bad value '{s}'")))
     }
 }
 
@@ -125,8 +126,12 @@ impl ProcessorSpec {
                 "context_data" => {
                     for sub in &el.children {
                         match sub.name.as_str() {
-                            "context_set" => parse_context(sub, &mut spec.context_data.context_set)?,
-                            "tracked_set" => parse_context(sub, &mut spec.context_data.tracked_set)?,
+                            "context_set" => {
+                                parse_context(sub, &mut spec.context_data.context_set)?
+                            }
+                            "tracked_set" => {
+                                parse_context(sub, &mut spec.context_data.tracked_set)?
+                            }
                             _ => {}
                         }
                     }

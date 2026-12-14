@@ -3,11 +3,11 @@
 //! Bytes and extents come from the program database; the text is rendered from capstone's
 //! semantic operand detail in Ghidra's exact conventions (uppercase registers and mnemonics,
 //! lowercase size annotations, `ptr`, hex immediates, resolved rip-relative addresses).
+use capstone::Capstone;
 use capstone::arch::x86::{ArchMode, X86OperandType};
 use capstone::arch::{ArchOperand, BuildsCapstone};
-use capstone::Capstone;
 use ghidra_progdb::Address;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::error::{Error, Result};
 
@@ -78,11 +78,7 @@ fn render_operand(cs: &Capstone, op: &capstone::arch::x86::X86Operand, insn_addr
                 format!("[{inner}]")
             } else {
                 let seg = cs.reg_name(mem.segment()).unwrap_or_default().to_uppercase();
-                if seg.is_empty() {
-                    format!("{size} ptr [{inner}]")
-                } else {
-                    format!("{size} ptr {seg}:[{inner}]")
-                }
+                if seg.is_empty() { format!("{size} ptr [{inner}]") } else { format!("{size} ptr {seg}:[{inner}]") }
             }
         }
         _ => String::new(),
@@ -133,7 +129,7 @@ pub fn scan_answer(
         let Some(insn) = decoded.iter().next() else {
             return Err(Error::unsupported("capstone declines an instruction the listing holds"));
         };
-        let detail = cs.insn_detail(&insn).map_err(|e| Error::failed(format!("capstone detail: {e}")))?;
+        let detail = cs.insn_detail(insn).map_err(|e| Error::failed(format!("capstone detail: {e}")))?;
         let arch = detail.arch_detail();
         let raw0 = insn.mnemonic().unwrap_or("").to_uppercase();
         let mut raw_mnemonic = raw0.clone();
@@ -170,15 +166,37 @@ pub fn scan_answer(
             }
         }
         let base_mnemonic = mnemonic.split('.').next().unwrap_or("");
-        if matches!(base_mnemonic, "MOVSB" | "MOVSW" | "MOVSD" | "MOVSQ" | "STOSB" | "STOSW" | "STOSD" | "STOSQ" | "LODSB" | "LODSW" | "LODSD" | "LODSQ" | "SCASB" | "SCASW" | "SCASD" | "SCASQ" | "CMPSB" | "CMPSW" | "CMPSD" | "CMPSQ") {
+        if matches!(
+            base_mnemonic,
+            "MOVSB"
+                | "MOVSW"
+                | "MOVSD"
+                | "MOVSQ"
+                | "STOSB"
+                | "STOSW"
+                | "STOSD"
+                | "STOSQ"
+                | "LODSB"
+                | "LODSW"
+                | "LODSD"
+                | "LODSQ"
+                | "SCASB"
+                | "SCASW"
+                | "SCASD"
+                | "SCASQ"
+                | "CMPSB"
+                | "CMPSW"
+                | "CMPSD"
+                | "CMPSQ"
+        ) {
             let mut regs: Vec<String> = Vec::new();
             for op in arch.operands() {
-                if let ArchOperand::X86Operand(xop) = op {
-                    if let X86OperandType::Mem(mem) = xop.op_type {
-                        let reg = cs.reg_name(mem.base()).unwrap_or_default().to_uppercase();
-                        if matches!(reg.as_str(), "RSI" | "RDI" | "ESI" | "EDI" | "SI" | "DI") {
-                            regs.push(reg);
-                        }
+                if let ArchOperand::X86Operand(xop) = op
+                    && let X86OperandType::Mem(mem) = xop.op_type
+                {
+                    let reg = cs.reg_name(mem.base()).unwrap_or_default().to_uppercase();
+                    if matches!(reg.as_str(), "RSI" | "RDI" | "ESI" | "EDI" | "SI" | "DI") {
+                        regs.push(reg);
                     }
                 }
             }
@@ -201,7 +219,9 @@ pub fn scan_answer(
             let has66 = count66 == 1;
             for p in parts.iter_mut() {
                 if has66 {
-                    if p.starts_with("dword ptr") { *p = p.replacen("dword ptr", "word ptr", 1); }
+                    if p.starts_with("dword ptr") {
+                        *p = p.replacen("dword ptr", "word ptr", 1);
+                    }
                 } else if p.starts_with("word ptr") {
                     *p = p.replacen("word ptr", "dword ptr", 1);
                 }
@@ -224,10 +244,8 @@ pub fn scan_answer(
     out.insert("scanned".into(), json!(scanned));
     let more = idx < starts.len() && (hit_limit || scanned >= 2000);
     out.insert("truncated".into(), json!(more));
-    if more {
-        if let Some(n) = next {
-            out.insert("next_cursor".into(), json!(format!("0x{n:x}")));
-        }
+    if more && let Some(n) = next {
+        out.insert("next_cursor".into(), json!(format!("0x{n:x}")));
     }
     out.insert("provenance".into(), json!("decoded instructions in saved Ghidra listing; mnemonic/operand are literal substrings, regex (case-insensitive) is matched against 'MNEMONIC operands'; no new disassembly"));
     Ok(())

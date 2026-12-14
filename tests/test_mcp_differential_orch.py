@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -23,19 +24,17 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from recordings import Recording, constant
+from recordings import Recording
 from test_mcp_differential import INITIALIZE, Workspace, native_host, normalise, request_line
 from test_mcp_native import needs_binary
-
-# The release the fake engine and install claim to be: the one the recordings were made with (`recordings.constant`).
-RELEASE = constant("hydra.RELEASE")
+from testlib import CLIENT_VERSION, PROTOCOL, RELEASE
 
 OLD = 1_000_000_000.0
 TOKEN = "f" * 32
 TERMINAL = ("done", "failed", "cancelled", "interrupted", "blocked")
-# The real client library, its release stamp pinned: Python imports the file, a file with the stamps alone does not load.
-REAL_CLIENT = Path(os.environ.get("HYDRALYSIS_INTEGRATION_CLIENT") or
-                   r"C:\dev-overflow\hydra-engines\h8-launcher\ghidra_12.3_DEV\Ghidra\Features\HeadlessSession\support\ghidra_session.py")
+# The unit job has no engine checkout. Python's side of these tests replays frozen answers rather than importing the client,
+# so the file only needs the release, protocol and client-version stamps the executable validates.
+CLIENT_SOURCE = 'PROTOCOL = %d\nCLIENT_VERSION = "%s"\nHYDRA_RELEASE = "%s"\n' % (PROTOCOL, CLIENT_VERSION, RELEASE)
 
 
 def timed(name: str) -> tuple:
@@ -360,8 +359,7 @@ class Seeded(Workspace):
             jar.writestr("hydra.properties", "hydra.version=%s\n" % RELEASE)
         client = self.root / "client" / "ghidra_session.py"
         client.parent.mkdir()
-        source = REAL_CLIENT.read_text(encoding="utf-8")
-        client.write_text(re.sub(r'(?m)^HYDRA_RELEASE = "[^"]*"', 'HYDRA_RELEASE = "%s"' % RELEASE, source), encoding="utf-8")
+        client.write_text(CLIENT_SOURCE, encoding="utf-8")
         (java / "bin").mkdir(parents=True)
         for name in ("java.exe", "javac.exe"):
             (java / "bin" / name).write_bytes(executable)
@@ -507,7 +505,7 @@ class OrchDifferential(unittest.TestCase):
         self.root = Path(self.temp) / "w"
         self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)
         # Python's side of every scenario, recorded (`recordings`); the fake daemon answers, the client library is the one named here
-        self.recording = Recording(self, relocate={"FOLDER": self.temp}, engine="none: the test's fake daemon, with the client library %s" % REAL_CLIENT.as_posix())
+        self.recording = Recording(self, relocate={"FOLDER": self.temp}, engine="none: the test's fake daemon, with the generated client library")
 
     def compare(self, labels: list, expected: list, actual: list) -> None:
         mismatches = [(label, left, right) for label, left, right in zip(labels, expected, actual) if left != right]
@@ -522,6 +520,7 @@ class OrchDifferential(unittest.TestCase):
         """SCRIPT(session) gives (labels, replies): Python's (recorded), then the executable's."""
         workspace.recording = self.recording
         labels, expected = self.recording.reference(key)
+        omitted = getattr(self, "omit_labels", set())
         workspace.rebuild()
         env = workspace.environment()
         fake = FakeEngine(self.root / "data" / "hydra" / "state", mode, self.root / "hydra-engine") if mode else None
@@ -534,7 +533,12 @@ class OrchDifferential(unittest.TestCase):
             server.close()
             if fake:
                 fake.stop()
-        self.compare(labels, expected, result[1])
+        actual = result[1]
+        self.assertEqual(len(labels), len(actual))
+        if omitted:
+            rows = [(label, want, got) for label, want, got in zip(labels, expected, actual) if label not in omitted]
+            labels, expected, actual = [row[0] for row in rows], [row[1] for row in rows], [row[2] for row in rows]
+        self.compare(labels, expected, actual)
 
     def adopting(self, mode: str, state: str, *calls: dict) -> None:
         """`prepare action=adopt` on a project the fake engine lists, every way it ends."""
@@ -617,7 +621,15 @@ class OrchDifferential(unittest.TestCase):
     def test_address_maps_with_an_engine_ready(self):
         """`api._addr` with `backends.resolved` satisfied: the maps answer, a name they do not hold falls to the export table, and every refusal
         is the same."""
-        kernel32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "kernel32.dll"
+        # Keep the input path's recording spelling stable (`C:\WINDOWS` on the recording machine; Windows paths are
+        # case-insensitive). The export row itself depends on kernel32's exact bytes, so only the recording's build can
+        # replay it; the refusal rows are build-independent because their hash is already relocated.
+        kernel32 = Path(r"C:\WINDOWS\System32\kernel32.dll")
+        recorded_kernel32 = "11db2fee643262b9c7916fac0b2ed592cb51d1ec480cac6a0fcc81492d6c7167"
+        self.omit_labels = set()
+        if hashlib.sha256(kernel32.read_bytes()).hexdigest() != recorded_kernel32:
+            print("\n%s: changed kernel32 is not compared for the export row" % self.id(), file=sys.stderr)
+            self.omit_labels.add("an export, no map for this build")
 
         def script(session: Session):
             plain = self.root / "plain.exe"
@@ -629,9 +641,9 @@ class OrchDifferential(unittest.TestCase):
             address = lambda selector, **others: {"exe": str(plain), "address": selector, **others}
             calls = [("mapped name", address("name:Mapped", size=8)), ("mapped hash", address("hash:0x00AB", size=8)), ("spaced", address("  name:Mapped ", size=8)),
                      ("two maps agree", address("name:Both", size=8)), ("a conflict", address("name:Clash", size=8)), ("not in the maps", address("name:nope", size=8)),
-                     ("hash not in the maps", address("hash:0xdead", size=8)), ("hash alone", address("hash:")), ("hash not hex", address("hash:12")), ("name alone", address("name:")),
-                     ("an export, no map for this build", {"exe": str(kernel32), "address": "name:Sleep", "size": 8}),
-                     ("a hash, no map for this build", {"exe": str(kernel32), "address": "hash:0x12", "size": 8})]
+                     ("hash not in the maps", address("hash:0xdead", size=8)), ("hash alone", address("hash:")), ("hash not hex", address("hash:12")), ("name alone", address("name:"))]
+            calls.append(("an export, no map for this build", {"exe": str(kernel32), "address": "name:Sleep", "size": 8}))
+            calls.append(("a hash, no map for this build", {"exe": str(kernel32), "address": "hash:0x12", "size": 8}))
             replies = [session.ask("bytes", arguments) for _, arguments in calls]
             # a record that is not the one its name says: the provenance refusal
             folder = self.root / "data" / "address-maps" / digest

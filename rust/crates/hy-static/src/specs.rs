@@ -5,7 +5,6 @@
 //! vendored crates). Parsing is `ghidra-lang`, validated byte for byte against the Java
 //! engine in the engine repo.
 
-use ghidra_lang::assign::DataTypeSpec;
 use ghidra_lang::cspec::{CompilerSpec, LanguageInfo, PrototypeModel, RegisterTable};
 use std::sync::OnceLock;
 
@@ -14,12 +13,7 @@ const WIN_CSPEC: &str = include_str!("../data/x86-64-win.cspec");
 
 fn language_info() -> LanguageInfo {
     let table = RegisterTable::parse_oracle_text(REGISTERS).expect("embedded register table parses");
-    LanguageInfo {
-        big_endian: false,
-        stack_grows_negative: true,
-        stack_right_justified: false,
-        registers: table,
-    }
+    LanguageInfo { big_endian: false, stack_grows_negative: true, stack_right_justified: false, registers: table }
 }
 
 /// The parsed `x86-64-win.cspec`, parsed once.

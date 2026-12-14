@@ -7,9 +7,9 @@
 
 use std::cmp::Ordering;
 
+use ghidra_fmt_gbf::BufferFile;
 use ghidra_progdb::query::Program;
 use ghidra_progdb::{DataType, DataTypeKind, DataTypes};
-use ghidra_fmt_gbf::BufferFile;
 use serde_json::{Value, json};
 
 use crate::error::{Error, Result};
@@ -73,11 +73,9 @@ fn compare_types(a: &DataType, b: &DataType) -> Ordering {
 fn kind_name(t: &DataType) -> String {
     use DataTypeKind as K;
     match t.kind {
-        K::BuiltIn => t
-            .class_name
-            .as_deref()
-            .map(|c| c.rsplit('.').next().unwrap_or(c).to_owned())
-            .unwrap_or_else(|| "BuiltInDataType".to_owned()),
+        K::BuiltIn => {
+            t.class_name.as_deref().map(|c| c.rsplit('.').next().unwrap_or(c).to_owned()).unwrap_or_else(|| "BuiltInDataType".to_owned())
+        }
         K::Structure => "StructureDB".to_owned(),
         K::Union => "UnionDB".to_owned(),
         K::Enum => "EnumDB".to_owned(),
@@ -119,11 +117,7 @@ fn alignment_of(types: &DataTypes, t: &DataType, depth: u32) -> i32 {
         K::Structure | K::Union => t.composite_alignment.unwrap_or(1).max(1),
         K::Pointer => {
             let exact = org.size_alignment_map.iter().any(|&(k, _)| k == len);
-            if exact {
-                org.size_alignment(len) as i32
-            } else {
-                org.default_pointer_alignment.max(1) as i32
-            }
+            if exact { org.size_alignment(len) as i32 } else { org.default_pointer_alignment.max(1) as i32 }
         }
         K::BuiltIn => {
             let fixed = match t.class_name.as_deref().and_then(|c| c.rsplit('.').next()) {
@@ -173,11 +167,7 @@ fn summary(types: &DataTypes, t: &DataType) -> Value {
 pub fn sorted_types(types: &DataTypes) -> Vec<DataType> {
     // `undefined` is the manager's default-type singleton, not a row of the datatype tables:
     // the engine's sorted iteration does not carry it.
-    let mut all: Vec<DataType> = types
-        .all()
-        .filter(|t| t.kind != DataTypeKind::Default)
-        .cloned()
-        .collect();
+    let mut all: Vec<DataType> = types.all().filter(|t| t.kind != DataTypeKind::Default).cloned().collect();
     all.sort_by(compare_types);
     all
 }
@@ -223,20 +213,12 @@ pub fn types_list(
 /// `RusticQuery.inspectType` for a path-resolved type: the summary plus the kind-specific rows
 /// (composite fields, enum values, pointer/array/typedef targets). The address-based lookup
 /// (defined data containing) and `DataTypeParser`-only names are declined.
-pub fn type_detail(
-    prog: &Program<BufferFile>,
-    path: &str,
-    limit: usize,
-    out: &mut serde_json::Map<String, Value>,
-) -> Result<()> {
+pub fn type_detail(prog: &Program<BufferFile>, path: &str, limit: usize, out: &mut serde_json::Map<String, Value>) -> Result<()> {
     if path.is_empty() {
         return Err(Error::unsupported("type by containing address needs the engine"));
     }
     let types = prog.data_types().map_err(Error::from)?;
-    let t = types
-        .all()
-        .find(|t| t.path == path)
-        .ok_or_else(|| Error::unsupported(format!("unknown type: {path}")))?;
+    let t = types.all().find(|t| t.path == path).ok_or_else(|| Error::unsupported(format!("unknown type: {path}")))?;
     let t = t.clone();
     let mut row = summary(types, &t);
     let row = row.as_object_mut().expect("summary is an object");
@@ -250,10 +232,7 @@ pub fn type_detail(
                     Some(ct) => summary(types, ct),
                     None => json!({"path": "unknown", "name": "unknown", "length": -1, "alignment": 1, "kind": "unknown"}),
                 };
-                let bitfield = types
-                    .get(c.datatype_id)
-                    .map(|ct| ct.kind == K::BitField)
-                    .unwrap_or(false);
+                let bitfield = types.get(c.datatype_id).map(|ct| ct.kind == K::BitField).unwrap_or(false);
                 let field = field.as_object_mut().expect("summary is an object");
                 field.insert("offset".into(), json!(c.offset));
                 field.insert("length".into(), json!(c.length));
@@ -276,12 +255,8 @@ pub fn type_detail(
             row.insert("truncated".into(), json!(values.len() > limit));
         }
         K::Pointer => {
-            let pointee = t
-                .base
-                .filter(|b| *b >= 0)
-                .and_then(|b| types.get(b))
-                .map(|b| b.path.clone())
-                .unwrap_or_else(|| "unknown".to_owned());
+            let pointee =
+                t.base.filter(|b| *b >= 0).and_then(|b| types.get(b)).map(|b| b.path.clone()).unwrap_or_else(|| "unknown".to_owned());
             row.insert("pointee".into(), json!(pointee));
         }
         K::Array => {
@@ -307,19 +282,15 @@ pub fn type_detail(
                 row.insert("base_type".into(), json!(path));
             }
         }
-        K::BuiltIn => {
+        K::BuiltIn
             // IBO32DataType is a TypeDef subclass in Java (base the pointer32 built-in);
             // progdb stores it as a plain built-in, so the target is class-driven here.
-            if t.class_name.as_deref().and_then(|c| c.rsplit('.').next()) == Some("IBO32DataType") {
+            if t.class_name.as_deref().and_then(|c| c.rsplit('.').next()) == Some("IBO32DataType") => {
                 row.insert("base_type".into(), json!("/pointer32"));
             }
-        }
         _ => {}
     }
-    row.insert(
-        "authority".into(),
-        json!("saved analysis or explicitly cited user overlay; original source layout is not established"),
-    );
+    row.insert("authority".into(), json!("saved analysis or explicitly cited user overlay; original source layout is not established"));
     out.insert("type".into(), Value::Object(row.clone()));
     out.insert("overlay_state".into(), json!(""));
     Ok(())

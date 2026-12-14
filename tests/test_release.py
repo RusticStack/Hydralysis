@@ -112,7 +112,7 @@ class VersioningTests(unittest.TestCase):
     def test_policy_sections(self):
         text = read("docs/versioning.md")
         for needle in ("What a version means", "Which release pins which engine", "Rolling back a pin",
-                       "Upgrade and backup policy", "bump_hydra.py", "confirm_one_way_upgrade", "private"):
+                       "Upgrade and backup policy", "bump-hydra", "confirm_one_way_upgrade", "private"):
             self.assertIn(needle, text)
 
     def test_current_pin_is_in_the_table(self):

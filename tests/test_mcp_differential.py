@@ -503,7 +503,9 @@ DIFFERS_HERE: dict[str, tuple[bool, str]] = {
     "nullsection disasm": (False, "# exe nullsection.exe "),
 }
 
-ALL_TOOLS: set = set(json.loads((REPOSITORY / "native" / "hydralysis-mcp" / "catalog.json").read_text(encoding="utf-8"))["tool_names"])
+# `ida` is an epoch-8 addition: the frozen Python implementation never answered it, so the byte-differential
+# matrix covers the legacy tools only. `hy-ida` and the native `ida_tool` tests cover the new tool itself.
+ALL_TOOLS: set = set(json.loads((REPOSITORY / "native" / "hydralysis-mcp" / "catalog.json").read_text(encoding="utf-8"))["tool_names"]) - {"ida"}
 
 ENVELOPES = [
     ("parse error", b"{nope\n"),

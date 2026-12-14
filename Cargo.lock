@@ -467,6 +467,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hy-fixture32"
+version = "0.1.0"
+dependencies = [
+ "windows-sys",
+]
+
+[[package]]
 name = "hy-host"
 version = "0.1.0"
 dependencies = [
@@ -486,6 +493,19 @@ dependencies = [
  "sha2",
  "tempfile",
  "windows-sys",
+]
+
+[[package]]
+name = "hy-ida"
+version = "0.1.0"
+dependencies = [
+ "hy-core",
+ "hy-store",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]
@@ -597,6 +617,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hy-test-harness"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "sha2",
+ "uuid",
+ "wait-timeout",
+ "windows-sys",
+]
+
+[[package]]
 name = "hy-trace"
 version = "0.1.0"
 dependencies = [
@@ -662,6 +694,7 @@ dependencies = [
  "hy-core",
  "hy-engine",
  "hy-host",
+ "hy-ida",
  "hy-orch",
  "hy-pe",
  "hy-query",
@@ -1124,6 +1157,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "wait-timeout"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09ac3b126d3914f9849036f826e054cbabdc8519970b8998ddaf3b5bd3c65f11"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "wasip2"
 version = "1.0.4+wasi-0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1207,8 +1249,14 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "libc",
+ "regex",
  "serde_json",
  "sha2",
+ "tempfile",
+ "wait-timeout",
+ "windows-sys",
+ "zip",
 ]
 
 [[package]]

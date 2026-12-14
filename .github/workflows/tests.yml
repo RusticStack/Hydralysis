@@ -53,10 +53,11 @@ jobs:
         env:
           HY_FIXTURES: ${{ runner.temp }}\fx\x64
         # The vendored ghidra-fmt crates keep unit tests that read the engine's testdata, which VENDORED.md leaves out; hy-static tests that reader.
-        run: cargo test --locked --workspace --exclude ghidra-fmt-btree --exclude ghidra-fmt-chain --exclude ghidra-fmt-db --exclude ghidra-fmt-gbf --exclude ghidra-progdb
+        run: cargo test --locked --workspace --exclude ghidra-fmt-btree --exclude ghidra-fmt-chain --exclude ghidra-fmt-db --exclude ghidra-fmt-gbf --exclude ghidra-lang --exclude ghidra-progdb
 
   unit:
-    # Hydralysis targets Windows PEs on Windows hosts. This job needs no engine, no JDK and no game data. The product is
+    # Hydralysis targets Windows PEs on Windows hosts. This job needs no engine or game data. A fixed JDK 25 is part of
+    # the environment because backend-inspection recordings include the discovered JDK. The product is
     # hydralysis.exe; the tests are Python and drive it (no package is installed: the tests import only tests/). Python's answers
     # are the recordings under tests/recordings. HYDRALYSIS_REQUIRE_BINARIES makes a module fail instead of skipping without the exe.
     runs-on: windows-latest
@@ -76,12 +77,16 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python }}
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "25"
       - name: Toolchain
         run: rustup toolchain install 1.99.1 --profile minimal -t i686-pc-windows-msvc && rustup default 1.99.1
       - name: Build the executable, both agent libraries and the runtime fixtures (cargo xtask dev)
         run: cargo xtask dev --fixtures
       - name: Hermetic - no stock Ghidra is visible
-        run: python .github/scripts/ci_engine.py hermetic
+        run: cargo xtask ci-engine hermetic
       - name: Unit tests (the executable's suites, the synthetic golden-harness tests, the source and document guards)
         env:
           PYTHONPATH: tests
@@ -112,16 +117,16 @@ jobs:
         run: cargo xtask dev --fixtures
       - name: Read the pinned release from the executable's source (rust/crates/hy-orch)
         id: pins
-        run: python .github/scripts/ci_engine.py pins
+        run: cargo xtask ci-engine pins
       - name: Cache the pinned engine and client archives
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}\hydra-root\downloads
           key: hydra-archives-${{ steps.pins.outputs.engine_sha }}-${{ steps.pins.outputs.client_sha }}
       - name: Download (on a cache miss), verify SHA-256, unpack, through hydralysis backend install
-        run: python .github/scripts/ci_engine.py install "${{ runner.temp }}\hydra-root"
+        run: cargo xtask ci-engine install "${{ runner.temp }}\hydra-root"
       - name: Hermetic - the pinned Hydra is the only engine; a stock-Ghidra variable is ignored
-        run: python .github/scripts/ci_engine.py hermetic "${{ runner.temp }}\hydra-root" --java "$env:JAVA_HOME"
+        run: cargo xtask ci-engine hermetic "${{ runner.temp }}\hydra-root" --java "$env:JAVA_HOME"
       - name: The executable on the real engine (prepare, cold sessions, concurrent hosts)
         env:
           PYTHONPATH: tests

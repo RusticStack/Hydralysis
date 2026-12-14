@@ -174,10 +174,9 @@ pub fn list_scripts(target: &str, folder: Option<&str>, shown: &str, name_filter
     Ok(if rows.is_empty() { format!("no scripts in {shown}") } else { rows.join("\n") })
 }
 
-/// `str(path.resolve())` without the `\\?\` prefix `canonicalize` adds on Windows.
+/// `str(path.resolve())` for Hydralysis paths, preserving user-spelled Windows 8.3 components as Python did.
 fn resolved(path: &Path) -> Result<String> {
-    let full = std::fs::canonicalize(path)?.display().to_string();
-    Ok(full.strip_prefix(r"\\?\").map_or(full.clone(), str::to_string))
+    Ok(hy_store::config::resolved(path).display().to_string())
 }
 
 /// `userscripts._stage`: copy `source` into the user-scripts folder `staged_dir` and record who owns the name.

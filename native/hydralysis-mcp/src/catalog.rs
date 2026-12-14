@@ -184,6 +184,7 @@ mod tests {
         let catalog = Catalog::load();
         assert_eq!(catalog.lane_of(Some("function"), None), Lane::Fast);
         assert_eq!(catalog.lane_of(Some("ghidra_query"), None), Lane::Engine);
+        assert_eq!(catalog.lane_of(Some("ida"), None), Lane::Engine);
         assert_eq!(catalog.lane_of(Some("prepare"), None), Lane::Long);
         let export = serde_json::json!({"action": "export"});
         assert_eq!(catalog.lane_of(Some("trace"), Some(&export)), Lane::Long);

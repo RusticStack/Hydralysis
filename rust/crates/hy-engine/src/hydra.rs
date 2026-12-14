@@ -1,7 +1,7 @@
 //! The pure parts of `hydralysis/hydra.py`: the engine error text, retry classification, engine install inspection,
 //! the daemon config, the client-library stamp check and the supervisor's wedge signal.
 //!
-//! The pins (`RELEASE`, `PROTOCOL`, `PROTOCOL_MIN`, `CLIENT_VERSION`) are arguments, not constants here: `tools/bump_hydra.py`
+//! The pins (`RELEASE`, `PROTOCOL`, `PROTOCOL_MIN`, `CLIENT_VERSION`) are arguments, not constants here: `cargo xtask bump-hydra`
 //! rewrites them in `hydra.py`, and that file stays their only home. The connection, pool, entry and supervisor loop
 //! (threads, sockets, the daemon process) are not ported.
 

@@ -5,7 +5,10 @@ after its answers were recorded under `tests/recordings/<module>/<case>.json` (a
 b8dd152 (the last tree with `src/hydralysis`). A test reads them back here; nothing runs Python's code any more.
 
 What a test compares did not change: `Recording.reference` gives back the very value the Python side gave (already normalised
-by the test when it was recorded), and the test compares the executable's side with it as it always did.
+by the test when it was recorded), and the test compares the executable's side with it as it always did. The one deliberate
+exception is catalog epoch 8: catalog-bearing reference answers carry the inserted `ida` tool, because the deleted Python
+implementation cannot supply a reference for a feature it never had. `tests/data/catalog-epoch7-tools.json` and
+`test_tool_mapping` hold every legacy schema unchanged; no other reply semantics were rewritten.
 
 What differs per run but is not normalised by the test (the temporary folder a test works in, the interpreter, the digest of
 a fixture built on this machine, the JDK, the build of a Windows system image) was stored as a token and is put back here:
@@ -37,7 +40,7 @@ CONSTANTS = FOLDER / "constants.json"
 
 #: What the environment of the recording runs held that a reply reflects without naming its value. `backend inspect` and `doctor`
 #: list a set GHIDRA_INSTALL_DIR as ignored (by its presence alone: the value is never shown), and the recordings were made with one
-#: set. A replay sets one when the run has none (tools/run_tests.py removes every GHIDRA* variable), so it sees what they saw.
+#: set. A replay sets one when the run has none (cargo xtask run-tests removes every GHIDRA* variable), so it sees what they saw.
 #: The other condition of the recordings: the work folders a test makes with `tempfile` were on the system drive (the default
 #: TEMP), which the `environment` and `doctor` findings describe (`root_on_system_drive`); run them with TEMP there.
 RECORDED_ENVIRONMENT = {"GHIDRA_INSTALL_DIR": r"C:\stock-ghidra-the-recordings-saw-set"}
@@ -261,6 +264,36 @@ def _walk(value, change):
 # ---- a recording --------------------------------------------------------------------------------------------------
 
 
+def _release_migrated(text: str) -> str:
+    """TEXT of a recorded answer with environment-dependent stamps moved to this run.
+
+    The fake engines a differential test builds must claim the executable's current pin, or every backend check fails before
+    the behavior under test starts. Release stamps inside the frozen reference answers therefore move with the pin. Two mentions
+    of hydra.6 are not pin stamps and stay unchanged: the minimum release named by the trace-capability refusal, and the
+    provenance string of the vendored hydra.6 trace library.
+
+    The machine that recorded Python also spoke Portuguese. Windows error text is environmental, like a path or JDK build: move
+    the two frozen phrases present in the recordings to the English words current runners and the native implementation produce.
+    """
+    out = text
+    try:
+        recorded = json.loads(CONSTANTS.read_text(encoding="utf-8"))["hydra.RELEASE"]
+        from testlib import RELEASE as current
+    except (OSError, KeyError, ValueError):
+        recorded = current = None
+    if recorded and recorded != current:
+        out = out.replace(recorded, current)
+        out = out.replace("it needs %s or later" % current, "it needs %s or later" % recorded)
+        out = out.replace("hydra-trace library of engine v%s, in-process" % current,
+                          "hydra-trace library of engine v%s, in-process" % recorded)
+    # Both the raw UTF-8 and the JSON-escaped spellings occur inside `$bytes` entries.
+    for notfound in ("não", "n\\u00e3o"):
+        out = out.replace("O sistema %s conseguiu localizar o ficheiro especificado" % notfound, "The system cannot find the file specified")
+        out = out.replace("O sistema %s conseguiu localizar o caminho especificado" % notfound, "The system cannot find the path specified")
+    return out
+
+
+
 class Recording:
     """The reference answers of one test, by key. `reference(key)` is the one call a test makes."""
 
@@ -281,7 +314,7 @@ class Recording:
         """Python's answer for KEY. VERBATIM: the answer's texts were recorded as they were, with no relocation (bytes that a hash
         or a checksum seals, which a replaced path would break)."""
         key = self.relocation.tokenize(key)     # a key may name a path of this run
-        return self._replayed(key, (lambda text: text) if verbatim else self.relocation.restore)
+        return self._replayed(key, (lambda text: text) if verbatim else lambda text: _release_migrated(self.relocation.restore(text)))
 
     def tree(self, key: str, folder: Path, *, verbatim: bool = False) -> None:
         """The files Python wrote under FOLDER for a setup only Python could do, written back with their recorded bytes."""

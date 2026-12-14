@@ -13,6 +13,7 @@ mod cli;
 mod env;
 #[cfg(windows)]
 mod export_job;
+mod ida_tool;
 mod pool;
 mod pyerror;
 mod pyjson;
