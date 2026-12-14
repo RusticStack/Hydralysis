@@ -127,3 +127,51 @@ fn dump_indent(value: &Value, indent: usize, depth: usize, out: &mut String) {
         }
     }
 }
+
+/// `json.dumps(value, ensure_ascii=False)` with the Python default separators: non-ASCII characters
+/// written as themselves, everything else as `py_dumps`.
+pub fn py_dumps_utf8(value: &Value) -> String {
+    dump_utf8(value)
+}
+
+fn dump_utf8(value: &Value) -> String {
+    match value {
+        Value::Object(map) => {
+            let inner: Vec<String> = map.iter().map(|(key, item)| format!("{}: {}", dump_string_utf8(key), dump_utf8(item))).collect();
+            format!("{{{}}}", inner.join(", "))
+        }
+        Value::Array(items) => {
+            let inner: Vec<String> = items.iter().map(dump_utf8).collect();
+            format!("[{}]", inner.join(", "))
+        }
+        Value::String(text) => dump_string_utf8(text),
+        Value::Number(number) => number.to_string(),
+        Value::Bool(flag) => {
+            if *flag {
+                "true".to_string()
+            } else {
+                "false".to_string()
+            }
+        }
+        Value::Null => "null".to_string(),
+    }
+}
+
+fn dump_string_utf8(text: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\x08' => out.push_str("\\b"),
+            '\x0c' => out.push_str("\\f"),
+            ch if (ch as u32) < 0x20 || (ch as u32) == 0x7f => out.push_str(&format!("\\u{:04x}", ch as u32)),
+            ch => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}

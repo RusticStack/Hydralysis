@@ -223,7 +223,7 @@ struct FakeEngine {
     digest: std::sync::Arc<std::sync::Mutex<String>>,
     adopted: std::sync::Arc<std::sync::Mutex<String>>,
     cancelled: std::sync::Arc<std::sync::Mutex<bool>>,
-    lock_file: std::fs::File,
+    lock_file: hy_test_harness::processes::FileLock,
     held: bool,
 }
 
@@ -274,7 +274,7 @@ impl FakeEngine {
             .truncate(true)
             .open(state.join("rusticre.lock"))
             .unwrap();
-        lock_bytes(&lock_file);
+
         Self {
             daemon,
             mode,
@@ -286,33 +286,6 @@ impl FakeEngine {
             held: true,
         }
     }
-}
-
-#[cfg(windows)]
-fn lock_bytes(file: &std::fs::File) {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Foundation::HANDLE;
-    use windows_sys::Win32::Storage::FileSystem::{
-        LockFileEx, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY,
-    };
-    let mut overlapped: windows_sys::Win32::System::IO::OVERLAPPED = unsafe { std::mem::zeroed() };
-    unsafe {
-        LockFileEx(
-            file.as_raw_handle() as HANDLE,
-            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-            0,
-            1,
-            0,
-            &mut overlapped,
-        );
-    }
-}
-
-#[cfg(not(windows))]
-fn lock_bytes(_file: &std::fs::File) {}
-
-fn py_dumps_compact_endpoint(endpoint: &Value) -> String {
-    hy_test_harness::pyjson::py_dumps(endpoint)
 }
 
 fn good(message: &Value, result: Value) -> Vec<WireLine> {

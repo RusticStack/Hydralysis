@@ -81,3 +81,45 @@ mod stub {
         Vec::new()
     }
 }
+
+/// An exclusive byte-range lock on a file, held until the guard drops — the instance lock of the
+/// orch differential's fake engine (`msvcrt.locking` in Python).
+pub struct FileLock {
+    #[cfg(windows)]
+    file: std::fs::File,
+    #[cfg(not(windows))]
+    _private: (),
+}
+
+#[cfg(windows)]
+pub fn lock_file_exclusive(file: std::fs::File) -> FileLock {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::Storage::FileSystem::{LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx};
+    let mut overlapped: windows_sys::Win32::System::IO::OVERLAPPED = unsafe { std::mem::zeroed() };
+    unsafe {
+        LockFileEx(file.as_raw_handle() as HANDLE, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &mut overlapped);
+    }
+    FileLock { file }
+}
+
+#[cfg(not(windows))]
+pub fn lock_file_exclusive(file: std::fs::File) -> FileLock {
+    let _ = file;
+    FileLock { _private: () }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Foundation::HANDLE;
+            use windows_sys::Win32::Storage::FileSystem::UnlockFileEx;
+            let mut overlapped: windows_sys::Win32::System::IO::OVERLAPPED = unsafe { std::mem::zeroed() };
+            unsafe {
+                UnlockFileEx(self.file.as_raw_handle() as HANDLE, 0, 1, 0, &mut overlapped);
+            }
+        }
+    }
+}
