@@ -10,8 +10,8 @@
   "numbers": [
     {"id": "catalog_tools", "value": 22, "source": "tool_count"},
     {"id": "catalog_bytes", "value": 13311, "source": "tool_table_bytes"},
-    {"id": "catalog_limit", "value": 13312, "source": "test_limit", "path": "tests/test_tool_mapping.py",
-     "pattern": "assertLess\\(len\\(json\\.dumps\\(catalog\\)\\.encode\\(\"utf-8\"\\)\\), (\\d+)\\)"},
+    {"id": "catalog_limit", "value": 13312, "source": "test_limit", "path": "native/hydralysis-mcp/tests/tool_mapping.rs",
+     "pattern": "assert!\\(py_dumps\\(&catalog\\)\\.len\\(\\) < (\\d+)\\);"},
     {"id": "kotor_functions_total", "value": 8966, "source": "file_number", "path": "README.md",
      "pattern": "`function_counts` total ([\\d,]+), internal [\\d,]+, thunks \\d+"},
     {"id": "kotor_functions_internal", "value": 8616, "source": "file_number", "path": "README.md",
@@ -72,9 +72,9 @@
      "appears_in": [{"path": "README.md", "contains": "about 1 to 45 ms by function size"}]},
     {"id": "C10", "surface": "hydralysis", "class": "gated", "flips": "Z13b (numbers regenerated from the ledger)",
      "text": "22 tools in about 13 KB of schema ({catalog_bytes:,} bytes as the catalog test counts them; the limit is {catalog_limit:,}).",
-     "evidence": "tests/test_tool_mapping.py",
+     "evidence": "native/hydralysis-mcp/tests/tool_mapping.rs",
      "numbers": ["catalog_tools", "catalog_bytes", "catalog_limit"],
-     "test": "tests/test_tool_mapping.py::ToolMapping::test_catalog_stays_small_in_bytes_as_well_as_count",
+     "test": "native/hydralysis-mcp/tests/tool_mapping.rs::catalog_stays_small_in_bytes_as_well_as_count",
      "appears_in": [{"path": "README.md", "contains": "{catalog_tools} tools in about 13 KB of schema ({catalog_bytes:,} bytes as the catalog test counts them; the limit is {catalog_limit:,})"}]},
     {"id": "C11", "surface": "engine", "class": "true_today", "flips": "E8",
      "text": "Three small fixes to Ghidra classes today; five after E8.",
@@ -145,7 +145,7 @@
      "text": "Hydralysis registers {catalog_tools} tools, counted from the executable's catalog.json; the {ghidramcp_tools} GhidraMCP and {rea_tools} REA figures are third-party and not reproduced.",
      "evidence": "docs/data/tool-surfaces.json",
      "numbers": ["catalog_tools", "ghidramcp_tools", "rea_tools"],
-     "test": "tests/test_tool_mapping.py::ToolMapping::test_the_surface_counts_equal_their_sources",
+     "test": "native/hydralysis-mcp/tests/tool_mapping.rs::the_surface_counts_equal_their_sources",
      "appears_in": [
        {"path": "README.md", "contains": "Hydralysis registers {catalog_tools} tools (counted from the executable's catalog, `native/hydralysis-mcp/catalog.json`). The two figures it is compared with, {ghidramcp_tools} GhidraMCP tools and {rea_tools} for the `reverse-engineer-anything` skill, are third-party figures that were not reproduced"},
        {"path": "THIRD_PARTY.md", "contains": "The {rea_tools}-tool server"}]},
@@ -153,7 +153,7 @@
      "text": "One MCP process sizes its lanes from the granted CPUs: the engine lane accepts at least {mcp_engine_min} and at most {mcp_engine_max} outstanding calls, each on its own thread; the next concurrent call on a full lane gets Server busy with a retry hint.",
      "evidence": "native/hydralysis-mcp/catalog.json",
      "numbers": ["mcp_engine_min", "mcp_engine_max"],
-     "test": "tests/test_tool_mapping.py::ToolMapping::test_the_mcp_cap_is_documented_and_is_the_code_constant",
+     "test": "native/hydralysis-mcp/tests/tool_mapping.rs::the_mcp_cap_is_documented_and_is_the_code_constant",
      "appears_in": [{"path": "README.md", "contains": "at least {mcp_engine_min} and at most {mcp_engine_max} outstanding calls, each on its own thread"}]}
   ]
 }

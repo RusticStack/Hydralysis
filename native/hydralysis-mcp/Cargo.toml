@@ -27,6 +27,9 @@ hydra-client = { path = "../vendor/hydra-client" }
 [build-dependencies]
 sha2 = "0.10"
 
+[dev-dependencies]
+sha2 = "0.10"
+
 [target.'cfg(windows)'.dependencies]
 hy-recorder = { path = "../../rust/crates/hy-recorder" }
 hy-orch = { path = "../../rust/crates/hy-orch" }
