@@ -4,6 +4,7 @@
 
 pub mod env;
 pub mod host;
+pub mod pe;
 pub mod recordings;
 pub mod workdir;
 
