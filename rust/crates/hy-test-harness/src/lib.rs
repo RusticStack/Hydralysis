@@ -2,6 +2,7 @@
 //! `tests/recordings.py`, and the stdio MCP host helpers of `tests/test_mcp_differential.py`
 //! and `tests/engine_world.py`.
 
+pub mod clidriver;
 pub mod env;
 pub mod host;
 pub mod pe;
