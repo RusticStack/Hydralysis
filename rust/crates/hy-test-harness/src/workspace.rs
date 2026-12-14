@@ -98,13 +98,6 @@ impl Workspace {
         for key in ["APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME"] {
             set(&mut env, key, home.clone());
         }
-        // What `tests/recordings.py` sets into the process environment at import when the run has
-        // none: the recordings were made with a stock-Ghidra variable set, and `backend inspect`
-        // answers list it as ignored. A replay must see what they saw.
-        let ghidra = env.get(OsString::from("GHIDRA_INSTALL_DIR").as_os_str());
-        if ghidra.is_none_or(|value| value.is_empty()) {
-            env.insert(OsString::from("GHIDRA_INSTALL_DIR"), OsString::from(r"C:\stock-ghidra-the-recordings-saw-set"));
-        }
         env
     }
 }

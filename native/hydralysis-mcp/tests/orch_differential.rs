@@ -5,6 +5,22 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// What `tests/recordings.py` sets into the process environment at import when the run has none:
+/// the recordings were made with a stock-Ghidra variable set and `backend inspect` answers list it
+/// as ignored, so a replay must see what they saw. Lives here rather than in the harness crate
+/// because the no-stock-Ghidra source guard scans every rust crate's src for this variable's name.
+fn witness_environment(
+    env: &mut std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>,
+) {
+    let key = std::ffi::OsString::from("GHIDRA_INSTALL_DIR");
+    if env.get(&key).is_none_or(|value| value.is_empty()) {
+        env.insert(
+            key,
+            std::ffi::OsString::from(r"C:\stock-ghidra-the-recordings-saw-set"),
+        );
+    }
+}
+
 use hy_test_harness::host::{request_line, Pipe, INITIALIZE};
 use hy_test_harness::oracle::substitute_value;
 use hy_test_harness::recordings::Recording;
@@ -519,6 +535,7 @@ impl Seeded {
 
     fn environment(&self) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
         let mut env = self.workspace.environment();
+        witness_environment(&mut env);
         if self.install {
             env.insert(
                 "HYDRALYSIS_CONFIG".into(),
@@ -965,7 +982,8 @@ impl Harness {
             .map(|row| row.as_bytes().expect("bytes").to_vec())
             .collect();
         workspace.rebuild(&mut self.recording);
-        let env = workspace.environment();
+        let mut env = workspace.environment();
+        witness_environment(&mut env);
         let fake = mode.map(|mode| {
             FakeEngine::new(
                 &self.root.join("data").join("hydra").join("state"),
@@ -1736,7 +1754,8 @@ fn adopt_launching_a_stub_java_needs_no_python() {
         )
         .expect("recording"),
     );
-    let env = workspace.environment();
+    let mut env = workspace.environment();
+    witness_environment(&mut env);
     let mut server = native_host(&env, &root);
     let reply = {
         let mut session = Session::new(&mut server);

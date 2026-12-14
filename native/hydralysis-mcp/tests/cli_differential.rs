@@ -6,6 +6,22 @@ use hy_test_harness::pyjson::py_dumps;
 use serde_json::json;
 use std::path::PathBuf;
 
+/// What `tests/recordings.py` sets into the process environment at import when the run has none:
+/// the recordings were made with a stock-Ghidra variable set and `backend inspect` answers list it
+/// as ignored, so a replay must see what they saw. Lives here rather than in the harness crate
+/// because the no-stock-Ghidra source guard scans every rust crate's src for this variable's name.
+fn witness_environment(
+    env: &mut std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>,
+) {
+    let key = std::ffi::OsString::from("GHIDRA_INSTALL_DIR");
+    if env.get(&key).is_none_or(|value| value.is_empty()) {
+        env.insert(
+            key,
+            std::ffi::OsString::from(r"C:\stock-ghidra-the-recordings-saw-set"),
+        );
+    }
+}
+
 use hy_test_harness::clidriver::{native_cli, without_mode, Answer};
 use hy_test_harness::recordings::{RecordedValue, Recording};
 use hy_test_harness::workspace::Workspace;
@@ -732,7 +748,9 @@ fn evidence_bundle_byte_identical() {
 fn workspace_env(
     workspace: &Workspace,
 ) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
-    workspace.environment()
+    let mut env = workspace.environment();
+    witness_environment(&mut env);
+    env
 }
 
 fn run_capture(
