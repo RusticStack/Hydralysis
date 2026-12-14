@@ -115,8 +115,8 @@ pub fn end_process(pid: u32, created_ms: i64) -> bool {
 
 #[cfg(windows)]
 fn opened_process(pid: u32, created_ms: i64, end: bool) -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
     use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Threading::{
         GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
         WaitForSingleObject,

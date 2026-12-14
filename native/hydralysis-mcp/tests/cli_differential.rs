@@ -2,6 +2,8 @@
 //! the same command lines to `hydralysis.exe`, exit code/stdout/stderr compared against
 //! Python's frozen recorded answers with the documented normalisation and rewrites.
 
+use hy_test_harness::pyjson::py_dumps;
+use serde_json::json;
 use std::path::PathBuf;
 
 use hy_test_harness::clidriver::{native_cli, without_mode, Answer};
@@ -348,4 +350,932 @@ fn parser_refusals_and_help_byte_identical() {
         cases.len(),
         mismatches[..mismatches.len().min(5)].join("\n")
     );
+}
+
+fn compare_rows(
+    workspace: &Workspace,
+    folder: &std::path::Path,
+    case: &str,
+    cases: &[Vec<String>],
+) {
+    let mut recording = Recording::new("test_cli_differential", case).expect("recording");
+    recording
+        .relocate("FOLDER", folder.to_string_lossy().into_owned())
+        .expect("relocate");
+    let reference = recording.reference("replies", false).expect("replies");
+    let reference = reference.as_list().expect("replies is a list");
+    assert_eq!(
+        reference.len(),
+        cases.len(),
+        "the recording and the case list must hold the same count"
+    );
+    let mut mismatches = Vec::new();
+    for (argv, want) in cases.iter().zip(reference.iter()) {
+        let got = native_cli(&binary(), workspace, argv, &[]);
+        let want = without_mode(&reference_answer(want));
+        if want != got {
+            mismatches.push(format!(
+                "{argv:?}\n  python: code {} out {} bytes err {} bytes\n  native: code {} out {} bytes err {} bytes",
+                want.0,
+                want.1.len(),
+                want.2.len(),
+                got.0,
+                got.1.len(),
+                got.2.len(),
+            ));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "{} of {} differ\n{}",
+        mismatches.len(),
+        cases.len(),
+        mismatches[..mismatches.len().min(5)].join("\n")
+    );
+}
+
+fn fresh_folder(tag: &str) -> (PathBuf, Workspace) {
+    let folder = std::env::temp_dir().join(format!("hydralysis-cli-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let workspace = Workspace::new(folder.join("w"));
+    (folder, workspace)
+}
+
+#[test]
+fn commands_the_host_answers_byte_identical() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    let (folder, workspace) = fresh_folder("host");
+    workspace.rebuild();
+    let rows = Commands::new(workspace.root.clone()).native_rows();
+    compare_rows(
+        &workspace,
+        &folder,
+        "CommandLine.test_commands_the_host_answers",
+        &rows,
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_same_commands_with_no_python_byte_identical() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    let (folder, workspace) = fresh_folder("nopy");
+    workspace.rebuild();
+    let rows = Commands::new(workspace.root.clone()).native_rows();
+    compare_rows(
+        &workspace,
+        &folder,
+        "CommandLine.test_the_same_commands_with_no_python",
+        &rows,
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+struct Commands {
+    root: PathBuf,
+}
+
+fn s(text: &str) -> String {
+    text.to_owned()
+}
+
+impl Commands {
+    fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
+
+    fn p(&self, rel: &str) -> String {
+        self.root.join(rel).to_string_lossy().into_owned()
+    }
+
+    fn root_string(&self) -> String {
+        self.root.to_string_lossy().into_owned()
+    }
+
+    fn write(&self, name: &str, content: &[u8]) -> String {
+        let path = self.root.join(name);
+        std::fs::write(&path, content).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    /// The files Python writes in `Commands.native`, with the same construction, then the rows.
+    fn native_rows(&self) -> Vec<Vec<String>> {
+        let plain = self.p("plain.exe");
+        let db = self.p("claims.db");
+        let too_big = self.write(
+            "big.json",
+            format!("[{}]", " ".repeat(1024 * 1024 + 1)).as_bytes(),
+        );
+        let bom = self.write(
+            "bom.json",
+            format!(
+                "\u{feff}{}",
+                py_dumps(&json!([{"address": "rva:0x1000", "expect": "00", "name": "n"}]))
+            )
+            .as_bytes(),
+        );
+        let row = self.write(
+            "row.json",
+            py_dumps(&json!([{"address": "rva:0x1000", "expect": "00", "name": "n"}])).as_bytes(),
+        );
+        let legacy = self.write(
+            "legacy.json",
+            py_dumps(&json!({"image_base": "0x140000000", "checks": [{"offset": 4096, "prologue": "00", "names": ["a", "b"]}]})).as_bytes(),
+        );
+        let va = self.write(
+            "va.json",
+            py_dumps(&json!({"image_base": "0x140000000", "hooks": [{"offset": "0x140001000", "prologues": ["00"], "name": "n"}]})).as_bytes(),
+        );
+        let pinned = self.write(
+            "pinned.json",
+            py_dumps(&json!({"sha256": "0".repeat(64), "checks": []})).as_bytes(),
+        );
+        let nokind = self.write(
+            "nokind.json",
+            py_dumps(&json!([{"offset": 4096, "expect": "00"}])).as_bytes(),
+        );
+        let badoffset = self.write(
+            "badoffset.json",
+            py_dumps(&json!([{"offset": true}])).as_bytes(),
+        );
+        let floatoffset = self.write("float.json", py_dumps(&json!([{"offset": 1.5}])).as_bytes());
+        let badint = self.write(
+            "badint.json",
+            py_dumps(&json!({"image_base": "0x140000000", "checks": [{"offset": "zz"}]}))
+                .as_bytes(),
+        );
+        let notrow = self.write("notrow.json", b"[1]");
+        let notarray = self.write("notarray.json", b"{}");
+        let scalar = self.write("scalar.json", b"3");
+        let notjson = self.write("notjson.json", b"{");
+        let notutf8 = self.write("notutf8.json", b"\xff\xfe");
+        let empty = self.write("empty.json", b"");
+        let huge = self.write(
+            "huge.json",
+            format!("{{{}}}", " ".repeat(256 * 1024 + 1)).as_bytes(),
+        );
+        vec![
+            vec![s("fingerprint"), s("--exe"), self.p("plain.exe")],
+            vec![
+                s("fingerprint"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--detail"),
+                s("sections"),
+            ],
+            vec![
+                s("fingerprint"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--detail"),
+                s("exports"),
+            ],
+            vec![
+                s("fingerprint"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--detail"),
+                s("functions"),
+            ],
+            vec![
+                s("fingerprint"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--detail"),
+                s("exports"),
+                s("--limit"),
+                s("1"),
+                s("--cursor"),
+                s("1"),
+                s("--pattern"),
+                s("a"),
+            ],
+            vec![s("fingerprint"), s("--exe"), s("nope.exe")],
+            vec![s("fingerprint"), s("--exe"), s("")],
+            vec![s("fingerprint"), s("--exe"), self.p("empty.exe")],
+            vec![s("fingerprint"), s("--exe"), self.p("short.exe")],
+            vec![
+                s("fingerprint"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--limit"),
+                s("0"),
+            ],
+            vec![
+                s("fingerprint"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--limit"),
+                s("201"),
+            ],
+            vec![
+                s("fingerprint"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--limit"),
+                s("99999999999999999999999"),
+            ],
+            vec![s("sections"), s("--exe"), self.p("plain.exe")],
+            vec![s("sections"), s("--exe"), s("nope.exe")],
+            vec![s("imports"), s("--exe"), self.p("plain.exe")],
+            vec![
+                s("imports"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--limit"),
+                s("1"),
+                s("--cursor"),
+                s("1"),
+            ],
+            vec![
+                s("imports"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--pattern"),
+                s("("),
+            ],
+            vec![
+                s("imports"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--limit"),
+                s("-1"),
+            ],
+            vec![s("exports"), s("--exe"), self.p("plain.exe")],
+            vec![
+                s("exports"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--pattern"),
+                s("["),
+            ],
+            vec![
+                s("exports"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--limit"),
+                s("1"),
+            ],
+            vec![
+                s("exports"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--cursor"),
+                s("-1"),
+            ],
+            vec![
+                s("disasm"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+            ],
+            vec![
+                s("disasm"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+                s("--count"),
+                s("2"),
+            ],
+            vec![
+                s("disasm"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+                s("--count"),
+                s("0"),
+            ],
+            vec![s("disasm"), s("--exe"), self.p("plain.exe"), s("x")],
+            vec![s("disasm"), s("--exe"), self.p("plain.exe"), s("")],
+            vec![
+                s("disasm"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--"),
+                s("-1"),
+            ],
+            vec![s("disasm"), s("--exe"), self.p("plain.exe"), s("-1")],
+            vec![s("disasm"), s("--exe"), self.p("plain.exe"), s("va:0x1")],
+            vec![
+                s("inspect"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+            ],
+            vec![
+                s("inspect"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x9999999"),
+            ],
+            vec![s("xrefs"), s("--exe"), self.p("plain.exe"), s("rva:0x1000")],
+            vec![
+                s("xrefs"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+                s("--limit"),
+                s("1"),
+                s("--cursor"),
+                s("1"),
+            ],
+            vec![
+                s("callers"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+            ],
+            vec![
+                s("callers"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+                s("--limit"),
+                s("1"),
+            ],
+            vec![
+                s("callees"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+            ],
+            vec![
+                s("callees"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+                s("--cursor"),
+                s("1"),
+            ],
+            vec![
+                s("function"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+            ],
+            vec![s("bytes"), s("--exe"), self.p("plain.exe"), s("rva:0x1000")],
+            vec![
+                s("bytes"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+                s("--size"),
+                s("2"),
+            ],
+            vec![
+                s("bytes"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+                s("--size"),
+                s("70000"),
+            ],
+            vec![
+                s("bytes"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+                s("--size"),
+                s("0"),
+            ],
+            vec![s("strings"), s("--exe"), self.p("plain.exe"), s(".")],
+            vec![
+                s("strings"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("a"),
+                s("--limit"),
+                s("1"),
+                s("--cursor"),
+                s("1"),
+            ],
+            vec![
+                s("strings"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("."),
+                s("--min-length"),
+                s("1"),
+            ],
+            vec![
+                s("strings"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("."),
+                s("--min-length"),
+                s("0"),
+            ],
+            vec![
+                s("strings"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("."),
+                s("--min-length"),
+                s("5000"),
+            ],
+            vec![
+                s("strings"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("."),
+                s("--min-length"),
+                s("4"),
+            ],
+            vec![s("strings"), s("--exe"), self.p("plain.exe"), s("(")],
+            vec![s("sigscan"), s("--exe"), self.p("plain.exe"), s("00 00")],
+            vec![s("sigscan"), s("--exe"), self.p("plain.exe"), s("?? ??")],
+            vec![s("sigscan"), s("--exe"), self.p("plain.exe"), s("zz")],
+            vec![
+                s("sigscan"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("00"),
+                s("--limit"),
+                s("1"),
+                s("--cursor"),
+                s("1"),
+            ],
+            vec![s("prologue"), s("--exe"), self.p("plain.exe")],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--expect"),
+                s("00"),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+                s("--expect"),
+                s("00"),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+                s("--expect"),
+                s("FF"),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+                s("--expect"),
+                s("zz"),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("rva:0x1000"),
+                s("--checks-file"),
+                row.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                row.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                bom.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                legacy.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                va.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                pinned.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                nokind.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                nokind.clone(),
+                s("--offset-kind"),
+                s("rva"),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                nokind.clone(),
+                s("--offset-kind"),
+                s("va"),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                badoffset.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                floatoffset.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                badint.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                notrow.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                notarray.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                scalar.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                notjson.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                notutf8.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                empty.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                too_big.clone(),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                s("nope.json"),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                self.p("no/where.json"),
+            ],
+            vec![
+                s("prologue"),
+                s("--exe"),
+                self.p("plain.exe"),
+                s("--checks-file"),
+                self.root_string(),
+            ],
+            vec![
+                s("evidence-add"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--target"),
+                s("t"),
+                s("--build"),
+                s("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+                s("--kind"),
+                s("function"),
+                s("--name"),
+                s("n"),
+                s("--note"),
+                s("x"),
+                s("--source"),
+                s("disasm: café"),
+            ],
+            vec![
+                s("evidence-add"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--target"),
+                s("t"),
+                s("--build"),
+                s("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+                s("--kind"),
+                s("function"),
+                s("--name"),
+                s("n2"),
+                s("--note"),
+                s("x"),
+                s("--source"),
+                s(""),
+            ],
+            vec![
+                s("evidence-add"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--target"),
+                s("t"),
+                s("--build"),
+                s("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+                s("--kind"),
+                s("function"),
+                s("--name"),
+                s("n3"),
+                s("--note"),
+                s("x"),
+                s("--source"),
+                s("s"),
+                s("--supersedes"),
+                s("999"),
+            ],
+            vec![
+                s("evidence-add"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--target"),
+                s("t"),
+                s("--build"),
+                s("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+                s("--kind"),
+                s("function"),
+                s("--name"),
+                s("n"),
+                s("--note"),
+                s("x"),
+                s("--source"),
+                s("s"),
+                s("--address"),
+                s("rva:0x1"),
+                s("--prologue"),
+                s("00"),
+                s("--subsystem"),
+                s("core"),
+            ],
+            vec![s("evidence-list"), s("--db"), self.p("claims.db")],
+            vec![
+                s("evidence-list"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--target"),
+                s("t"),
+            ],
+            vec![
+                s("evidence-list"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--subsystem"),
+                s("core"),
+            ],
+            vec![
+                s("evidence-list"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--address"),
+                s("rva:0x1"),
+            ],
+            vec![
+                s("evidence-list"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--build"),
+                s("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+                s("--limit"),
+                s("1"),
+            ],
+            vec![
+                s("evidence-list"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--include-superseded"),
+            ],
+            vec![
+                s("evidence-list"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--limit"),
+                s("0"),
+            ],
+            vec![
+                s("evidence-list"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--export"),
+                s("relative.md"),
+            ],
+            vec![
+                s("evidence-list"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--export"),
+                self.p("out.txt"),
+            ],
+            vec![
+                s("evidence-list"),
+                s("--db"),
+                self.p("claims.db"),
+                s("--export"),
+                self.p("out.md"),
+                s("--target"),
+                s("t"),
+            ],
+            vec![
+                s("call"),
+                s("fingerprint"),
+                s("--args"),
+                py_dumps(&json!({"exe": plain})),
+            ],
+            vec![
+                s("call"),
+                s("fingerprint"),
+                s("--args"),
+                py_dumps(&json!({"exe": plain, "detail": "sections"})),
+            ],
+            vec![s("call"), s("fingerprint")],
+            vec![s("call"), s("fingerprint"), s("--args"), s("{}")],
+            vec![
+                s("call"),
+                s("bytes"),
+                s("--args"),
+                py_dumps(&json!({"exe": plain, "address": "rva:0x1000", "size": 1.5})),
+            ],
+            vec![
+                s("call"),
+                s("bytes"),
+                s("--args"),
+                py_dumps(&json!({"exe": plain, "address": "rva:0x1000", "size": 0})),
+            ],
+            vec![s("call"), s("fingerprint"), s("--args-file"), row.clone()],
+            vec![
+                s("call"),
+                s("fingerprint"),
+                s("--args-file"),
+                s("nope.json"),
+            ],
+            vec![
+                s("call"),
+                s("fingerprint"),
+                s("--args-file"),
+                notjson.clone(),
+            ],
+            vec![
+                s("call"),
+                s("fingerprint"),
+                s("--args-file"),
+                notarray.clone(),
+            ],
+            vec![s("call"), s("fingerprint"), s("--args-file"), s("")],
+            vec![
+                s("call"),
+                s("evidence_list"),
+                s("--args"),
+                py_dumps(&json!({"db": db, "target": "t"})),
+            ],
+            vec![
+                s("call"),
+                s("backend"),
+                s("--args"),
+                s("{\"action\": \"help\"}"),
+            ],
+            vec![
+                s("call"),
+                s("backend"),
+                s("--args"),
+                s("{\"action\": \"nope\"}"),
+            ],
+            vec![
+                s("call"),
+                s("job"),
+                s("--args"),
+                s("{\"action\": \"cancel\"}"),
+            ],
+            vec![
+                s("call"),
+                s("runtime"),
+                s("--args"),
+                s("{\"action\": \"nope\"}"),
+            ],
+            vec![s("backend"), s("help")],
+            vec![s("backend"), s("--action"), s("help")],
+            vec![s("backend"), s("help"), s("--action"), s("help")],
+            vec![s("backend"), s("help"), s("--component"), s("runtime")],
+            vec![
+                s("backend"),
+                s("help"),
+                s("--options"),
+                s("{\"topic\": \"trace\"}"),
+            ],
+            vec![
+                s("backend"),
+                s("help"),
+                s("--options"),
+                s("{\"topic\": \"nope\"}"),
+            ],
+            vec![s("backend"), s("help"), s("--action"), s("doctor")],
+            vec![
+                s("backend"),
+                s("backups"),
+                s("--options"),
+                s("{\"op\": \"delete\"}"),
+            ],
+            vec![s("backend"), s("status"), s("--component"), s("runtime")],
+            vec![s("backend"), s("stop"), s("--component"), s("runtime")],
+            vec![s("backend"), s("--options-file"), s("nope.json")],
+            vec![s("backend"), s("--options-file"), notjson.clone()],
+            vec![
+                s("backend"),
+                s("--options-file"),
+                notarray.clone(),
+                s("help"),
+            ],
+            vec![s("backend"), s("--options-file"), row.clone()],
+            vec![
+                s("backend"),
+                s("help"),
+                s("--options-file"),
+                notutf8.clone(),
+            ],
+            vec![s("backend"), s("help"), s("--options-file"), huge.clone()],
+            vec![s("prepare")],
+            vec![s("prepare"), s("--plan")],
+            vec![s("job"), s("--action"), s("cancel")],
+            vec![s("job"), s("job-0123456789ab")],
+            vec![s("job"), s("job-zz")],
+            vec![s("job"), s("job-000000000000")],
+            vec![s("job"), s("--limit"), s("101")],
+            vec![s("runtime"), s("nope")],
+            vec![
+                s("runtime"),
+                s("status"),
+                s("--options-file"),
+                s("nope.json"),
+            ],
+            vec![s("tools")],
+            vec![s("ghidra-scripts"), s("--target"), s("t"), s("--options")],
+            vec![s("--"), s("tools"), s("--")],
+        ]
+    }
 }

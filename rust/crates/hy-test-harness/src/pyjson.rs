@@ -23,24 +23,12 @@ pub fn dump(value: &Value, comma: &str, colon: &str, sort_keys: bool) -> String 
             if sort_keys {
                 entries.sort_by(|a, b| a.0.cmp(b.0));
             }
-            let inner: Vec<String> = entries
-                .iter()
-                .map(|(key, item)| {
-                    format!(
-                        "{}{}{}",
-                        dump_string(key),
-                        colon,
-                        dump(item, comma, colon, sort_keys)
-                    )
-                })
-                .collect();
+            let inner: Vec<String> =
+                entries.iter().map(|(key, item)| format!("{}{}{}", dump_string(key), colon, dump(item, comma, colon, sort_keys))).collect();
             format!("{{{}}}", inner.join(comma))
         }
         Value::Array(items) => {
-            let inner: Vec<String> = items
-                .iter()
-                .map(|item| dump(item, comma, colon, sort_keys))
-                .collect();
+            let inner: Vec<String> = items.iter().map(|item| dump(item, comma, colon, sort_keys)).collect();
             format!("[{}]", inner.join(comma))
         }
         Value::String(text) => dump_string(text),
@@ -67,9 +55,7 @@ pub fn dump_string(text: &str) -> String {
             '\t' => out.push_str("\\t"),
             '\x08' => out.push_str("\\b"),
             '\x0c' => out.push_str("\\f"),
-            ch if (ch as u32) < 0x20 || (ch as u32) == 0x7f => {
-                out.push_str(&format!("\\u{:04x}", ch as u32))
-            }
+            ch if (ch as u32) < 0x20 || (ch as u32) == 0x7f => out.push_str(&format!("\\u{:04x}", ch as u32)),
             ch if (ch as u32) < 0x7f => out.push(ch),
             ch => {
                 let mut encoded = [0u16; 2];
