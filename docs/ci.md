@@ -11,7 +11,7 @@ Python is only the language of the tests, which drive the executable and import 
 | Job | Runs | Needs | Does not need |
 | --- | --- | --- | --- |
 | `rust` | `cargo fmt --check`, `cargo clippy -D warnings`, the workspace build, `cargo xtask dev --fixtures`, `cargo test --workspace` | a Rust toolchain with the `i686-pc-windows-msvc` target, MSVC (on the image) | an engine, a JDK, game data |
-| `unit` (Python 3.15) | `cargo xtask dev --fixtures`, then `python -m unittest discover -s tests` with `PYTHONPATH=tests`: the executable's suites (Python's answers come from `tests/recordings/`), the synthetic golden-harness tests (`tests/test_golden.py`) and the no-stock-Ghidra source scan (`tests/test_no_stock_ghidra.py`) | the toolchain and Python (no package is installed) | an engine, a JDK, game data |
+| `unit` (Python 3.15) | `cargo xtask dev --fixtures`, then `python -m unittest discover -s tests` with `PYTHONPATH=tests`: the executable's suites (Python's answers come from `tests/recordings/`), the synthetic golden-harness tests (`tests/test_golden.py`) and the no-stock-Ghidra source scan (now Rust: `native/hydralysis-mcp/tests/no_stock_ghidra.rs`, in the `rust` job) | the toolchain and Python (no package is installed) | an engine, a JDK, game data |
 | `engine` (Python 3.13) | `cargo xtask dev --fixtures`; the pinned engine installed through `hydralysis backend install`; then the executable on the real engine: `test_engine_prepare_native`, `test_cold_session_native`, `test_host_concurrency` | JDK 25 (Temurin, `actions/setup-java`), the pinned engine and client archives | game data, a stock Ghidra |
 
 Each engine-backed test uses its own private data root and daemon and stops it at the end.
@@ -43,7 +43,7 @@ Hydralysis never uses a stock Ghidra. CI proves it in three places:
 - `engine` then runs `cargo xtask ci-engine hermetic <root> --java <jdk>`: with a deliberately bogus stock hook set, `hydralysis
   backend inspect` must still select the pinned Hydra engine, must report the hook as ignored, and must not have probed the
   bogus path.
-- `tests/test_no_stock_ghidra.py` (in `unit`) scans what the executable is built from (its crate and resources, the source
+- `native/hydralysis-mcp/tests/no_stock_ghidra.rs` (in `rust`) scans what the executable is built from (its crate and resources, the source
   of every library crate), the skills, the documentation and the tools for the stock hooks.
 
 The end-to-end no-stock proof with a planted decoy install (`tests/test_engine_nostock.py`) and the harness audit
