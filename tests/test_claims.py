@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -179,6 +180,24 @@ def run_suite(suite: unittest.TestSuite) -> unittest.TestResult:
     return result
 
 
+def rust_gated_result(claim_id: str, ref: str, path: str, name: str, root: Path) -> list[str]:
+    relative = Path(path)
+    test_dir = Path("native/hydralysis-mcp/tests")
+    if relative.parent != test_dir:
+        return ["%s: %s is not a supported Rust integration test" % (claim_id, ref)]
+    command = [
+        "cargo", "test", "--locked", "--package", "hydralysis-mcp",
+        "--test", relative.stem, "--", name, "--exact",
+    ]
+    result = subprocess.run(command, cwd=root, capture_output=True, text=True, check=False)
+    output = result.stdout + result.stderr
+    if result.returncode != 0:
+        return ["%s: %s does not pass" % (claim_id, ref)]
+    if not re.search(r"test result: ok\. 1 passed; 0 failed;", output):
+        return ["%s: %s did not resolve to exactly one passing test" % (claim_id, ref)]
+    return []
+
+
 def check_gated(ledger: dict, root: Path, self_name: str = "tests/test_claims.py") -> list[str]:
     """A gated claim needs a test that exists, is not skipped, and passes (run here, once)."""
     problems = []
@@ -195,6 +214,9 @@ def check_gated(ledger: dict, root: Path, self_name: str = "tests/test_claims.py
             continue
         if not (root / path).is_file():
             problems.append("%s: the test file %s does not exist" % (row["id"], path))
+            continue
+        if Path(path).suffix == ".rs":
+            problems.extend(rust_gated_result(row["id"], ref, path, name, root))
             continue
         module = Path(path).with_suffix("").as_posix().replace("/", ".")
         module = module[len("tests."):] if module.startswith("tests.") else module
