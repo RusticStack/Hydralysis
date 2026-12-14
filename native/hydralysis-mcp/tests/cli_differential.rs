@@ -456,6 +456,275 @@ fn the_former_worker_commands_with_no_python_byte_identical() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// `ROWS` on the executable, in order, in a fresh folder at `root` — the ExtraCommands driver.
+fn side(root: &std::path::Path, rows: &[Vec<String>]) -> Vec<Answer> {
+    let _ = std::fs::remove_dir_all(root);
+    std::fs::create_dir_all(root.join("data")).unwrap();
+    std::fs::create_dir_all(root.join("home")).unwrap();
+    let mut env: std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> =
+        std::env::vars_os()
+            .filter(|(key, _)| {
+                let key = key.to_string_lossy();
+                !key.starts_with("HYDRALYSIS_") && !key.starts_with("RUSTICRE_")
+            })
+            .collect();
+    env.insert(
+        "HYDRALYSIS_ROOT".into(),
+        root.join("data").as_os_str().to_owned(),
+    );
+    env.insert(
+        "HYDRALYSIS_CONFIG".into(),
+        root.join("home")
+            .join("hydralysis.local.json")
+            .as_os_str()
+            .to_owned(),
+    );
+    env.insert("NO_COLOR".into(), "1".into());
+    env.insert("COLUMNS".into(), "80".into());
+    let mut answers = Vec::new();
+    for row in rows {
+        let root_string = root.to_string_lossy().into_owned();
+        let words: Vec<String> = row
+            .iter()
+            .map(|word| word.replace("{root}", &root_string))
+            .collect();
+        let mut command = std::process::Command::new(binary());
+        command
+            .args(&words)
+            .env_clear()
+            .envs(&env)
+            .current_dir(root);
+        command.stdin(std::process::Stdio::null());
+        let child = command
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        answers.push((
+            output.status.code().unwrap_or(-1),
+            output.stdout,
+            output.stderr,
+        ));
+    }
+    answers
+}
+
+fn mask_volatile(answer: &Answer, volatile: &[&str]) -> Answer {
+    let mut out = answer.clone();
+    for pattern in volatile {
+        let re = regex_lite_or_regex(pattern);
+        out.1 = re.replace_all(&out.1, b"*".as_slice()).into_owned();
+        out.2 = re.replace_all(&out.2, b"*".as_slice()).into_owned();
+    }
+    out
+}
+
+fn regex_lite_or_regex(pattern: &str) -> regex::bytes::Regex {
+    regex::bytes::Regex::new(pattern).unwrap()
+}
+
+/// Each row in a fresh folder at the same path Python had; rows in order share that folder.
+fn same(
+    temp: &std::path::Path,
+    case: &str,
+    rows: &[Vec<String>],
+    volatile: &[&str],
+) -> Vec<Answer> {
+    let root = temp.join("w");
+    let mut recording = Recording::new("test_cli_differential", case).expect("recording");
+    recording
+        .relocate("FOLDER", temp.to_string_lossy().into_owned())
+        .expect("relocate");
+    let reference = recording.reference("replies", false).expect("replies");
+    let reference = reference.as_list().expect("replies is a list").clone();
+    let got = side(&root, rows);
+    assert_eq!(
+        reference.len(),
+        rows.len(),
+        "the recording and the case list must hold the same count"
+    );
+    let mut differ = Vec::new();
+    for (row, want, got) in rows
+        .iter()
+        .zip(reference.iter())
+        .zip(got.iter())
+        .map(|((r, w), g)| (r, w, g))
+    {
+        let mut left = reference_answer(want);
+        let mut right = got.clone();
+        if !volatile.is_empty() {
+            left = mask_volatile(&left, volatile);
+            right = mask_volatile(&right, volatile);
+        }
+        if left != right {
+            differ.push(format!("{row:?}\n  python: {left:?}\n  native: {right:?}"));
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+    got
+}
+
+fn fresh_temp(tag: &str) -> PathBuf {
+    let temp = std::env::temp_dir().join(format!("hydralysis-extra-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp);
+    std::fs::create_dir_all(&temp).unwrap();
+    temp
+}
+
+#[test]
+fn environment_byte_identical() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    let temp = fresh_temp("env");
+    let rows: Vec<Vec<String>> = [
+        vec!["environment"],
+        vec!["environment", "describe"],
+        vec!["environment", "banner"],
+        vec!["environment", "doctor"],
+        vec!["environment", "-h"],
+        vec!["environment", "init", "-h"],
+        vec!["environment", "nope"],
+        vec!["environment", "init", "--nope"],
+        vec!["environment", "init"],
+        vec!["environment", "init"],
+        vec!["environment", "init", "--force", "--root", "{root}/other"],
+        vec!["environment", "describe"],
+        vec![
+            "environment",
+            "init",
+            "--config",
+            "{root}/a/b.json",
+            "--root",
+            "{root}/.hidden",
+        ],
+        vec![
+            "environment",
+            "init",
+            "--config",
+            "{root}/a/c.json",
+            "--root",
+            "{root}/third",
+        ],
+    ]
+    .into_iter()
+    .map(|row| row.into_iter().map(String::from).collect())
+    .collect();
+    let answers = same(&temp, "ExtraCommands.test_environment", &rows, &[]);
+    assert_eq!(answers[8].0, 0);
+    assert!(String::from_utf8_lossy(&answers[8].1).contains("\"written\": true"));
+    let _ = std::fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn the_config_file_init_writes_byte_identical() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    let temp = fresh_temp("config");
+    let rows: Vec<Vec<String>> = vec![vec!["environment", "init", "--root", "{root}/kept"]
+        .into_iter()
+        .map(String::from)
+        .collect()];
+    same(
+        &temp,
+        "ExtraCommands.test_the_config_file_init_writes",
+        &rows,
+        &[],
+    );
+    let written =
+        std::fs::read_to_string(temp.join("w").join("home").join("hydralysis.local.json")).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(
+        value["root"].as_str().unwrap(),
+        temp.join("w").join("kept").to_string_lossy().as_ref()
+    );
+    let _ = std::fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn evidence_bundle_byte_identical() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    let temp = fresh_temp("bundle");
+    let rows: Vec<Vec<String>> = [
+        vec!["evidence-bundle"],
+        vec!["evidence-bundle", "-h"],
+        vec!["evidence-bundle", "export", "-h"],
+        vec!["evidence-bundle", "nope"],
+        vec!["evidence-bundle", "verify"],
+        vec!["evidence-bundle", "verify", "{root}/gone"],
+        vec!["evidence-bundle", "compare", "{root}/gone", "{root}/gone2"],
+        vec!["evidence-bundle", "import", "{root}/gone"],
+        vec![
+            "evidence-add",
+            "--target",
+            "t",
+            "--build",
+            "b",
+            "--kind",
+            "k",
+            "--name",
+            "n",
+            "--note",
+            "x",
+            "--source",
+            "s",
+        ],
+        vec!["evidence-bundle", "export", "{root}/out"],
+        vec!["evidence-bundle", "export", "{root}/out"],
+        vec![
+            "evidence-bundle",
+            "export",
+            "{root}/out",
+            "--overwrite",
+            "--game",
+            "g",
+            "--subsystem",
+            "s",
+            "--build",
+            "b",
+        ],
+        vec!["evidence-bundle", "verify", "{root}/out"],
+        vec!["evidence-bundle", "compare", "{root}/out", "{root}/out"],
+        vec![
+            "evidence-bundle",
+            "export",
+            "{root}/out2",
+            "--target",
+            "other",
+        ],
+        vec!["evidence-bundle", "compare", "{root}/out", "{root}/out2"],
+        vec![
+            "evidence-bundle",
+            "import",
+            "{root}/out",
+            "--db",
+            "{root}/copy.db",
+        ],
+    ]
+    .into_iter()
+    .map(|row| row.into_iter().map(String::from).collect())
+    .collect();
+    let answers = same(
+        &temp,
+        "ExtraCommands.test_evidence_bundle",
+        &rows,
+        &[
+            "\"exported_at\": \"[^\"]*\"",
+            "\"bundle_id\": \"[^\"]*\"",
+            "\"[a-z_]*sha256\": \"[^\"]*\"",
+        ],
+    );
+    assert_eq!(answers[12].0, 0, "{:?}", answers[12]);
+    let _ = std::fs::remove_dir_all(&temp);
+}
+
 struct Commands {
     root: PathBuf,
 }
