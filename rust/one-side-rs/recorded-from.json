@@ -1,27 +1,55 @@
 {
   "unit": "benchmarks/bench_ghidra_query.py",
   "files": 1,
-  "fingerprint": "e13b1107862a0e78",
+  "fingerprint": "25d8b412469f6669",
+  "file_sha256": {
+    "benchmarks/bench_ghidra_query.py": "9dd07ca2b3ea27de3c1ad3201edfb90f99d00209846d920c715816fb0ad586a1"
+  },
+  "closure": 2,
   "loosened": {
     "float_tolerance": null,
     "ignore_key_order": false,
-    "messages": false
+    "messages": false,
+    "no_messages": false
+  },
+  "time_zone": {
+    "TZ": null,
+    "localtime": "Etc/UTC"
+  },
+  "locale": {
+    "LC_ALL": null,
+    "LC_CTYPE": null,
+    "LC_MESSAGES": null,
+    "LANG": "C.UTF-8"
   },
   "cases": 242,
   "cases_hash": "9032244266978867",
   "coverage": {
-    "lines": 130,
-    "reached": 42,
+    "lines": 133,
+    "reached": 38,
     "files": [
       {
         "file": "benchmarks/bench_ghidra_query.py",
-        "lines": 130,
-        "reached": 42,
-        "missed": "55-70, 74-87, 95-97, 103, 108-112, 114, 122-125, 127-141, 145-163, 165-173, 177"
+        "lines": 133,
+        "reached": 38,
+        "missed": "35-41, 59-74, 78-91, 99-101, 107, 112-116, 118, 126-129, 131-145, 149-167, 169-177, 181"
       }
     ]
   },
   "generated": 242,
   "dropped": 0,
-  "inapplicable": 0
+  "inapplicable": 0,
+  "explored": [],
+  "sources": true,
+  "runtime": {
+    "program": "python3",
+    "version": "Python 3.10.12"
+  },
+  "invocation": {
+    "args": [
+      "record",
+      "."
+    ],
+    "cwd": "."
+  }
 }
