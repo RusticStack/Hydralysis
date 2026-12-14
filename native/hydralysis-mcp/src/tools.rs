@@ -51,6 +51,7 @@ const NATIVE_TOOLS: [&str; 21] = [
 ];
 
 /// Why a body stopped before its reply.
+#[derive(Debug)]
 pub(crate) enum Stop {
     Refused(String),
     Delegate,

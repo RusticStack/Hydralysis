@@ -81,7 +81,18 @@ impl IdaContext {
 
     /// `ida.open`: open/analyze or resume an IDB, persist build metadata in `AnalysisCache`, and optionally record evidence.
     pub fn open(&self, target: &str, req: &OpenIdbRequest, record_evidence: bool) -> Result<Value> {
-        let opened = self.pool.open(req, None)?;
+        self.open_with_cancel(target, req, record_evidence, None)
+    }
+
+    /// [`IdaContext::open`] with MCP cancellation propagated into the worker open/analysis call.
+    pub fn open_with_cancel(
+        &self,
+        target: &str,
+        req: &OpenIdbRequest,
+        record_evidence: bool,
+        cancel: Option<&dyn Fn() -> bool>,
+    ) -> Result<Value> {
+        let opened = self.pool.open(req, cancel)?;
         let sync_report = self
             .pool
             .worker_metadata(&opened.idb)
