@@ -7,6 +7,7 @@ pub mod host;
 pub mod pe;
 pub mod recordings;
 pub mod workdir;
+pub mod workspace;
 
 pub use env::{Pins, exe_path, pins, read_json, write_json};
 pub use host::{Host, HostError, INITIALIZE, Pipe, Refused, request_line};
