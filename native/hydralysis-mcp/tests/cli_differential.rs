@@ -951,6 +951,31 @@ fn asking_for_python_changes_nothing() {
     assert_eq!(plain.0, 0);
 }
 
+#[test]
+fn there_is_no_mode_command() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    let (folder, workspace) = fresh_folder("mode");
+    workspace.rebuild();
+    for argv in [
+        vec!["mode".to_owned()],
+        vec!["mode".to_owned(), "-h".to_owned()],
+    ] {
+        let got = native_cli(&binary(), &workspace, &argv, &[]);
+        if let Err(error) = refused_as_unknown(&got, &format!("{argv:?}")) {
+            panic!("{error}");
+        }
+    }
+    let got = native_cli(&binary(), &workspace, &["-h".to_owned()], &[]);
+    assert_eq!((got.0, got.2.as_slice()), (0, b"".as_slice()));
+    let out = String::from_utf8_lossy(&got.1);
+    assert!(!out.contains("mode"));
+    assert!(out.contains(",mcp,call}"), "{out}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 struct Commands {
     root: PathBuf,
 }
