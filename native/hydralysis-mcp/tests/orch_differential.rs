@@ -979,7 +979,7 @@ impl Harness {
             .map(|row| row.as_bytes().expect("bytes").to_vec())
             .collect();
         workspace.rebuild(&mut self.recording);
-        let mut env = workspace.environment();
+        let env = workspace.environment();
         let fake = mode.map(|mode| {
             FakeEngine::new(
                 &self.root.join("data").join("hydra").join("state"),
@@ -1777,7 +1777,7 @@ fn adopt_launching_a_stub_java_needs_no_python() {
         )
         .expect("recording"),
     );
-    let mut env = workspace.environment();
+    let env = workspace.environment();
     let mut server = native_host(&env, &root);
     let reply = {
         let mut session = Session::new(&mut server);

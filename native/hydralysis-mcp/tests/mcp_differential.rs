@@ -233,7 +233,7 @@ impl Differential {
             );
         }
         self.workspace.rebuild();
-        let mut env = self.workspace.environment();
+        let env = self.workspace.environment();
         let mut server =
             Pipe::spawn(&binary(), &["mcp"], Some(&env), &self.root).expect("the server starts");
         let actual = run(&mut server, requests);
@@ -416,7 +416,7 @@ fn address_maps_with_no_engine_byte_identical() {
             true,
         )
         .expect("the maps are written");
-    let mut env = fixture.workspace.environment();
+    let env = fixture.workspace.environment();
     let mut server =
         Pipe::spawn(&binary(), &["mcp"], Some(&env), &fixture.root).expect("the server starts");
     let actual = run(&mut server, &requests);
@@ -604,7 +604,7 @@ fn no_call_starts_a_process() {
     std::fs::create_dir_all(&temp).unwrap();
     let root = temp.join("w");
     let workspace = Workspace::new(root.clone());
-    let mut env = workspace.environment();
+    let env = workspace.environment();
     let mut server =
         Pipe::spawn(&binary(), &["mcp"], Some(&env), &root).expect("the server starts");
     let ask = |server: &mut Pipe, raw: &[u8]| -> Vec<u8> {

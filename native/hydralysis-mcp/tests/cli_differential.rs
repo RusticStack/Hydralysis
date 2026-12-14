@@ -753,8 +753,7 @@ fn evidence_bundle_byte_identical() {
 fn workspace_env(
     workspace: &Workspace,
 ) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
-    let mut env = workspace.environment();
-    env
+    workspace.environment()
 }
 
 fn run_capture(
