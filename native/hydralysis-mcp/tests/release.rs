@@ -14,8 +14,10 @@ fn repository() -> PathBuf {
 }
 
 fn read(rel: &str) -> String {
+    // Python's read_text uses universal newlines: CRLF reads as LF, as the workflow files checkout on Windows.
     fs::read_to_string(repository().join(rel))
         .unwrap_or_else(|e| panic!("{rel}: {e}", rel = rel, e = e))
+        .replace("\r\n", "\n")
 }
 
 /// `testlib._pin`: the engine pin of `hy-orch/src/connection.rs`, so a bump moves the test too.
