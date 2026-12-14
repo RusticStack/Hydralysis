@@ -2,6 +2,7 @@
 
 use crate::cache::{AnalysisCache, CacheMeta, CachedDecompile};
 use crate::error::{IdaError, Result};
+use crate::facts;
 use crate::lifecycle::{IdaPool, OpenIdbRequest, WorkerMetadata, parse_u64_field};
 use crate::protocol::{
     METHOD_DECOMPILE, METHOD_DISASM, METHOD_EXECUTE_PYTHON, METHOD_FUNCTIONS, METHOD_STRINGS, METHOD_TYPES, METHOD_XREFS,
@@ -20,6 +21,7 @@ pub struct IdaContext {
     pub cache: AnalysisCache,
     pub sandbox: SandboxPolicy,
     pub evidence_db: Option<PathBuf>,
+    facts_db: PathBuf,
 }
 
 struct ClaimInput<'a> {
@@ -34,7 +36,7 @@ struct ClaimInput<'a> {
 impl IdaContext {
     #[must_use]
     pub fn new(pool: Arc<IdaPool>, data_root: &Path, sandbox: SandboxPolicy, evidence_db: Option<PathBuf>) -> Self {
-        Self { pool, cache: AnalysisCache::new(data_root), sandbox, evidence_db }
+        Self { pool, cache: AnalysisCache::new(data_root), sandbox, evidence_db, facts_db: data_root.join("facts.db") }
     }
 
     fn require_meta(&self, idb: &Path) -> Result<WorkerMetadata> {
@@ -45,6 +47,21 @@ impl IdaContext {
 
     fn engine_version(&self) -> &str {
         &self.pool.config().engine_version
+    }
+
+    fn apply_facts<T>(&self, meta: &WorkerMetadata, ingest: impl FnOnce(&mut hy_facts::FactStore) -> Result<T>) -> Option<String> {
+        match facts::store_for_meta(&self.facts_db, meta) {
+            Ok(Some(mut store)) => ingest(&mut store).err().map(|error| error.to_string()),
+            Ok(None) => Some("shared facts not recorded: PE fingerprint metadata unavailable".into()),
+            Err(error) => Some(error.to_string()),
+        }
+    }
+
+    fn with_facts_error(&self, mut out: Value, error: Option<String>) -> Value {
+        if let Some(error) = error {
+            out["facts_error"] = json!(error);
+        }
+        out
     }
 
     fn record_claim(&self, meta: &WorkerMetadata, input: &ClaimInput<'_>) -> Result<Option<String>> {
@@ -64,20 +81,15 @@ impl IdaContext {
 
     /// `ida.open`: open/analyze or resume an IDB, persist build metadata in `AnalysisCache`, and optionally record evidence.
     pub fn open(&self, target: &str, req: &OpenIdbRequest, record_evidence: bool) -> Result<Value> {
-        self.open_with_cancel(target, req, record_evidence, None)
-    }
-
-    /// [`IdaContext::open`] with MCP cancellation propagated into the worker open/analysis call.
-    pub fn open_with_cancel(
-        &self,
-        target: &str,
-        req: &OpenIdbRequest,
-        record_evidence: bool,
-        cancel: Option<&dyn Fn() -> bool>,
-    ) -> Result<Value> {
-        let opened = self.pool.open(req, cancel)?;
+        let opened = self.pool.open(req, None)?;
+        let sync_report = self
+            .pool
+            .worker_metadata(&opened.idb)
+            .map(|meta| crate::sync::synchronize_open_database(&self.pool, &opened.idb, &meta, &self.facts_db));
         let cache_meta = CacheMeta {
             sha256: opened.sha256.clone(),
+            pe_timestamp: opened.pe_timestamp,
+            pe_size: opened.pe_size,
             image_base: opened.image_base,
             bits: opened.bits,
             engine_version: opened.engine_version.clone(),
@@ -110,6 +122,7 @@ impl IdaContext {
             "resumed": opened.resumed,
             "reused": opened.reused,
             "worker_pid": opened.worker_pid,
+            "sync": sync_report.as_ref().map(crate::sync::IdaSyncReport::as_json),
             "evidence": evidence_row,
         }))
     }
@@ -138,15 +151,20 @@ impl IdaContext {
             params.insert("cursor".into(), json!(c));
         }
         let reply = self.pool.call(idb, METHOD_FUNCTIONS, params, None, None)?;
-        Ok(json!({
-            "sha256": meta.sha256,
-            "engine": "ida",
-            "engine_version": self.engine_version(),
-            "image_base": format!("{:#x}", meta.image_base),
-            "total": reply.get("total").cloned().unwrap_or(json!(meta.functions)),
-            "functions": reply.get("functions").cloned().unwrap_or_else(|| json!([])),
-            "next_cursor": reply.get("next_cursor").cloned().unwrap_or(Value::Null),
-        }))
+        let rows = reply.get("functions").and_then(Value::as_array).cloned().unwrap_or_default();
+        let facts_error = self.apply_facts(&meta, |store| facts::ingest_functions(store, &rows));
+        Ok(self.with_facts_error(
+            json!({
+                "sha256": meta.sha256,
+                "engine": "ida",
+                "engine_version": self.engine_version(),
+                "image_base": format!("{:#x}", meta.image_base),
+                "total": reply.get("total").cloned().unwrap_or(json!(meta.functions)),
+                "functions": reply.get("functions").cloned().unwrap_or_else(|| json!([])),
+                "next_cursor": reply.get("next_cursor").cloned().unwrap_or(Value::Null),
+            }),
+            facts_error,
+        ))
     }
 
     /// `ida.decompile`: Hex-Rays pseudocode for one or many addresses, backed by `AnalysisCache`.
@@ -156,6 +174,7 @@ impl IdaContext {
         }
         let meta = self.require_meta(idb)?;
         let mut results = Vec::with_capacity(addresses.len());
+        let mut facts_error = None;
 
         for addr in addresses {
             let parsed_rva = try_parse_rva(addr, meta.image_base);
@@ -172,6 +191,9 @@ impl IdaContext {
                 } else {
                     None
                 };
+                if facts_error.is_none() {
+                    facts_error = self.apply_facts(&meta, |store| facts::ingest_decompile(store, &hit));
+                }
                 results.push(decompile_item_json(&hit, true, ev));
                 continue;
             }
@@ -200,6 +222,9 @@ impl IdaContext {
                 engine_version: self.engine_version().to_owned(),
             };
             self.cache.save_decompile(&entry)?;
+            if facts_error.is_none() {
+                facts_error = self.apply_facts(&meta, |store| facts::ingest_decompile(store, &entry));
+            }
 
             let ev = if record_evidence {
                 let note = format!("Hex-Rays: {}", entry.cited_line);
@@ -214,15 +239,18 @@ impl IdaContext {
         }
 
         if results.len() == 1 {
-            Ok(results.remove(0))
+            Ok(self.with_facts_error(results.remove(0), facts_error))
         } else {
-            Ok(json!({
-                "sha256": meta.sha256,
-                "engine": "ida",
-                "engine_version": self.engine_version(),
-                "count": results.len(),
-                "results": results,
-            }))
+            Ok(self.with_facts_error(
+                json!({
+                    "sha256": meta.sha256,
+                    "engine": "ida",
+                    "engine_version": self.engine_version(),
+                    "count": results.len(),
+                    "results": results,
+                }),
+                facts_error,
+            ))
         }
     }
 
@@ -268,17 +296,22 @@ impl IdaContext {
         params.insert("limit".into(), json!(limit));
         let reply = self.pool.call(idb, METHOD_XREFS, params, None, None)?;
         let rva = parse_u64_field(&reply, "rva").or_else(|| try_parse_rva(address, meta.image_base)).unwrap_or(0);
-        Ok(json!({
-            "sha256": meta.sha256,
-            "engine": "ida",
-            "engine_version": self.engine_version(),
-            "rva": format!("{rva:#x}"),
-            "direction": direction,
-            "callers": reply.get("callers").cloned().unwrap_or_else(|| json!([])),
-            "callees": reply.get("callees").cloned().unwrap_or_else(|| json!([])),
-            "data_refs": reply.get("data_refs").cloned().unwrap_or_else(|| json!([])),
-            "indirect_resolved": reply.get("indirect_resolved").cloned().unwrap_or_else(|| json!([])),
-        }))
+        let facts_error =
+            u32::try_from(rva).ok().and_then(|target| self.apply_facts(&meta, |store| facts::ingest_xrefs(store, target, &reply)));
+        Ok(self.with_facts_error(
+            json!({
+                "sha256": meta.sha256,
+                "engine": "ida",
+                "engine_version": self.engine_version(),
+                "rva": format!("{rva:#x}"),
+                "direction": direction,
+                "callers": reply.get("callers").cloned().unwrap_or_else(|| json!([])),
+                "callees": reply.get("callees").cloned().unwrap_or_else(|| json!([])),
+                "data_refs": reply.get("data_refs").cloned().unwrap_or_else(|| json!([])),
+                "indirect_resolved": reply.get("indirect_resolved").cloned().unwrap_or_else(|| json!([])),
+            }),
+            facts_error,
+        ))
     }
 
     /// `ida.strings`: string table with xref-based triage.
@@ -344,13 +377,18 @@ impl IdaContext {
         if action == "apply" {
             let _ = self.cache.invalidate_decompiles(&meta.sha256);
         }
-        Ok(json!({
-            "sha256": meta.sha256,
-            "engine": "ida",
-            "engine_version": self.engine_version(),
-            "action": action,
-            "result": reply,
-        }))
+        let rows = reply.get("types").and_then(Value::as_array).cloned().unwrap_or_default();
+        let facts_error = if rows.is_empty() { None } else { self.apply_facts(&meta, |store| facts::ingest_types(store, &rows)) };
+        Ok(self.with_facts_error(
+            json!({
+                "sha256": meta.sha256,
+                "engine": "ida",
+                "engine_version": self.engine_version(),
+                "action": action,
+                "result": reply,
+            }),
+            facts_error,
+        ))
     }
 
     /// `ida.script`: run a sandbox-validated IDAPython script over `execute_python`.

@@ -467,6 +467,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hy-facts"
+version = "0.1.0"
+dependencies = [
+ "hy-core",
+ "hy-store",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
 name = "hy-fixture32"
 version = "0.1.0"
 dependencies = [
@@ -481,6 +495,7 @@ dependencies = [
  "hex",
  "hy-core",
  "hy-engine",
+ "hy-facts",
  "hy-pe",
  "hy-query",
  "hy-static",
@@ -500,6 +515,8 @@ name = "hy-ida"
 version = "0.1.0"
 dependencies = [
  "hy-core",
+ "hy-facts",
+ "hy-pe",
  "hy-store",
  "serde",
  "serde_json",

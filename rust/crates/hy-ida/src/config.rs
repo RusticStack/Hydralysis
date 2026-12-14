@@ -191,14 +191,15 @@ pub fn inspect_ida_backend(settings: &Value, root: &Path) -> Result<IdaBackendRe
     let expected_seal = compute_seal(&cfg);
     let seal_ok = cfg.seal.as_deref().is_none_or(|s| s == expected_seal);
     let dir_exists = cfg.ida_dir.is_dir();
+    let idat_exists = cfg.idat_path.as_ref().is_some_and(|p| p.is_file());
     let has_worker = !cfg.worker_command.is_empty();
 
     let reason = if !dir_exists {
         Some(format!("ida_dir does not exist: {}", cfg.ida_dir.display()))
     } else if !seal_ok {
         Some("backend.json ida seal mismatch; re-register IDA backend".into())
-    } else if !has_worker {
-        Some("no external IDA worker_command configured; idat alone does not speak the newline-JSON RPC protocol".into())
+    } else if !idat_exists && !has_worker {
+        Some(format!("no idat executable found under {} and no external worker_command configured", cfg.ida_dir.display()))
     } else {
         None
     };

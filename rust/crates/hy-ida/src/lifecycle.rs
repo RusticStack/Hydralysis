@@ -53,6 +53,8 @@ pub struct OpenIdbRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenIdbResult {
     pub sha256: String,
+    pub pe_timestamp: u32,
+    pub pe_size: u64,
     pub idb: PathBuf,
     pub image_base: u64,
     pub bits: u32,
@@ -78,6 +80,8 @@ pub struct CloseIdbResult {
 pub struct WorkerMetadata {
     pub idb: PathBuf,
     pub sha256: String,
+    pub pe_timestamp: u32,
+    pub pe_size: u64,
     pub image_base: u64,
     pub bits: u32,
     pub functions: u64,
@@ -89,6 +93,8 @@ struct LiveWorker {
     _lease: LockGuard,
     idb: PathBuf,
     sha256: String,
+    pe_timestamp: u32,
+    pe_size: u64,
     image_base: u64,
     bits: u32,
     functions: u64,
@@ -101,6 +107,8 @@ impl LiveWorker {
         WorkerMetadata {
             idb: self.idb.clone(),
             sha256: self.sha256.clone(),
+            pe_timestamp: self.pe_timestamp,
+            pe_size: self.pe_size,
             image_base: self.image_base,
             bits: self.bits,
             functions: self.functions,
@@ -274,6 +282,8 @@ impl IdaPool {
                     }
                     return Ok(OpenIdbResult {
                         sha256: meta.sha256,
+                        pe_timestamp: meta.pe_timestamp,
+                        pe_size: meta.pe_size,
                         idb: meta.idb,
                         image_base: meta.image_base,
                         bits: meta.bits,
@@ -349,6 +359,14 @@ impl IdaPool {
         let image_base = parse_u64_field(&reply, "image_base").unwrap_or(0);
         let bits = reply.get("bits").and_then(Value::as_u64).unwrap_or(64) as u32;
         let functions = reply.get("functions").and_then(Value::as_u64).unwrap_or(0);
+        let parsed_exe = req.exe.as_ref().and_then(|exe| hy_pe::Image::open(exe).ok());
+        let pe_timestamp = parsed_exe
+            .as_ref()
+            .map(|image| image.time_date_stamp)
+            .or_else(|| parse_u64_field(&reply, "pe_timestamp").and_then(|value| u32::try_from(value).ok()))
+            .unwrap_or(0);
+        let pe_size =
+            parsed_exe.as_ref().map(|image| image.data().len() as u64).or_else(|| parse_u64_field(&reply, "pe_size")).unwrap_or(0);
         let worker_resumed = reply.get("resumed").and_then(Value::as_bool).unwrap_or(resumed);
         let pid = handle.pid();
 
@@ -357,6 +375,8 @@ impl IdaPool {
             _lease: lease,
             idb: idb_abs.to_path_buf(),
             sha256: reported_sha.clone(),
+            pe_timestamp,
+            pe_size,
             image_base,
             bits,
             functions,
@@ -367,6 +387,8 @@ impl IdaPool {
 
         let result = OpenIdbResult {
             sha256: reported_sha,
+            pe_timestamp,
+            pe_size,
             idb: idb_abs.to_path_buf(),
             image_base,
             bits,

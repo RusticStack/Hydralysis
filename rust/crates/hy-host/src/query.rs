@@ -239,6 +239,90 @@ fn is_cursor(text: &str) -> bool {
 }
 
 /// `int(text, 16)` of what [`is_address`] let through, past `0x`.
+fn parse_rva_value(value: &Value) -> std::result::Result<u32, Error> {
+    let parse = |text: &str| {
+        let trimmed = text.trim();
+        let digits = trimmed.strip_prefix("rva:").unwrap_or(trimmed);
+        if let Some(hex) = digits.strip_prefix("0x").or_else(|| digits.strip_prefix("0X")) {
+            u32::from_str_radix(hex, 16).ok()
+        } else {
+            // Bare address text follows the rest of Hydralysis: hexadecimal digits. JSON numbers are the decimal input.
+            u32::from_str_radix(digits, 16).ok()
+        }
+    };
+    let parsed = match value {
+        Value::Number(number) => number.as_u64().and_then(|value| u32::try_from(value).ok()),
+        Value::String(text) => parse(text),
+        _ => None,
+    };
+    parsed.ok_or_else(|| Error::value(format!("not an RVA: {value}")))
+}
+
+type SharedDiffRequest = Option<(Vec<u32>, Vec<String>)>;
+
+fn shared_diff_request(call: &Call) -> std::result::Result<SharedDiffRequest, Error> {
+    let Some(options) = call.options.as_ref().and_then(Value::as_object) else {
+        return Ok(None);
+    };
+    let mode = options.get("mode").or_else(|| options.get("engine")).and_then(Value::as_str).unwrap_or_default();
+    let explicit = options.contains_key("rvas") || options.contains_key("type_names") || options.contains_key("types");
+    let shared = matches!(mode, "shared" | "facts" | "cross-engine" | "cross_engine");
+    if !explicit && !shared {
+        return Ok(None);
+    }
+    let mut rvas = Vec::new();
+    match options.get("rvas") {
+        Some(Value::Array(rows)) => {
+            for row in rows {
+                rvas.push(parse_rva_value(row)?);
+            }
+        }
+        Some(Value::String(text)) => {
+            for part in text.split(',').map(str::trim).filter(|part| !part.is_empty()) {
+                rvas.push(parse_rva_value(&Value::String(part.to_owned()))?);
+            }
+        }
+        Some(other) => return Err(Error::value(format!("rvas must be an array or comma-separated text, not {other}"))),
+        None => {}
+    }
+    if rvas.is_empty() && !call.address.trim().is_empty() {
+        for part in call.address.split(',').map(str::trim).filter(|part| !part.is_empty()) {
+            rvas.push(parse_rva_value(&Value::String(part.to_owned()))?);
+        }
+    }
+    let mut type_names = Vec::new();
+    for key in ["type_names", "types"] {
+        if let Some(Value::Array(rows)) = options.get(key) {
+            for row in rows {
+                let Some(name) = row.as_str() else {
+                    return Err(Error::value(format!("{key} entries must be type names")));
+                };
+                type_names.push(name.to_owned());
+            }
+        }
+    }
+    if rvas.is_empty() && type_names.is_empty() {
+        return Err(Error::value("shared diff requires at least one RVA or type name"));
+    }
+    Ok(Some((rvas, type_names)))
+}
+
+fn fact_address_rva(text: &str, image_base: u64) -> std::result::Result<u32, Error> {
+    if text.trim_start().starts_with("rva:") {
+        return parse_rva_value(&Value::String(text.to_owned()));
+    }
+    let digits = text.trim().strip_prefix("va:").unwrap_or(text.trim());
+    let value = hex_value(digits)?;
+    let rva = if value >= u128::from(image_base) { value - u128::from(image_base) } else { value };
+    u32::try_from(rva).map_err(|_| Error::value(format!("address {text} is outside the 32-bit RVA space")))
+}
+
+fn decompile_both_requested(call: &Call) -> bool {
+    call.action == "decompile"
+        && call.options.as_ref().and_then(Value::as_object).and_then(|options| options.get("engine")).and_then(Value::as_str)
+            == Some("both")
+}
+
 fn hex_value(text: &str) -> Result<u128> {
     u128::from_str_radix(text.strip_prefix("0x").unwrap_or(text), 16).map_err(|_| Error::value(format!("address {text} is too large")))
 }
@@ -829,7 +913,20 @@ impl Runner {
             let (rebased, revision) = self.auto_rebase(&selected, expect, call.timeout_s)?;
             let mut with_revision = options;
             with_revision.insert("expect_revision".into(), revision.map_or(Value::Null, |value| json!(value)));
+            let shared_rename = if matches!(valid_kind.as_str(), "rename" | "label") {
+                with_revision.get("name").and_then(Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned)
+            } else {
+                None
+            };
             let edited = workcopy::edit(&self.host, &self.settings, &selected, &address, Value::Object(with_revision), call.timeout_s)?;
+            if let Some(name) = shared_rename
+                && let Ok(va) = hex_value(&address)
+                && let Ok(va) = u64::try_from(va)
+            {
+                // Best-effort: the overlay edit is already durable in Hydra's store; a propagation failure must not change the reply.
+                let target_value = Value::Object(selected.clone());
+                let _ = crate::facts::record_shared_rename(&target_value, va, &name);
+            }
             let mut out = edited.as_object().cloned().unwrap_or_default();
             if let Some(rebased) = rebased {
                 let picked: Map<String, Value> = ["outcome", "from_generation", "to_generation", "kept", "dropped_in_master"]
@@ -1477,7 +1574,7 @@ pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>)
     if call.action == "export" {
         return Err(Stop::NotNative("export runs a Python worker"));
     }
-    let runner = Runner::new(settings).cancelled_by(cancelled);
+    let runner = Runner::new(settings).cancelled_by(cancelled.clone());
     if call.action == "address_map" {
         let options = call.options.as_ref().and_then(Value::as_object);
         let path = options.filter(|options| options.len() == 1).and_then(|options| options.get("path")).and_then(Value::as_str);
@@ -1504,12 +1601,45 @@ pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>)
         call.address = format!("rva:{}", found.get("rva").and_then(Value::as_str).unwrap_or_default());
         resolution = Some(found);
     }
+    let target = runner.target(&call.target)?;
+    if call.action == "diff"
+        && let Some((rvas, type_names)) = shared_diff_request(&call)?
+    {
+        let path = hy_store::config::facts_path("").map_err(|error| Error::value(error.to_string()))?;
+        let report = crate::factdiff::diff_target(&path, &Value::Object(target), rvas, type_names)
+            .map_err(|error| Error::value(error.to_string()))?;
+        return Ok(py_dumps_text(&report));
+    }
+    if decompile_both_requested(&call) {
+        // Populate the Hydra side first. This waits for the engine path instead of returning a decompile job placeholder.
+        let mut hydra_call = call.clone();
+        if let Some(options) = hydra_call.options.as_mut().and_then(Value::as_object_mut) {
+            options.remove("engine");
+        }
+        let hydra_reply = Runner::new(settings).cancelled_by(cancelled).inline().query(&hydra_call)?;
+        let _ = crate::facts::ingest_reply_text_for_target(&Value::Object(target.clone()), &call.action, &hydra_reply);
+        let path = hy_store::config::facts_path("").map_err(|error| Error::value(error.to_string()))?;
+        let Some((store, _image)) =
+            crate::facts::typed_store_for_target(&path, &Value::Object(target)).map_err(|error| Error::value(error.to_string()))?
+        else {
+            return Err(Error::value("decompile engine=both requires a target whose executable is recorded").into());
+        };
+        let rva = fact_address_rva(&call.address, store.fingerprint().image_base)?;
+        let both = hy_facts::decompile::decompile_both(&store, rva).map_err(|error| Error::value(error.to_string()))?;
+        let value = serde_json::to_value(both).map_err(|error| Error::value(error.to_string()))?;
+        return Ok(py_dumps_text(&value));
+    }
     let reply = runner.query(&call)?;
-    let Some(resolution) = resolution else {
+    // The shared fact index is derived state: ingestion must never change the byte-compatible query reply when a target's
+    // executable is absent, fake, or otherwise unreadable in a test harness.
+    let _ = crate::facts::ingest_reply_text_for_target(&Value::Object(target), &call.action, &reply);
+    if resolution.is_none() {
         return Ok(reply);
-    };
+    }
     let mut decoded: Value = serde_json::from_str(&reply).map_err(|error| Error::value(error.to_string()))?;
-    if let Some(object) = decoded.as_object_mut() {
+    if let Some(object) = decoded.as_object_mut()
+        && let Some(resolution) = resolution
+    {
         object.insert("address_resolution".into(), resolution);
     }
     Ok(py_dumps_text(&decoded))
@@ -1560,6 +1690,43 @@ mod tests {
         };
         assert!(call.arguments().get("options").is_none());
         assert_eq!(Call::from_arguments(&call.arguments()).unwrap().limit, 40);
+    }
+
+    fn query_call(action: &str, address: &str, options: Value) -> Call {
+        Call {
+            target: "target".into(),
+            action: action.into(),
+            address: address.into(),
+            limit: 40,
+            cursor: String::new(),
+            contains: String::new(),
+            timeout_s: 30,
+            options: Some(options),
+        }
+    }
+
+    #[test]
+    fn a_shared_diff_request_reads_rvas_and_types_without_changing_legacy_diff() {
+        let legacy = query_call("diff", "", json!({"bases": ["a", "b"]}));
+        assert_eq!(shared_diff_request(&legacy).unwrap(), None);
+        let shared = query_call("diff", "rva:0x1000,0x2000", json!({"rvas": ["0x3000", 16], "type_names": ["Ctx"], "types": ["Vtbl"]}));
+        let (rvas, types) = shared_diff_request(&shared).unwrap().unwrap();
+        assert_eq!(rvas, [0x3000, 0x10]);
+        assert_eq!(types, ["Ctx", "Vtbl"]);
+        let fallback = query_call("diff", "rva:0x1000,0x2000", json!({"mode": "shared"}));
+        assert_eq!(shared_diff_request(&fallback).unwrap().unwrap().0, [0x1000, 0x2000]);
+    }
+
+    #[test]
+    fn engine_both_is_detected_only_for_decompile() {
+        assert!(decompile_both_requested(&query_call("decompile", "rva:0x1000", json!({"engine": "both"}))));
+        assert!(!decompile_both_requested(&query_call("function", "rva:0x1000", json!({"engine": "both"}))));
+        assert_eq!(parse_rva_value(&json!("rva:0x1000")).unwrap(), 0x1000);
+        assert_eq!(parse_rva_value(&json!("1000")).unwrap(), 0x1000);
+        assert_eq!(parse_rva_value(&json!(1000)).unwrap(), 1000);
+        assert_eq!(fact_address_rva("va:0x140001000", 0x140000000).unwrap(), 0x1000);
+        assert_eq!(fact_address_rva("0x140001000", 0x140000000).unwrap(), 0x1000);
+        assert_eq!(fact_address_rva("rva:0x1000", 0x140000000).unwrap(), 0x1000);
     }
 
     #[test]

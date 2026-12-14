@@ -57,6 +57,10 @@ fn hex_lower(bytes: &[u8]) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CacheMeta {
     pub sha256: String,
+    #[serde(default)]
+    pub pe_timestamp: u32,
+    #[serde(default)]
+    pub pe_size: u64,
     pub image_base: u64,
     pub bits: u32,
     pub engine_version: String,
