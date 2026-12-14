@@ -24,18 +24,15 @@ pub const INITIALIZE: &[u8] =
 /// (The debug binary `CARGO_BIN_EXE` points at is far too slow to answer pipe requests
 /// in time; Python never used it either.)
 pub fn exe_path() -> Option<std::path::PathBuf> {
-    if let Ok(explicit) = std::env::var("HYDRALYSIS_MCP_BIN") {
-        if std::path::Path::new(&explicit).is_file() {
-            return Some(std::path::PathBuf::from(explicit));
-        }
+    if let Ok(explicit) = std::env::var("HYDRALYSIS_MCP_BIN")
+        && std::path::Path::new(&explicit).is_file()
+    {
+        return Some(std::path::PathBuf::from(explicit));
     }
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    for candidate in [repository.join("target/release/hydralysis.exe"), repository.join("target/dev-bin/hydralysis.exe")] {
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    [repository.join("target/release/hydralysis.exe"), repository.join("target/dev-bin/hydralysis.exe")]
+        .into_iter()
+        .find(|candidate| candidate.is_file())
 }
 
 /// Formats a single JSON-RPC `tools/call` request line terminated by `\n`.
