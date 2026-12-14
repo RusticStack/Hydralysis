@@ -267,13 +267,15 @@ impl FakeEngine {
             py_dumps_compact_endpoint(&endpoint),
         )
         .unwrap();
-        let lock_file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(state.join("rusticre.lock"))
-            .unwrap();
+        let lock_file = hy_test_harness::processes::lock_file_exclusive(
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(state.join("rusticre.lock"))
+                .unwrap(),
+        );
 
         Self {
             daemon,
@@ -286,6 +288,10 @@ impl FakeEngine {
             held: true,
         }
     }
+}
+
+fn py_dumps_compact_endpoint(endpoint: &Value) -> String {
+    hy_test_harness::pyjson::py_dumps(endpoint)
 }
 
 fn good(message: &Value, result: Value) -> Vec<WireLine> {
