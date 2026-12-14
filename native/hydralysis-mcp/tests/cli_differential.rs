@@ -438,6 +438,24 @@ fn the_same_commands_with_no_python_byte_identical() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[test]
+fn the_former_worker_commands_with_no_python_byte_identical() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    let (folder, workspace) = fresh_folder("corners");
+    workspace.rebuild();
+    let rows = Commands::new(workspace.root.clone()).corners();
+    compare_rows(
+        &workspace,
+        &folder,
+        "CommandLine.test_the_former_worker_commands_with_no_python",
+        &rows,
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 struct Commands {
     root: PathBuf,
 }
@@ -1276,6 +1294,177 @@ impl Commands {
             vec![s("tools")],
             vec![s("ghidra-scripts"), s("--target"), s("t"), s("--options")],
             vec![s("--"), s("tools"), s("--")],
+        ]
+    }
+    /// Commands a Python worker used to answer: native now, with no Python, in the same bytes.
+    fn corners(&self) -> Vec<Vec<String>> {
+        let plain = self.p("plain.exe");
+        vec![
+            vec![
+                s("fingerprint"),
+                s("--exe"),
+                plain.clone(),
+                s("--detail"),
+                s("exports"),
+                s("--pattern"),
+                s("(?P<a>x)"),
+            ],
+            vec![
+                s("imports"),
+                s("--exe"),
+                plain.clone(),
+                s("--pattern"),
+                s("(a)\\1"),
+            ],
+            vec![s("disasm"), s("--exe"), plain.clone(), s("hash:0x12")],
+            vec![s("disasm"), s("--exe"), plain.clone(), s("name:nope")],
+            vec![s("disasm"), s("--exe"), plain.clone(), s("1_000")],
+            vec![s("backend")],
+            vec![s("backend"), s("inspect")],
+            vec![s("backend"), s("status")],
+            vec![s("backend"), s("doctor")],
+            vec![s("backend"), s("backups")],
+            vec![
+                s("backend"),
+                s("doctor"),
+                s("--options"),
+                s("{\"sections\": [\"root\"]}"),
+            ],
+            vec![
+                s("prepare"),
+                s("--exe"),
+                plain.clone(),
+                s("--plan"),
+                s("--target"),
+                s("t"),
+            ],
+            vec![
+                s("prepare"),
+                s("--exe"),
+                plain.clone(),
+                s("--plan"),
+                s("--install"),
+            ],
+            vec![s("prepare"), s("--adopt"), self.p("nowhere")],
+            vec![s("job")],
+            vec![s("job"), s("--limit"), s("1")],
+            vec![s("job"), s("prepare-0123456789ab")],
+            vec![s("job"), s("prepare-zz")],
+            vec![s("ghidra-jobs")],
+            vec![s("ghidra-run"), s("--target"), s("t"), s("S")],
+            vec![
+                s("ghidra-run"),
+                s("--target"),
+                s("t"),
+                s("--view"),
+                s("v"),
+                s("S"),
+                s("a"),
+                s("b"),
+                s("--timeout"),
+                s("5"),
+            ],
+            vec![s("ghidra-scripts"), s("--target"), s("t")],
+            vec![
+                s("ghidra-scripts"),
+                s("--target"),
+                s("t"),
+                s("--filter"),
+                s("x"),
+            ],
+            vec![s("ghidra-query"), s("--target"), s("t")],
+            vec![
+                s("ghidra-query"),
+                s("--target"),
+                s("t"),
+                s("--wait"),
+                s("0"),
+                s("0x1000"),
+            ],
+            vec![
+                s("ghidra-query"),
+                s("--target"),
+                s("t"),
+                s("--action"),
+                s("functions"),
+            ],
+            vec![
+                s("ghidra-query"),
+                s("--target"),
+                s("t"),
+                s("--action"),
+                s("status"),
+            ],
+            vec![
+                s("ghidra-query"),
+                s("--target"),
+                s("t"),
+                s("--max-characters"),
+                s("1"),
+                s("--options"),
+                s("{\"max_characters\": 2}"),
+            ],
+            vec![
+                s("ghidra-query"),
+                s("--target"),
+                s("t"),
+                s("--max-characters"),
+                s("1"),
+                s("--options"),
+                s("{\"max_characters\": 1}"),
+            ],
+            vec![
+                s("ghidra-query"),
+                s("--target"),
+                s("t"),
+                s("--max-result-mb"),
+                s("1"),
+                s("--max-result-kb"),
+                s("1"),
+                s("--offset"),
+                s("1"),
+            ],
+            vec![
+                s("ghidra-query"),
+                s("--target"),
+                s("t"),
+                s("--action"),
+                s("export"),
+                s("--options-file"),
+                s("nope.json"),
+            ],
+            vec![
+                s("call"),
+                s("ghidra_query"),
+                s("--args"),
+                py_dumps(&json!({"target": "t"})),
+            ],
+            vec![
+                s("call"),
+                s("prepare"),
+                s("--args"),
+                py_dumps(&json!({"exe": plain, "action": "plan"})),
+            ],
+            vec![s("call"), s("job")],
+            vec![
+                s("call"),
+                s("trace"),
+                s("--args"),
+                py_dumps(&json!({"action": "status"})),
+            ],
+            vec![s("runtime"), s("status")],
+            vec![
+                s("runtime"),
+                s("processes"),
+                s("--options"),
+                s("{\"limit\": 0}"),
+            ],
+            vec![
+                s("call"),
+                s("runtime"),
+                s("--args"),
+                py_dumps(&json!({"action": "status"})),
+            ],
         ]
     }
 }
