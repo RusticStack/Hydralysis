@@ -725,6 +725,232 @@ fn evidence_bundle_byte_identical() {
     let _ = std::fs::remove_dir_all(&temp);
 }
 
+fn workspace_env(
+    workspace: &Workspace,
+) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
+    workspace.environment()
+}
+
+fn run_capture(
+    program: &std::path::Path,
+    args: &[&str],
+    env: &std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>,
+    input: Option<&[u8]>,
+) -> Answer {
+    use std::io::Write;
+    let mut command = std::process::Command::new(program);
+    command.args(args).env_clear().envs(env);
+    if input.is_some() {
+        command.stdin(std::process::Stdio::piped());
+    } else {
+        command.stdin(std::process::Stdio::null());
+    }
+    let mut child = command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    if let Some(input) = input {
+        child.stdin.take().unwrap().write_all(input).unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    (
+        output.status.code().unwrap_or(-1),
+        output.stdout,
+        output.stderr,
+    )
+}
+
+struct NoPython {
+    folder: PathBuf,
+    workspace: Workspace,
+    named: PathBuf,
+}
+
+impl NoPython {
+    fn new(tag: &str) -> Self {
+        let folder =
+            std::env::temp_dir().join(format!("hydralysis-cli-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let workspace = Workspace::new(folder.join("w"));
+        let named = folder.join("hydralysis.exe");
+        std::fs::copy(binary(), &named).unwrap();
+        Self {
+            folder,
+            workspace,
+            named,
+        }
+    }
+}
+
+impl Drop for NoPython {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+#[test]
+fn with_no_arguments_it_prints_the_help_as_python_does() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    let fixture = NoPython::new("noargs");
+    let env = workspace_env(&fixture.workspace);
+    let got = run_capture(&fixture.named, &[], &env, None);
+    let mut recording = Recording::new(
+        "test_cli_differential",
+        "NoPython.test_with_no_arguments_it_prints_the_help_as_python_does",
+    )
+    .expect("recording");
+    recording
+        .relocate("FOLDER", fixture.folder.to_string_lossy().into_owned())
+        .expect("relocate");
+    let reference = recording.reference("reply", false).expect("reply");
+    let want = without_mode(&reference_answer(&reference));
+    assert_eq!(want, got);
+    assert_eq!(got.0, 2);
+}
+
+#[test]
+fn the_old_name_with_no_arguments_is_still_the_server() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    let fixture = NoPython::new("oldname");
+    let renamed = fixture.folder.join("hydralysis-mcp.exe");
+    std::fs::copy(binary(), &renamed).unwrap();
+    let request = py_dumps(&json!({"jsonrpc": "2.0", "id": 1, "method": "ping"})).into_bytes();
+    let mut request = request;
+    request.push(b'\n');
+    let env = workspace_env(&fixture.workspace);
+    let got = run_capture(&renamed, &[], &env, Some(&request));
+    assert!(String::from_utf8_lossy(&got.1).contains("\"result\""));
+}
+
+#[test]
+fn hydralysis_mcp_serves_in_this_process_with_no_python() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    use std::io::{BufRead, Write};
+    let fixture = NoPython::new("serve");
+    let mut request = Vec::new();
+    for (n, method) in [(1, "ping"), (2, "tools/list")] {
+        request.extend_from_slice(
+            py_dumps(&json!({"jsonrpc": "2.0", "id": n, "method": method, "params": {}}))
+                .as_bytes(),
+        );
+        request.push(b'\n');
+    }
+    let env = workspace_env(&fixture.workspace);
+    let mut command = std::process::Command::new(&fixture.named);
+    command
+        .arg("mcp")
+        .env_clear()
+        .envs(&env)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let mut process = command.spawn().unwrap();
+    let mut stdin = process.stdin.take().unwrap();
+    stdin.write_all(&request).unwrap();
+    stdin.flush().unwrap();
+    let stdout = process.stdout.take().unwrap();
+    let mut lines = std::io::BufReader::new(stdout).lines();
+    let first = lines.next().unwrap().unwrap();
+    assert!(first.contains("\"id\": 1"), "{first}");
+    let second = lines.next().unwrap().unwrap();
+    assert!(second.contains("\"tools\""), "{second}");
+    assert!(hy_test_harness::processes::children_of(process.id()).is_empty());
+    drop(stdin);
+    drop(lines);
+    let status = process.wait().unwrap();
+    assert_eq!(status.code().unwrap_or(-1), 0);
+}
+
+#[test]
+fn version_byte_identical() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    let fixture = NoPython::new("version");
+    let env = workspace_env(&fixture.workspace);
+    let got = run_capture(&fixture.named, &["--version"], &env, None);
+    let mut recording =
+        Recording::new("test_cli_differential", "NoPython.test_version").expect("recording");
+    let version = recording.reference("version", false).expect("version");
+    let version = match version {
+        RecordedValue::Str(text) => text,
+        other => panic!("version is text, not {other:?}"),
+    };
+    assert_eq!(
+        (got.0, String::from_utf8_lossy(&got.1).into_owned()),
+        (0, format!("hydralysis {version}\n"))
+    );
+}
+
+#[test]
+fn a_native_command_starts_no_process() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    let fixture = NoPython::new("noproc");
+    fixture.workspace.rebuild();
+    let plain = fixture
+        .workspace
+        .root
+        .join("plain.exe")
+        .to_string_lossy()
+        .into_owned();
+    let env = workspace_env(&fixture.workspace);
+    let mut command = std::process::Command::new(&fixture.named);
+    command
+        .args(["disasm", "--exe", &plain, "rva:0x1000"])
+        .env_clear()
+        .envs(&env)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let process = command.spawn().unwrap();
+    let seen = hy_test_harness::processes::children_of(process.id());
+    let output = process.wait_with_output().unwrap();
+    assert_eq!(seen, Vec::<String>::new());
+    assert_eq!(
+        (output.status.code().unwrap_or(-1), output.stderr.as_slice()),
+        (0, b"".as_slice())
+    );
+    let out = String::from_utf8_lossy(&output.stdout).to_lowercase();
+    assert!(out.contains("0x1000"), "{out}");
+}
+
+#[test]
+fn asking_for_python_changes_nothing() {
+    if cfg!(not(windows)) {
+        eprintln!("the executable is Windows-only; skipping on this host");
+        return;
+    }
+    let fixture = NoPython::new("impl");
+    let env = workspace_env(&fixture.workspace);
+    let plain = run_capture(&fixture.named, &["tools"], &env, None);
+    for (key, value) in [
+        ("HYDRALYSIS_IMPL", "python"),
+        ("HYDRALYSIS_MCP", "python"),
+        ("HYDRALYSIS_NATIVE", "0"),
+    ] {
+        let mut extra = env.clone();
+        extra.insert(key.into(), value.into());
+        let asked = run_capture(&fixture.named, &["tools"], &extra, None);
+        assert_eq!(asked, plain, "{key}={value}");
+    }
+    assert_eq!(plain.0, 0);
+}
+
 struct Commands {
     root: PathBuf,
 }
