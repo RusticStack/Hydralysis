@@ -537,7 +537,7 @@ fn same(
         .relocate("FOLDER", temp.to_string_lossy().into_owned())
         .expect("relocate");
     let reference = recording.reference("replies", false).expect("replies");
-    let reference = reference.as_list().expect("replies is a list").clone();
+    let reference = reference.as_list().expect("replies is a list");
     let got = side(&root, rows);
     assert_eq!(
         reference.len(),
