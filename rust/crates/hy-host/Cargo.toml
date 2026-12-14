@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 hy-core = { path = "../hy-core" }
 hy-engine = { path = "../hy-engine" }
+hy-facts = { path = "../hy-facts" }
 hy-pe = { path = "../hy-pe" }
 hy-query = { path = "../hy-query" }
 hy-static = { path = "../hy-static" }

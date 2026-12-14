@@ -2,7 +2,7 @@ use hy_ida::config::IdaConfig;
 use hy_ida::error::{IdaError, Result};
 use hy_ida::protocol::{
     METHOD_CLOSE_DATABASE, METHOD_DECOMPILE, METHOD_DISASM, METHOD_EXECUTE_PYTHON, METHOD_FUNCTIONS, METHOD_OPEN_DATABASE, METHOD_PING,
-    METHOD_SAVE_DATABASE, METHOD_STRINGS, METHOD_TYPES, METHOD_XREFS, WorkerRequest,
+    METHOD_RENAME, METHOD_SAVE_DATABASE, METHOD_STRINGS, METHOD_TYPES, METHOD_XREFS, WorkerRequest,
 };
 use hy_ida::transport::{IdaTransport, IdaWorkerHandle};
 use serde_json::{Value, json};
@@ -135,6 +135,8 @@ impl IdaWorkerHandle for FakeHandle {
                     "image_base": format!("{:#x}", self.transport.image_base),
                     "bits": self.transport.bits,
                     "functions": self.transport.functions,
+                    "pe_timestamp": 0x5f5e1000u32,
+                    "pe_size": 4096u32,
                     "resumed": resumed,
                 }))
             }
@@ -203,8 +205,25 @@ impl IdaWorkerHandle for FakeHandle {
                 ],
                 "next_cursor": null
             })),
+            METHOD_RENAME => Ok(json!({
+                "renamed": true,
+                "rva": req.params.get("rva").cloned().unwrap_or(Value::Null),
+                "name": req.params.get("name").cloned().unwrap_or(Value::Null),
+            })),
             METHOD_TYPES => Ok(json!({
-                "types": [{"name": "CServerExoApp", "kind": "struct", "size": 64}],
+                "types": [
+                    {"name": "CServerExoApp", "kind": "struct", "size": 64},
+                    {
+                        "name": "CServerExoApp",
+                        "kind": "vtable",
+                        "vtable_rva": "0x50000",
+                        "slot_count": 3,
+                        "slots": [
+                            {"slot_index": 0, "fn_rva": "0x142a0", "fn_name": "CServerExoApp__Update"},
+                            {"slot_index": 2, "fn_rva": "0x142b0", "fn_name": "sub_4142B0"}
+                        ]
+                    }
+                ],
                 "applied": req.params.get("action").and_then(Value::as_str) == Some("apply")
             })),
             METHOD_EXECUTE_PYTHON => {

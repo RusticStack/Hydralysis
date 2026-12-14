@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 hy-core = { path = "../hy-core" }
+hy-facts = { path = "../hy-facts" }
+hy-pe = { path = "../hy-pe" }
 hy-store = { path = "../hy-store" }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true

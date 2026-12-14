@@ -1,6 +1,8 @@
 mod common;
 
 use common::{FakeIdaTransport, SharedFakeTransport, sample_config};
+use hy_facts::key::{BuildFingerprint, EngineSource};
+use hy_facts::store::FactStore;
 use hy_ida::cache::{AnalysisCache, CachedDecompile};
 use hy_ida::error::IdaError;
 use hy_ida::lifecycle::{IdaPool, OpenIdbRequest, PoolConfig};
@@ -65,6 +67,23 @@ fn all_eight_tools_carry_sha256_engine_and_citations() {
     let types = ctx.types(&idb, "list", None, None, None, 20).unwrap();
     assert_eq!(types["sha256"], sha);
     assert_eq!(types["action"], "list");
+
+    for (tool, reply) in [("functions", &funcs), ("decompile", &dec), ("xrefs", &xrefs), ("types", &types)] {
+        assert!(reply.get("facts_error").is_none(), "{tool} did not record shared facts: {reply}");
+    }
+    let fingerprint = BuildFingerprint { sha256: sha.clone(), pe_timestamp: 0x5f5e1000, pe_size: 4096, image_base: 0x0040_0000, bits: 32 };
+    let facts = FactStore::open(&dir.path().join("facts.db"), &fingerprint).unwrap();
+    let function = facts.function_at(0x142a0, EngineSource::Ida).unwrap().unwrap();
+    assert_eq!(function.end_rva, 0x14310);
+    assert_eq!(facts.names_at(0x142a0, EngineSource::Ida).unwrap()[0].name, "CServerExoApp__Update");
+    assert_eq!(
+        facts.decompile_at(0x142a0, EngineSource::Ida).unwrap().unwrap().signature,
+        "int __thiscall CServerExoApp__Update(void *this)"
+    );
+    assert!(facts.xrefs_to(0x142a0, EngineSource::Ida).unwrap().iter().any(|edge| edge.from_rva == 0x10010));
+    assert_eq!(facts.type_named("CServerExoApp", EngineSource::Ida).unwrap().unwrap().definition.size, 64);
+    let vtable = facts.vtable_at(0x50000, EngineSource::Ida).unwrap().unwrap();
+    assert_eq!(vtable.slots.iter().map(|slot| (slot.slot_index, slot.fn_rva)).collect::<Vec<_>>(), [(0, 0x142a0), (2, 0x142b0)]);
 
     // 8. ida.script
     let script = ctx.script(&idb, "print('hello')", &[], Some(10), Some(true)).unwrap();
@@ -177,4 +196,96 @@ fn cache_rejects_cross_build_sha256_and_revision_mismatch() {
     assert!(cache.load_decompile(&sha_a, 0x1000, Some(3)).unwrap().is_some());
     assert!(cache.load_decompile(&sha_a, 0x1000, Some(4)).unwrap().is_none());
     assert!(cache.load_decompile(&sha_b, 0x1000, Some(3)).unwrap().is_none());
+}
+
+#[test]
+fn hydra_changelog_replays_into_ida_on_next_open() {
+    use hy_facts::key::NameSource;
+    use hy_facts::{ChangeEntry, ChangeKind, ChangeLog, FieldDef, TypeDef, TypeKind};
+    use hy_ida::sync::{changelog_path, cursor_path};
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let sha = "a".repeat(64);
+    let fake = FakeIdaTransport::new(&sha);
+    let pool = Arc::new(IdaPool::new(sample_config(dir.path()), PoolConfig::default(), Arc::new(SharedFakeTransport(Arc::clone(&fake)))));
+    let ctx = IdaContext::new(pool, dir.path(), SandboxPolicy::default(), None);
+    let idb = dir.path().join("sync_test.i64");
+    let facts_db = dir.path().join("facts.db");
+
+    let request = OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha.clone()), reanalyze: false, timeout_s: None };
+    let first = ctx.open("t", &request, false).unwrap();
+    assert_eq!(first["sync"]["entries_seen"], 0, "no changelog exists yet: {first}");
+    ctx.close(&idb).unwrap();
+
+    let log = ChangeLog::open(changelog_path(&facts_db));
+    let mut rename = ChangeEntry {
+        seq: 0,
+        id: "hydra-rename-1".into(),
+        sha256: sha.clone(),
+        origin: EngineSource::Hydra,
+        kind: ChangeKind::Rename,
+        rva: Some(0x142a0),
+        before: Some("sub_4142A0".into()),
+        after: Some("Widget_run".into()),
+        name_source: Some(NameSource::UserLabel),
+        payload: json!({}),
+        author: json!({}),
+        ts: String::new(),
+    };
+    log.append(&mut rename).unwrap();
+    let definition = TypeDef {
+        name: "Widget".into(),
+        kind: TypeKind::Struct,
+        size: 8,
+        alignment: 4,
+        fields: vec![
+            FieldDef { offset: 0, size: 4, bit_offset: None, bit_width: None, field_type: "int".into(), name: "count".into() },
+            FieldDef { offset: 4, size: 4, bit_offset: None, bit_width: None, field_type: "int".into(), name: "flags".into() },
+        ],
+        extra: json!({}),
+    };
+    let mut typedef = ChangeEntry {
+        seq: 0,
+        id: "hydra-type-1".into(),
+        sha256: sha.clone(),
+        origin: EngineSource::Hydra,
+        kind: ChangeKind::TypeDef,
+        rva: None,
+        before: None,
+        after: None,
+        name_source: None,
+        payload: serde_json::to_value(&definition).unwrap(),
+        author: json!({}),
+        ts: String::new(),
+    };
+    log.append(&mut typedef).unwrap();
+    // An entry for another build only advances the cursor; it is never replayed here.
+    let mut foreign = ChangeEntry { sha256: "b".repeat(64), id: "hydra-rename-foreign".into(), ..rename.clone() };
+    foreign.seq = 0;
+    log.append(&mut foreign).unwrap();
+
+    let reopened = ctx.open("t", &request, false).unwrap();
+    assert_eq!(reopened["sync"]["applied"], 2, "rename and type replayed: {reopened}");
+    assert_eq!(reopened["sync"]["through"], 3, "foreign entry still advances the cursor: {reopened}");
+    assert!(reopened["sync"]["error"].is_null() || reopened["sync"].get("error").is_none(), "{reopened}");
+    let methods = fake.counters.methods.lock().unwrap();
+    let rename_count = methods.iter().filter(|method| *method == "rename").count();
+    assert_eq!(rename_count, 1, "rename replayed exactly once: {methods:?}");
+    assert!(methods.iter().any(|method| method == "types"), "type apply replayed: {methods:?}");
+    drop(methods);
+
+    // IDA's side of the fact store mirrors the accepted changes.
+    let fingerprint = BuildFingerprint { sha256: sha.clone(), pe_timestamp: 0x5f5e1000, pe_size: 4096, image_base: 0x0040_0000, bits: 32 };
+    let facts = FactStore::open(&facts_db, &fingerprint).unwrap();
+    assert_eq!(facts.names_at(0x142a0, EngineSource::Ida).unwrap()[0].name, "Widget_run");
+    assert_eq!(facts.type_named("Widget", EngineSource::Ida).unwrap().unwrap().definition.fields.len(), 2);
+
+    // A second open does not replay anything: the cursor persisted.
+    ctx.close(&idb).unwrap();
+    fake.counters.methods.lock().unwrap().clear();
+    let third = ctx.open("t", &request, false).unwrap();
+    assert_eq!(third["sync"]["applied"], 0, "{third}");
+    assert!(!fake.counters.methods.lock().unwrap().iter().any(|method| method == "rename"));
+    assert!(cursor_path(&facts_db).exists());
 }

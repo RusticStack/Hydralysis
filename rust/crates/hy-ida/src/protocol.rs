@@ -14,6 +14,7 @@ pub const METHOD_DISASM: &str = "disasm";
 pub const METHOD_XREFS: &str = "xrefs";
 pub const METHOD_STRINGS: &str = "strings";
 pub const METHOD_TYPES: &str = "types";
+pub const METHOD_RENAME: &str = "rename";
 pub const METHOD_EXECUTE_PYTHON: &str = "execute_python";
 
 /// Methods safe to retry once after transparent worker crash recovery.

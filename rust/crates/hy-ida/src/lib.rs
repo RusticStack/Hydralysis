@@ -4,8 +4,10 @@
 pub mod cache;
 pub mod config;
 pub mod error;
+pub mod facts;
 pub mod lifecycle;
 pub mod protocol;
 pub mod sandbox;
+pub mod sync;
 pub mod tools;
 pub mod transport;
