@@ -247,7 +247,7 @@ struct FakeEngine {
     digest: std::sync::Arc<std::sync::Mutex<String>>,
     adopted: std::sync::Arc<std::sync::Mutex<String>>,
     cancelled: std::sync::Arc<std::sync::Mutex<bool>>,
-    lock_file: hy_test_harness::processes::FileLock,
+    lock_file: std::sync::Arc<std::sync::Mutex<Option<hy_test_harness::processes::FileLock>>>,
     held: bool,
 }
 
@@ -268,6 +268,21 @@ impl FakeEngine {
         let adopted_answer = adopted.clone();
         let cancelled_answer = cancelled.clone();
         let state_answer = state_shared.clone();
+        std::fs::create_dir_all(state).unwrap();
+        // Python's FakeEngine locks `rusticre.lock` for its lifetime and `release()` unlocks it when the fake daemon
+        // answers `shutdown`: the servers probe the lock for the daemon's life, so the fake must let go exactly there.
+        let lock_file = std::sync::Arc::new(std::sync::Mutex::new(Some(
+            hy_test_harness::processes::lock_file_exclusive(
+                std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(true)
+                    .open(state.join("rusticre.lock"))
+                    .unwrap(),
+            ),
+        )));
+        let lock_answer = lock_file.clone();
         let daemon = Daemon::new(
             move |message| {
                 answer_command(
@@ -277,11 +292,11 @@ impl FakeEngine {
                     &adopted_answer,
                     &cancelled_answer,
                     &state_answer,
+                    &lock_answer,
                 )
             },
             Some(hello(&release)),
         );
-        std::fs::create_dir_all(state).unwrap();
         let mut endpoint = daemon.endpoint();
         endpoint["pid"] = json!(4242);
         endpoint["install"] = json!(install.to_string_lossy());
@@ -291,15 +306,6 @@ impl FakeEngine {
             py_dumps_compact_endpoint(&endpoint),
         )
         .unwrap();
-        let lock_file = hy_test_harness::processes::lock_file_exclusive(
-            std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(state.join("rusticre.lock"))
-                .unwrap(),
-        );
 
         Self {
             daemon,
@@ -337,6 +343,7 @@ fn answer_command(
     adopted: &std::sync::Mutex<String>,
     cancelled: &std::sync::Mutex<bool>,
     state: &Path,
+    lock: &std::sync::Mutex<Option<hy_test_harness::processes::FileLock>>,
 ) -> Vec<WireLine> {
     let command = message["cmd"].as_str().unwrap_or("");
     match command {
@@ -356,6 +363,8 @@ fn answer_command(
             }
         }
         "shutdown" => {
+            // `release()` then the endpoint unlink, in the Python order: dropping the FileLock unlocks the byte range.
+            let _ = lock.lock().unwrap().take();
             let _ = std::fs::remove_file(state.join("rusticre.json"));
             good(message, json!({"stopping": true}))
         }
