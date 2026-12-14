@@ -32,7 +32,9 @@ pub fn request_line(id: i64, tool: &str, arguments: Option<&Value>, omit_argumen
         "method": "tools/call",
         "params": params,
     });
-    let mut bytes = serde_json::to_vec(&body).expect("serializing tools/call JSON");
+    // Python's json.dumps default separators, not serde_json's compact form: the line is
+    // byte-identical to what the deleted test sent.
+    let mut bytes = crate::pyjson::py_dumps(&body).into_bytes();
     bytes.push(b'\n');
     bytes
 }
