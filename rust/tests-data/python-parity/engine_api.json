@@ -4,7 +4,7 @@
  "replaces": "tests/test_rust_parity_engine.py",
  "value": {
   "catalog": {
-   "hash": "6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678",
+   "hash": "4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3",
    "table": [
     {
      "name": "fingerprint",
@@ -503,7 +503,7 @@
     },
     {
      "name": "ida",
-     "description": "IDA operations; args in options.",
+     "description": "Use for IDA engine analysis.",
      "inputSchema": {
       "type": "object",
       "properties": {
@@ -690,75 +690,75 @@
    "instructions": "Hydralysis 0.8.0. Twenty-two tools for any PE you own. Instant, from the file, no engine: fingerprint, imports, strings, sigscan, inspect (the function picture: bounds, prologue, instructions, callers; it does not start a JVM), disasm, function, bytes, xrefs, callers, callees, prologue. Their results are byte candidates unless a reply says otherwise. sigscan and prologue are how a hook site is found and checked. Saved analysis: prepare registers a build once (plan previews; adopt an analysed project in place; start imports and analyses as a durable job, and job reports progress). Do not re-import the binary. Then prefer ghidra_query for decompiled C, analysed references and types: one warm engine serves CLI, MCP and script clients; export writes bulk artifacts as a job. ghidra_run runs one of your scripts contained, so it cannot change the project. Live: runtime manages verified debugging/instrumentation sessions; trace records and queries what a program did (cited, bounded, with coverage gaps); capture itself is runtime. evidence_add stores a claim only with a source; evidence_list reads claims back. backend discovers/installs the engines, never their MCPs; ida opens one IDA worker per database and queries it (open, functions, decompile, disasm, xrefs, strings, types, script), and backend action=help options={\"topic\":...} gives the options of one action. Addresses: PE replies print RVAs, pass them as rva:0x...; ghidra_query also takes VAs; name:<symbol> works where a name is known. A reply cut by a limit says truncated=true and gives next_cursor, to pass back as cursor. A refusal ends with next: and the call to make.",
    "not_available": [
     {
-     "args": "[\"doctor\", \"m\", {}, 8, \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"]",
+     "args": "[\"doctor\", \"m\", {}, 8, \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"]",
      "python": {
-      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"m\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"\n  }\n}"
+      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"m\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"\n  }\n}"
      }
     },
     {
-     "args": "[\"doctor\", \"ação\", {}, 8, \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"]",
+     "args": "[\"doctor\", \"ação\", {}, 8, \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"]",
      "python": {
-      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"a\\u00e7\\u00e3o\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"\n  }\n}"
+      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"a\\u00e7\\u00e3o\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"\n  }\n}"
      }
     },
     {
-     "args": "[\"doctor\", \"\", {}, 8, \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"]",
+     "args": "[\"doctor\", \"\", {}, 8, \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"]",
      "python": {
-      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"\n  }\n}"
+      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"\n  }\n}"
      }
     },
     {
-     "args": "[\"doctor\", \"m\", {\"tool\": \"job\", \"options\": [\"a\", \"b\"]}, 8, \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"]",
+     "args": "[\"doctor\", \"m\", {\"tool\": \"job\", \"options\": [\"a\", \"b\"]}, 8, \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"]",
      "python": {
-      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"m\",\n  \"tool\": \"job\",\n  \"options\": [\n    \"a\",\n    \"b\"\n  ],\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"\n  }\n}"
+      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"m\",\n  \"tool\": \"job\",\n  \"options\": [\n    \"a\",\n    \"b\"\n  ],\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"\n  }\n}"
      }
     },
     {
-     "args": "[\"doctor\", \"ação\", {\"tool\": \"job\", \"options\": [\"a\", \"b\"]}, 8, \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"]",
+     "args": "[\"doctor\", \"ação\", {\"tool\": \"job\", \"options\": [\"a\", \"b\"]}, 8, \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"]",
      "python": {
-      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"a\\u00e7\\u00e3o\",\n  \"tool\": \"job\",\n  \"options\": [\n    \"a\",\n    \"b\"\n  ],\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"\n  }\n}"
+      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"a\\u00e7\\u00e3o\",\n  \"tool\": \"job\",\n  \"options\": [\n    \"a\",\n    \"b\"\n  ],\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"\n  }\n}"
      }
     },
     {
-     "args": "[\"doctor\", \"\", {\"tool\": \"job\", \"options\": [\"a\", \"b\"]}, 8, \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"]",
+     "args": "[\"doctor\", \"\", {\"tool\": \"job\", \"options\": [\"a\", \"b\"]}, 8, \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"]",
      "python": {
-      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"\",\n  \"tool\": \"job\",\n  \"options\": [\n    \"a\",\n    \"b\"\n  ],\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"\n  }\n}"
+      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"\",\n  \"tool\": \"job\",\n  \"options\": [\n    \"a\",\n    \"b\"\n  ],\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"\n  }\n}"
      }
     },
     {
-     "args": "[\"doctor\", \"m\", {\"op\": \"list\", \"later\": \"now\", \"catalog\": 1}, 8, \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"]",
+     "args": "[\"doctor\", \"m\", {\"op\": \"list\", \"later\": \"now\", \"catalog\": 1}, 8, \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"]",
      "python": {
-      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"m\",\n  \"op\": \"list\",\n  \"later\": \"now\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"\n  }\n}"
+      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"m\",\n  \"op\": \"list\",\n  \"later\": \"now\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"\n  }\n}"
      }
     },
     {
-     "args": "[\"doctor\", \"ação\", {\"op\": \"list\", \"later\": \"now\", \"catalog\": 1}, 8, \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"]",
+     "args": "[\"doctor\", \"ação\", {\"op\": \"list\", \"later\": \"now\", \"catalog\": 1}, 8, \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"]",
      "python": {
-      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"a\\u00e7\\u00e3o\",\n  \"op\": \"list\",\n  \"later\": \"now\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"\n  }\n}"
+      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"a\\u00e7\\u00e3o\",\n  \"op\": \"list\",\n  \"later\": \"now\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"\n  }\n}"
      }
     },
     {
-     "args": "[\"doctor\", \"\", {\"op\": \"list\", \"later\": \"now\", \"catalog\": 1}, 8, \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"]",
+     "args": "[\"doctor\", \"\", {\"op\": \"list\", \"later\": \"now\", \"catalog\": 1}, 8, \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"]",
      "python": {
-      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"\",\n  \"op\": \"list\",\n  \"later\": \"now\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"\n  }\n}"
+      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"\",\n  \"op\": \"list\",\n  \"later\": \"now\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"\n  }\n}"
      }
     },
     {
-     "args": "[\"doctor\", \"m\", {\"text\": \"ação 😀\"}, 8, \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"]",
+     "args": "[\"doctor\", \"m\", {\"text\": \"ação 😀\"}, 8, \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"]",
      "python": {
-      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"m\",\n  \"text\": \"a\\u00e7\\u00e3o \\ud83d\\ude00\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"\n  }\n}"
+      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"m\",\n  \"text\": \"a\\u00e7\\u00e3o \\ud83d\\ude00\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"\n  }\n}"
      }
     },
     {
-     "args": "[\"doctor\", \"ação\", {\"text\": \"ação 😀\"}, 8, \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"]",
+     "args": "[\"doctor\", \"ação\", {\"text\": \"ação 😀\"}, 8, \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"]",
      "python": {
-      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"a\\u00e7\\u00e3o\",\n  \"text\": \"a\\u00e7\\u00e3o \\ud83d\\ude00\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"\n  }\n}"
+      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"a\\u00e7\\u00e3o\",\n  \"text\": \"a\\u00e7\\u00e3o \\ud83d\\ude00\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"\n  }\n}"
      }
     },
     {
-     "args": "[\"doctor\", \"\", {\"text\": \"ação 😀\"}, 8, \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"]",
+     "args": "[\"doctor\", \"\", {\"text\": \"ação 😀\"}, 8, \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"]",
      "python": {
-      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"\",\n  \"text\": \"a\\u00e7\\u00e3o \\ud83d\\ude00\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678\"\n  }\n}"
+      "ok": "{\n  \"not_available\": \"doctor\",\n  \"message\": \"\",\n  \"text\": \"a\\u00e7\\u00e3o \\ud83d\\ude00\",\n  \"catalog\": {\n    \"epoch\": 8,\n    \"hash\": \"4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3\"\n  }\n}"
      }
     }
    ],
@@ -766,87 +766,87 @@
     {
      "index": 2,
      "description": "closed0.5692038748222122",
-     "python": "848de60fa783f1d1926b8aa9d1ed2f07018b01a6c0b504bca9138a15df62ee86"
+     "python": "5a845a8373246c34189babdd8a689220b1b51e8f255724e2358612b34d4b0c59"
     },
     {
      "index": 14,
      "description": "cancelled0.11791870367106105",
-     "python": "ac356aeb4b4c00edc052671bc91f37b19361dd7f40ecc708c42449e055fa7089"
+     "python": "ed5ae615ac7bddbe99bd558861bc3c3c8e645a3f623cf820973d0d0714cbe1af"
     },
     {
      "index": 6,
      "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx0.651592972722763",
-     "python": "a30752bcf297ceb7e76a38178d6f2748ba8e3df0b8982d3c07091f358df3bbd2"
+     "python": "4ba7325afea5c80a3fb912539f7b19bac8b82335106adb8ff6db4dcd84d7af8b"
     },
     {
      "index": 12,
      "description": "failed0.48785665652414756",
-     "python": "3e804e64787fc8e5308af3bdecff7f40af3a44fbf4e704d888bb07683ce52f55"
+     "python": "57fe021aa570e0ec16abbd5dbe69a3711b3c097500ad4f4256f598d1d64ee733"
     },
     {
      "index": 0,
      "description": "ünï0.6074379962852603",
-     "python": "22e9599ecc7ef318466c58de54da304502829c36e9538b25630030d52df41869"
+     "python": "8c837a0e5e933d6b5ce7f5cee2d005332f67fb744927402ce8660d07075322a2"
     },
     {
      "index": 7,
      "description": "0.4453871940548014",
-     "python": "d1af0d4d294aa909d7c1c149ead83cdc6258951309fd48fa78e31b76c2b8c316"
+     "python": "90c20b38b30cf9ba0c660941bf4721d24b64dff92fe18e43fe5722b23f768e85"
     },
     {
      "index": 10,
      "description": "tab\t0.9452706955539223",
-     "python": "7b13e005a459a7e88f51d7c042fa24bf17f2afdbb2d30cee689773d479b9aa30"
+     "python": "53aee0689e77de228580d589ec61e3b2e7c2aae1d5a0388ae3d49701d162fff9"
     },
     {
      "index": 20,
      "description": "busy0.022322111021323865",
-     "python": "cd2ec9a2e00a7cbd4861eb1fa2ac4c68a820c861f3ba821cbb81bb3481a0fc94"
+     "python": "b3a29f60b0ff4911e895e26c791634b34418627840dd3e57160fd14a7c8bc801"
     },
     {
      "index": 12,
      "description": "a\"b0.009204938554384978",
-     "python": "db22788398f705d08be3d2479a0d548453ab9748b7e7d139899e69543600b369"
+     "python": "7187230f3d5adae3eeb2d7437c77c6aa45a0c36e4b33e015439416dc5fc292ff"
     },
     {
      "index": 13,
      "description": "emoji 😀0.21659939713061338",
-     "python": "2ca6fdf68ce13246ddf2fc532820bf528ebd2d00846bb8453bb3da92d9e2da47"
+     "python": "6c9abc52406c778a0b190854745058a1756e2dbf8ae354cd73e8ddb6f876570b"
     },
     {
      "index": 7,
      "description": "0.029040787574867943",
-     "python": "f313ef060dd35568dd0690260975bdb7195dbcc4a5b2e968a57774981c0166c0"
+     "python": "2f9a076d96b1ebf8da04995a09cfe7c8958d78fb8c01591271d068bfbc93048d"
     },
     {
      "index": 17,
      "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx0.9391670189485866",
-     "python": "cc2a7eb3c037559bf02a9649cda05cf1e3ce3ef0f4490c201a2e1efd49f216cc"
+     "python": "2258d03e3adb9a790e16bf78b76b1361c0d93c195a8fe874428023f76e6728ef"
     },
     {
      "index": 7,
      "description": "not_found0.34570041470875246",
-     "python": "7c06288efa657861cf84dcac3de51d5b5a1281672a4e18fd0e94e0d8ab750757"
+     "python": "544d6d0a6bcc6e421125b1cf624d6a34f34792a2ed20a90c43e5f6fdcbec9940"
     },
     {
      "index": 0,
      "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx0.9522444552911937",
-     "python": "318e1f093021abeccccf23d11e8a45b1df0ff5c69713d2f3041a072d29e2b8d6"
+     "python": "f424f635f5cf0e732c52ca073158a10362573d28c598bf5dd0c08eb361d2a173"
     },
     {
      "index": 17,
      "description": "ünï0.8375779756625729",
-     "python": "03958c5834211f6aaf761fdbb10e7fbc6d7ad8aa880ac0b4806733246708396c"
+     "python": "eadcb2920bfebfcd4b44284249dc5cfa2100a4c9d73bcbb3fdf52ea5e23a7324"
     },
     {
      "index": 20,
      "description": "emoji 😀0.10000027109612719",
-     "python": "665a58d6a515086a0ca27600c5de54f135f1b948cd479ab58200adfdc8ed6ce0"
+     "python": "8be996d02310dfa72e4c255227a0ad1a9705956be0eb9dce5425a802673c613d"
     },
     {
      "index": 3,
      "description": "0.8599465287952899",
-     "python": "494f5bafe4d55d38a833474db58cf814db6c47aa13bb10b97e641a6f1c6c21cb"
+     "python": "bdde3cf745c62550d256cc98f801e32e2ae5e7d02154b86737b0db80402abaf8"
     },
     {
      "index": 16,
@@ -856,12 +856,12 @@
     {
      "index": 6,
      "description": "ünï0.5077172505113161",
-     "python": "b06ef9aab2bba2019ceb82c8f0045d957e0b58dfdfe51e7547ef91ea8aab7eac"
+     "python": "82c7031fecaf889e1945d8a0693b008951a52a5c3320b93790df198319249b1e"
     },
     {
      "index": 15,
      "description": "cancelled0.28415936669394815",
-     "python": "c1a3a6e927a7cc324e2b668296ff61e61cf0817f4e39f33cfb0502c8d8f742a7"
+     "python": "aba28f83bc31db214cccf57d6fa523d147b644f8cc70f6b4422a5c82c5000968"
     }
    ]
   },

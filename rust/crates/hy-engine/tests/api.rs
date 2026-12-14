@@ -6,7 +6,7 @@ use hy_engine::failure::{Failure, Kind};
 use serde_json::{Map, Value, json};
 
 /// The hash of the advertised tool table at catalog epoch 8, which added the `ida` tool.
-const EPOCH_8: &str = "6e1b6adfca8efaca9f4a7059240c64540449a1583eca590955e8a530c0fa5678";
+const EPOCH_8: &str = "4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3";
 
 fn names() -> Vec<String> {
     api::catalog().tool_names.clone()

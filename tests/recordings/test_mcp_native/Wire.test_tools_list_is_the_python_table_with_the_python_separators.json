@@ -511,7 +511,7 @@
    },
    {
     "name": "ida",
-    "description": "IDA operations; args in options.",
+    "description": "Use for IDA engine analysis.",
     "inputSchema": {
      "type": "object",
      "properties": {

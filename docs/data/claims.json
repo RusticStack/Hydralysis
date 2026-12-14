@@ -9,7 +9,7 @@
   },
   "numbers": [
     {"id": "catalog_tools", "value": 22, "source": "tool_count"},
-    {"id": "catalog_bytes", "value": 13311, "source": "tool_table_bytes"},
+    {"id": "catalog_bytes", "value": 13307, "source": "tool_table_bytes"},
     {"id": "catalog_limit", "value": 13312, "source": "test_limit", "path": "native/hydralysis-mcp/tests/tool_mapping.rs",
      "pattern": "assert!\\(py_dumps\\(&catalog\\)\\.len\\(\\) < (\\d+)\\);"},
     {"id": "kotor_functions_total", "value": 8966, "source": "file_number", "path": "README.md",
