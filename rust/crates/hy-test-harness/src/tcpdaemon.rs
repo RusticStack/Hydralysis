@@ -20,11 +20,13 @@ pub struct Daemon {
     stopped: Arc<Mutex<bool>>,
     listener: Option<TcpListener>,
     hello: Value,
-    answer: Arc<dyn Fn(&Value) -> Vec<WireLine> + Send + Sync>,
+    answer: AnswerFn,
     write_lock: Arc<Mutex<()>>,
 }
 
 /// A reply line: either structured (serialized with Python's json.dumps) or raw text written as-is.
+type AnswerFn = Arc<dyn Fn(&Value) -> Vec<WireLine> + Send + Sync>;
+
 pub enum WireLine {
     Json(Value),
     Raw(String),
@@ -111,7 +113,7 @@ fn serve(
     mut connection: TcpStream,
     requests: Arc<Mutex<Vec<Value>>>,
     raw: Arc<Mutex<Vec<String>>>,
-    answer: Arc<dyn Fn(&Value) -> Vec<WireLine> + Send + Sync>,
+    answer: AnswerFn,
     hello: Value,
     write_lock: Arc<Mutex<()>>,
 ) {
