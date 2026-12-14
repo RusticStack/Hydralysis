@@ -15,9 +15,11 @@ use std::thread;
 use std::time::Duration;
 use wait_timeout::ChildExt;
 
-/// The MCP `initialize` request sent by differential and integration suites.
+/// The MCP `initialize` request sent by differential and integration suites, newline-terminated:
+/// the server reads line-delimited JSON and a line that never ends is never answered.
 pub const INITIALIZE: &[u8] =
-    br#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"difftest/1"}}}"#;
+    br#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"difftest/1"}}}
+"#;
 
 /// The executable the suites drive, exactly as `tests/testlib.py`'s `exe_path`:
 /// HYDRALYSIS_MCP_BIN when it names a file, else the release build, else the dev build.
