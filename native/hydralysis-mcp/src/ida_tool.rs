@@ -17,7 +17,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::tools::Stop;
 
-static CURRENT: OnceLock<Mutex<Option<(String, Arc<IdaContext>)>>> = OnceLock::new();
+type CurrentIda = (String, Arc<IdaContext>);
+
+static CURRENT: OnceLock<Mutex<Option<CurrentIda>>> = OnceLock::new();
 
 /// Format one IDA reply as the other structured MCP tools format JSON.
 pub fn reply_text(value: &Value) -> String {
