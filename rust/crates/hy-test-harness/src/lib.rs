@@ -9,6 +9,7 @@ pub mod pe;
 pub mod processes;
 pub mod pyjson;
 pub mod recordings;
+pub mod tcpdaemon;
 pub mod workdir;
 pub mod workspace;
 
