@@ -110,7 +110,7 @@ mod imp {
         unsafe {
             let handle = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if handle.is_null() {
-                return GetLastError() == ERROR_INVALID_PARAMETER as u32;
+                return GetLastError() == ERROR_INVALID_PARAMETER;
             }
             let exited = WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
             CloseHandle(handle);
