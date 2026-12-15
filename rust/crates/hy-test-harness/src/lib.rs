@@ -4,6 +4,7 @@
 
 pub mod clidriver;
 pub mod env;
+pub mod fakewire;
 pub mod host;
 pub mod oracle;
 pub mod pe;
