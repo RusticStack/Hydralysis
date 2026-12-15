@@ -443,7 +443,7 @@ fn a_deadlocked_main_loop_is_captured_with_the_blocked_frames() {
         .collect();
     assert!(
         !found.is_empty(),
-        "fx_main_lock_a_then_b is on the main thread's chain: {main:?}"
+        "fx_main_lock_a_then_b is on the main thread's chain: {main:?} want={want:#x}"
     );
 }
 

@@ -1850,6 +1850,7 @@ fn py_contains(container: &Value, needle: &str) -> bool {
     match container {
         Value::Array(rows) => rows.iter().any(|row| row.as_str() == Some(needle)),
         Value::String(text) => text.contains(needle),
+        Value::Object(map) => map.contains_key(needle),
         _ => false,
     }
 }
