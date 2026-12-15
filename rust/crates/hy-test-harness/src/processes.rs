@@ -2,7 +2,7 @@
 //! `created_at`, `started_by`, `children_of` with the same pid-reuse guard.
 
 #[cfg(windows)]
-pub use imp::{children_of, created_at, gone, image_of, snapshot_processes, started_by};
+pub use imp::{alive_stem, children_of, created_at, gone, image_of, snapshot_processes, started_by, terminate_stem};
 
 #[cfg(windows)]
 mod imp {
@@ -117,10 +117,50 @@ mod imp {
             exited
         }
     }
+
+    /// Whether PID is a running process whose image stem starts with `stem` — the pid-reuse guard of
+    /// `tests/test_views_native_agents.py`'s `alive` (a pid reused by something else is not the worker).
+    pub fn alive_stem(pid: u32, stem: &str) -> bool {
+        use windows_sys::Win32::System::Threading::GetExitCodeProcess;
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return false;
+            }
+            let mut code: u32 = 0;
+            let running = GetExitCodeProcess(handle, &mut code) != 0 && code == 259; // STILL_ACTIVE
+            let image = image_of(pid).unwrap_or_default();
+            CloseHandle(handle);
+            running
+                && std::path::Path::new(&image)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_lowercase())
+                    .is_some_and(|s| s.starts_with(&stem.to_lowercase()))
+        }
+    }
+
+    /// TerminateProcess on a worker whose image stem matches: it gets no chance to clean up.
+    pub fn terminate_stem(pid: u32, stem: &str) -> bool {
+        use windows_sys::Win32::System::Threading::{PROCESS_TERMINATE, TerminateProcess};
+        unsafe {
+            let handle = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return false;
+            }
+            let image = image_of(pid).unwrap_or_default();
+            let matches = std::path::Path::new(&image)
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_lowercase())
+                .is_some_and(|s| s.starts_with(&stem.to_lowercase()));
+            let done = matches && TerminateProcess(handle, 1) != 0;
+            CloseHandle(handle);
+            done
+        }
+    }
 }
 
 #[cfg(not(windows))]
-pub use stub::{children_of, created_at, gone, image_of, snapshot_processes, started_by};
+pub use stub::{alive_stem, children_of, created_at, gone, image_of, snapshot_processes, started_by, terminate_stem};
 
 #[cfg(not(windows))]
 mod stub {
@@ -146,6 +186,14 @@ mod stub {
 
     pub fn gone(_pid: u32) -> bool {
         true
+    }
+
+    pub fn alive_stem(_pid: u32, _stem: &str) -> bool {
+        false
+    }
+
+    pub fn terminate_stem(_pid: u32, _stem: &str) -> bool {
+        false
     }
 }
 
