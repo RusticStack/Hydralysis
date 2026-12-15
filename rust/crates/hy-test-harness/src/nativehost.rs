@@ -93,6 +93,13 @@ impl Host {
         serde_json::from_slice::<Value>(&line).unwrap()["result"].clone()
     }
 
+    /// The process killed and reaped, its stdin dropped, as python's `process.kill(); wait(); close()` of the doomed host.
+    pub fn kill(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+        drop(self.stdin.take());
+    }
+
     pub fn close(&mut self) {
         drop(self.stdin.take());
         // python: wait 30s, kill if still running
