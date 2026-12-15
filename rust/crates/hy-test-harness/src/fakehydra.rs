@@ -1232,7 +1232,12 @@ impl IsolatingEngine {
 /// release and hello_extra at call time (tests mutate both between syncs), hydraVersion naming the
 /// testlib release, engines from the shared singleton.
 pub fn wire_daemon(root: &Path, install: &Path) -> crate::fakewire::WireDaemon {
-    let wire = crate::fakewire::WireDaemon::new(root, install, "rusticre", &crate::testlib::release(), FakeEngine::factory());
+    wire_daemon_with(root, install, FakeEngine::factory())
+}
+
+/// `wire_daemon` with a caller-chosen engine factory (python's `WireDaemon(..., engine=ENGINE)`).
+pub fn wire_daemon_with(root: &Path, install: &Path, factory: crate::fakewire::EngineFactory) -> crate::fakewire::WireDaemon {
+    let wire = crate::fakewire::WireDaemon::new(root, install, "rusticre", &crate::testlib::release(), factory);
     let token = wire.token.clone();
     wire.set_hello(move |message| {
         if message.get("token").and_then(Value::as_str) != Some(token.as_str()) {
