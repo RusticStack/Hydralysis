@@ -15,6 +15,7 @@ pub mod pyjson;
 pub mod recordings;
 pub mod tcpdaemon;
 pub mod testlib;
+pub mod views;
 pub mod workdir;
 pub mod workspace;
 
