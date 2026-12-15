@@ -506,6 +506,8 @@ fn run_capture(exe: &Path, args: &[&str], _timeout_s: u64) -> String {
 
 // ---- Script: one server through one scenario -----------------------------------------------------------------------
 
+type AfterEach = Box<dyn FnMut(&str)>;
+
 /// `Script`: one server through one scenario — every reply, masked, by label.
 struct Script {
     server: Pipe,
@@ -514,7 +516,7 @@ struct Script {
     number: i64,
     pids: HashSet<u32>,
     owned: Vec<(String, String)>,
-    after_each: Option<Box<dyn FnMut(&str)>>,
+    after_each: Option<AfterEach>,
 }
 
 impl Script {
