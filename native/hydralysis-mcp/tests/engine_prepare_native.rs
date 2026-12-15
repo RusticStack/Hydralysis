@@ -11,7 +11,6 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::Barrier;
-use std::time::Duration;
 
 fn skip_unless_ready() -> bool {
     if exe_path().is_none() || !have_engines() {
@@ -126,7 +125,7 @@ fn status_adopt_doctor_and_stop_of_a_real_daemon() {
     assert!(
         report["sections"]["engine"]
             .get("hydraVersion")
-            .is_some_and(|v| py_truthy(v)),
+            .is_some_and(py_truthy),
         "{}",
         report["sections"]["engine"]
     );

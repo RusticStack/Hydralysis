@@ -64,7 +64,7 @@ pub fn old_engine_dir() -> PathBuf {
 #[macro_export]
 macro_rules! skip_unless_engines {
     () => {
-        if !crate::have_engines() {
+        if !$crate::have_engines() {
             eprintln!("set HYDRALYSIS_ORCH_REAL: these start real daemons; skipping");
             return;
         }

@@ -5,7 +5,6 @@
 //! `ghidra_session.py`.
 #![allow(dead_code)]
 
-use hy_test_harness::engineclient::SocketSession;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -14,7 +13,7 @@ use std::time::{Duration, Instant};
 mod prepare_world;
 use prepare_world::*;
 
-pub use prepare_world::{env_var, py_truthy};
+pub use prepare_world::env_var;
 
 pub fn engine_dir() -> Option<String> {
     env_var("INTEGRATION_ENGINE")
@@ -368,7 +367,7 @@ impl World {
         address: &str,
         target: Option<&str>,
         timeout_s: i64,
-        mut fields: Value,
+        fields: Value,
     ) -> Value {
         let mut arguments = json!({"target": target.unwrap_or(&self.target), "action": action, "timeout_s": timeout_s});
         if !address.is_empty() {
