@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::testlib;
 
@@ -40,11 +40,7 @@ pub fn fake_install(folder: &Path) -> PathBuf {
     for directory in [&utility, &session, &decompiler] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    std::fs::write(
-        ghidra.join("application.properties"),
-        "application.version=12.3\napplication.java.min=25\n",
-    )
-    .unwrap();
+    std::fs::write(ghidra.join("application.properties"), "application.version=12.3\napplication.java.min=25\n").unwrap();
     std::fs::write(utility.join("Utility.jar"), b"fake").unwrap();
     testlib::write_stored_zip(
         &session.join("HeadlessSession.jar"),
@@ -132,14 +128,7 @@ pub struct EngineError {
 
 impl EngineError {
     pub fn new(code: &str, message: &str) -> Self {
-        Self {
-            code: code.to_owned(),
-            message: message.to_owned(),
-            details: json!({}),
-            retry_after_ms: None,
-            next: None,
-            queue: None,
-        }
+        Self { code: code.to_owned(), message: message.to_owned(), details: json!({}), retry_after_ms: None, next: None, queue: None }
     }
 }
 
@@ -150,7 +139,6 @@ pub trait Engine {
     fn call(&mut self, command: &str, fields: Value) -> Result<Value, Box<EngineError>>;
     fn reset(&mut self);
 }
-
 
 // ---- the wire daemon ----------------------------------------------------------------------------------------------
 
@@ -163,17 +151,11 @@ use std::thread;
 use crate::processes::lock_file_exclusive;
 use crate::pyjson::py_dumps;
 
-
 /// `secrets.token_hex(16)`: sixteen bytes of randomness as hex, from whatever the platform gives.
 fn token_hex_16() -> String {
     use sha2::Digest;
     use std::time::SystemTime;
-    let mut seed = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos()
-        .to_le_bytes()
-        .to_vec();
+    let mut seed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos().to_le_bytes().to_vec();
     seed.extend(std::process::id().to_le_bytes());
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     seed.extend(COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst).to_le_bytes());
@@ -217,13 +199,7 @@ pub struct WireDaemon {
 impl WireDaemon {
     /// `release` answers hello's hydraVersion; `make_engine` is the per-connection engine factory,
     /// given the connection's role name exactly as Python passes `role=`.
-    pub fn new(
-        root: &Path,
-        install: &Path,
-        instance: &str,
-        release: &str,
-        make_engine: EngineFactory,
-    ) -> Self {
+    pub fn new(root: &Path, install: &Path, instance: &str, release: &str, make_engine: EngineFactory) -> Self {
         let token = token_hex_16();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -251,12 +227,7 @@ impl WireDaemon {
             })),
         )
         .unwrap();
-        let shared = Arc::new(Mutex::new(Shared {
-            commands: Vec::new(),
-            clients: Vec::new(),
-            next: 0,
-            closing: false,
-        }));
+        let shared = Arc::new(Mutex::new(Shared { commands: Vec::new(), clients: Vec::new(), next: 0, closing: false }));
         let daemon = Self {
             token: token.clone(),
             port,
@@ -280,31 +251,22 @@ impl WireDaemon {
         // The acceptor thread: one thread per connection, each with its own engine.
         let accept_shared = shared.clone();
         let accept_streams = daemon.streams.clone();
-        let (hooks, before, rewrites, hello) = (
-            daemon.hooks.clone(),
-            daemon.before.clone(),
-            daemon.rewrites.clone(),
-            daemon.hello.clone(),
-        );
-        thread::spawn(move || loop {
-            if accept_shared.lock().unwrap().closing {
-                return;
-            }
-            match listener.accept() {
-                Ok((connection, _)) => {
-                    accept_streams.lock().unwrap().push(connection.try_clone().unwrap());
-                    let (shared, hooks, before, rewrites, hello, make_engine) = (
-                        accept_shared.clone(),
-                        hooks.clone(),
-                        before.clone(),
-                        rewrites.clone(),
-                        hello.clone(),
-                        make_engine.clone(),
-                    );
-                    thread::spawn(move || serve(connection, shared, hooks, before, rewrites, hello, make_engine));
+        let (hooks, before, rewrites, hello) = (daemon.hooks.clone(), daemon.before.clone(), daemon.rewrites.clone(), daemon.hello.clone());
+        thread::spawn(move || {
+            loop {
+                if accept_shared.lock().unwrap().closing {
+                    return;
                 }
-                Err(_) => {
-                    thread::sleep(std::time::Duration::from_millis(2));
+                match listener.accept() {
+                    Ok((connection, _)) => {
+                        accept_streams.lock().unwrap().push(connection.try_clone().unwrap());
+                        let (shared, hooks, before, rewrites, hello, make_engine) =
+                            (accept_shared.clone(), hooks.clone(), before.clone(), rewrites.clone(), hello.clone(), make_engine.clone());
+                        thread::spawn(move || serve(connection, shared, hooks, before, rewrites, hello, make_engine));
+                    }
+                    Err(_) => {
+                        thread::sleep(std::time::Duration::from_millis(2));
+                    }
                 }
             }
         });
@@ -323,10 +285,7 @@ impl WireDaemon {
 
     /// Runs once, before the first command of this name is answered.
     pub fn hook(&self, command: &str, hook: impl FnOnce() + Send + 'static) {
-        self.hooks
-            .lock()
-            .unwrap()
-            .insert(command.to_owned(), Box::new(hook));
+        self.hooks.lock().unwrap().insert(command.to_owned(), Box::new(hook));
     }
 
     pub fn close(&mut self) {
@@ -389,11 +348,7 @@ fn serve(
         if let Some(name) = message.get("client").and_then(Value::as_str) {
             client = name.to_owned();
         }
-        shared
-            .lock()
-            .unwrap()
-            .commands
-            .push((client.clone(), command.clone()));
+        shared.lock().unwrap().commands.push((client.clone(), command.clone()));
         let outcome: Result<Value, Box<EngineError>> = (|| {
             if let Some(hook) = hooks.lock().unwrap().remove(&command) {
                 hook();
@@ -444,7 +399,6 @@ fn serve(
     engine.reset();
 }
 
-
 /// The wire end to end, on a real socket: hello answers the release, a command reaches the engine,
 /// the envelope carries the id first, and the log pairs client with command.
 #[test]
@@ -464,13 +418,8 @@ fn the_daemon_answers_over_a_socket() {
     }
 
     let root = crate::testlib::scratch();
-    let mut daemon = WireDaemon::new(
-        root.path(),
-        Path::new("C:\\Hydra\\install"),
-        "rusticre",
-        "12.3.0.1",
-        std::sync::Arc::new(|_role| Box::new(Echo)),
-    );
+    let mut daemon =
+        WireDaemon::new(root.path(), Path::new("C:\\Hydra\\install"), "rusticre", "12.3.0.1", std::sync::Arc::new(|_role| Box::new(Echo)));
     let endpoint: Value = serde_json::from_slice(&std::fs::read(root.path().join("hydra/state/rusticre.json")).unwrap()).unwrap();
     assert_eq!(endpoint["port"], json!(daemon.port));
     assert_eq!(endpoint["token"], json!(daemon.token));
@@ -479,13 +428,7 @@ fn the_daemon_answers_over_a_socket() {
 
     let mut client = TcpStream::connect(("127.0.0.1", daemon.port)).unwrap();
     client
-        .write_all(
-            format!(
-                "{{\"cmd\":\"hello\",\"token\":\"{}\",\"client\":\"the-suite\",\"id\":1}}\n",
-                daemon.token
-            )
-            .as_bytes(),
-        )
+        .write_all(format!("{{\"cmd\":\"hello\",\"token\":\"{}\",\"client\":\"the-suite\",\"id\":1}}\n", daemon.token).as_bytes())
         .unwrap();
     let mut reader = BufReader::new(client.try_clone().unwrap());
     let mut line = String::new();
@@ -497,9 +440,7 @@ fn the_daemon_answers_over_a_socket() {
     assert_eq!(reply["result"]["installId"], json!("fake"));
     assert_eq!(reply["result"]["protocol"], json!(2));
 
-    client
-        .write_all(b"{\"cmd\":\"openProject\",\"program\":\"/a.exe\",\"client\":\"the-suite\",\"id\":2}\n")
-        .unwrap();
+    client.write_all(b"{\"cmd\":\"openProject\",\"program\":\"/a.exe\",\"client\":\"the-suite\",\"id\":2}\n").unwrap();
     line.clear();
     reader.read_line(&mut line).unwrap();
     let reply: Value = serde_json::from_str(&line).unwrap();
@@ -518,9 +459,7 @@ fn the_daemon_answers_over_a_socket() {
     assert_eq!(reply["error"]["code"], json!("no_command"));
 
     // a wrong token is refused
-    client
-        .write_all(b"{\"cmd\":\"hello\",\"token\":\"wrong\",\"client\":\"the-suite\",\"id\":4}\n")
-        .unwrap();
+    client.write_all(b"{\"cmd\":\"hello\",\"token\":\"wrong\",\"client\":\"the-suite\",\"id\":4}\n").unwrap();
     line.clear();
     reader.read_line(&mut line).unwrap();
     let reply: Value = serde_json::from_str(&line).unwrap();
