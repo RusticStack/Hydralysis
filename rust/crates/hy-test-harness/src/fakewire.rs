@@ -275,6 +275,11 @@ impl WireDaemon {
     }
 
     /// The (client, command) pairs as the wire saw them, in order.
+    /// `wire.commands.clear()`.
+    pub fn clear_commands(&self) {
+        self.shared.lock().unwrap().commands.clear();
+    }
+
     pub fn commands(&self) -> Vec<(String, String)> {
         self.shared.lock().unwrap().commands.clone()
     }

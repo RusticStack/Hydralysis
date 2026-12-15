@@ -53,6 +53,11 @@ impl Host {
         Some(Self { process, stdin: Some(stdin), lines, counter: 0 })
     }
 
+    /// The server process id, for the process-snapshot assertions (`children_of`).
+    pub fn pid(&self) -> u32 {
+        self.process.id()
+    }
+
     pub fn send(&mut self, message: &[u8]) {
         let stdin = self.stdin.as_mut().unwrap();
         stdin.write_all(message).unwrap();
