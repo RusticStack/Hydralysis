@@ -349,6 +349,15 @@ impl World {
         })
     }
 
+    /// python's write_config: the settings record, indent 2, back at CONFIG.
+    pub fn write_config(&self) {
+        std::fs::write(
+            &self.config,
+            hy_test_harness::pyjson::py_dumps_indent(&self.settings, 2),
+        )
+        .unwrap();
+    }
+
     pub fn environment(
         &self,
     ) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
@@ -385,6 +394,34 @@ impl World {
         }
         self.main
             .record("ghidra_query", &arguments, Duration::from_secs(600))
+            .expect("the query answers")
+    }
+
+    /// python's ask(host=...) form: the same query through another host.
+    pub fn ask_on(
+        &mut self,
+        host: &mut Host,
+        action: &str,
+        address: &str,
+        target: Option<&str>,
+        timeout_s: i64,
+        fields: Value,
+    ) -> Value {
+        let mut arguments = json!({"target": target.unwrap_or(&self.target), "action": action, "timeout_s": timeout_s});
+        if !address.is_empty() {
+            arguments["address"] = json!(address);
+        }
+        for key in ["limit", "cursor", "contains"] {
+            if let Some(value) = fields.get(key) {
+                arguments[key] = value.clone();
+            }
+        }
+        if let Some(options) = fields.get("options").cloned() {
+            if !options.is_null() {
+                arguments["options"] = options;
+            }
+        }
+        host.record("ghidra_query", &arguments, Duration::from_secs(600))
             .expect("the query answers")
     }
 
