@@ -2,7 +2,7 @@
 //! `created_at`, `started_by`, `children_of` with the same pid-reuse guard.
 
 #[cfg(windows)]
-pub use imp::{children_of, created_at, started_by};
+pub use imp::{children_of, created_at, gone, image_of, snapshot_processes, started_by};
 
 #[cfg(windows)]
 mod imp {
@@ -62,10 +62,65 @@ mod imp {
             names
         }
     }
+
+    /// Every row of the process table: (pid, parent pid, exe file name) — `snapshot_processes` of the runtime suites.
+    pub fn snapshot_processes() -> Vec<(u32, u32, String)> {
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut rows = Vec::new();
+            let mut ok = Process32FirstW(snapshot, &mut entry);
+            while ok != 0 {
+                let len = entry.szExeFile.iter().position(|unit| *unit == 0).unwrap_or(entry.szExeFile.len());
+                rows.push((entry.th32ProcessID, entry.th32ParentProcessID, String::from_utf16_lossy(&entry.szExeFile[..len])));
+                ok = Process32NextW(snapshot, &mut entry);
+            }
+            CloseHandle(snapshot);
+            rows
+        }
+    }
+
+    /// The file a process runs from; None when it cannot be asked — `image_of` of the runtime suites.
+    pub fn image_of(pid: u32) -> Option<String> {
+        use windows_sys::Win32::System::Threading::QueryFullProcessImageNameW;
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return None;
+            }
+            let mut size: u32 = 32768;
+            let mut text = vec![0u16; size as usize];
+            let asked = QueryFullProcessImageNameW(handle, 0, text.as_mut_ptr(), &mut size);
+            CloseHandle(handle);
+            if asked == 0 {
+                None
+            } else {
+                let len = text.iter().position(|unit| *unit == 0).unwrap_or(text.len());
+                Some(String::from_utf16_lossy(&text[..len]))
+            }
+        }
+    }
+
+    /// The process has ended since the snapshot — `gone` of the runtime suites: no process has the id any more, or the one
+    /// that has it has exited. Any other answer is not taken as gone.
+    pub fn gone(pid: u32) -> bool {
+        use windows_sys::Win32::Foundation::{ERROR_INVALID_PARAMETER, GetLastError, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{PROCESS_SYNCHRONIZE, WaitForSingleObject};
+        unsafe {
+            let handle = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return GetLastError() == ERROR_INVALID_PARAMETER as u32;
+            }
+            let exited = WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
+            CloseHandle(handle);
+            exited
+        }
+    }
 }
 
 #[cfg(not(windows))]
-pub use stub::{children_of, created_at, started_by};
+pub use stub::{children_of, created_at, gone, image_of, snapshot_processes, started_by};
 
 #[cfg(not(windows))]
 mod stub {
@@ -79,6 +134,18 @@ mod stub {
 
     pub fn children_of(_pid: u32) -> Vec<String> {
         Vec::new()
+    }
+
+    pub fn snapshot_processes() -> Vec<(u32, u32, String)> {
+        Vec::new()
+    }
+
+    pub fn image_of(_pid: u32) -> Option<String> {
+        None
+    }
+
+    pub fn gone(_pid: u32) -> bool {
+        true
     }
 }
 
