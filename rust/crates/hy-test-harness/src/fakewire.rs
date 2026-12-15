@@ -164,8 +164,8 @@ fn token_hex_16() -> String {
 }
 
 type Hooks = Arc<Mutex<HashMap<String, Box<dyn FnOnce() + Send>>>>;
-type Before = Arc<Mutex<HashMap<String, Box<dyn Fn(&mut Value) + Send>>>>;
-type Rewrites = Arc<Mutex<HashMap<String, Box<dyn Fn(&Value, Value) -> Result<Value, Box<EngineError>> + Send>>>>;
+type Before = Arc<Mutex<HashMap<String, Arc<dyn Fn(&mut Value) + Send>>>>;
+type Rewrites = Arc<Mutex<HashMap<String, Arc<dyn Fn(&Value, Value) -> Result<Value, Box<EngineError>> + Send>>>>;
 type HelloOf = Arc<Mutex<Box<dyn FnMut(&Value) -> Result<Value, Box<EngineError>> + Send>>>;
 pub type EngineFactory = Arc<dyn Fn(&str) -> Box<dyn Engine + Send> + Send + Sync>;
 
@@ -297,7 +297,7 @@ impl WireDaemon {
 
     /// `wire.before[command] = before`: runs before each such command, with its fields.
     pub fn before(&self, command: &str, before: impl Fn(&mut Value) + Send + 'static) {
-        self.before.lock().unwrap().insert(command.to_owned(), Box::new(before));
+        self.before.lock().unwrap().insert(command.to_owned(), Arc::new(before));
     }
 
     /// `wire.before.pop(command, None)`.
@@ -308,7 +308,7 @@ impl WireDaemon {
     /// `wire.rewrites[command] = rewrite`: post-processes (fields, reply) into the answer, or
     /// refuses it — python's "(fields, reply) -> reply, or raises".
     pub fn rewrite(&self, command: &str, rewrite: impl Fn(&Value, Value) -> Result<Value, Box<EngineError>> + Send + 'static) {
-        self.rewrites.lock().unwrap().insert(command.to_owned(), Box::new(rewrite));
+        self.rewrites.lock().unwrap().insert(command.to_owned(), Arc::new(rewrite));
     }
 
     /// `wire.rewrites.pop(command, None)`.
@@ -451,11 +451,16 @@ fn serve(
                     }
                 }
             }
-            if let Some(before) = before.lock().unwrap().get(&command) {
-                before(&mut fields);
+            // the lock is dropped before the hook runs: a blocking hook (the publish hold) must not
+            // hold the map mutex, or remove_before/let_go deadlocks against it — python's plain dict
+            // has no such lock
+            let before_hook = before.lock().unwrap().get(&command).cloned();
+            if let Some(hook) = before_hook {
+                hook(&mut fields);
             }
             let result = engine.call(&command, fields.clone())?;
-            if let Some(rewrite) = rewrites.lock().unwrap().get(&command) {
+            let rewrite_fn = rewrites.lock().unwrap().get(&command).cloned();
+            if let Some(rewrite) = rewrite_fn {
                 return rewrite(&fields, result);
             }
             Ok(result)
