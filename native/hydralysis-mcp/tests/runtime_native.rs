@@ -514,6 +514,7 @@ struct Script {
     number: i64,
     pids: HashSet<u32>,
     owned: Vec<(String, String)>,
+    after_each: Option<Box<dyn FnMut(&str)>>,
 }
 
 impl Script {
@@ -525,6 +526,7 @@ impl Script {
             number: 100,
             pids: HashSet::new(),
             owned: Vec::new(),
+            after_each: None,
         }
     }
 
