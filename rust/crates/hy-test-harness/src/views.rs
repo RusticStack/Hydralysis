@@ -7,17 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::fakehydra;
 use crate::nativehost::Host;
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
-    sha2::Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The JSON of a reply's text: a result, or the object after a refusal's `Type: ` prefix.
@@ -57,10 +54,7 @@ impl ViewWorld {
             let mut daemon = shared.lock().unwrap();
             daemon.effects = true;
             let gpr = root.join("analysed").join("Owned").join("Owned.gpr");
-            daemon.add_project(
-                &gpr,
-                &[("/owned.exe", json!({"sha256": digest, "functions": 3}))],
-            );
+            daemon.add_project(&gpr, &[("/owned.exe", json!({"sha256": digest, "functions": 3}))]);
             daemon.hello_extra = json!({"protocol": 3, "capabilities": {"scriptIsolation": 2, "attemptedChanges": 1, "scriptSha256": 1}});
         }
         let install = crate::fakewire::fake_install(&root.join("install"));
@@ -69,10 +63,7 @@ impl ViewWorld {
             "hydra_dir": install.to_string_lossy(),
             "backup_roots": [{"path": root.join("backups").to_string_lossy()}],
         });
-        if let (Value::Object(target), Value::Object(runtime)) = (
-            &mut settings,
-            &crate::fakewire::fake_runtime(&root.join("runtime")),
-        ) {
+        if let (Value::Object(target), Value::Object(runtime)) = (&mut settings, &crate::fakewire::fake_runtime(&root.join("runtime"))) {
             for (key, value) in runtime {
                 target.insert(key.clone(), value.clone());
             }
@@ -84,46 +75,19 @@ impl ViewWorld {
         }
         let wire = fakehydra::wire_daemon(Path::new(settings["root"].as_str().unwrap()), &install);
         let config = root.join("config.json");
-        std::fs::write(
-            &config,
-            format!(
-                "{}\n",
-                crate::pyjson::py_dumps_indent(&settings, 2)
-            ),
-        )
-        .unwrap();
+        std::fs::write(&config, format!("{}\n", crate::pyjson::py_dumps_indent(&settings, 2))).unwrap();
         let host = Host::new(&[
-            (
-                "HYDRALYSIS_ROOT".to_owned(),
-                settings["root"].as_str().unwrap().to_owned(),
-            ),
-            (
-                "HYDRALYSIS_CONFIG".to_owned(),
-                config.to_string_lossy().to_string(),
-            ),
+            ("HYDRALYSIS_ROOT".to_owned(), settings["root"].as_str().unwrap().to_owned()),
+            ("HYDRALYSIS_CONFIG".to_owned(), config.to_string_lossy().to_string()),
             ("HYDRALYSIS_WORKER_IDLE_S".to_owned(), "60".to_owned()),
         ])?;
-        let mut world = Self {
-            root,
-            exe,
-            settings,
-            config,
-            host,
-            wire,
-            scratch,
-        };
+        let mut world = Self { root, exe, settings, config, host, wire, scratch };
         // registered as a caller registers an analysed project: adopted in place (targets.json)
         let adopted = world.host.call(
             "prepare",
             Some(json!({"action": "adopt", "path": world.gpr().to_string_lossy(), "exe": world.exe.to_string_lossy(), "target": "owned"})),
         );
-        assert!(
-            !adopted
-                .get("isError")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            "{adopted}"
-        );
+        assert!(!adopted.get("isError").and_then(Value::as_bool).unwrap_or(false), "{adopted}");
         Some(world)
     }
 
@@ -142,13 +106,7 @@ impl ViewWorld {
             arguments["options"] = options;
         }
         let reply = self.host.call("ghidra_query", Some(arguments));
-        (
-            reply
-                .get("isError")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            payload(&reply),
-        )
+        (reply.get("isError").and_then(Value::as_bool).unwrap_or(false), payload(&reply))
     }
 
     pub fn ok(&mut self, action: &str, address: &str, options: Value) -> Value {
@@ -220,12 +178,7 @@ impl ViewWorld {
     /// What `status show=queue` says of the changeset, once its job ended.
     pub fn decided(&mut self, sealed: &Value, view: &str) -> Value {
         self.job(sealed, 120);
-        self.ok(
-            "status",
-            "",
-            json!({"view": view, "show": "queue", "csid": sealed["csid"]}),
-        )["changeset"]
-            .clone()
+        self.ok("status", "", json!({"view": view, "show": "queue", "csid": sealed["csid"]}))["changeset"].clone()
     }
 
     /// Seal and wait: the decision (`result`), or the refusal (`error_payload`).
@@ -236,12 +189,7 @@ impl ViewWorld {
             .get("result")
             .filter(|value| !value.is_null())
             .cloned()
-            .or_else(|| {
-                record
-                    .get("error_payload")
-                    .filter(|value| !value.is_null())
-                    .cloned()
-            })
+            .or_else(|| record.get("error_payload").filter(|value| !value.is_null()).cloned())
             .unwrap_or(record)
     }
 
@@ -288,17 +236,11 @@ impl ViewWorld {
     }
 
     pub fn name_of(&mut self, address: &str, view: &str) -> String {
-        self.ok("decompile", address, json!({"view": view}))["function"]["name"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+        self.ok("decompile", address, json!({"view": view}))["function"]["name"].as_str().unwrap().to_owned()
     }
 
     pub fn changes(&mut self, view: &str) -> Vec<Value> {
-        self.ok("status", "", json!({"view": view, "show": "changes"}))["changes"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
+        self.ok("status", "", json!({"view": view, "show": "changes"}))["changes"].as_array().cloned().unwrap_or_default()
     }
 
     pub fn pending(&mut self, view: &str) -> Vec<String> {
@@ -330,9 +272,7 @@ impl ViewWorld {
             let mut released = lock.lock().unwrap();
             let deadline = Instant::now() + Duration::from_secs(60);
             while !*released {
-                let (guard, _timeout) = condvar
-                    .wait_timeout(released, Duration::from_millis(200))
-                    .unwrap();
+                let (guard, _timeout) = condvar.wait_timeout(released, Duration::from_millis(200)).unwrap();
                 released = guard;
                 if Instant::now() > deadline {
                     break;
@@ -356,9 +296,7 @@ impl Hold {
         let deadline = Instant::now() + Duration::from_secs(seconds);
         let mut entered = lock.lock().unwrap();
         while !*entered {
-            let (guard, _timeout) = condvar
-                .wait_timeout(entered, Duration::from_millis(200))
-                .unwrap();
+            let (guard, _timeout) = condvar.wait_timeout(entered, Duration::from_millis(200)).unwrap();
             entered = guard;
             if Instant::now() > deadline {
                 return false;
@@ -375,4 +313,3 @@ impl Drop for Hold {
         condvar.notify_all();
     }
 }
-
