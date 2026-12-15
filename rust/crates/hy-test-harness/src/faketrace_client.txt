@@ -1,0 +1,63 @@
+"""The wire of a Hydra daemon, for tests: the same requests as the engine's ghidra_session.py."""
+import json, os, socket, subprocess, sys, threading, time
+PROTOCOL = %(protocol)d
+CLIENT_VERSION = "%(client_version)s"
+HYDRA_RELEASE = "%(release)s"
+
+class SessionError(Exception):
+    def __init__(self, code, message, details=None, trace=None, error=None):
+        super().__init__(message)
+        self.code, self.message, self.details, self.trace, self.error = code, message, details or {}, trace, error
+
+class IncompatibleError(SessionError):
+    pass
+
+class LaunchError(SessionError):
+    pass
+
+class Session:
+    def __init__(self, endpoint, client, harness):
+        self.sock = socket.create_connection((endpoint["host"], endpoint["port"]))
+        self.file = self.sock.makefile("rb")
+        self.lock, self.next_id, self._closed, self.last_response = threading.Lock(), 0, False, None
+        self.endpoint = endpoint
+        self.launch, self.started, self.warnings = {}, False, []
+        self.hello = self.call("hello", token=endpoint["token"], client=client, harness=harness, clientVersion=CLIENT_VERSION, protocol=PROTOCOL)
+
+    def call(self, cmd, **fields):
+        with self.lock:
+            self.next_id += 1
+            try:
+                self.sock.sendall(json.dumps({"id": self.next_id, "cmd": cmd, **fields}).encode() + b"\n")
+                line = self.file.readline()
+            except OSError as exc:
+                self._closed = True
+                raise SessionError("closed", str(exc))
+        if not line:
+            self._closed = True
+            raise SessionError("closed", "the session connection ended")
+        reply = json.loads(line)
+        self.last_response = reply
+        if not reply.get("ok"):
+            error = reply["error"]
+            raise SessionError(error["code"], error["message"], error.get("details"), None, error)
+        return reply["result"]
+
+    def close(self):
+        self._closed = True
+        self.sock.close()
+
+def connect(client="", harness="", ghidra=None, state=None, instance="default", start=True, **cfg):
+    path = os.path.join(state, instance + ".json")
+    if not os.path.isfile(path):
+        if not start:
+            raise LaunchError("no_daemon", "no daemon is running")
+        subprocess.Popen([sys.executable, %(script)r, state, ghidra, HYDRA_RELEASE, %(capabilities)r], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x00000208)
+        deadline = time.monotonic() + 30
+        while not os.path.isfile(path):
+            if time.monotonic() > deadline:
+                raise LaunchError("start_failed", "the daemon did not start")
+            time.sleep(0.02)
+    with open(path, encoding="utf-8") as file:
+        return Session(json.load(file), client, harness)

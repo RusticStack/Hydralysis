@@ -1,0 +1,2763 @@
+{
+ "cases": [
+  [
+   "import clean",
+   {
+    "action": "import",
+    "session": "i1",
+    "options": {
+     "input": "/SR/clean.jsonl"
+    }
+   }
+  ],
+  [
+   "import keep open",
+   {
+    "action": "import",
+    "session": "i2",
+    "options": {
+     "file": "/SR/clean.jsonl",
+     "keep_open": true
+    }
+   }
+  ],
+  [
+   "import a jump",
+   {
+    "action": "import",
+    "session": "i3",
+    "options": {
+     "input": "/SR/jump.jsonl"
+    }
+   }
+  ],
+  [
+   "import many batches",
+   {
+    "action": "import",
+    "options": {
+     "input": "/SR/many.jsonl"
+    }
+   }
+  ],
+  [
+   "offline verify none",
+   {
+    "action": "status",
+    "options": {
+     "offline": true,
+     "op": "verify",
+     "session": "absent",
+     "store": "/SR/store"
+    }
+   }
+  ],
+  [
+   "offline verify default store",
+   {
+    "action": "status",
+    "session": "absent",
+    "options": {
+     "offline": true,
+     "op": "verify"
+    }
+   }
+  ],
+  [
+   "offline verify",
+   {
+    "action": "status",
+    "session": "v1",
+    "options": {
+     "offline": true,
+     "op": "verify",
+     "store": "/SR/store"
+    }
+   }
+  ],
+  [
+   "offline verify some",
+   {
+    "action": "status",
+    "session": "v1",
+    "options": {
+     "offline": true,
+     "op": "verify",
+     "store": "/SR/store",
+     "segments": [
+      "good",
+      "torn"
+     ]
+    }
+   }
+  ],
+  [
+   "offline verify segments bad",
+   {
+    "action": "status",
+    "session": "v1",
+    "options": {
+     "offline": true,
+     "op": "verify",
+     "store": "/SR/store",
+     "segments": "good"
+    }
+   }
+  ],
+  [
+   "offline op bad",
+   {
+    "action": "status",
+    "session": "v1",
+    "options": {
+     "offline": true,
+     "op": "zap"
+    }
+   }
+  ],
+  [
+   "offline action bad",
+   {
+    "action": "query",
+    "session": "v1",
+    "options": {
+     "offline": true
+    }
+   }
+  ],
+  [
+   "offline session bad",
+   {
+    "action": "status",
+    "session": "bad id!",
+    "options": {
+     "offline": true,
+     "op": "verify"
+    }
+   }
+  ],
+  [
+   "offline no session",
+   {
+    "action": "status",
+    "options": {
+     "offline": true,
+     "op": "verify"
+    }
+   }
+  ],
+  [
+   "offline name",
+   {
+    "action": "status",
+    "options": {
+     "offline": true,
+     "op": "verify",
+     "name": "v1",
+     "store": "/SR/store"
+    }
+   }
+  ],
+  [
+   "offline export no output",
+   {
+    "action": "export",
+    "session": "s1",
+    "options": {
+     "offline": true
+    }
+   }
+  ],
+  [
+   "offline export no tool",
+   {
+    "action": "export",
+    "session": "s1",
+    "options": {
+     "offline": true,
+     "output": "/SR/out"
+    }
+   }
+  ],
+  [
+   "offline rebuild no tool",
+   {
+    "action": "status",
+    "session": "s1",
+    "options": {
+     "offline": true,
+     "op": "rebuild"
+    }
+   }
+  ],
+  [
+   "offline import gone",
+   {
+    "action": "import",
+    "session": "o1",
+    "options": {
+     "offline": true,
+     "input": "/SR/gone.jsonl"
+    }
+   }
+  ],
+  [
+   "offline import no input",
+   {
+    "action": "import",
+    "session": "o1",
+    "options": {
+     "offline": true
+    }
+   }
+  ],
+  [
+   "offline import empty",
+   {
+    "action": "import",
+    "session": "o1",
+    "options": {
+     "offline": true,
+     "input": "/SR/blank.jsonl"
+    }
+   }
+  ],
+  [
+   "offline import no tool",
+   {
+    "action": "import",
+    "session": "o1",
+    "options": {
+     "offline": true,
+     "input": "/SR/clean.jsonl"
+    }
+   }
+  ],
+  [
+   "offline import stream no tool",
+   {
+    "action": "import",
+    "session": "o1",
+    "options": {
+     "offline": true,
+     "input": "/SR/clean.jsonl",
+     "stream": true
+    }
+   }
+  ],
+  [
+   "offline import dump no tool",
+   {
+    "action": "import",
+    "session": "o1",
+    "options": {
+     "offline": true,
+     "input": "/SR/crash.dmp"
+    }
+   }
+  ],
+  [
+   "no action",
+   {}
+  ],
+  [
+   "action number",
+   {
+    "action": 3
+   }
+  ],
+  [
+   "action unknown",
+   {
+    "action": "explode"
+   }
+  ],
+  [
+   "options a list",
+   {
+    "action": "status",
+    "options": [
+     1
+    ]
+   }
+  ],
+  [
+   "limit in options bad",
+   {
+    "action": "status",
+    "options": {
+     "limit": 0
+    }
+   }
+  ],
+  [
+   "limit in options text",
+   {
+    "action": "status",
+    "options": {
+     "limit": "9"
+    }
+   }
+  ],
+  [
+   "limit at the top",
+   {
+    "action": "status",
+    "limit": 5
+   }
+  ],
+  [
+   "limit at the top, bool",
+   {
+    "action": "status",
+    "limit": true
+   }
+  ],
+  [
+   "status list",
+   {
+    "action": "status"
+   }
+  ],
+  [
+   "status list limit",
+   {
+    "action": "status",
+    "options": {
+     "limit": 3
+    }
+   }
+  ],
+  [
+   "session bad",
+   {
+    "action": "status",
+    "session": "bad id!"
+   }
+  ],
+  [
+   "session number",
+   {
+    "action": "status",
+    "session": 3
+   }
+  ],
+  [
+   "session empty is none",
+   {
+    "action": "status",
+    "session": ""
+   }
+  ],
+  [
+   "status",
+   {
+    "action": "status",
+    "session": "s1"
+   }
+  ],
+  [
+   "status refused",
+   {
+    "action": "status",
+    "session": "denied"
+   }
+  ],
+  [
+   "status missing",
+   {
+    "action": "status",
+    "session": "missing"
+   }
+  ],
+  [
+   "start plain",
+   {
+    "action": "start",
+    "session": "s1"
+   }
+  ],
+  [
+   "start detail",
+   {
+    "action": "start",
+    "session": "s2",
+    "options": {
+     "detail": true
+    }
+   }
+  ],
+  [
+   "start no session",
+   {
+    "action": "start"
+   }
+  ],
+  [
+   "start refused",
+   {
+    "action": "start",
+    "session": "denied"
+   }
+  ],
+  [
+   "start with limit",
+   {
+    "action": "start",
+    "session": "s3",
+    "limit": 2
+   }
+  ],
+  [
+   "start scope",
+   {
+    "action": "start",
+    "session": "s4",
+    "options": {
+     "scope": {
+      "process_tree": false
+     },
+     "scenario": "smoke",
+     "max_events": 10
+    }
+   }
+  ],
+  [
+   "start scope add",
+   {
+    "action": "start",
+    "session": "s5",
+    "options": {
+     "scope": {
+      "add": [
+       "svc"
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "start scope add with owner",
+   {
+    "action": "start",
+    "session": "s5",
+    "options": {
+     "scope": {
+      "add": [
+       "svc"
+      ]
+     },
+     "owner_token": "t"
+    }
+   }
+  ],
+  [
+   "start scope bad",
+   {
+    "action": "start",
+    "session": "s5",
+    "options": {
+     "scope": "all"
+    }
+   }
+  ],
+  [
+   "start launch not an object",
+   {
+    "action": "start",
+    "session": "s6",
+    "options": {
+     "launch": "x.exe"
+    }
+   }
+  ],
+  [
+   "start launch action",
+   {
+    "action": "start",
+    "session": "s6",
+    "options": {
+     "launch": {
+      "action": "explode"
+     }
+    }
+   }
+  ],
+  [
+   "start capture options bad",
+   {
+    "action": "start",
+    "session": "s6",
+    "options": {
+     "launch": {
+      "exe": "x"
+     },
+     "capture_options": "fast"
+    }
+   }
+  ],
+  [
+   "start capture options unknown",
+   {
+    "action": "start",
+    "session": "s6",
+    "options": {
+     "capture_options": {
+      "nonsense": 1,
+      "another": 2
+     }
+    }
+   }
+  ],
+  [
+   "start shared scope bad",
+   {
+    "action": "start",
+    "session": "s6",
+    "options": {
+     "shared_scope": {
+      "name": "n"
+     }
+    }
+   }
+  ],
+  [
+   "start shared scope",
+   {
+    "action": "start",
+    "session": "s7",
+    "options": {
+     "shared_scope": {
+      "name": "n",
+      "key": "k"
+     }
+    }
+   }
+  ],
+  [
+   "start modules bad",
+   {
+    "action": "start",
+    "session": "s7",
+    "options": {
+     "modules": "x"
+    }
+   }
+  ],
+  [
+   "start program",
+   {
+    "action": "start",
+    "session": "s8",
+    "options": {
+     "program": "/p",
+     "project": "C:/x/y.gpr",
+     "modules": [
+      "a.exe"
+     ]
+    }
+   }
+  ],
+  [
+   "start target",
+   {
+    "action": "start",
+    "session": "s9",
+    "options": {
+     "target": {
+      "module": "a.exe"
+     }
+    }
+   }
+  ],
+  [
+   "start profile unreadable",
+   {
+    "action": "start",
+    "session": "s9",
+    "options": {
+     "profile": "/SR/gone.toml"
+    }
+   }
+  ],
+  [
+   "start profile invalid",
+   {
+    "action": "start",
+    "session": "s9",
+    "options": {
+     "profile": "/SR/bad.toml"
+    }
+   }
+  ],
+  [
+   "start baseline",
+   {
+    "action": "start",
+    "session": "s10",
+    "options": {
+     "profile": "baseline"
+    }
+   }
+  ],
+  [
+   "query no session",
+   {
+    "action": "query"
+   }
+  ],
+  [
+   "query",
+   {
+    "action": "query",
+    "session": "s1"
+   }
+  ],
+  [
+   "query top limit",
+   {
+    "action": "query",
+    "session": "s1",
+    "limit": 7
+   }
+  ],
+  [
+   "query both limits",
+   {
+    "action": "query",
+    "session": "s1",
+    "limit": 7,
+    "options": {
+     "limit": 3
+    }
+   }
+  ],
+  [
+   "query group",
+   {
+    "action": "query",
+    "session": "s1",
+    "options": {
+     "group_by": [
+      "kind"
+     ]
+    }
+   }
+  ],
+  [
+   "query group two",
+   {
+    "action": "query",
+    "session": "s1",
+    "options": {
+     "group_by": [
+      "kind",
+      "state"
+     ]
+    }
+   }
+  ],
+  [
+   "query filter",
+   {
+    "action": "query",
+    "session": "s1",
+    "options": {
+     "filter": {
+      "resource_key": "k",
+      "corr": "c"
+     },
+     "kinds": [
+      "core.marker"
+     ],
+     "up_to": 9,
+     "cursor": "c0"
+    }
+   }
+  ],
+  [
+   "query filter unknown",
+   {
+    "action": "query",
+    "session": "s1",
+    "options": {
+     "filter": {
+      "zzz": 1,
+      "aaa": 2
+     }
+    }
+   }
+  ],
+  [
+   "query filter not an object",
+   {
+    "action": "query",
+    "session": "s1",
+    "options": {
+     "filter": 3
+    }
+   }
+  ],
+  [
+   "query kinds bad",
+   {
+    "action": "query",
+    "session": "s1",
+    "options": {
+     "kinds": "core.marker"
+    }
+   }
+  ],
+  [
+   "query interp",
+   {
+    "action": "query",
+    "session": "s1",
+    "options": {
+     "with_symbols": true,
+     "decoded": false,
+     "interpretation": 2,
+     "decode_interp": 3,
+     "lifetimes": true,
+     "revision": 44
+    }
+   }
+  ],
+  [
+   "query refused",
+   {
+    "action": "query",
+    "session": "denied"
+   }
+  ],
+  [
+   "query profile_query needs profile",
+   {
+    "action": "query",
+    "session": "s1",
+    "options": {
+     "profile_query": "x"
+    }
+   }
+  ],
+  [
+   "query profile_query unknown",
+   {
+    "action": "query",
+    "session": "s1",
+    "options": {
+     "profile": "baseline",
+     "profile_query": "zzz"
+    }
+   }
+  ],
+  [
+   "diff",
+   {
+    "action": "diff",
+    "session": "s1",
+    "options": {
+     "against": "s2",
+     "group_by": [
+      "kind"
+     ],
+     "kinds": [
+      "a"
+     ],
+     "align": {
+      "keys": [
+       "phase"
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "diff session_b",
+   {
+    "action": "diff",
+    "session": "s1",
+    "options": {
+     "session_b": "s2",
+     "background": true
+    }
+   }
+  ],
+  [
+   "diff none",
+   {
+    "action": "diff",
+    "session": "s1"
+   }
+  ],
+  [
+   "diff against bad",
+   {
+    "action": "diff",
+    "session": "s1",
+    "options": {
+     "against": "bad id!"
+    }
+   }
+  ],
+  [
+   "diff group bad",
+   {
+    "action": "diff",
+    "session": "s1",
+    "options": {
+     "against": "s2",
+     "group_by": 3
+    }
+   }
+  ],
+  [
+   "diff refused",
+   {
+    "action": "diff",
+    "session": "s1",
+    "options": {
+     "against": "s2",
+     "group_by": [
+      "a",
+      "b"
+     ]
+    }
+   }
+  ],
+  [
+   "explain",
+   {
+    "action": "explain",
+    "session": "s1",
+    "options": {
+     "event_id": "ev_1",
+     "direction": "downstream",
+     "depth": 3,
+     "max_events": 5000
+    }
+   }
+  ],
+  [
+   "explain max_depth",
+   {
+    "action": "explain",
+    "session": "s1",
+    "options": {
+     "event_id": "ev_1",
+     "max_depth": 2
+    }
+   }
+  ],
+  [
+   "explain none",
+   {
+    "action": "explain",
+    "session": "s1"
+   }
+  ],
+  [
+   "explain bad id",
+   {
+    "action": "explain",
+    "session": "s1",
+    "options": {
+     "event_id": "x y"
+    }
+   }
+  ],
+  [
+   "explain depth",
+   {
+    "action": "explain",
+    "session": "s1",
+    "options": {
+     "event_id": "ev_1",
+     "depth": 99
+    }
+   }
+  ],
+  [
+   "explain depth bool",
+   {
+    "action": "explain",
+    "session": "s1",
+    "options": {
+     "event_id": "ev_1",
+     "depth": true
+    }
+   }
+  ],
+  [
+   "explain direction",
+   {
+    "action": "explain",
+    "session": "s1",
+    "options": {
+     "event_id": "ev_1",
+     "direction": "sideways"
+    }
+   }
+  ],
+  [
+   "mark",
+   {
+    "action": "mark",
+    "session": "s1",
+    "options": {
+     "label": "after-login",
+     "phase": "p",
+     "frame": 3
+    }
+   }
+  ],
+  [
+   "mark cap",
+   {
+    "action": "mark",
+    "session": "other",
+    "options": {
+     "label": "x",
+     "cap": "cap_other"
+    }
+   }
+  ],
+  [
+   "mark none",
+   {
+    "action": "mark",
+    "session": "s1"
+   }
+  ],
+  [
+   "mark blank",
+   {
+    "action": "mark",
+    "session": "s1",
+    "options": {
+     "label": "   "
+    }
+   }
+  ],
+  [
+   "mark long",
+   {
+    "action": "mark",
+    "session": "s1",
+    "options": {
+     "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   }
+  ],
+  [
+   "mark refused",
+   {
+    "action": "mark",
+    "session": "denied",
+    "options": {
+     "label": "x"
+    }
+   }
+  ],
+  [
+   "check",
+   {
+    "action": "check",
+    "session": "s1",
+    "options": {
+     "assertions": [
+      {
+       "type": "forbidden",
+       "name": "a"
+      }
+     ],
+     "persist": true
+    }
+   }
+  ],
+  [
+   "check one",
+   {
+    "action": "check",
+    "session": "s1",
+    "options": {
+     "assertion": {
+      "type": "forbidden",
+      "name": "a"
+     }
+    }
+   }
+  ],
+  [
+   "check none",
+   {
+    "action": "check",
+    "session": "s1"
+   }
+  ],
+  [
+   "check bad",
+   {
+    "action": "check",
+    "session": "s1",
+    "options": {
+     "assertions": "all"
+    }
+   }
+  ],
+  [
+   "check too many",
+   {
+    "action": "check",
+    "session": "s1",
+    "options": {
+     "assertions": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+     ]
+    }
+   }
+  ],
+  [
+   "export",
+   {
+    "action": "export",
+    "session": "s1",
+    "options": {
+     "name": "n",
+     "overwrite": true,
+     "authorized_artifacts": [
+      "a"
+     ],
+     "exported_at": "t"
+    }
+   }
+  ],
+  [
+   "export artifacts bad",
+   {
+    "action": "export",
+    "session": "s1",
+    "options": {
+     "authorized_artifacts": 3
+    }
+   }
+  ],
+  [
+   "reprocess",
+   {
+    "action": "reprocess",
+    "session": "s1",
+    "options": {
+     "codecs": {
+      "l": {
+       "name": "n",
+       "fields": []
+      }
+     },
+     "kinds": [
+      "a"
+     ],
+     "note": "n"
+    }
+   }
+  ],
+  [
+   "reprocess none",
+   {
+    "action": "reprocess",
+    "session": "s1"
+   }
+  ],
+  [
+   "relations",
+   {
+    "action": "relations",
+    "session": "s1"
+   }
+  ],
+  [
+   "relations status",
+   {
+    "action": "relations",
+    "session": "s1",
+    "options": {
+     "op": "status"
+    }
+   }
+  ],
+  [
+   "relations bad",
+   {
+    "action": "relations",
+    "session": "s1",
+    "options": {
+     "op": "nope"
+    }
+   }
+  ],
+  [
+   "resymbolize",
+   {
+    "action": "resymbolize",
+    "session": "s1",
+    "options": {
+     "modules": [
+      "a"
+     ]
+    }
+   }
+  ],
+  [
+   "resymbolize program",
+   {
+    "action": "resymbolize",
+    "session": "s1",
+    "options": {
+     "program": "/p",
+     "project": "C:/y.gpr"
+    }
+   }
+  ],
+  [
+   "evict none",
+   {
+    "action": "evict"
+   }
+  ],
+  [
+   "evict session",
+   {
+    "action": "evict",
+    "session": "s1",
+    "options": {
+     "reason": "r"
+    }
+   }
+  ],
+  [
+   "evict quota",
+   {
+    "action": "evict",
+    "options": {
+     "to_quota": 100
+    }
+   }
+  ],
+  [
+   "bundle none",
+   {
+    "action": "bundle"
+   }
+  ],
+  [
+   "bundle",
+   {
+    "action": "bundle",
+    "options": {
+     "path": "C:/x"
+    }
+   }
+  ],
+  [
+   "bundle empty",
+   {
+    "action": "bundle",
+    "options": {
+     "path": ""
+    }
+   }
+  ],
+  [
+   "stop no session",
+   {
+    "action": "stop"
+   }
+  ],
+  [
+   "stop",
+   {
+    "action": "stop",
+    "session": "s1"
+   }
+  ],
+  [
+   "stop detail",
+   {
+    "action": "stop",
+    "session": "s2",
+    "options": {
+     "detail": true
+    }
+   }
+  ],
+  [
+   "stop segment",
+   {
+    "action": "stop",
+    "session": "s3",
+    "options": {
+     "segment": "/SR/agent.seg",
+     "segment_id": "s3/agent/1",
+     "cap": "cap_fixed"
+    }
+   }
+  ],
+  [
+   "stop segment gone",
+   {
+    "action": "stop",
+    "session": "s4",
+    "options": {
+     "segment": "/SR/gone.seg",
+     "segment_id": "s4/agent/1"
+    }
+   }
+  ],
+  [
+   "stop refused",
+   {
+    "action": "stop",
+    "session": "denied"
+   }
+  ],
+  [
+   "mark after stop",
+   {
+    "action": "mark",
+    "session": "s1",
+    "options": {
+     "label": "x"
+    }
+   }
+  ]
+ ],
+ "reports": [
+  [
+   "report bad",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "nope"
+    }
+   }
+  ],
+  [
+   "params not an object",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "survival",
+     "params": [
+      1
+     ]
+    }
+   }
+  ],
+  [
+   "kinds refused",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "survival",
+     "params": {},
+     "kinds": [
+      1
+     ]
+    }
+   }
+  ],
+  [
+   "refused session",
+   {
+    "action": "query",
+    "session": "denied",
+    "options": {
+     "report": "survival",
+     "params": {
+      "field": "hp",
+      "consumer": "x"
+     }
+    }
+   }
+  ],
+  [
+   "survival no field",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "survival",
+     "params": {}
+    }
+   }
+  ],
+  [
+   "survival no consumer",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "survival",
+     "params": {
+      "field": "hp"
+     }
+    }
+   }
+  ],
+  [
+   "survival",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "survival",
+     "params": {
+      "field": "hp",
+      "consumer": "render.use"
+     }
+    }
+   }
+  ],
+  [
+   "survival phases and gaps",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "survival",
+     "params": {
+      "field": "hp",
+      "consumer": "render.use",
+      "phases": [
+       "update",
+       "render"
+      ],
+      "gaps": [
+       {
+        "frame": 3
+       },
+       {
+        "first_frame": 7,
+        "last_frame": 8
+       },
+       {
+        "first_frame": 9
+       },
+       {
+        "other": 1
+       }
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "survival symbols and names",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "survival",
+     "params": {
+      "field": "hp",
+      "consumer": "FUN_1400"
+     },
+     "symbols": true,
+     "names": {
+      "1400": "Update"
+     }
+    }
+   }
+  ],
+  [
+   "survival kinds",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "survival",
+     "params": {
+      "field": "hp",
+      "consumer": "render.use"
+     },
+     "kinds": [
+      "core.state.write"
+     ]
+    }
+   }
+  ],
+  [
+   "writers no object",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "writers",
+     "params": {}
+    }
+   }
+  ],
+  [
+   "writers no size",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "writers",
+     "params": {
+      "object": 4096,
+      "offset": 16
+     }
+    }
+   }
+  ],
+  [
+   "writers",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "writers",
+     "params": {
+      "object": 4096,
+      "offset": 16,
+      "size": 4
+     }
+    }
+   }
+  ],
+  [
+   "writers text numbers",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "writers",
+     "params": {
+      "object": "4096",
+      "offset": 16.0,
+      "size": 4
+     }
+    }
+   }
+  ],
+  [
+   "writers static",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "writers",
+     "params": {
+      "object": 4096,
+      "offset": 16,
+      "size": 4,
+      "names": {
+       "0x1400": "Update"
+      },
+      "static_sites": [
+       {
+        "function": "0x1400",
+        "function_name": "F",
+        "site": "s1",
+        "instruction": "mov"
+       },
+       {
+        "function": 5,
+        "site": "s2"
+       },
+       {
+        "function": null
+       }
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "bypass no hook",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "bypass",
+     "params": {
+      "dispatch_sites": {}
+     }
+    }
+   }
+  ],
+  [
+   "bypass sites not an object",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "bypass",
+     "params": {
+      "dispatch_sites": [
+       1
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "bypass",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "bypass",
+     "params": {
+      "hook": "hook.a",
+      "field": "hp",
+      "dispatch_sites": {
+       "disp.a": {
+        "slot": 4
+       }
+      },
+      "receivers": {
+       "8192": "Actor"
+      },
+      "siblings": [
+       "other.b"
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "bypass candidates",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "bypass",
+     "params": {
+      "hook": "hook.a",
+      "field": "hp",
+      "dispatch_sites": {
+       "disp.a": {
+        "slot": 4
+       }
+      },
+      "static_candidates": {
+       "disp.a": [
+        "nope"
+       ],
+       "disp.z": [
+        "target.q",
+        "target.r"
+       ]
+      },
+      "ignore": [
+       "target.b"
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "links no table",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "links",
+     "params": {}
+    }
+   }
+  ],
+  [
+   "links",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "links",
+     "params": {
+      "table": {
+       "rows": [
+        {
+         "status": "resolved",
+         "script_name": "Spawn",
+         "native_rva": "rva:1000"
+        },
+        {
+         "status": "resolved",
+         "script_name": "Wait",
+         "native_rva": "rva:9",
+         "implementation_rva": "rva:a"
+        },
+        {
+         "status": "missing",
+         "script_name": "Absent",
+         "native_rva": "rva:2"
+        }
+       ]
+      },
+      "script_field": "buf.preview"
+     }
+    }
+   }
+  ],
+  [
+   "links window",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "links",
+     "params": {
+      "table": {
+       "rows": [
+        {
+         "status": "resolved",
+         "script_name": "Spawn",
+         "native_rva": "rva:1000"
+        },
+        {
+         "status": "resolved",
+         "script_name": "Wait",
+         "native_rva": "rva:9",
+         "implementation_rva": "rva:a"
+        },
+        {
+         "status": "missing",
+         "script_name": "Absent",
+         "native_rva": "rva:2"
+        }
+       ]
+      },
+      "script_field": "buf.preview",
+      "window": 1
+     }
+    }
+   }
+  ],
+  [
+   "links no field",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "links",
+     "params": {
+      "table": {
+       "rows": [
+        {
+         "status": "resolved",
+         "script_name": "Spawn",
+         "native_rva": "rva:1000"
+        },
+        {
+         "status": "resolved",
+         "script_name": "Wait",
+         "native_rva": "rva:9",
+         "implementation_rva": "rva:a"
+        },
+        {
+         "status": "missing",
+         "script_name": "Absent",
+         "native_rva": "rva:2"
+        }
+       ]
+      }
+     }
+    }
+   }
+  ],
+  [
+   "footprint nothing",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "footprint",
+     "params": {}
+    }
+   }
+  ],
+  [
+   "footprint not an object",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "footprint",
+     "params": {
+      "baseline": 3
+     }
+    }
+   }
+  ],
+  [
+   "footprint",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "footprint",
+     "params": {
+      "baseline": {},
+      "control": {
+       "a": {
+        "sha256": "1",
+        "readable": true
+       },
+       "b": {
+        "sha256": "2",
+        "readable": true
+       }
+      },
+      "intervened": {
+       "a": {
+        "sha256": "1",
+        "readable": true
+       },
+       "b": {
+        "sha256": "2",
+        "readable": true
+       },
+       "c": {
+        "sha256": "3",
+        "readable": false
+       }
+      },
+      "removed": {
+       "a": {
+        "sha256": "1",
+        "readable": true
+       },
+       "b": {
+        "sha256": "2",
+        "readable": true
+       },
+       "c": {
+        "sha256": "3",
+        "readable": true
+       }
+      }
+     }
+    }
+   }
+  ],
+  [
+   "footprint round trip",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "footprint",
+     "params": {
+      "baseline": {},
+      "control": {},
+      "intervened": {
+       "a": {
+        "sha256": "1",
+        "readable": true
+       },
+       "b": {
+        "sha256": "2",
+        "readable": true
+       }
+      },
+      "removed": {},
+      "saved": {
+       "x": 1,
+       "y": 2
+      },
+      "reloaded": {
+       "x": 1,
+       "y": 3
+      }
+     }
+    }
+   }
+  ],
+  [
+   "names",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "names",
+     "params": {
+      "dictionary": {
+       "b": [
+        "door"
+       ],
+       "a": [
+        "door",
+        "gate"
+       ]
+      },
+      "fields": [
+       "name_hash",
+       "other",
+       "site",
+       "absent"
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "names algorithm and parent",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "names",
+     "params": {
+      "algorithm": "crc32",
+      "dictionary": {
+       "a": [
+        "door"
+       ]
+      },
+      "fields": [
+       "name_hash"
+      ],
+      "parent": "hn_1"
+     }
+    }
+   }
+  ],
+  [
+   "names unknown algorithm",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "names",
+     "params": {
+      "algorithm": "nope",
+      "dictionary": {
+       "a": [
+        "door"
+       ]
+      },
+      "fields": [
+       "name_hash"
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "names fields refused",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "names",
+     "params": {
+      "dictionary": {},
+      "fields": 3
+     }
+    }
+   }
+  ],
+  [
+   "names dictionary refused",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "names",
+     "params": {
+      "dictionary": 3,
+      "fields": []
+     }
+    }
+   }
+  ],
+  [
+   "discovery",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "discovery",
+     "params": {
+      "candidates": [
+       {
+        "key": "hook.a"
+       },
+       {
+        "key": "never",
+        "why": "x"
+       }
+      ],
+      "gaps": [
+       {
+        "frame": 2
+       }
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "discovery nothing",
+   {
+    "action": "query",
+    "session": "report1",
+    "options": {
+     "report": "discovery"
+    }
+   }
+  ],
+  [
+   "pair",
+   {
+    "action": "diff",
+    "session": "pairo",
+    "options": {
+     "against": "pairr",
+     "mode": "pair"
+    }
+   }
+  ],
+  [
+   "pair spec",
+   {
+    "action": "diff",
+    "session": "pairo",
+    "options": {
+     "against": "pairr",
+     "mode": "pair",
+     "pair": {
+      "replica_sync": "app.never",
+      "gap_factor": 2,
+      "max_error": 0.1
+     }
+    }
+   }
+  ],
+  [
+   "pair not an object",
+   {
+    "action": "diff",
+    "session": "pairo",
+    "options": {
+     "against": "pairr",
+     "mode": "pair",
+     "pair": 3
+    }
+   }
+  ],
+  [
+   "pair no other",
+   {
+    "action": "diff",
+    "session": "pairo",
+    "options": {
+     "mode": "pair"
+    }
+   }
+  ],
+  [
+   "pair refused",
+   {
+    "action": "diff",
+    "session": "denied",
+    "options": {
+     "against": "pairr",
+     "mode": "pair"
+    }
+   }
+  ]
+ ],
+ "corners": [
+  [
+   "pair kinds refused",
+   {
+    "action": "diff",
+    "session": "pairo",
+    "options": {
+     "against": "pairr",
+     "mode": "pair",
+     "pair": {
+      "truth": 3
+     }
+    }
+   }
+  ],
+  [
+   "offline import damaged",
+   {
+    "action": "import",
+    "session": "o1",
+    "options": {
+     "offline": true,
+     "input": "{root}/bad.toml"
+    }
+   }
+  ],
+  [
+   "import no file",
+   {
+    "action": "import",
+    "session": "i1",
+    "options": {
+     "input": "{root}/gone.jsonl"
+    }
+   }
+  ],
+  [
+   "import no input",
+   {
+    "action": "import",
+    "session": "i3",
+    "options": {}
+   }
+  ],
+  [
+   "import empty",
+   {
+    "action": "import",
+    "session": "i4",
+    "options": {
+     "input": "{root}/blank.jsonl"
+    }
+   }
+  ],
+  [
+   "import a folder",
+   {
+    "action": "import",
+    "options": {
+     "file": "{root}"
+    }
+   }
+  ],
+  [
+   "import damaged",
+   {
+    "action": "import",
+    "session": "i2",
+    "options": {
+     "input": "{root}/bad.toml"
+    }
+   }
+  ]
+ ],
+ "in_process": [
+  "offline export no tool",
+  "offline import dump no tool",
+  "offline import no tool",
+  "offline import stream no tool",
+  "offline rebuild no tool"
+ ],
+ "daemon": {
+  "rows": [
+   {
+    "event_id": "ev_0",
+    "kind": "core.marker",
+    "seq": 0,
+    "t_mono_ns": 100,
+    "payload": {
+     "note": "café 0"
+    }
+   },
+   {
+    "event_id": "ev_1",
+    "kind": "core.marker",
+    "seq": 1,
+    "t_mono_ns": 101,
+    "payload": {
+     "note": "café 1"
+    }
+   },
+   {
+    "event_id": "ev_2",
+    "kind": "core.marker",
+    "seq": 2,
+    "t_mono_ns": 102,
+    "payload": {
+     "note": "café 2"
+    }
+   },
+   {
+    "event_id": "ev_3",
+    "kind": "core.marker",
+    "seq": 3,
+    "t_mono_ns": 103,
+    "payload": {
+     "note": "café 3"
+    }
+   },
+   {
+    "event_id": "ev_4",
+    "kind": "core.marker",
+    "seq": 4,
+    "t_mono_ns": 104,
+    "payload": {
+     "note": "café 4"
+    }
+   },
+   {
+    "event_id": "ev_5",
+    "kind": "core.marker",
+    "seq": 5,
+    "t_mono_ns": 105,
+    "payload": {
+     "note": "café 5"
+    }
+   },
+   {
+    "event_id": "ev_6",
+    "kind": "core.marker",
+    "seq": 6,
+    "t_mono_ns": 106,
+    "payload": {
+     "note": "café 6"
+    }
+   },
+   {
+    "event_id": "ev_7",
+    "kind": "core.marker",
+    "seq": 7,
+    "t_mono_ns": 107,
+    "payload": {
+     "note": "café 7"
+    }
+   },
+   {
+    "event_id": "ev_8",
+    "kind": "core.marker",
+    "seq": 8,
+    "t_mono_ns": 108,
+    "payload": {
+     "note": "café 8"
+    }
+   },
+   {
+    "event_id": "ev_9",
+    "kind": "core.marker",
+    "seq": 9,
+    "t_mono_ns": 109,
+    "payload": {
+     "note": "café 9"
+    }
+   },
+   {
+    "event_id": "ev_10",
+    "kind": "core.marker",
+    "seq": 10,
+    "t_mono_ns": 110,
+    "payload": {
+     "note": "café 10"
+    }
+   },
+   {
+    "event_id": "ev_11",
+    "kind": "core.marker",
+    "seq": 11,
+    "t_mono_ns": 111,
+    "payload": {
+     "note": "café 11"
+    }
+   },
+   {
+    "event_id": "ev_12",
+    "kind": "core.marker",
+    "seq": 12,
+    "t_mono_ns": 112,
+    "payload": {
+     "note": "café 12"
+    }
+   },
+   {
+    "event_id": "ev_13",
+    "kind": "core.marker",
+    "seq": 13,
+    "t_mono_ns": 113,
+    "payload": {
+     "note": "café 13"
+    }
+   },
+   {
+    "event_id": "ev_14",
+    "kind": "core.marker",
+    "seq": 14,
+    "t_mono_ns": 114,
+    "payload": {
+     "note": "café 14"
+    }
+   },
+   {
+    "event_id": "ev_15",
+    "kind": "core.marker",
+    "seq": 15,
+    "t_mono_ns": 115,
+    "payload": {
+     "note": "café 15"
+    }
+   },
+   {
+    "event_id": "ev_16",
+    "kind": "core.marker",
+    "seq": 16,
+    "t_mono_ns": 116,
+    "payload": {
+     "note": "café 16"
+    }
+   },
+   {
+    "event_id": "ev_17",
+    "kind": "core.marker",
+    "seq": 17,
+    "t_mono_ns": 117,
+    "payload": {
+     "note": "café 17"
+    }
+   },
+   {
+    "event_id": "ev_18",
+    "kind": "core.marker",
+    "seq": 18,
+    "t_mono_ns": 118,
+    "payload": {
+     "note": "café 18"
+    }
+   },
+   {
+    "event_id": "ev_19",
+    "kind": "core.marker",
+    "seq": 19,
+    "t_mono_ns": 119,
+    "payload": {
+     "note": "café 19"
+    }
+   },
+   {
+    "event_id": "ev_20",
+    "kind": "core.marker",
+    "seq": 20,
+    "t_mono_ns": 120,
+    "payload": {
+     "note": "café 20"
+    }
+   },
+   {
+    "event_id": "ev_21",
+    "kind": "core.marker",
+    "seq": 21,
+    "t_mono_ns": 121,
+    "payload": {
+     "note": "café 21"
+    }
+   },
+   {
+    "event_id": "ev_22",
+    "kind": "core.marker",
+    "seq": 22,
+    "t_mono_ns": 122,
+    "payload": {
+     "note": "café 22"
+    }
+   },
+   {
+    "event_id": "ev_23",
+    "kind": "core.marker",
+    "seq": 23,
+    "t_mono_ns": 123,
+    "payload": {
+     "note": "café 23"
+    }
+   },
+   {
+    "event_id": "ev_24",
+    "kind": "core.marker",
+    "seq": 24,
+    "t_mono_ns": 124,
+    "payload": {
+     "note": "café 24"
+    }
+   },
+   {
+    "event_id": "ev_25",
+    "kind": "core.marker",
+    "seq": 25,
+    "t_mono_ns": 125,
+    "payload": {
+     "note": "café 25"
+    }
+   },
+   {
+    "event_id": "ev_26",
+    "kind": "core.marker",
+    "seq": 26,
+    "t_mono_ns": 126,
+    "payload": {
+     "note": "café 26"
+    }
+   },
+   {
+    "event_id": "ev_27",
+    "kind": "core.marker",
+    "seq": 27,
+    "t_mono_ns": 127,
+    "payload": {
+     "note": "café 27"
+    }
+   },
+   {
+    "event_id": "ev_28",
+    "kind": "core.marker",
+    "seq": 28,
+    "t_mono_ns": 128,
+    "payload": {
+     "note": "café 28"
+    }
+   },
+   {
+    "event_id": "ev_29",
+    "kind": "core.marker",
+    "seq": 29,
+    "t_mono_ns": 129,
+    "payload": {
+     "note": "café 29"
+    }
+   },
+   {
+    "event_id": "ev_30",
+    "kind": "core.marker",
+    "seq": 30,
+    "t_mono_ns": 130,
+    "payload": {
+     "note": "café 30"
+    }
+   },
+   {
+    "event_id": "ev_31",
+    "kind": "core.marker",
+    "seq": 31,
+    "t_mono_ns": 131,
+    "payload": {
+     "note": "café 31"
+    }
+   },
+   {
+    "event_id": "ev_32",
+    "kind": "core.marker",
+    "seq": 32,
+    "t_mono_ns": 132,
+    "payload": {
+     "note": "café 32"
+    }
+   },
+   {
+    "event_id": "ev_33",
+    "kind": "core.marker",
+    "seq": 33,
+    "t_mono_ns": 133,
+    "payload": {
+     "note": "café 33"
+    }
+   },
+   {
+    "event_id": "ev_34",
+    "kind": "core.marker",
+    "seq": 34,
+    "t_mono_ns": 134,
+    "payload": {
+     "note": "café 34"
+    }
+   },
+   {
+    "event_id": "ev_35",
+    "kind": "core.marker",
+    "seq": 35,
+    "t_mono_ns": 135,
+    "payload": {
+     "note": "café 35"
+    }
+   },
+   {
+    "event_id": "ev_36",
+    "kind": "core.marker",
+    "seq": 36,
+    "t_mono_ns": 136,
+    "payload": {
+     "note": "café 36"
+    }
+   },
+   {
+    "event_id": "ev_37",
+    "kind": "core.marker",
+    "seq": 37,
+    "t_mono_ns": 137,
+    "payload": {
+     "note": "café 37"
+    }
+   },
+   {
+    "event_id": "ev_38",
+    "kind": "core.marker",
+    "seq": 38,
+    "t_mono_ns": 138,
+    "payload": {
+     "note": "café 38"
+    }
+   },
+   {
+    "event_id": "ev_39",
+    "kind": "core.marker",
+    "seq": 39,
+    "t_mono_ns": 139,
+    "payload": {
+     "note": "café 39"
+    }
+   }
+  ],
+  "report_pages": [
+   [
+    {
+     "event_id": "ev_1",
+     "kind": "core.state.write",
+     "seq": 1,
+     "t_mono_ns": 1000,
+     "process_gen": 1,
+     "thread_gen": 2,
+     "payload": {
+      "key": "hp",
+      "frame": 1,
+      "phase": "update",
+      "role": "owner",
+      "site": "hook.a",
+      "ours": true,
+      "value": 5
+     }
+    },
+    {
+     "event_id": "ev_2",
+     "kind": "core.state.read",
+     "seq": 2,
+     "t_mono_ns": 2000,
+     "process_gen": 1,
+     "thread_gen": 2,
+     "payload": {
+      "state_key": "hp",
+      "frame": 1,
+      "phase": "render",
+      "site": "render.use",
+      "value": 5
+     }
+    },
+    {
+     "event_id": "ev_3",
+     "kind": "core.state.write",
+     "seq": 3,
+     "t_mono_ns": 3000,
+     "process_gen": 1,
+     "thread_gen": 2,
+     "payload": {
+      "key": "hp",
+      "frame": 2,
+      "phase": "update",
+      "site": "other.b",
+      "value": 6
+     },
+     "va": 5368713216
+    },
+    {
+     "event_id": "ev_4",
+     "kind": "core.state.read",
+     "seq": 4,
+     "t_mono_ns": 4000,
+     "process_gen": 1,
+     "thread_gen": 2,
+     "payload": "{\"key\": \"hp\", \"frame\": 2, \"phase\": \"render\", \"site\": \"render.use\", \"value\": 6}"
+    },
+    {
+     "event_id": "ev_5",
+     "kind": "core.state.read",
+     "seq": 5,
+     "t_mono_ns": 5000,
+     "process_gen": 1,
+     "thread_gen": 2,
+     "payload": {
+      "key": "hp",
+      "frame": 3,
+      "phase": "render",
+      "site": "render.use",
+      "value": 6
+     }
+    }
+   ],
+   [
+    {
+     "event_id": "ev_6",
+     "kind": "core.state.write",
+     "seq": 6,
+     "t_mono_ns": 6000,
+     "process_gen": 1,
+     "thread_gen": 3,
+     "payload": {
+      "object": 4096,
+      "offset": 16,
+      "size": 4,
+      "site": "writer.c",
+      "callee": "callee.x"
+     }
+    },
+    {
+     "event_id": "ev_7",
+     "kind": "app.escape",
+     "seq": 7,
+     "t_mono_ns": 7000,
+     "process_gen": 1,
+     "thread_gen": 3,
+     "payload": {
+      "object": 4096,
+      "offset": 0,
+      "size": 8,
+      "site": "escape.d",
+      "callee": "callee.y"
+     }
+    },
+    {
+     "event_id": "ev_8",
+     "kind": "app.dispatch",
+     "seq": 8,
+     "t_mono_ns": 8000,
+     "process_gen": 1,
+     "thread_gen": 4,
+     "payload": {
+      "site": "disp.a",
+      "receiver": 8192,
+      "frame": 4
+     }
+    },
+    {
+     "event_id": "ev_9",
+     "kind": "core.function.enter",
+     "seq": 9,
+     "t_mono_ns": 9000,
+     "process_gen": 1,
+     "thread_gen": 4,
+     "payload": {
+      "site": "target.b",
+      "rva": "0x1000",
+      "buf": {
+       "preview": "Spawn now"
+      },
+      "script_function_id": "0x77"
+     }
+    },
+    {
+     "event_id": "ev_10",
+     "kind": "app.edge",
+     "seq": 10,
+     "t_mono_ns": 10000,
+     "process_gen": 1,
+     "thread_gen": 5,
+     "payload": {
+      "site": "disp.z",
+      "target": "target.q",
+      "receiver_class": "Actor",
+      "slot": 3,
+      "frame": 5
+     }
+    },
+    {
+     "event_id": "ev_11",
+     "kind": "core.marker",
+     "seq": 11,
+     "t_mono_ns": 11000,
+     "process_gen": 1,
+     "thread_gen": null,
+     "payload": {
+      "site": "hook.a",
+      "name_hash": "0xaf63dc4c8601ec8c",
+      "other": [
+       1
+      ]
+     }
+    },
+    {
+     "event_id": "ev_12",
+     "kind": "core.function.enter",
+     "seq": 12,
+     "t_mono_ns": 12000,
+     "process_gen": 1,
+     "thread_gen": 4,
+     "payload": {
+      "site": "target.c",
+      "rva": 8192,
+      "buf": {
+       "preview": "Absent call"
+      }
+     }
+    },
+    {
+     "event_id": "ev_13",
+     "kind": "core.marker",
+     "seq": 13,
+     "t_mono_ns": 13000,
+     "process_gen": 1,
+     "thread_gen": 2,
+     "payload": null
+    }
+   ]
+  ],
+  "report_symbols": {
+   "rows": [
+    {
+     "seq": 1,
+     "function": "FUN_1400",
+     "stack": [
+      "FUN_1400",
+      "",
+      "main"
+     ]
+    },
+    {
+     "seq": 3,
+     "function": "FUN_zz",
+     "stack": []
+    }
+   ]
+  },
+  "pair_rows": {
+   "app.sync": [
+    {
+     "event_id": "o1",
+     "kind": "app.sync",
+     "seq": 1,
+     "t_mono_ns": 100,
+     "payload": {
+      "n": 1
+     }
+    },
+    {
+     "event_id": "o2",
+     "kind": "app.sync",
+     "seq": 2,
+     "t_mono_ns": 200,
+     "payload": "{\"n\": 2}"
+    }
+   ],
+   "app.sync_recv": [
+    {
+     "event_id": "r1",
+     "kind": "app.sync_recv",
+     "seq": 1,
+     "t_mono_ns": 150,
+     "payload": {
+      "n": 1
+     }
+    }
+   ],
+   "app.truth": [
+    {
+     "event_id": "o3",
+     "kind": "app.truth",
+     "seq": 3,
+     "t_mono_ns": 300,
+     "payload": {
+      "obj": "a",
+      "seq": 1,
+      "value": 1.5
+     }
+    }
+   ],
+   "app.mirror": [
+    {
+     "event_id": "r2",
+     "kind": "app.mirror",
+     "seq": 2,
+     "t_mono_ns": 350,
+     "payload": {
+      "obj": "a",
+      "seq": 1,
+      "value": 2.0
+     }
+    }
+   ],
+   "app.create": [
+    {
+     "event_id": "o4",
+     "kind": "app.create",
+     "seq": 4,
+     "t_mono_ns": 90,
+     "payload": {
+      "obj": "a"
+     }
+    }
+   ]
+  }
+ }
+}
