@@ -167,7 +167,7 @@ type Hooks = Arc<Mutex<HashMap<String, Box<dyn FnOnce() + Send>>>>;
 type Before = Arc<Mutex<HashMap<String, Box<dyn Fn(&mut Value) + Send>>>>;
 type Rewrites = Arc<Mutex<HashMap<String, Box<dyn Fn(&Value, Value) -> Value + Send>>>>;
 type HelloOf = Arc<Mutex<Box<dyn FnMut(&Value) -> Result<Value, Box<EngineError>> + Send>>>;
-type EngineFactory = Arc<dyn Fn(&str) -> Box<dyn Engine + Send> + Send + Sync>;
+pub type EngineFactory = Arc<dyn Fn(&str) -> Box<dyn Engine + Send> + Send + Sync>;
 
 /// The keys the wire strips out of a message before the rest becomes the command's fields.
 pub const LABELS: [&str; 5] = ["id", "cmd", "client", "harness", "parallel"];

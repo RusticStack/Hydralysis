@@ -13,6 +13,16 @@ pub fn canonical_dumps(value: &Value) -> String {
     dump(value, ",", ":", true)
 }
 
+/// `json.dumps(value, separators=(",", ":"))`: compact, insertion order — the overlay-marker flavor.
+pub fn py_dumps_compact(value: &Value) -> String {
+    dump(value, ",", ":", false)
+}
+
+/// `json.dumps(value, sort_keys=True)` with the default separators — the save-revision flavor.
+pub fn py_dumps_sorted(value: &Value) -> String {
+    dump(value, ", ", ": ", true)
+}
+
 /// Python's json.dumps for the value kinds the catalog holds: objects, arrays, strings, integers, booleans.
 /// ensure_ascii always applies: control characters use the short escapes, everything non-ASCII is \uXXXX
 /// (non-BMP as a surrogate pair), exactly as CPython emits them.
