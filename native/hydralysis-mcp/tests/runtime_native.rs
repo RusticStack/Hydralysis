@@ -301,25 +301,7 @@ fn test_what_used_to_go_to_python_is_answered_by_the_executable() {
 
 #[test]
 fn test_the_harness_ends_what_a_failed_test_left() {
-    skip_unless_ready!();
-    let (temp, mut root) = workers_root();
-    root.rebuild();
-    let mut spawned = spawned_workers(&root.workspace, &root, json!({}));
-    spawned.server.close();
-    assert!(
-        is_process(spawned.worker_pid, spawned.worker_created_ms),
-        "a host that goes away leaves the worker: that is what the harness is for"
-    );
-    let mut ended = root.workspace.stop_workers();
-    ended.sort();
-    assert_eq!(ended, vec!["target".to_string(), "worker".to_string()]);
-    assert!(!is_process(spawned.worker_pid, spawned.worker_created_ms));
-    assert!(!is_process(spawned.target_pid, spawned.target_created_ms));
-    assert!(
-        root.workspace.stop_workers().is_empty(),
-        "nothing is left the second time"
-    );
-    let _ = std::fs::remove_dir_all(&temp);
+    harness_ends_impl(Root::new);
 }
 
 #[test]
@@ -340,46 +322,12 @@ fn test_the_identity_guards_a_number_used_again() {
 
 #[test]
 fn test_the_idle_limit_ends_a_worker_whose_host_and_target_have_gone() {
-    skip_unless_ready!();
-    let (temp, mut root) = workers_root();
-    root.rebuild();
-    let mut spawned = spawned_workers(&root.workspace, &root, json!({"runtime_idle_s": 2}));
-    spawned.server.close();
-    assert!(end_process(spawned.target_pid, spawned.target_created_ms));
-    wait_gone(spawned.worker_pid, spawned.worker_created_ms);
-    let state: Value =
-        serde_json::from_str(&std::fs::read_to_string(spawned.folder.join("state.json")).unwrap())
-            .unwrap();
-    assert_eq!(state["detached"], json!(true), "{state}");
-    root.workspace.stop_workers();
-    let _ = std::fs::remove_dir_all(&temp);
+    idle_both_gone_impl(Root::new);
 }
 
 #[test]
 fn test_the_idle_limit_ends_a_worker_whose_host_has_gone_and_leaves_the_target_running() {
-    skip_unless_ready!();
-    let (temp, mut root) = workers_root();
-    root.rebuild();
-    let mut spawned = spawned_workers(&root.workspace, &root, json!({"runtime_idle_s": 2}));
-    spawned.server.close();
-    wait_gone(spawned.worker_pid, spawned.worker_created_ms);
-    let state: Value =
-        serde_json::from_str(&std::fs::read_to_string(spawned.folder.join("state.json")).unwrap())
-            .unwrap();
-    assert!(
-        state["ended"].as_str().unwrap_or("").contains("idle"),
-        "{state}"
-    );
-    assert!(
-        is_process(spawned.target_pid, spawned.target_created_ms),
-        "a detach at the idle limit leaves the target as it found it"
-    );
-    assert_eq!(
-        root.workspace.stop_workers(),
-        vec!["target".to_string()],
-        "only the target is left to end"
-    );
-    let _ = std::fs::remove_dir_all(&temp);
+    idle_host_gone_impl(Root::new);
 }
 
 #[test]
