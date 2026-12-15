@@ -1228,6 +1228,36 @@ impl IsolatingEngine {
     }
 }
 
+/// `fakewire.WireDaemon(root, install)` with the python coupling: hello answers the LIVE daemon
+/// release and hello_extra at call time (tests mutate both between syncs), hydraVersion naming the
+/// testlib release, engines from the shared singleton.
+pub fn wire_daemon(root: &Path, install: &Path) -> crate::fakewire::WireDaemon {
+    let wire = crate::fakewire::WireDaemon::new(root, install, "rusticre", &crate::testlib::release(), FakeEngine::factory());
+    let token = wire.token.clone();
+    wire.set_hello(move |message| {
+        if message.get("token").and_then(Value::as_str) != Some(token.as_str()) {
+            return Err(Box::new(EngineError::new("unauthorized", "the token does not match")));
+        }
+        let shared = daemon();
+        let state = shared.lock().unwrap();
+        let mut reply = json!({"protocol": 2});
+        if let Value::Object(extra) = &state.release {
+            for (key, value) in extra {
+                reply[key.clone()] = value.clone();
+            }
+        }
+        reply["hydraVersion"] = json!(crate::testlib::release());
+        reply["installId"] = json!("fake");
+        if let Value::Object(extra) = &state.hello_extra {
+            for (key, value) in extra {
+                reply[key.clone()] = value.clone();
+            }
+        }
+        Ok(reply)
+    });
+    wire
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

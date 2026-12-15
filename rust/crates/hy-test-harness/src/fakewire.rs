@@ -283,6 +283,12 @@ impl WireDaemon {
         self.shared.lock().unwrap().clients.clone()
     }
 
+    /// Replaces the hello handler — `fakehydra::wire_daemon` installs one that reads the live
+    /// daemon release and hello_extra on every call, as python's module-global coupling does.
+    pub fn set_hello(&self, handler: impl FnMut(&Value) -> Result<Value, Box<EngineError>> + Send + 'static) {
+        *self.hello.lock().unwrap() = Box::new(handler);
+    }
+
     /// Runs once, before the first command of this name is answered.
     pub fn hook(&self, command: &str, hook: impl FnOnce() + Send + 'static) {
         self.hooks.lock().unwrap().insert(command.to_owned(), Box::new(hook));
@@ -385,6 +391,15 @@ fn serve(
             }
             Ok(result)
         })();
+        // a fake's bug must reach the test as a failed call, not as a hung client: panics land in
+        // the fake_bug envelope exactly like python's generic-Exception arm
+        let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| outcome)) {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                answer(&message, json!({"ok": false, "error": {"code": "fake_bug", "message": "panic in the fake engine", "details": {}}}));
+                continue;
+            }
+        };
         match outcome {
             Ok(result) => answer(&message, json!({"ok": true, "result": result})),
             Err(error) => {
