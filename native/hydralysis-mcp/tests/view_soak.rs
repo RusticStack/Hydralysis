@@ -479,21 +479,13 @@ impl ExeWorld {
             .rev()
             .find(|row| row["gen"].as_u64() == Some(number))
             .unwrap();
-        let gpr = norm(Path::new(row["gpr"].as_str().unwrap()));
         let shared = fakehydra::daemon();
         let daemon = shared.lock().unwrap();
-        // daemon keys are python-fakehydra-normalized paths; the rows carry the same textual paths
-        let key = daemon
+        let key = fakehydra::norm_gpr(Path::new(row["gpr"].as_str().unwrap()));
+        daemon
             .projects
-            .keys()
-            .find(|key| {
-                key.as_str().to_lowercase().replace('/', "\\")
-                    == gpr.to_lowercase().replace('/', "\\")
-                    || key.as_str().to_lowercase() == gpr
-            })
-            .cloned()
-            .unwrap_or_else(|| gpr.clone());
-        daemon.projects[&key]["revision"]
+            .get(&key)
+            .expect("the generation gpr is a project")["revision"]
             .as_str()
             .unwrap()
             .to_owned()
