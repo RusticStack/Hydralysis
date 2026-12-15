@@ -149,9 +149,8 @@ jobs:
         run: cargo xtask ci-engine hermetic "${{ runner.temp }}\hydra-root" --java "$env:JAVA_HOME"
       - name: The executable on the real engine (prepare, cold sessions, concurrent hosts)
         env:
-          PYTHONPATH: tests
           HYDRALYSIS_REQUIRE_BINARIES: "1"
           HYDRALYSIS_ORCH_REAL: "1"
           HYDRALYSIS_INTEGRATION_JAVA: ${{ env.JAVA_HOME }}
           HYDRALYSIS_TEST_ROOT: ${{ runner.temp }}\hydralysis-tests
-        run: python -m unittest -v test_engine_prepare_native test_cold_session_native test_host_concurrency
+        run: cargo test -p hydralysis-mcp --release --test engine_prepare_native --test cold_session_native --test host_concurrency -- --test-threads=4
