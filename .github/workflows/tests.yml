@@ -42,13 +42,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+      - name: Toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal -c rustfmt -c clippy -t i686-pc-windows-msvc && rustup default 1.99.1
       # The workspace compiles three times over (clippy's check, the release build, the dev-profile
-      # test harnesses); the cache turns every one of them incremental.
+      # test harnesses); the cache turns every one of them incremental. It must come after the toolchain
+      # install: the cache key includes the rustc version, and before the install the runner's own
+      # stable answers — the save keys on 1.99.1, the restore on the runner's stable, and nothing ever hits.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: windows-rust
-      - name: Toolchain
-        run: rustup toolchain install 1.99.1 --profile minimal -c rustfmt -c clippy -t i686-pc-windows-msvc && rustup default 1.99.1
       - name: Format
         run: cargo fmt --all --check
       - name: Lint
