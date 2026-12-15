@@ -33,18 +33,15 @@ fn agent_dll() -> PathBuf {
 }
 
 fn exe() -> Option<PathBuf> {
-    for candidate in [
+    [
         release_dir().join("hydralysis.exe"),
         repository()
             .join("target")
             .join("dev-bin")
             .join("hydralysis.exe"),
-    ] {
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    ]
+    .into_iter()
+    .find(|candidate| candidate.is_file())
 }
 
 fn ready() -> bool {
