@@ -497,7 +497,7 @@ fn the_daemon_answers_over_a_socket() {
     }
 
     let root = crate::testlib::scratch();
-    let mut daemon =
+    let daemon =
         WireDaemon::new(root.path(), Path::new("C:\\Hydra\\install"), "rusticre", "12.3.0.1", std::sync::Arc::new(|_role| Box::new(Echo)));
     let endpoint: Value = serde_json::from_slice(&std::fs::read(root.path().join("hydra/state/rusticre.json")).unwrap()).unwrap();
     assert_eq!(endpoint["port"], json!(daemon.port));
