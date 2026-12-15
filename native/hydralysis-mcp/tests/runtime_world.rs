@@ -21,6 +21,15 @@ use serde_json::{json, Value};
 
 pub const MARKER: &[u8] = b"HYDRALYSIS_FIXTURE_ONLY";
 
+pub fn hy_fixture32() -> PathBuf {
+    hy_fixture().with_file_name("hy-fixture32.exe")
+}
+
+/// The packaged 32-bit agent library, python's `PACKAGED_DLL32`.
+pub fn packaged_dll32() -> PathBuf {
+    packaged_dll().with_file_name("hy_agent_dll32.dll")
+}
+
 pub fn hy_fixture() -> PathBuf {
     testlib::repository()
         .join("target")
@@ -417,6 +426,10 @@ pub struct Root {
     pub site_rva: i64,
     pub cell_rva: i64,
     pub prologue: String,
+    /// Python's `FIXTURE` class attribute: which fixture binary this root builds from.
+    pub fixture: PathBuf,
+    /// Python's `STAMP_ARCH`: the architecture its watch stamp is written under.
+    pub stamp_arch: &'static str,
 }
 
 impl Root {
@@ -431,15 +444,26 @@ impl Root {
             site_rva: 0,
             cell_rva: 0,
             prologue: String::new(),
+            fixture: hy_fixture(),
+            stamp_arch: "x64",
         }
+    }
+
+    /// `X86Root`: the same root built on the 32-bit fixture, its stamp named x86.
+    pub fn new32(root: PathBuf) -> Self {
+        let mut root = Self::new(root);
+        root.fixture = hy_fixture32();
+        root.stamp_arch = "x86";
+        root
     }
 
     pub fn rebuild(&mut self) {
         self.workspace.rebuild();
         self.marked = self.root.join("fixture.exe");
         self.plain = self.root.join("plainfix.exe");
-        std::fs::copy(hy_fixture(), &self.plain).unwrap();
-        let mut marked_bytes = std::fs::read(hy_fixture()).unwrap();
+        std::fs::copy(&self.fixture, &self.plain).unwrap();
+        let fixture = self.fixture.clone();
+        let mut marked_bytes = std::fs::read(&fixture).unwrap();
         marked_bytes.extend_from_slice(MARKER);
         std::fs::write(&self.marked, &marked_bytes).unwrap();
         self.digest = hex_sha256(&std::fs::read(&self.marked).unwrap());
@@ -484,9 +508,9 @@ impl Root {
     pub fn stamp(&self) {
         let folder = self.root.join("data").join("watch-stamps");
         std::fs::create_dir_all(&folder).unwrap();
-        let stamp = json!({"result": "pass", "arch": "x64", "fixture_sha256": self.digest, "frida": "17.24.3", "iterations": 100});
+        let stamp = json!({"result": "pass", "arch": self.stamp_arch, "fixture_sha256": self.digest, "frida": "17.24.3", "iterations": 100});
         std::fs::write(
-            folder.join("x64.json"),
+            folder.join(format!("{}.json", self.stamp_arch)),
             serde_json::to_string(&stamp).unwrap(),
         )
         .unwrap();
@@ -609,6 +633,18 @@ impl Script {
             started["owner"].as_str().unwrap().to_string(),
         ));
         started["session"].as_str().unwrap().to_string()
+    }
+
+    /// `until`: TEST() within thirty seconds, python's `Script.until`.
+    pub fn until<T, F: FnMut() -> Option<T>>(&self, what: &str, mut test: F) -> T {
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Some(value) = test() {
+                return value;
+            }
+            assert!(Instant::now() < end, "never: {what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     /// `gone`: the worker answers its detach and then exits.
@@ -2053,6 +2089,21 @@ pub fn json_of(value: &RecordedValue) -> Value {
     }
 }
 
+/// One scenario by name, python's `SCENARIOS` values.
+pub type ScenarioFn = fn(&mut Script, &Root);
+
+/// `SCENARIOS`: the six by name, as python's table.
+pub fn scenarios() -> [(&'static str, ScenarioFn); 6] {
+    [
+        ("refusals", refusals_with_no_session),
+        ("probes", probes_and_captures),
+        ("breakpoints", breakpoints),
+        ("writes", memory_writes),
+        ("authorized", authorized_targets),
+        ("watches", watches),
+    ]
+}
+
 pub fn differential(case: &str, scenario: fn(&mut Script, &Root)) {
     skip_unless_ready!();
     let temp = tempdir("hydralysis-runtime-");
@@ -2483,8 +2534,13 @@ pub fn spawned_workers(workspace: &Workspace, root: &Root, settings: Value) -> S
 }
 
 pub fn workers_root() -> (PathBuf, Root) {
+    workers_root_as(Root::new)
+}
+
+/// The workers root built on either fixture, python's `ROOT` class attribute.
+pub fn workers_root_as(make_root: fn(PathBuf) -> Root) -> (PathBuf, Root) {
     let temp = tempdir("hydralysis-workers-");
-    let root = Root::new(temp.join("w"));
+    let root = make_root(temp.join("w"));
     (temp, root)
 }
 
@@ -2798,4 +2854,73 @@ pub fn test_the_package_ships_its_record() {
         std::fs::read_to_string(record).unwrap().trim(),
         hex_sha256(&std::fs::read(packaged_dll()).unwrap())
     );
+}
+
+// ---- WorkersEnd bodies, shared with the x86 suite as python inherits them --------------------------------------
+
+/// The body of `test_the_harness_ends_what_a_failed_test_left`, on either fixture.
+pub fn harness_ends_impl(make_root: fn(PathBuf) -> Root) {
+    skip_unless_ready!();
+    let (temp, mut root) = workers_root_as(make_root);
+    root.rebuild();
+    let mut spawned = spawned_workers(&root.workspace, &root, json!({}));
+    spawned.server.close();
+    assert!(
+        is_process(spawned.worker_pid, spawned.worker_created_ms),
+        "a host that goes away leaves the worker: that is what the harness is for"
+    );
+    let mut ended = root.workspace.stop_workers();
+    ended.sort();
+    assert_eq!(ended, vec!["target".to_string(), "worker".to_string()]);
+    assert!(!is_process(spawned.worker_pid, spawned.worker_created_ms));
+    assert!(!is_process(spawned.target_pid, spawned.target_created_ms));
+    assert!(
+        root.workspace.stop_workers().is_empty(),
+        "nothing is left the second time"
+    );
+    let _ = std::fs::remove_dir_all(&temp);
+}
+
+/// The body of the host-and-target idle-limit test, on either fixture.
+pub fn idle_both_gone_impl(make_root: fn(PathBuf) -> Root) {
+    skip_unless_ready!();
+    let (temp, mut root) = workers_root_as(make_root);
+    root.rebuild();
+    let mut spawned = spawned_workers(&root.workspace, &root, json!({"runtime_idle_s": 2}));
+    spawned.server.close();
+    assert!(end_process(spawned.target_pid, spawned.target_created_ms));
+    wait_gone(spawned.worker_pid, spawned.worker_created_ms);
+    let state: Value =
+        serde_json::from_str(&std::fs::read_to_string(spawned.folder.join("state.json")).unwrap())
+            .unwrap();
+    assert_eq!(state["detached"], json!(true), "{state}");
+    root.workspace.stop_workers();
+    let _ = std::fs::remove_dir_all(&temp);
+}
+
+/// The body of the host-gone idle-limit test, on either fixture.
+pub fn idle_host_gone_impl(make_root: fn(PathBuf) -> Root) {
+    skip_unless_ready!();
+    let (temp, mut root) = workers_root_as(make_root);
+    root.rebuild();
+    let mut spawned = spawned_workers(&root.workspace, &root, json!({"runtime_idle_s": 2}));
+    spawned.server.close();
+    wait_gone(spawned.worker_pid, spawned.worker_created_ms);
+    let state: Value =
+        serde_json::from_str(&std::fs::read_to_string(spawned.folder.join("state.json")).unwrap())
+            .unwrap();
+    assert!(
+        state["ended"].as_str().unwrap_or("").contains("idle"),
+        "{state}"
+    );
+    assert!(
+        is_process(spawned.target_pid, spawned.target_created_ms),
+        "a detach at the idle limit leaves the target as it found it"
+    );
+    assert_eq!(
+        root.workspace.stop_workers(),
+        vec!["target".to_string()],
+        "only the target is left to end"
+    );
+    let _ = std::fs::remove_dir_all(&temp);
 }
