@@ -174,6 +174,10 @@ impl CaptureWriter {
 }
 
 /// python json.dumps(indent=n): newline + n spaces per level, separators ",", ": ".
+pub fn indent_json_pub(value: &Value, indent: usize) -> String {
+    indent_json(value, indent)
+}
+
 fn indent_json(value: &Value, indent: usize) -> String {
     fn render(value: &Value, level: usize, indent: usize, out: &mut String) {
         let pad = "\n".to_string() + &" ".repeat(indent * (level + 1));
