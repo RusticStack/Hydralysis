@@ -8,6 +8,7 @@
 //!
 //! This suite needs no executable: it runs on every platform, locally included.
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -129,35 +130,47 @@ fn render(
     live: &(u64, u64),
     root: &Path,
 ) -> Result<String, String> {
-    let mut out = template.to_owned();
-    let placeholder = Regex::new(r"\{(\w+)(,?)\}").unwrap();
-    loop {
-        let snapshot = out.clone();
-        let Some(found) = placeholder.captures(&snapshot) else {
-            break;
-        };
-        let whole = found[0].to_owned();
-        let id_capture = found[1].to_owned();
-        let comma_capture = found[2].to_owned();
-        let id = id_capture;
-        let comma = comma_capture == ",";
-        let entry = ledger["numbers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| {
-                entry["id"].as_str() == Some(&id) && entry["source"].as_str() != Some("pending")
-            })
-            .ok_or_else(|| format!("no live number {id}"))?;
-        let value =
-            source_value(entry, root, live)?.ok_or_else(|| format!("no live number {id}"))?;
-        let text = if comma {
-            format_commas(value)
-        } else {
-            value.to_string()
-        };
-        out = out.replacen(&whole, &text, 1);
+    // Fill {id} and {id:,} placeholders from the live source values, never the ledger's copy:
+    // python's template.format(**values), where only the non-pending numbers are keys.
+    let mut values: HashMap<String, Option<u64>> = HashMap::new();
+    for entry in ledger["numbers"].as_array().unwrap() {
+        if entry["source"].as_str() != Some("pending") {
+            let id = entry["id"].as_str().unwrap().to_owned();
+            values.insert(id, source_value(entry, root, live)?);
+        }
     }
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(at) = rest.find('{') {
+        out.push_str(&rest[..at]);
+        if rest[at..].starts_with("{{") {
+            out.push('{');
+            rest = &rest[at + 2..];
+            continue;
+        }
+        let close = rest[at..]
+            .find('}')
+            .ok_or_else(|| format!("unbalanced brace in {template:?}"))?
+            + at;
+        let spec = &rest[at + 1..close];
+        let (id, comma) = if let Some(id) = spec.strip_suffix(":,") {
+            (id, true)
+        } else {
+            (spec, false)
+        };
+        let Some(value) = values.get(id) else {
+            return Err(format!("no live number {id}"));
+        };
+        let text = match (value, comma) {
+            (Some(value), true) => format_commas(*value),
+            (Some(value), false) => value.to_string(),
+            (None, false) => "None".to_owned(),
+            (None, true) => return Err(format!("cannot comma-format None for {id}")),
+        };
+        out.push_str(&text);
+        rest = &rest[close + 1..];
+    }
+    out.push_str(rest);
     Ok(out)
 }
 
