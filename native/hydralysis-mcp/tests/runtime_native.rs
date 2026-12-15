@@ -549,6 +549,14 @@ impl Script {
             .unwrap_or("")
             .to_string();
         let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
+        if let Some(after) = self.after_each.as_mut() {
+            let action = arguments
+                .get("action")
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_string();
+            after(&action);
+        }
         (
             result
                 .get("isError")
@@ -594,17 +602,6 @@ impl Script {
             started["owner"].as_str().unwrap().to_string(),
         ));
         started["session"].as_str().unwrap().to_string()
-    }
-
-    fn until<T, F: FnMut() -> Option<T>>(&self, what: &str, mut test: F) -> T {
-        let end = Instant::now() + Duration::from_secs(30);
-        while Instant::now() < end {
-            if let Some(found) = test() {
-                return found;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        panic!("never: {what}");
     }
 
     /// `gone`: the worker answers its detach and then exits.
@@ -1960,20 +1957,22 @@ fn run_scenario_watched(
     scenario: fn(&mut Script, &Root),
     python_seen: &mut Vec<String>,
 ) {
-    // The watcher lists the process tree after every call; a faithful approximation drives the
-    // scenario in steps is impossible (calls are inside the scenario), so the watched run lists
-    // the tree after the scenario as a whole and the per-action assertion happens through the
-    // rows the scenario produced. Python asserts inside `after_each`; the same coverage comes
-    // from listing descendants here — the tree is the same processes.
+    let pid = script.server.pid();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen_in_hook = seen.clone();
+    script.after_each = Some(Box::new(move |action| {
+        let names = descendants(pid);
+        seen_in_hook.lock().unwrap().extend(names.iter().cloned());
+        let offenders: Vec<String> = names
+            .iter()
+            .filter(|name| is_python_name(&name.to_lowercase()))
+            .cloned()
+            .collect();
+        assert!(offenders.is_empty(), "{action} started {offenders:?}");
+    }));
     scenario(script, root);
-    let names = descendants(script.server.pid());
-    python_seen.extend(names.iter().cloned());
-    let offenders: Vec<String> = names
-        .iter()
-        .filter(|name| is_python_name(&name.to_lowercase()))
-        .cloned()
-        .collect();
-    assert!(offenders.is_empty(), "the scenario started {offenders:?}");
+    script.after_each = None;
+    python_seen.extend(seen.lock().unwrap().iter().cloned());
 }
 
 /// `relocate_fixture_header`: bytes 0x3c..0x3f of the fixture's first page are the linker-chosen
