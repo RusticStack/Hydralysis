@@ -64,8 +64,9 @@ pub fn import_map(settings: &Settings, digest: &str, path: &str) -> Result<Strin
         return Err(Error::value("address map path must be absolute"));
     }
     let raw = read_bounded(source).map_err(|error| open_error(path, &error))?;
-    let resolved = std::fs::canonicalize(source).map_or_else(|_| source.to_path_buf(), |found| strip_verbatim(&found));
-    let done = normalise_text(&raw, digest, &resolved.to_string_lossy()).map_err(failed)?;
+    // python's import stores the path exactly as it was passed: no canonicalization, so a reply
+    // names the form the caller gave (a short 8.3 path stays short).
+    let done = normalise_text(&raw, digest, &source.to_string_lossy()).map_err(failed)?;
     std::fs::create_dir_all(&folder)?;
     let lock = folder.join(".lock");
     let output = folder.join(format!("{}.json", done.map_sha256));
@@ -89,14 +90,6 @@ fn read_bounded(source: &Path) -> std::io::Result<Vec<u8>> {
     let mut raw = Vec::new();
     std::fs::File::open(source)?.take(MAX_BYTES as u64 + 1).read_to_end(&mut raw)?;
     Ok(raw)
-}
-
-fn strip_verbatim(path: &Path) -> PathBuf {
-    let text = path.to_string_lossy();
-    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-        return PathBuf::from(format!(r"\\{rest}"));
-    }
-    text.strip_prefix(r"\\?\").map_or_else(|| path.to_path_buf(), PathBuf::from)
 }
 
 /// `hex(int(value, 16))` of `0x` and 1 to 32 hexadecimal digits, or `None` for anything else.
