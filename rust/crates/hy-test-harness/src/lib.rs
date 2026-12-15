@@ -5,6 +5,7 @@
 pub mod clidriver;
 pub mod env;
 pub mod fakehydra;
+pub mod faketrace;
 pub mod fakewire;
 pub mod host;
 pub mod nativehost;

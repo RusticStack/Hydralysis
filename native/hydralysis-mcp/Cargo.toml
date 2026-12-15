@@ -30,6 +30,8 @@ sha2 = "0.10"
 [dev-dependencies]
 sha2 = "0.10"
 rusqlite.workspace = true
+crc32fast.workspace = true
+regex.workspace = true
 hy-test-harness = { path = "../../rust/crates/hy-test-harness" }
 
 [target.'cfg(windows)'.dependencies]
