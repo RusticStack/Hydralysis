@@ -91,7 +91,12 @@ pub fn scratch() -> Scratch {
 }
 
 pub fn repository() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    // the checkout root — three parents above rust/crates/hy-test-harness, as workdir::repository
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(3)
+        .expect("rust/crates/hy-test-harness has three parents")
+        .to_path_buf()
 }
 
 /// A one-entry zip with the entry stored uncompressed, matching `zipfile.ZipFile(path, "w")` +
