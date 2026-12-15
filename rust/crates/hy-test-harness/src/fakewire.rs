@@ -289,6 +289,26 @@ impl WireDaemon {
         *self.hello.lock().unwrap() = Box::new(handler);
     }
 
+    /// `wire.before[command] = before`: runs before each such command, with its fields.
+    pub fn before(&self, command: &str, before: impl Fn(&mut Value) + Send + 'static) {
+        self.before.lock().unwrap().insert(command.to_owned(), Box::new(before));
+    }
+
+    /// `wire.before.pop(command, None)`.
+    pub fn remove_before(&self, command: &str) {
+        self.before.lock().unwrap().remove(command);
+    }
+
+    /// `wire.rewrites[command] = rewrite`: post-processes (fields, reply) into the answer.
+    pub fn rewrite(&self, command: &str, rewrite: impl Fn(&Value, Value) -> Value + Send + 'static) {
+        self.rewrites.lock().unwrap().insert(command.to_owned(), Box::new(rewrite));
+    }
+
+    /// `wire.rewrites.pop(command, None)`.
+    pub fn remove_rewrite(&self, command: &str) {
+        self.rewrites.lock().unwrap().remove(command);
+    }
+
     /// Runs once, before the first command of this name is answered.
     pub fn hook(&self, command: &str, hook: impl FnOnce() + Send + 'static) {
         self.hooks.lock().unwrap().insert(command.to_owned(), Box::new(hook));
