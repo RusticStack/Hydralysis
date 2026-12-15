@@ -706,6 +706,30 @@ fn a_gated_claim_without_a_passing_test_is_reported() {
     }
 }
 
+/// python's `test_a_failing_and_a_skipped_test_do_not_count_as_passing`: a gated claim counts only
+/// when exactly one test passes — a failing run (cargo's exit is nonzero) and a name that resolves
+/// to nothing (no `1 passed` line) are both reported, a passing one is clean.
+#[test]
+fn a_failing_and_an_unresolved_test_do_not_count_as_passing() {
+    let root = repository();
+    let unresolved = rust_gated_result(
+        "G",
+        "ref",
+        "native/hydralysis-mcp/tests/no_stock_ghidra.rs",
+        "there_is_no_such_test",
+        &root,
+    );
+    assert_eq!(unresolved.len(), 1, "{unresolved:?}");
+    let passing = rust_gated_result(
+        "G",
+        "ref",
+        "native/hydralysis-mcp/tests/no_stock_ghidra.rs",
+        "the_allow_list_has_no_stale_entries",
+        &root,
+    );
+    assert_eq!(passing, Vec::<String>::new(), "{passing:?}");
+}
+
 #[test]
 fn the_wording_scan_reports_each_forbidden_form() {
     let planted = [

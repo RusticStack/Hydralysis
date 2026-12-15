@@ -82,7 +82,7 @@ Every tool is native: `fingerprint`, `imports`, `disasm`, `inspect`, `xrefs`, `c
 `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`, `ghidra_query` (with `export`), `ghidra_run`, `runtime`,
 `trace`, `backend`, `prepare` and `job`. No call starts a Python process. An input the Rust readers do not model exactly is
 refused with `NotImplementedError` and changes nothing; `native/hydralysis-mcp/PORTING.md` has the exact list.
-`tests/test_mcp_differential.py` holds the server to the reply bytes the deleted Python server gave (recorded in
+`native/hydralysis-mcp/tests/mcp_differential.rs` holds the server to the reply bytes the deleted Python server gave (recorded in
 `tests/recordings/`).
 
 Measured against the Python server on one machine before it was deleted (`benchmarks/mcp_host_compare.py` of b8dd152, 5 rounds
