@@ -15,9 +15,27 @@ use std::thread;
 use std::time::Duration;
 use wait_timeout::ChildExt;
 
-/// The MCP `initialize` request sent by differential and integration suites.
+/// The MCP `initialize` request sent by differential and integration suites, newline-terminated:
+/// the server reads line-delimited JSON and a line that never ends is never answered.
 pub const INITIALIZE: &[u8] =
-    br#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"difftest/1"}}}"#;
+    br#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"difftest/1"}}}
+"#;
+
+/// The executable the suites drive, exactly as `tests/testlib.py`'s `exe_path`:
+/// HYDRALYSIS_MCP_BIN when it names a file, else the release build, else the dev build.
+/// (The debug binary `CARGO_BIN_EXE` points at is far too slow to answer pipe requests
+/// in time; Python never used it either.)
+pub fn exe_path() -> Option<std::path::PathBuf> {
+    if let Ok(explicit) = std::env::var("HYDRALYSIS_MCP_BIN")
+        && std::path::Path::new(&explicit).is_file()
+    {
+        return Some(std::path::PathBuf::from(explicit));
+    }
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    [repository.join("target/release/hydralysis.exe"), repository.join("target/dev-bin/hydralysis.exe")]
+        .into_iter()
+        .find(|candidate| candidate.is_file())
+}
 
 /// Formats a single JSON-RPC `tools/call` request line terminated by `\n`.
 pub fn request_line(id: i64, tool: &str, arguments: Option<&Value>, omit_arguments: bool) -> Vec<u8> {
@@ -32,7 +50,9 @@ pub fn request_line(id: i64, tool: &str, arguments: Option<&Value>, omit_argumen
         "method": "tools/call",
         "params": params,
     });
-    let mut bytes = serde_json::to_vec(&body).expect("serializing tools/call JSON");
+    // Python's json.dumps default separators, not serde_json's compact form: the line is
+    // byte-identical to what the deleted test sent.
+    let mut bytes = crate::pyjson::py_dumps(&body).into_bytes();
     bytes.push(b'\n');
     bytes
 }
@@ -132,6 +152,22 @@ impl Pipe {
         let stdin = self.stdin.as_mut().ok_or("pipe stdin is already closed")?;
         stdin.write_all(raw).map_err(|error| format!("write to child stdin failed: {error}"))?;
         stdin.flush().map_err(|error| format!("flush of child stdin failed: {error}"))?;
+        match self.lines.recv_timeout(timeout) {
+            Ok(line) => Ok(line),
+            Err(RecvTimeoutError::Timeout) => Err(format!("child did not answer within {} ms", timeout.as_millis())),
+            Err(RecvTimeoutError::Disconnected) => Ok(None),
+        }
+    }
+
+    /// Writes `raw` to stdin without waiting for a reply.
+    pub fn write(&mut self, raw: &[u8]) -> Result<(), String> {
+        let stdin = self.stdin.as_mut().ok_or("pipe stdin is already closed")?;
+        stdin.write_all(raw).map_err(|error| format!("write to child stdin failed: {error}"))?;
+        stdin.flush().map_err(|error| format!("flush of child stdin failed: {error}"))
+    }
+
+    /// Reads one `\n`-terminated stdout line, waiting up to `timeout`.
+    pub fn read_line(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, String> {
         match self.lines.recv_timeout(timeout) {
             Ok(line) => Ok(line),
             Err(RecvTimeoutError::Timeout) => Err(format!("child did not answer within {} ms", timeout.as_millis())),

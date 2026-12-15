@@ -717,6 +717,7 @@ dependencies = [
  "hy-query",
  "hy-recorder",
  "hy-store",
+ "hy-test-harness",
  "hy-trace",
  "hy-views",
  "hydra-client",

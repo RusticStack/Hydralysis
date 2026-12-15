@@ -2,10 +2,18 @@
 //! `tests/recordings.py`, and the stdio MCP host helpers of `tests/test_mcp_differential.py`
 //! and `tests/engine_world.py`.
 
+pub mod clidriver;
 pub mod env;
 pub mod host;
+pub mod oracle;
+pub mod pe;
+pub mod processes;
+pub mod pyjson;
 pub mod recordings;
+pub mod tcpdaemon;
+pub mod testlib;
 pub mod workdir;
+pub mod workspace;
 
 pub use env::{Pins, exe_path, pins, read_json, write_json};
 pub use host::{Host, HostError, INITIALIZE, Pipe, Refused, request_line};

@@ -536,11 +536,24 @@ where
 /// Migrates the recorded `hydra.RELEASE` pin in `text` to the workspace's current pin,
 /// preserving the two non-pin mentions of the recorded release.
 pub fn release_migrated(text: &str) -> String {
-    let recorded = match constant("hydra.RELEASE") {
-        Ok(RecordedValue::Str(s)) => s,
-        _ => return text.to_owned(),
+    // The machine that recorded Python also spoke Portuguese. Windows error text is environmental,
+    // like a path or JDK build: move the two frozen phrases present in the recordings to the English
+    // words current runners and the native implementation produce. This applies always, pins or not.
+    let mut out = match constant("hydra.RELEASE") {
+        Ok(RecordedValue::Str(recorded)) => release_migrated_between(text, &recorded, &pins().release),
+        _ => text.to_owned(),
     };
-    release_migrated_between(text, &recorded, &pins().release)
+    for notfound in ["não", "n\\u00e3o"] {
+        out = out.replace(
+            &format!("O sistema {notfound} conseguiu localizar o ficheiro especificado"),
+            "The system cannot find the file specified",
+        );
+        out = out.replace(
+            &format!("O sistema {notfound} conseguiu localizar o caminho especificado"),
+            "The system cannot find the path specified",
+        );
+    }
+    out
 }
 
 pub fn release_migrated_between(text: &str, recorded: &str, current: &str) -> String {
