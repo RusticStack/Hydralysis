@@ -53,7 +53,12 @@ fn test_root() -> PathBuf {
     let root = std::env::var("HYDRALYSIS_TEST_ROOT")
         .or_else(|_| std::env::var("RUSTICRE_TEST_ROOT"))
         .map_or_else(|_| repository().join("test-work"), PathBuf::from);
-    let root = root.canonicalize().unwrap_or(root);
+    // Python's resolve(): absolute and symlink-free, but without the `\\?\` verbatim
+    // prefix Rust's canonicalize adds — the runtime compares this path with a process
+    // image path, which never carries the prefix either.
+    let resolved = root.canonicalize().unwrap_or(root);
+    let text = resolved.to_string_lossy().into_owned();
+    let root = PathBuf::from(text.strip_prefix("\\\\?\\").unwrap_or(&text));
     std::fs::create_dir_all(&root).unwrap();
     root
 }
