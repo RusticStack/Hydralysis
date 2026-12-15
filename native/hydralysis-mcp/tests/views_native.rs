@@ -1594,5 +1594,8 @@ fn status_with_follow_head_answers_from_the_store_the_rebase_wrote() {
     assert_eq!(reply["base"]["generation"], json!(1));
     assert!(reply.get("stale").is_none());
     // python reads the revision AFTER the follow=head status: the rebase the read wrote is in it
-    assert_eq!(reply["view_revision"], json!(revision_of(&mut world, "agent-1")));
+    assert_eq!(
+        reply["view_revision"],
+        json!(revision_of(&mut world, "agent-1"))
+    );
 }
