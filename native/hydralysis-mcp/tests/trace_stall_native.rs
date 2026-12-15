@@ -435,7 +435,7 @@ fn a_deadlocked_main_loop_is_captured_with_the_blocked_frames() {
             let Some(hex) = at.split('+').nth(1) else {
                 return false;
             };
-            let Ok(rva) = i64::from_str_radix(hex, 16) else {
+            let Ok(rva) = i64::from_str_radix(hex.strip_prefix("0x").unwrap_or(hex), 16) else {
                 return false;
             };
             (0..0x200).contains(&(rva - want))
