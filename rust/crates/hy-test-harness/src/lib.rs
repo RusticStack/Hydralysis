@@ -7,6 +7,7 @@ pub mod env;
 pub mod fakehydra;
 pub mod fakewire;
 pub mod host;
+pub mod nativehost;
 pub mod oracle;
 pub mod pe;
 pub mod processes;
