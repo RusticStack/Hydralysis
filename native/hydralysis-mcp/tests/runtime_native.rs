@@ -7,14 +7,12 @@
 mod runtime_world;
 use runtime_world::*;
 
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use hy_test_harness::host::{request_line, INITIALIZE};
 use hy_test_harness::processes;
 use hy_test_harness::recordings::{RecordedValue, Recording};
-use hy_test_harness::testlib;
-use hy_test_harness::workspace::{end_process, is_process, Workspace};
+use hy_test_harness::workspace::{end_process, is_process};
 use serde_json::{json, Value};
 
 #[test]
