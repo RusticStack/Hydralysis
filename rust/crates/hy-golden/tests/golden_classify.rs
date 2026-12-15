@@ -68,12 +68,7 @@ fn unimpl() -> String {
 struct Scratch(PathBuf);
 impl Scratch {
     fn new(tag: &str) -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "hy-classify-{}-{}-{}",
-            tag,
-            std::process::id(),
-            uuid::Uuid::new_v4().as_simple().to_string()
-        ));
+        let path = std::env::temp_dir().join(format!("hy-classify-{}-{}-{}", tag, std::process::id(), uuid::Uuid::new_v4().as_simple()));
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
     }
