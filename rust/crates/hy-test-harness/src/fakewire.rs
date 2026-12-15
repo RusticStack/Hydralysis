@@ -164,8 +164,8 @@ fn token_hex_16() -> String {
 }
 
 type Hooks = Arc<Mutex<HashMap<String, Box<dyn FnOnce() + Send>>>>;
-type Before = Arc<Mutex<HashMap<String, Arc<dyn Fn(&mut Value) + Send>>>>;
-type Rewrites = Arc<Mutex<HashMap<String, Arc<dyn Fn(&Value, Value) -> Result<Value, Box<EngineError>> + Send>>>>;
+type Before = Arc<Mutex<HashMap<String, Arc<dyn Fn(&mut Value) + Send + Sync>>>>;
+type Rewrites = Arc<Mutex<HashMap<String, Arc<dyn Fn(&Value, Value) -> Result<Value, Box<EngineError>> + Send + Sync>>>>;
 type HelloOf = Arc<Mutex<Box<dyn FnMut(&Value) -> Result<Value, Box<EngineError>> + Send>>>;
 pub type EngineFactory = Arc<dyn Fn(&str) -> Box<dyn Engine + Send> + Send + Sync>;
 
@@ -296,7 +296,7 @@ impl WireDaemon {
     }
 
     /// `wire.before[command] = before`: runs before each such command, with its fields.
-    pub fn before(&self, command: &str, before: impl Fn(&mut Value) + Send + 'static) {
+    pub fn before(&self, command: &str, before: impl Fn(&mut Value) + Send + Sync + 'static) {
         self.before.lock().unwrap().insert(command.to_owned(), Arc::new(before));
     }
 
@@ -307,7 +307,7 @@ impl WireDaemon {
 
     /// `wire.rewrites[command] = rewrite`: post-processes (fields, reply) into the answer, or
     /// refuses it — python's "(fields, reply) -> reply, or raises".
-    pub fn rewrite(&self, command: &str, rewrite: impl Fn(&Value, Value) -> Result<Value, Box<EngineError>> + Send + 'static) {
+    pub fn rewrite(&self, command: &str, rewrite: impl Fn(&Value, Value) -> Result<Value, Box<EngineError>> + Send + Sync + 'static) {
         self.rewrites.lock().unwrap().insert(command.to_owned(), Arc::new(rewrite));
     }
 
