@@ -35,6 +35,9 @@ pub struct SocketSession {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
     next: u64,
+    /// The hello answer, as the python library keeps it on the session — the engine's capabilities
+    /// and the protocol it speaks.
+    pub hello: Value,
 }
 
 impl SocketSession {
@@ -52,12 +55,13 @@ impl SocketSession {
             .map_err(|error| SessionError { code: "connect".to_string(), message: error.to_string() })?;
         let reader =
             BufReader::new(writer.try_clone().map_err(|error| SessionError { code: "connect".to_string(), message: error.to_string() })?);
-        let mut session = Self { reader, writer, next: 0 };
+        let mut session = Self { reader, writer, next: 0, hello: json!({}) };
         let mut hello = json!({"cmd": "hello", "client": client, "harness": harness, "token": token});
         let reply = session.roundtrip(&mut hello)?;
-        if reply.get("protocol").and_then(Value::as_i64) != Some(2) {
-            return Err(SessionError { code: "protocol".to_string(), message: format!("not a protocol-2 daemon: {reply}") });
+        if reply.get("protocol").and_then(Value::as_i64).is_none() {
+            return Err(SessionError { code: "protocol".to_string(), message: format!("the daemon answers no protocol: {reply}") });
         }
+        session.hello = reply;
         Ok(session)
     }
 
