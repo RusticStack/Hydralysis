@@ -453,6 +453,10 @@ impl FakeEngine {
             "status" => self.status(daemon),
             "refresh" => Ok(json!({"refreshed": false})),
             "cancel" => Ok(json!({"cancelled": true})),
+            // python's FakeEngine has no `shutdown` of its own; every suite that stops the engine
+            // patches one in (`mock.patch.object(FakeEngine, "_shutdown", ..., create=True)`), and
+            // the patched method answers exactly this — so the unpatched absence is unobservable.
+            "shutdown" => Ok(json!({"stopping": true})),
             "decompile" => self.decompile(daemon, &fields),
             "script" => self.script(daemon, &fields),
             other => Err(err("unknown_command", format!("unknown command: {other}"))),
