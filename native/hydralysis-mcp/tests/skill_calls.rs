@@ -288,7 +288,7 @@ impl Exe {
 }
 
 /// The tools of the executable, from its own `tools/list`.
-fn tool_table() -> Option<HashMap<String, Value>> {
+fn tool_list() -> Option<Vec<Value>> {
     let mut host = Host::new(&[])?;
     let line = host.request(
         "tools/list",
@@ -296,8 +296,13 @@ fn tool_table() -> Option<HashMap<String, Value>> {
         std::time::Duration::from_secs(60),
     )?;
     let reply: Value = serde_json::from_slice(&line).unwrap();
+    Some(reply["result"]["tools"].as_array().unwrap().clone())
+}
+
+/// The tools of the executable, from its own `tools/list`.
+fn tool_table() -> Option<HashMap<String, Value>> {
     let mut table = HashMap::new();
-    for tool in reply["result"]["tools"].as_array().unwrap() {
+    for tool in tool_list()? {
         table.insert(tool["name"].as_str().unwrap().to_owned(), tool.clone());
     }
     Some(table)
@@ -1436,19 +1441,13 @@ fn each_description_says_when_to_use_and_promotes_nothing() {
 
 #[test]
 fn the_listed_tools_are_the_catalog_file() {
-    let Some(tools) = tool_table() else { return };
+    let Some(listed) = tool_list() else { return };
     let catalog: Value = serde_json::from_str(
         &std::fs::read_to_string(repository().join("native/hydralysis-mcp/catalog.json")).unwrap(),
     )
     .unwrap();
     // python: list(tool_table().values()) == catalog["tools"] — the same objects in list order
-    let listed: Vec<&Value> = tools.values().collect();
-    let cataloged: Vec<Value> = catalog["tools"].as_array().unwrap().clone();
-    assert_eq!(listed.len(), cataloged.len());
-    for tool in cataloged {
-        let name = tool["name"].as_str().unwrap();
-        assert_eq!(&tool, &tools[name], "{name}");
-    }
+    assert_eq!(json!(listed), catalog["tools"]);
 }
 
 // ---- help -----------------------------------------------------------------------------------------------------------
