@@ -1583,7 +1583,6 @@ fn status_with_follow_head_answers_from_the_store_the_rebase_wrote() {
     rename(&mut world, "agent-1", "Mine", A, json!({}));
     rename(&mut world, "agent-2", "Theirs", B, json!({}));
     publish_as(&mut world, "agent-2");
-    let revision = revision_of(&mut world, "agent-1");
     let reply = ask(
         &mut world,
         "agent-1",
@@ -1594,5 +1593,6 @@ fn status_with_follow_head_answers_from_the_store_the_rebase_wrote() {
     .1;
     assert_eq!(reply["base"]["generation"], json!(1));
     assert!(reply.get("stale").is_none());
-    assert_eq!(reply["view_revision"], json!(revision));
+    // python reads the revision AFTER the follow=head status: the rebase the read wrote is in it
+    assert_eq!(reply["view_revision"], json!(revision_of(&mut world, "agent-1")));
 }
