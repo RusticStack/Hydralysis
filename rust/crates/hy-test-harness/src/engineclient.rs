@@ -24,7 +24,7 @@ impl std::fmt::Display for SessionError {
 
 impl std::error::Error for SessionError {}
 
-fn endpoint_of(state_dir: &Path, instance: &str) -> Value {
+pub fn endpoint_of(state_dir: &Path, instance: &str) -> Value {
     let text = std::fs::read_to_string(state_dir.join(format!("{instance}.json"))).unwrap_or_default();
     serde_json::from_str(&text).unwrap_or(json!({}))
 }
