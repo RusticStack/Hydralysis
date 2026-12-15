@@ -447,10 +447,21 @@ fn close_intent(settings: &Settings, selected: &Target, lineage_id: &str, cid: &
     Ok(did)
 }
 
+/// `workcopy.heal`: settle the publishes of this view the leader did not finalize (it died, or the view was
+/// busy when the leader tried), then complete what a dead commit or revert left. Called before a view is read
+/// or edited. Returns whether anything was written.
+pub fn heal(settings: &Settings, selected: &Target) -> Result<bool> {
+    // python: `settled = views.settle(settings, target)` first, then `commits.heal` — a publish skipped
+    // because the view was busy is replayed from CURRENT.log here, on the view's next use.
+    let settled = if lineage_of(selected).is_some() { crate::settle::settle(settings, selected, None)? } else { false };
+    let healed = heal_commit(settings, selected)?;
+    Ok(settled || healed)
+}
+
 /// Complete what a dead commit or revert left between its `CURRENT.log` line and its store write (the line is the truth).
 /// Called before a view is read or edited. A live commit that is mid-finalize holds `.commit.lock`: the caller then gets a
 /// structured `busy` and retries; it never reads a store that disagrees with the head. Returns whether anything was done.
-pub fn heal(settings: &Settings, selected: &Target) -> Result<bool> {
+fn heal_commit(settings: &Settings, selected: &Target) -> Result<bool> {
     let Some(link) = lineage_of(selected) else {
         return Ok(false);
     };
