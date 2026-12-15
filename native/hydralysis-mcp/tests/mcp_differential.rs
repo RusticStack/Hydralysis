@@ -100,6 +100,53 @@ fn cases(table: &str, root: &Path) -> Vec<(String, String, Option<Value>)> {
         };
         rows.push((label, tool, arguments));
     }
+    if table == "native_cases" {
+        // Python generates these thirteen rows in `native_cases` when System32\\kernel32.dll exists — after the
+        // re-only fingerprint row, before the help topics. The oracle table was transcribed where no kernel32
+        // exists, so the generation is ported rather than the rows: the exe path is the machine's own.
+        let system = system_dir().join("kernel32.dll");
+        if system.is_file() {
+            let exe = system.to_string_lossy().to_string();
+            let mut extra: Vec<(String, String, Option<Value>)> = Vec::new();
+            for tool in [
+                "disasm", "inspect", "xrefs", "callers", "callees", "function", "bytes",
+            ] {
+                let mut arguments = json!({"exe": exe, "address": "name:Sleep"});
+                if tool == "disasm" {
+                    arguments["count"] = json!(3);
+                }
+                extra.push((
+                    format!("{tool} name:Sleep"),
+                    tool.to_owned(),
+                    Some(arguments),
+                ));
+            }
+            extra.push((
+                "spaced name".to_owned(),
+                "bytes".to_owned(),
+                Some(json!({"exe": exe, "address": "  name:Sleep  ", "size": 4})),
+            ));
+            extra.push((
+                "prologue name, single".to_owned(),
+                "prologue".to_owned(),
+                Some(json!({"exe": exe, "address": "name:Sleep", "expect": "48"})),
+            ));
+            extra.push(("prologue name, checks".to_owned(), "prologue".to_owned(), Some(json!({"exe": exe, "checks": [{"name": "a", "address": "name:Sleep", "expect": "48"}]}))));
+            extra.push(("kernel32 exports page".to_owned(), "fingerprint".to_owned(), Some(json!({"exe": exe, "detail": "exports", "limit": 5, "cursor": 5, "pattern": "^create"}))));
+            extra.push((
+                "kernel32 functions page".to_owned(),
+                "fingerprint".to_owned(),
+                Some(json!({"exe": exe, "detail": "functions", "limit": 5, "cursor": 5})),
+            ));
+            extra.push(("kernel32 strings".to_owned(), "strings".to_owned(), Some(json!({"exe": exe, "pattern": "Kernel", "limit": 3, "cursor": 1, "min_length": 8}))));
+            let at = rows
+                .iter()
+                .position(|(label, _, _)| label == "fingerprint exports re-only pattern")
+                .expect("the fingerprint re-only row anchors the kernel32 rows")
+                + 1;
+            rows.splice(at..at, extra);
+        }
+    }
     rows
 }
 
