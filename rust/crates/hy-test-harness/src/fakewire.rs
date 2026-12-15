@@ -425,7 +425,8 @@ fn serve(
         }
         shared.lock().unwrap().commands.push((client.clone(), command.clone()));
         let outcome: Result<Value, Box<EngineError>> = (|| {
-            if let Some(hook) = hooks.lock().unwrap().remove(&command) {
+            let once = hooks.lock().unwrap().remove(&command);
+            if let Some(hook) = once {
                 hook();
             }
             if command == "hello" {
