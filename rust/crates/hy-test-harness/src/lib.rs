@@ -3,6 +3,7 @@
 //! and `tests/engine_world.py`.
 
 pub mod clidriver;
+pub mod engineclient;
 pub mod env;
 pub mod fakehydra;
 pub mod faketrace;

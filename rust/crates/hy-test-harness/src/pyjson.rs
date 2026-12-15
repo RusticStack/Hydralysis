@@ -141,18 +141,31 @@ fn dump_indent(value: &Value, indent: usize, depth: usize, out: &mut String) {
 /// `json.dumps(value, ensure_ascii=False)` with the Python default separators: non-ASCII characters
 /// written as themselves, everything else as `py_dumps`.
 pub fn py_dumps_utf8(value: &Value) -> String {
-    dump_utf8(value)
+    dump_utf8(value, ", ", ": ", false)
 }
 
-fn dump_utf8(value: &Value) -> String {
+/// `json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)`: the canonical form
+/// a sealed record's hash covers.
+pub fn py_dumps_canonical_utf8(value: &Value) -> String {
+    dump_utf8(value, ",", ":", true)
+}
+
+fn dump_utf8(value: &Value, comma: &str, colon: &str, sort_keys: bool) -> String {
     match value {
         Value::Object(map) => {
-            let inner: Vec<String> = map.iter().map(|(key, item)| format!("{}: {}", dump_string_utf8(key), dump_utf8(item))).collect();
-            format!("{{{}}}", inner.join(", "))
+            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+            if sort_keys {
+                entries.sort_by(|a, b| a.0.cmp(b.0));
+            }
+            let inner: Vec<String> = entries
+                .iter()
+                .map(|(key, item)| format!("{}{}{}", dump_string_utf8(key), colon, dump_utf8(item, comma, colon, sort_keys)))
+                .collect();
+            format!("{{{}}}", inner.join(comma))
         }
         Value::Array(items) => {
-            let inner: Vec<String> = items.iter().map(dump_utf8).collect();
-            format!("[{}]", inner.join(", "))
+            let inner: Vec<String> = items.iter().map(|item| dump_utf8(item, comma, colon, sort_keys)).collect();
+            format!("[{}]", inner.join(comma))
         }
         Value::String(text) => dump_string_utf8(text),
         Value::Number(number) => number.to_string(),

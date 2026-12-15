@@ -2,7 +2,7 @@
 //! `created_at`, `started_by`, `children_of` with the same pid-reuse guard.
 
 #[cfg(windows)]
-pub use imp::{alive_stem, children_of, created_at, gone, image_of, snapshot_processes, started_by, terminate_stem};
+pub use imp::{alive_stem, children_of, created_at, gone, image_of, snapshot_processes, started_by, terminate_pid, terminate_stem};
 
 #[cfg(windows)]
 mod imp {
@@ -157,10 +157,24 @@ mod imp {
             done
         }
     }
+
+    /// TerminateProcess on a pid, no questions asked: python's `os.kill(pid, SIGTERM)` on Windows.
+    pub fn terminate_pid(pid: u32) -> bool {
+        use windows_sys::Win32::System::Threading::{PROCESS_TERMINATE, TerminateProcess};
+        unsafe {
+            let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
+            if handle.is_null() {
+                return false;
+            }
+            let done = TerminateProcess(handle, 1) != 0;
+            CloseHandle(handle);
+            done
+        }
+    }
 }
 
 #[cfg(not(windows))]
-pub use stub::{alive_stem, children_of, created_at, gone, image_of, snapshot_processes, started_by, terminate_stem};
+pub use stub::{alive_stem, children_of, created_at, gone, image_of, snapshot_processes, started_by, terminate_pid, terminate_stem};
 
 #[cfg(not(windows))]
 mod stub {
@@ -193,6 +207,10 @@ mod stub {
     }
 
     pub fn terminate_stem(_pid: u32, _stem: &str) -> bool {
+        false
+    }
+
+    pub fn terminate_pid(_pid: u32) -> bool {
         false
     }
 }
