@@ -327,7 +327,7 @@ fn run_on(
 
 /// A snapshot counts the fixture's threads at that moment; Windows starts and ends loader and
 /// thread-pool workers on its own schedule. Only that count is masked, and it must be one.
-fn threads_masked(rows: &mut Vec<Value>) {
+fn threads_masked(rows: &mut [Value]) {
     for row in rows.iter_mut() {
         let threads = row[2].get("threads").cloned();
         if let Some(threads) = threads {
