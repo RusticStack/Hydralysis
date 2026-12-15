@@ -251,7 +251,7 @@ fn run_both(
         server.close();
         let calls = faketrace::read_calls(&rig.state)
             .iter()
-            .map(|call| hy_test_harness::pyjson::py_dumps_sorted(call))
+            .map(hy_test_harness::pyjson::py_dumps_sorted)
             .collect();
         (replies, calls)
     };
