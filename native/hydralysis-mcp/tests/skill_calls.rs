@@ -38,6 +38,11 @@ fn trace_app() -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
+/// python's read_text(encoding="utf-8"): universal newlines — CRLF becomes LF, which the regexes assume.
+fn read_unix(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap().replace("\r\n", "\n")
+}
+
 fn skills() -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(repository().join("skills"))
         .unwrap()
@@ -331,7 +336,7 @@ impl Partition for str {
 fn all_calls() -> Vec<(String, String, Value, Vec<String>)> {
     let mut out = Vec::new();
     for path in skills() {
-        let text = std::fs::read_to_string(&path).unwrap();
+        let text = read_unix(&path);
         let skill = path
             .parent()
             .unwrap()
@@ -388,7 +393,7 @@ fn every_skill_says_when_to_trigger_and_how_to_call() {
             .unwrap()
             .to_string_lossy()
             .to_string();
-        let text = std::fs::read_to_string(&path).unwrap();
+        let text = read_unix(&path);
         let description = description_re
             .captures(&text)
             .unwrap()
@@ -460,7 +465,7 @@ fn the_evidence_examples_run_in_order() {
     let evidence_id_re = Regex::new(r" evidence_id=\S+").unwrap();
     let mut ran = 0;
     for path in skills() {
-        let text = std::fs::read_to_string(&path).unwrap();
+        let text = read_unix(&path);
         let calls: Vec<(String, Value, Vec<String>)> = skill_calls(&text)
             .into_iter()
             .filter(|(tool, _, _)| tool.starts_with("evidence_"))
@@ -897,6 +902,8 @@ fn xrefs_finds_the_calls_through_an_import_slot() {
             .unwrap()
             .split(':')
             .nth(1)
+            .unwrap()
+            .strip_prefix("0x")
             .unwrap(),
         16,
     )
@@ -927,6 +934,8 @@ fn strings_lists_data_sections_before_code() {
             .unwrap()
             .split(':')
             .nth(1)
+            .unwrap()
+            .strip_prefix("0x")
             .unwrap(),
         16,
     )
@@ -1044,7 +1053,7 @@ fn a_start_that_does_not_decode_says_where_to_start() {
         .unwrap()
         .to_owned();
     let text = listing.call("disasm", json!({"address": rva.clone(), "count": 1}));
-    let address = u64::from_str_radix(&rva[4..], 16).unwrap();
+    let address = u64::from_str_radix(rva[4..].strip_prefix("0x").unwrap(), 16).unwrap();
     assert!(
         text.contains(&format!("(no instructions at {address:#x})\nnext: ")),
         "{text}"
