@@ -218,13 +218,16 @@ fn as_call_dicts(value: &RecordedValue) -> Vec<String> {
         .collect()
 }
 
+type Replies = Vec<Vec<u8>>;
+type Calls = Vec<String>;
+
 /// `run_both`: Python's replies and engine calls (recorded), then the executable's.
 fn run_both(
     case: &str,
     temp: &Path,
     listed: &[(String, Value)],
     capabilities: Option<Value>,
-) -> (Vec<Vec<u8>>, Vec<Vec<u8>>, Vec<String>, Vec<String>) {
+) -> (Replies, Replies, Calls, Calls) {
     let root = temp.join("w");
     let mut requests = vec![INITIALIZE.to_vec()];
     for (index, (_, arguments)) in listed.iter().enumerate() {
