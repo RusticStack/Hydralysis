@@ -242,7 +242,7 @@ fn run_both(
     let reference = recording
         .reference("replies and calls", false)
         .expect("reference");
-    let pair = reference.as_list().expect("the reference is a pair");
+    let pair = reference.as_tuple().expect("the reference is a pair");
     let python_replies = as_bytes_list(&pair[0]);
     let python_calls = as_call_dicts(&pair[1]);
     let rig = Rig::new(&mut recording, &root, true, capabilities);
