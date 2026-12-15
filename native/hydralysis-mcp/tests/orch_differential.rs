@@ -1704,7 +1704,7 @@ fn install_finds_the_backend_ready() {
     witness_process_environment();
     let mut harness = Harness::new("install_finds_the_backend_ready");
     harness.run_both(
-        &Seeded::new(harness.root.clone(), false, false, false, "25.0.4.1"),
+        &Seeded::new(harness.root.clone(), true, false, false, "25.0.4.1"),
         |session, _context| {
             let raw = session.raw("backend", &json!({"action": "install"}));
             let final_reply = session.job_to_the_end(&raw);
