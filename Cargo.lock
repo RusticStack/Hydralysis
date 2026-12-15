@@ -722,6 +722,7 @@ dependencies = [
  "hy-views",
  "hydra-client",
  "regex",
+ "rusqlite",
  "serde_json",
  "sha2",
 ]

@@ -453,6 +453,10 @@ impl FakeEngine {
             "status" => self.status(daemon),
             "refresh" => Ok(json!({"refreshed": false})),
             "cancel" => Ok(json!({"cancelled": true})),
+            // python's FakeEngine has no `shutdown` of its own; every suite that stops the engine
+            // patches one in (`mock.patch.object(FakeEngine, "_shutdown", ..., create=True)`), and
+            // the patched method answers exactly this — so the unpatched absence is unobservable.
+            "shutdown" => Ok(json!({"stopping": true})),
             "decompile" => self.decompile(daemon, &fields),
             "script" => self.script(daemon, &fields),
             other => Err(err("unknown_command", format!("unknown command: {other}"))),
@@ -1122,6 +1126,17 @@ impl Engine for IsolatingEngine {
             let isolation = fields.get("isolation").and_then(Value::as_str).map(str::to_owned);
             let script = fields.get("script").and_then(Value::as_str).unwrap_or("");
             if script != "RusticQuery.java" && isolation.is_some() {
+                // python's `call` records every command and pops `fail_next` before dispatching; the
+                // isolation interception happens inside `_script`, after both — so an isolated run is
+                // recorded exactly like any other command.
+                {
+                    let shared = self.inner.daemon.clone();
+                    let mut daemon = shared.lock().unwrap();
+                    daemon.calls.push((self.inner.role.clone(), command.to_owned(), fields.clone()));
+                    if let Some(failure) = daemon.fail_next.remove(command) {
+                        return Err(Box::new(failure));
+                    }
+                }
                 return self.isolated_script(fields);
             }
         }

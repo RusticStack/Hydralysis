@@ -165,7 +165,7 @@ fn token_hex_16() -> String {
 
 type Hooks = Arc<Mutex<HashMap<String, Box<dyn FnOnce() + Send>>>>;
 type Before = Arc<Mutex<HashMap<String, Box<dyn Fn(&mut Value) + Send>>>>;
-type Rewrites = Arc<Mutex<HashMap<String, Box<dyn Fn(&Value, Value) -> Value + Send>>>>;
+type Rewrites = Arc<Mutex<HashMap<String, Box<dyn Fn(&Value, Value) -> Result<Value, Box<EngineError>> + Send>>>>;
 type HelloOf = Arc<Mutex<Box<dyn FnMut(&Value) -> Result<Value, Box<EngineError>> + Send>>>;
 pub type EngineFactory = Arc<dyn Fn(&str) -> Box<dyn Engine + Send> + Send + Sync>;
 
@@ -191,8 +191,9 @@ pub struct WireDaemon {
     rewrites: Rewrites,
     hello: HelloOf,
     endpoint: PathBuf,
-    #[allow(dead_code)] // held, not read: dropping it releases the byte-range lock the servers probe
-    lock: crate::processes::FileLock,
+    // dropped when the daemon closes, exactly as python's close() unlocks and closes the lock file:
+    // the servers probe the byte-range lock to tell a live daemon from a dead one
+    lock: Arc<Mutex<Option<crate::processes::FileLock>>>,
     streams: Arc<Mutex<Vec<TcpStream>>>,
 }
 
@@ -245,7 +246,7 @@ impl WireDaemon {
                 }
             }))),
             endpoint,
-            lock,
+            lock: Arc::new(Mutex::new(Some(lock))),
             streams: Arc::new(Mutex::new(Vec::new())),
         };
         // The acceptor thread: one thread per connection, each with its own engine.
@@ -274,6 +275,11 @@ impl WireDaemon {
     }
 
     /// The (client, command) pairs as the wire saw them, in order.
+    /// `wire.commands.clear()`.
+    pub fn clear_commands(&self) {
+        self.shared.lock().unwrap().commands.clear();
+    }
+
     pub fn commands(&self) -> Vec<(String, String)> {
         self.shared.lock().unwrap().commands.clone()
     }
@@ -299,8 +305,9 @@ impl WireDaemon {
         self.before.lock().unwrap().remove(command);
     }
 
-    /// `wire.rewrites[command] = rewrite`: post-processes (fields, reply) into the answer.
-    pub fn rewrite(&self, command: &str, rewrite: impl Fn(&Value, Value) -> Value + Send + 'static) {
+    /// `wire.rewrites[command] = rewrite`: post-processes (fields, reply) into the answer, or
+    /// refuses it — python's "(fields, reply) -> reply, or raises".
+    pub fn rewrite(&self, command: &str, rewrite: impl Fn(&Value, Value) -> Result<Value, Box<EngineError>> + Send + 'static) {
         self.rewrites.lock().unwrap().insert(command.to_owned(), Box::new(rewrite));
     }
 
@@ -309,12 +316,23 @@ impl WireDaemon {
         self.rewrites.lock().unwrap().remove(command);
     }
 
+    /// Whether the daemon has been closed: python's `wire.closing`.
+    pub fn closing(&self) -> bool {
+        self.shared.lock().unwrap().closing
+    }
+
+    /// A cloneable handle that closes the daemon, for a rewrite that ends it on a timer the way
+    /// python's `threading.Timer(0.2, wire.close)` does.
+    pub fn close_handle(&self) -> CloseHandle {
+        CloseHandle { shared: self.shared.clone(), streams: self.streams.clone(), endpoint: self.endpoint.clone(), lock: self.lock.clone() }
+    }
+
     /// Runs once, before the first command of this name is answered.
     pub fn hook(&self, command: &str, hook: impl FnOnce() + Send + 'static) {
         self.hooks.lock().unwrap().insert(command.to_owned(), Box::new(hook));
     }
 
-    pub fn close(&mut self) {
+    pub fn close(&self) {
         {
             let mut shared = self.shared.lock().unwrap();
             if shared.closing {
@@ -326,12 +344,43 @@ impl WireDaemon {
             let _ = stream.shutdown(Shutdown::Both);
         }
         let _ = std::fs::remove_file(&self.endpoint);
+        // python: `msvcrt.locking(LK_UNLCK)` then the lock file closes — the lock is released here,
+        // not when the test eventually drops the daemon
+        self.lock.lock().unwrap().take();
     }
 }
 
 impl Drop for WireDaemon {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+/// The cloneable closing half of a wire daemon (see `close_handle`).
+#[derive(Clone)]
+pub struct CloseHandle {
+    shared: Arc<Mutex<Shared>>,
+    streams: Arc<Mutex<Vec<TcpStream>>>,
+    endpoint: PathBuf,
+    lock: Arc<Mutex<Option<crate::processes::FileLock>>>,
+}
+
+impl CloseHandle {
+    pub fn close(&self) {
+        {
+            let mut shared = self.shared.lock().unwrap();
+            if shared.closing {
+                return;
+            }
+            shared.closing = true;
+        }
+        for stream in self.streams.lock().unwrap().drain(..) {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+        let _ = std::fs::remove_file(&self.endpoint);
+        // python: `msvcrt.locking(LK_UNLCK)` then the lock file closes — the lock is released here,
+        // not when the test eventually drops the daemon
+        self.lock.lock().unwrap().take();
     }
 }
 
@@ -407,7 +456,7 @@ fn serve(
             }
             let result = engine.call(&command, fields.clone())?;
             if let Some(rewrite) = rewrites.lock().unwrap().get(&command) {
-                return Ok(rewrite(&fields, result));
+                return rewrite(&fields, result);
             }
             Ok(result)
         })();
@@ -453,7 +502,7 @@ fn the_daemon_answers_over_a_socket() {
     }
 
     let root = crate::testlib::scratch();
-    let mut daemon =
+    let daemon =
         WireDaemon::new(root.path(), Path::new("C:\\Hydra\\install"), "rusticre", "12.3.0.1", std::sync::Arc::new(|_role| Box::new(Echo)));
     let endpoint: Value = serde_json::from_slice(&std::fs::read(root.path().join("hydra/state/rusticre.json")).unwrap()).unwrap();
     assert_eq!(endpoint["port"], json!(daemon.port));
