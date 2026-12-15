@@ -7,6 +7,7 @@ pub mod env;
 pub mod fakehydra;
 pub mod faketrace;
 pub mod fakewire;
+pub mod fixtures;
 pub mod host;
 pub mod nativehost;
 pub mod oracle;

@@ -89,7 +89,9 @@ impl Host {
         if let Some(arguments) = arguments {
             params["arguments"] = arguments;
         }
-        let line = self.request("tools/call", Some(params), Duration::from_secs(60)).unwrap();
+        let line = self
+            .request("tools/call", Some(params), Duration::from_secs(60))
+            .unwrap_or_else(|| panic!("no reply to the {tool} call within 60s"));
         serde_json::from_slice::<Value>(&line).unwrap()["result"].clone()
     }
 
