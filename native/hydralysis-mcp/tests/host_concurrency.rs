@@ -128,7 +128,7 @@ fn a_host_killed_holding_the_views_lock_mid_edit_does_not_block_the_next_edit() 
 
 #[path = "engine_prepare_world.rs"]
 mod prepare_world;
-use prepare_world::{have_engines, new_engine, py_truthy, quick_exe, Agent, Root};
+use prepare_world::{have_engines, new_engine, quick_exe, Agent, Root};
 
 use std::sync::Barrier;
 
@@ -195,8 +195,8 @@ fn prepare_race(agents: &[Arc<std::sync::Mutex<Agent>>], target: &str, exe: &std
     let exe_string = exe.to_string_lossy().into_owned();
     let work: Vec<Box<dyn FnOnce() -> Value + Send>> = agents
         .iter()
-        .cloned()
         .map(|agent| {
+            let agent = agent.clone();
             let target = target.clone();
             let exe_string = exe_string.clone();
             Box::new(move || {

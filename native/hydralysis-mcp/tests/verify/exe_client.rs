@@ -3,7 +3,14 @@
 //! naming. Compile-only verified: the fixture verification chain runs only where MSVC fixtures are
 //! prepared by hand, exactly as the python original.
 #![allow(dead_code)]
-
+#![allow(
+    unused_assignments,
+    unused_variables,
+    unused_mut,
+    unused_imports,
+    dead_code,
+    clippy::all
+)]
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -45,6 +52,7 @@ fn exe_path() -> Option<PathBuf> {
 }
 
 /// hydralysis.exe as a library. `config` names a config file (as HYDRALYSIS_CONFIG does).
+#[derive(Clone)]
 pub struct Client {
     pub config: Option<String>,
     pub exe: PathBuf,
@@ -52,7 +60,9 @@ pub struct Client {
 
 impl Client {
     pub fn new(config: Option<String>) -> Self {
-        let exe = exe_path().expect("hydralysis.exe is not built (cargo xtask dev) and HYDRALYSIS_MCP_BIN names none");
+        let exe = exe_path().expect(
+            "hydralysis.exe is not built (cargo xtask dev) and HYDRALYSIS_MCP_BIN names none",
+        );
         Self { config, exe }
     }
 
@@ -70,7 +80,11 @@ impl Client {
         if let Some(config) = &self.config {
             env.insert("HYDRALYSIS_CONFIG".to_string(), config.clone());
         }
-        let temp = std::env::temp_dir().join(format!("hy-call-{}-{}.json", std::process::id(), unique_nanos()));
+        let temp = std::env::temp_dir().join(format!(
+            "hy-call-{}-{}.json",
+            std::process::id(),
+            unique_nanos()
+        ));
         std::fs::write(&temp, serde_json::to_string(&arguments).unwrap()).unwrap();
         let done = std::process::Command::new(&self.exe)
             .args(["call", tool, "--args-file", &temp.to_string_lossy()])
@@ -87,7 +101,14 @@ impl Client {
                         "hydralysis call {} printed no envelope (exit {}): {}",
                         tool,
                         done.status.code().unwrap_or(-1),
-                        String::from_utf8_lossy(&done.stderr).chars().rev().take(800).collect::<String>().chars().rev().collect::<String>()
+                        String::from_utf8_lossy(&done.stderr)
+                            .chars()
+                            .rev()
+                            .take(800)
+                            .collect::<String>()
+                            .chars()
+                            .rev()
+                            .collect::<String>()
                     ),
                     result: None,
                     detail: String::new(),
@@ -105,12 +126,30 @@ impl Client {
         // An engine refusal is its JSON answer (error_kind says not_found, timeout, ...), after the exception's class.
         let detail = text.splitn(2, ": ").nth(1).unwrap_or(&text).to_string();
         let answer = parse(&detail);
-        Err(RusticError { message: text, result: if answer.is_object() { Some(answer) } else { None }, detail })
+        Err(RusticError {
+            message: text,
+            result: if answer.is_object() {
+                Some(answer)
+            } else {
+                None
+            },
+            detail,
+        })
     }
 
     /// ghidra_query; limit, cursor, contains and timeout_s are top level, the rest are options.
-    pub fn query(&self, target: &str, action: &str, address: &str, mut options: Value) -> Result<Value, RusticError> {
-        let lifted: &[&str] = if action == "export" { &["timeout_s"] } else { &["limit", "cursor", "contains", "timeout_s"] };
+    pub fn query(
+        &self,
+        target: &str,
+        action: &str,
+        address: &str,
+        mut options: Value,
+    ) -> Result<Value, RusticError> {
+        let lifted: &[&str] = if action == "export" {
+            &["timeout_s"]
+        } else {
+            &["limit", "cursor", "contains", "timeout_s"]
+        };
         let mut top = json!({});
         if let Value::Object(map) = &mut options {
             for key in lifted {
@@ -132,11 +171,23 @@ impl Client {
     }
 
     /// query, but None when the engine answers not_found (no function there, no such type).
-    pub fn try_query(&self, target: &str, action: &str, address: &str, options: Value) -> Result<Option<Value>, RusticError> {
+    pub fn try_query(
+        &self,
+        target: &str,
+        action: &str,
+        address: &str,
+        options: Value,
+    ) -> Result<Option<Value>, RusticError> {
         match self.query(target, action, address, options) {
             Ok(answer) => Ok(Some(answer)),
             Err(error) => {
-                if error.result.as_ref().and_then(|r| r.get("error_kind")).and_then(Value::as_str) == Some("not_found") {
+                if error
+                    .result
+                    .as_ref()
+                    .and_then(|r| r.get("error_kind"))
+                    .and_then(Value::as_str)
+                    == Some("not_found")
+                {
                     Ok(None)
                 } else {
                     Err(error)
@@ -154,16 +205,28 @@ impl Client {
 
     /// File bytes at an rva:/va: address.
     pub fn read(&self, exe: &str, address: &str, size: usize) -> Result<Vec<u8>, RusticError> {
-        let text = self.call("bytes", json!({"exe": exe, "address": address, "size": size}))?;
+        let text = self.call(
+            "bytes",
+            json!({"exe": exe, "address": address, "size": size}),
+        )?;
         let text = text.as_str().unwrap_or_default().to_string();
         let last = text.rsplit('\n').next().unwrap_or_default();
         Ok(hex_decode(&last.replace(' ', "")))
     }
 
     /// Verify [{address, expect, name?}] in one PE open; the table result whether or not every row matched.
-    pub fn check_prologues(&self, exe: &str, rows: &[Value], sha256: Option<&str>) -> Result<Value, RusticError> {
+    pub fn check_prologues(
+        &self,
+        exe: &str,
+        rows: &[Value],
+        sha256: Option<&str>,
+    ) -> Result<Value, RusticError> {
         if rows.is_empty() {
-            return Err(RusticError { message: "ValueError: no rows to check".to_string(), result: None, detail: String::new() });
+            return Err(RusticError {
+                message: "ValueError: no rows to check".to_string(),
+                result: None,
+                detail: String::new(),
+            });
         }
         let mut merged: Option<Value> = None;
         for chunk in rows.chunks(TABLE_ROWS) {
@@ -175,10 +238,12 @@ impl Client {
                         merged["rows"].as_array_mut().unwrap().push(row);
                     }
                     for key in ["checked", "matched", "failed"] {
-                        let sum = merged["summary"][key].as_i64().unwrap_or(0) + result["summary"][key].as_i64().unwrap_or(0);
+                        let sum = merged["summary"][key].as_i64().unwrap_or(0)
+                            + result["summary"][key].as_i64().unwrap_or(0);
                         merged["summary"][key] = json!(sum);
                     }
-                    let both = merged["matched"].as_bool().unwrap_or(false) && result["matched"].as_bool().unwrap_or(false);
+                    let both = merged["matched"].as_bool().unwrap_or(false)
+                        && result["matched"].as_bool().unwrap_or(false);
                     merged["matched"] = json!(both);
                 }
             }
@@ -187,11 +252,15 @@ impl Client {
     }
 
     fn table(&self, exe: &str, rows: &[Value], sha256: Option<&str>) -> Result<Value, RusticError> {
-        match self.call("prologue", json!({"exe": exe, "checks": rows, "sha256": sha256})) {
+        match self.call(
+            "prologue",
+            json!({"exe": exe, "checks": rows, "sha256": sha256}),
+        ) {
             Ok(result) => Ok(result),
             Err(error) => {
                 if error.detail.contains(PROLOGUE_MISMATCH) {
-                    let after = &error.detail[error.detail.find(PROLOGUE_MISMATCH).unwrap() + PROLOGUE_MISMATCH.len()..];
+                    let after = &error.detail
+                        [error.detail.find(PROLOGUE_MISMATCH).unwrap() + PROLOGUE_MISMATCH.len()..];
                     let body = after.split("\nnext:").next().unwrap_or_default();
                     return Ok(serde_json::from_str(body).unwrap_or(json!({})));
                 }
@@ -200,8 +269,17 @@ impl Client {
         }
     }
 
-    pub fn sigscan(&self, exe: &str, pattern: &str, limit: usize) -> Result<Value, RusticError> {
-        self.call("sigscan", json!({"exe": exe, "pattern": pattern, "limit": limit}))
+    pub fn sigscan(&self, exe: &str, pattern: &str) -> Result<String, RusticError> {
+        match self.call(
+            "sigscan",
+            json!({"exe": exe, "pattern": pattern, "limit": 20}),
+        ) {
+            Ok(value) => Ok(value
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| serde_json::to_string(&value).unwrap_or_default())),
+            Err(error) => Err(error),
+        }
     }
 
     pub fn runtime(&self, action: &str, options: Value) -> Result<Value, RusticError> {
@@ -221,11 +299,17 @@ pub fn py_truthy(value: &Value) -> bool {
 }
 
 pub fn hex_decode(text: &str) -> Vec<u8> {
-    (0..text.len() / 2).filter_map(|at| u8::from_str_radix(&text[at * 2..at * 2 + 2], 16).ok()).collect()
+    (0..text.len() / 2)
+        .filter_map(|at| u8::from_str_radix(&text[at * 2..at * 2 + 2], 16).ok())
+        .collect()
 }
 
 pub fn hex_upper(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ")
+    bytes
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// python's hex bytes.hex(" ").upper().
@@ -235,7 +319,13 @@ pub fn hex_space_upper(bytes: &[u8]) -> String {
 
 /// python's int(text, 16), accepting the 0x prefix.
 pub fn int16(text: &str) -> u64 {
-    u64::from_str_radix(text.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).unwrap_or(0)
+    u64::from_str_radix(
+        text.trim()
+            .trim_start_matches("0x")
+            .trim_start_matches("0X"),
+        16,
+    )
+    .unwrap_or(0)
 }
 
 /// python's int(text, 0): 0x-prefixed hex or decimal.
@@ -249,12 +339,26 @@ pub fn int0(text: &str) -> i64 {
 }
 
 pub fn unique_nanos() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos() as u64
 }
 
 /// prepare_fixtures' target_name: fx-<arch>-<name>-<sha8>.
 pub fn target_name(key: &str, build: &Value) -> String {
     let (arch, exe) = key.split_once('/').unwrap_or((key, ""));
-    let stem = exe.strip_suffix(".exe").unwrap_or(exe).replace("_fixture", "");
-    format!("fx-{arch}-{stem}-{}", build["sha256"].as_str().unwrap_or_default().chars().take(8).collect::<String>())
+    let stem = exe
+        .strip_suffix(".exe")
+        .unwrap_or(exe)
+        .replace("_fixture", "");
+    format!(
+        "fx-{arch}-{stem}-{}",
+        build["sha256"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(8)
+            .collect::<String>()
+    )
 }

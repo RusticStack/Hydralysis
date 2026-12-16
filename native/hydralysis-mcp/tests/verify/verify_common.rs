@@ -3,8 +3,15 @@
 //! answer of the tool under test. Compile-only verified, exactly as dormant as the python original
 //! (HYDRALYSIS_FIXTURES + prepared targets; nothing in CI sets them).
 #![allow(dead_code)]
-
-#[path = "verify/exe_client.rs"]
+#![allow(
+    unused_assignments,
+    unused_variables,
+    unused_mut,
+    unused_imports,
+    dead_code,
+    clippy::all
+)]
+#[path = "exe_client.rs"]
 mod exe_client;
 pub use exe_client::*;
 
@@ -31,9 +38,20 @@ pub fn target(arch: &str, exe: &str, manifest: &Value) -> String {
 }
 
 pub fn last_load(client: &Client, name: &str, address: &str) -> String {
-    let operations = client.query(name, "pcode", address, json!({"nodes": 200})).unwrap_or(json!({}))["operations"].as_array().cloned().unwrap_or_default();
-    let loads: Vec<&Value> = operations.iter().filter(|op| op["opcode"] == json!("LOAD")).collect();
-    loads.last().map(|op| op["id"].as_str().unwrap_or_default().to_string()).unwrap_or_default()
+    let operations = client
+        .query(name, "pcode", address, json!({"nodes": 200}))
+        .unwrap_or(json!({}))["operations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let loads: Vec<&Value> = operations
+        .iter()
+        .filter(|op| op["opcode"] == json!("LOAD"))
+        .collect();
+    loads
+        .last()
+        .map(|op| op["id"].as_str().unwrap_or_default().to_string())
+        .unwrap_or_default()
 }
 
 /// A fixture process under a Hydralysis runtime session; stopped through its stop file.
@@ -48,9 +66,16 @@ pub struct Running {
 }
 
 impl Running {
-    pub fn new(client: Client, arch: &str, exe: &str, extra_argv: &[String], manifest: &Value) -> Self {
+    pub fn new(
+        client: Client,
+        arch: &str,
+        exe: &str,
+        extra_argv: &[String],
+        manifest: &Value,
+    ) -> Self {
         let build = manifest[format!("{arch}/{exe}")].clone();
-        let stop_file = Path::new(build["path"].as_str().unwrap_or_default()).with_extension("stop");
+        let stop_file =
+            Path::new(build["path"].as_str().unwrap_or_default()).with_extension("stop");
         let _ = std::fs::remove_file(&stop_file);
         let mut argv = vec![stop_file.to_string_lossy().into_owned()];
         argv.extend(extra_argv.iter().cloned());
@@ -63,8 +88,14 @@ impl Running {
         let session = started["session"].as_str().unwrap_or_default().to_string();
         let owner = started["owner"].clone();
         let _ = client.runtime("resume", json!({"session": session, "owner": owner}));
-        let modules = client.runtime("modules", json!({"session": session, "limit": 50})).unwrap_or(json!({}));
-        let exe_name = Path::new(build["path"].as_str().unwrap_or_default()).file_name().unwrap().to_string_lossy().to_lowercase();
+        let modules = client
+            .runtime("modules", json!({"session": session, "limit": 50}))
+            .unwrap_or(json!({}));
+        let exe_name = Path::new(build["path"].as_str().unwrap_or_default())
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_lowercase();
         let main = modules["modules"]
             .as_array()
             .cloned()
@@ -72,8 +103,17 @@ impl Running {
             .into_iter()
             .find(|m| m["name"].as_str().unwrap_or_default().to_lowercase() == exe_name)
             .unwrap_or(json!({}));
-        let delta = int16(main["base"].as_str().unwrap_or_default()) as i64 - int16(build["image_base"].as_str().unwrap_or_default()) as i64;
-        Self { build, stop_file, detached: false, session, owner, delta, client }
+        let delta = int16(main["base"].as_str().unwrap_or_default()) as i64
+            - int16(build["image_base"].as_str().unwrap_or_default()) as i64;
+        Self {
+            build,
+            stop_file,
+            detached: false,
+            session,
+            owner,
+            delta,
+            client,
+        }
     }
 
     /// A global's address in the running process (the map's VA moved by the load base).
@@ -90,14 +130,23 @@ impl Running {
     }
 
     pub fn detach(&mut self) -> Value {
-        let result = self.client.runtime("detach", json!({"session": self.session, "owner": self.owner})).unwrap_or(json!({}));
+        let result = self
+            .client
+            .runtime(
+                "detach",
+                json!({"session": self.session, "owner": self.owner}),
+            )
+            .unwrap_or(json!({}));
         self.detached = true;
         result
     }
 
     pub fn close(mut self) {
         if !self.detached {
-            let _ = self.client.runtime("detach", json!({"session": self.session, "owner": self.owner}));
+            let _ = self.client.runtime(
+                "detach",
+                json!({"session": self.session, "owner": self.owner}),
+            );
         }
         let _ = std::fs::write(&self.stop_file, "stop");
     }
@@ -105,7 +154,12 @@ impl Running {
 
 // ---- the ground-truth tables ---------------------------------------------------------------------
 
-pub const EXES: [&str; 4] = ["flow_fixture.exe", "vcall_fixture.exe", "diff1.exe", "diff2.exe"];
+pub const EXES: [&str; 4] = [
+    "flow_fixture.exe",
+    "vcall_fixture.exe",
+    "diff1.exe",
+    "diff2.exe",
+];
 
 /// Functions the saved analysis does not list (fx_detour is only ever reached through a stored pointer).
 pub fn unlisted(exe: &str) -> &'static [&'static str] {
@@ -118,10 +172,19 @@ pub fn unlisted(exe: &str) -> &'static [&'static str] {
 /// Direct calls made by the fixtures' own functions, from the C sources (caller -> callees).
 pub fn edges(exe: &str) -> Vec<(&'static str, &'static [&'static str])> {
     match exe {
-        "flow_fixture.exe" => vec![("fx_flow", &["fx_relay", "fx_read"][..]), ("fx_relay", &["fx_store"][..])],
-        "vcall_fixture.exe" => vec![("fx_sides_global", &["Square::sides"][..]), ("fx_sides_made", &["fx_make_shape"][..])],
+        "flow_fixture.exe" => vec![
+            ("fx_flow", &["fx_relay", "fx_read"][..]),
+            ("fx_relay", &["fx_store"][..]),
+        ],
+        "vcall_fixture.exe" => vec![
+            ("fx_sides_global", &["Square::sides"][..]),
+            ("fx_sides_made", &["fx_make_shape"][..]),
+        ],
         "diff1.exe" => vec![],
-        "diff2.exe" => vec![("df_added", &["df_banner", "df_mix", "df_walk"][..]), ("df_banner", &["df_limit"][..])],
+        "diff2.exe" => vec![
+            ("df_added", &["df_banner", "df_mix", "df_walk"][..]),
+            ("df_banner", &["df_limit"][..]),
+        ],
         _ => vec![],
     }
 }
@@ -129,8 +192,22 @@ pub fn edges(exe: &str) -> Vec<(&'static str, &'static [&'static str])> {
 /// String literals of diff_fixture.c per build.
 pub fn literals(exe: &str) -> &'static [&'static str] {
     match exe {
-        "diff1.exe" => &["alpha", "beta", "gamma", "delta", "value=%d units", "diff fixture build one"],
-        "diff2.exe" => &["alpha", "beta", "gamma", "delta", "value=%d units", "diff fixture build two"],
+        "diff1.exe" => &[
+            "alpha",
+            "beta",
+            "gamma",
+            "delta",
+            "value=%d units",
+            "diff fixture build one",
+        ],
+        "diff2.exe" => &[
+            "alpha",
+            "beta",
+            "gamma",
+            "delta",
+            "value=%d units",
+            "diff fixture build two",
+        ],
         _ => &[],
     }
 }
@@ -138,12 +215,27 @@ pub fn literals(exe: &str) -> &'static [&'static str] {
 /// What flow_fixture.c calls in kernel32 (a subset of the map's import table).
 pub fn some_imports(exe: &str) -> &'static [&'static str] {
     match exe {
-        "flow_fixture.exe" => &["Sleep", "GetFileAttributesA", "VirtualProtect", "FlushInstructionCache", "GetCurrentProcess"],
+        "flow_fixture.exe" => &[
+            "Sleep",
+            "GetFileAttributesA",
+            "VirtualProtect",
+            "FlushInstructionCache",
+            "GetCurrentProcess",
+        ],
         _ => &[],
     }
 }
 
-pub const IDENTICAL: [&str; 8] = ["df_parse", "df_checksum", "df_format", "df_scale", "df_lookup", "df_walk", "df_render", "df_mix"];
+pub const IDENTICAL: [&str; 8] = [
+    "df_parse",
+    "df_checksum",
+    "df_format",
+    "df_scale",
+    "df_lookup",
+    "df_walk",
+    "df_render",
+    "df_mix",
+];
 pub const CHANGED: [&str; 2] = ["df_limit", "df_banner"];
 
 // ---- PE ground truth, parsed straight from the file (no Hydralysis code) -------------------------
@@ -164,7 +256,9 @@ pub fn sections(path: &str) -> Vec<Value> {
             break;
         }
         let raw = &data[at..at + 40];
-        let name = String::from_utf8_lossy(&raw[..8]).trim_end_matches('\0').to_string();
+        let name = String::from_utf8_lossy(&raw[..8])
+            .trim_end_matches('\0')
+            .to_string();
         let vsize = u32::from_le_bytes(raw[8..12].try_into().unwrap());
         let rva = u32::from_le_bytes(raw[12..16].try_into().unwrap());
         let rawsize = u32::from_le_bytes(raw[16..20].try_into().unwrap());
@@ -179,12 +273,20 @@ pub fn file_bytes(path: &str, rva: u64, size: usize) -> Vec<u8> {
     let data = std::fs::read(path).unwrap_or_default();
     for section in sections(path) {
         let s_rva = section["rva"].as_u64().unwrap_or(0);
-        let span = section["vsize"].as_u64().unwrap_or(0).max(section["raw_size"].as_u64().unwrap_or(0));
+        let span = section["vsize"]
+            .as_u64()
+            .unwrap_or(0)
+            .max(section["raw_size"].as_u64().unwrap_or(0));
         if s_rva <= rva && rva < s_rva + span {
             let start = (rva - s_rva) as usize;
             let raw_ptr = section["raw_ptr"].as_u64().unwrap_or(0) as usize;
             let raw_size = section["raw_size"].as_u64().unwrap_or(0) as usize;
-            let raw: Vec<u8> = data[raw_ptr..raw_ptr + raw_size].iter().skip(start).take(size).cloned().collect();
+            let raw: Vec<u8> = data[raw_ptr..raw_ptr + raw_size]
+                .iter()
+                .skip(start)
+                .take(size)
+                .cloned()
+                .collect();
             let mut out = raw.clone();
             out.resize(size, 0);
             return out;
@@ -198,7 +300,10 @@ pub fn map_imports(build: &Value) -> Vec<(String, String, u64)> {
     let base = int16(build["image_base"].as_str().unwrap_or_default());
     let map = Path::new(build["path"].as_str().unwrap_or_default()).with_extension("map");
     let text = std::fs::read_to_string(map).unwrap_or_default();
-    let pattern = regex::Regex::new(r"(?i)^\s*\d{4}:[0-9a-f]{8}\s+__imp_(\S+)\s+([0-9a-f]{8,16})\s+(\S+):(\S+)$").unwrap();
+    let pattern = regex::Regex::new(
+        r"(?i)^\s*\d{4}:[0-9a-f]{8}\s+__imp_(\S+)\s+([0-9a-f]{8,16})\s+(\S+):(\S+)$",
+    )
+    .unwrap();
     let strip = regex::Regex::new(r"@\d+$").unwrap();
     let mut found = Vec::new();
     for line in text.lines() {
@@ -208,14 +313,21 @@ pub fn map_imports(build: &Value) -> Vec<(String, String, u64)> {
                 name = name[1..].to_string();
             }
             name = strip.replace(&name, "").to_string();
-            found.push((found_match[4].to_lowercase(), name, u64::from_str_radix(&found_match[2], 16).unwrap_or(0) - base));
+            found.push((
+                found_match[4].to_lowercase(),
+                name,
+                u64::from_str_radix(&found_match[2], 16).unwrap_or(0) - base,
+            ));
         }
     }
     found
 }
 
 pub fn tool_rows(text: &str) -> Vec<Vec<String>> {
-    text.lines().filter(|line| line.starts_with("rva:")).map(|line| line.split_whitespace().map(String::from).collect()).collect()
+    text.lines()
+        .filter(|line| line.starts_with("rva:"))
+        .map(|line| line.split_whitespace().map(String::from).collect())
+        .collect()
 }
 
 pub fn print_check(label: &str, ok: bool, detail: &str, failures: &mut Vec<String>) {
@@ -226,17 +338,28 @@ pub fn print_check(label: &str, ok: bool, detail: &str, failures: &mut Vec<Strin
 }
 
 pub fn body(function: &Value) -> (u64, u64) {
-    let text = function["body"][0].as_str().unwrap_or_default().trim_start_matches('[').trim_end_matches(']');
+    let text = function["body"][0]
+        .as_str()
+        .unwrap_or_default()
+        .trim_start_matches('[')
+        .trim_end_matches(']');
     let mut parts = text.split(',');
-    (int16(parts.next().unwrap_or_default()), int16(parts.next().unwrap_or_default()))
+    (
+        int16(parts.next().unwrap_or_default()),
+        int16(parts.next().unwrap_or_default()),
+    )
 }
 
 /// Map function VAs; identical-code folding gives one address several names.
 pub fn unique(functions: &Value) -> std::collections::BTreeMap<u64, Vec<String>> {
-    let mut by_address: std::collections::BTreeMap<u64, Vec<String>> = std::collections::BTreeMap::new();
+    let mut by_address: std::collections::BTreeMap<u64, Vec<String>> =
+        std::collections::BTreeMap::new();
     if let Value::Object(map) = functions {
         for (function, address) in map {
-            by_address.entry(int16(address.as_str().unwrap_or_default())).or_default().push(function.clone());
+            by_address
+                .entry(int16(address.as_str().unwrap_or_default()))
+                .or_default()
+                .push(function.clone());
         }
     }
     by_address
@@ -251,7 +374,9 @@ pub fn pages(client: &Client, name: &str, size: usize) -> Vec<Value> {
         if !cursor.is_empty() {
             options["cursor"] = json!(cursor);
         }
-        let page = client.query(name, "functions", "", options).unwrap_or(json!({}));
+        let page = client
+            .query(name, "functions", "", options)
+            .unwrap_or(json!({}));
         found.extend(page["functions"].as_array().cloned().unwrap_or_default());
         if !page["truncated"].as_bool().unwrap_or(false) {
             return found;
