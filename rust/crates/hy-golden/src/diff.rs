@@ -413,7 +413,7 @@ pub fn render_report(report: &Map<String, Value>) -> String {
         text_of(b.get("label").unwrap_or(&Value::Null))
     )];
     let engine_version = |side: &Map<String, Value>| -> String {
-        side.get("engine").and_then(|e| e.get("ghidra_version")).map(|v| text_of(v)).unwrap_or_else(|| "None".to_string())
+        side.get("engine").and_then(|e| e.get("ghidra_version")).map(text_of).unwrap_or_else(|| "None".to_string())
     };
     out.push(format!(
         "  level={} profile={}  A: {} {}  B: {} {}",
@@ -446,7 +446,7 @@ pub fn render_report(report: &Map<String, Value>) -> String {
         let problems = gate
             .get("problems")
             .and_then(Value::as_array)
-            .map(|list| list.iter().map(|p| text_of(p)).collect::<Vec<_>>().join("; "))
+            .map(|list| list.iter().map(text_of).collect::<Vec<_>>().join("; "))
             .unwrap_or_default();
         out.push(format!("  gate: FAIL: {problems}"));
     }
