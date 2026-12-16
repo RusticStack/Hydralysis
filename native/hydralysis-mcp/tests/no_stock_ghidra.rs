@@ -150,11 +150,7 @@ fn no_stock_ghidra_hook_is_named_outside_the_ignored_notice() {
 #[test]
 fn docs_and_tools_do_not_name_stock_ghidra_hooks_outside_the_allow_list() {
     let repo = repository();
-    const ALLOWED_FILES: [&str; 3] = [
-        "docs/golden-harness.md",
-        "tools/golden.py",
-        "tools/golden/GoldenExport.java",
-    ];
+    const ALLOWED_FILES: [&str; 2] = ["docs/golden-harness.md", "tools/golden/GoldenExport.java"];
     const ALLOWED_NOTICE_FILES: [&str; 2] = ["README.md", "THIRD_PARTY.md"];
 
     let mut files = Vec::new();
@@ -194,11 +190,7 @@ fn docs_and_tools_do_not_name_stock_ghidra_hooks_outside_the_allow_list() {
 #[test]
 fn the_allow_list_has_no_stale_entries() {
     let repo = repository();
-    for relative in [
-        "docs/golden-harness.md",
-        "tools/golden.py",
-        "tools/golden/GoldenExport.java",
-    ] {
+    for relative in ["docs/golden-harness.md", "tools/golden/GoldenExport.java"] {
         let path = repo.join(relative);
         assert!(
             path.is_file(),

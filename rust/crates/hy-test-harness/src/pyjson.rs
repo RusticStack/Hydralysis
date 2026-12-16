@@ -83,11 +83,18 @@ pub fn dump_string(text: &str) -> String {
 /// after each comma and opening bracket, `": "` after a key, empty containers collapsed.
 pub fn py_dumps_indent(value: &Value, indent: usize) -> String {
     let mut out = String::new();
-    dump_indent(value, indent, 0, &mut out);
+    dump_indent(value, indent, 0, true, &mut out);
     out
 }
 
-fn dump_indent(value: &Value, indent: usize, depth: usize, out: &mut String) {
+/// json.dumps(value, indent=N) without sort_keys: the keys stay in insertion order.
+pub fn py_dumps_indent_unsorted(value: &Value, indent: usize) -> String {
+    let mut out = String::new();
+    dump_indent(value, indent, 0, false, &mut out);
+    out
+}
+
+fn dump_indent(value: &Value, indent: usize, depth: usize, sort: bool, out: &mut String) {
     let pad = |depth: usize| " ".repeat(indent * depth);
     match value {
         Value::Null => out.push_str("null"),
@@ -107,7 +114,7 @@ fn dump_indent(value: &Value, indent: usize, depth: usize, out: &mut String) {
                 }
                 out.push('\n');
                 out.push_str(&pad(depth + 1));
-                dump_indent(item, indent, depth + 1, out);
+                dump_indent(item, indent, depth + 1, sort, out);
             }
             out.push('\n');
             out.push_str(&pad(depth));
@@ -119,7 +126,9 @@ fn dump_indent(value: &Value, indent: usize, depth: usize, out: &mut String) {
                 return;
             }
             let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort();
+            if sort {
+                keys.sort();
+            }
             out.push('{');
             for (index, key) in keys.iter().enumerate() {
                 if index > 0 {
@@ -129,7 +138,7 @@ fn dump_indent(value: &Value, indent: usize, depth: usize, out: &mut String) {
                 out.push_str(&pad(depth + 1));
                 out.push_str(&dump_string(key));
                 out.push_str(": ");
-                dump_indent(&map[*key], indent, depth + 1, out);
+                dump_indent(&map[*key], indent, depth + 1, sort, out);
             }
             out.push('\n');
             out.push_str(&pad(depth));

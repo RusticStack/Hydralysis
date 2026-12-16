@@ -3,16 +3,17 @@
 One workflow, `.github/workflows/tests.yml`, runs on every pull request, on demand (`gh workflow run
 tests.yml`) and from `release.yml` on every release (`workflow_call`). It does not run on pushes to `main`:
 main is tested locally before a push. Everything runs on GitHub-hosted `windows-latest`, because Hydralysis
-targets Windows PEs and the engine ships as a Windows build. There are three jobs. The product is `hydralysis.exe`;
-Python is only the language of the tests, which drive the executable and import nothing but `tests/`.
+targets Windows PEs and the engine ships as a Windows build. There are two jobs. The product is `hydralysis.exe`;
+the tests are Rust (`native/hydralysis-mcp/tests`, byte-identical ports of the Python suites deleted with them).
+Python's only remaining part is the pinned engine's own client (`ghidra_session.py`, external software), which the
+`engine` job installs for.
 
 ## What runs where
 
 | Job | Runs | Needs | Does not need |
 | --- | --- | --- | --- |
 | `rust` | `cargo fmt --check`, `cargo clippy -D warnings`, the workspace build, `cargo xtask dev --fixtures`, `cargo test --workspace` | a Rust toolchain with the `i686-pc-windows-msvc` target, MSVC (on the image) | an engine, a JDK, game data |
-| `unit` (Python 3.15) | `cargo xtask dev --fixtures`, then `python -m unittest discover -s tests` with `PYTHONPATH=tests`: the executable's suites (Python's answers come from `tests/recordings/`), the synthetic golden-harness tests (`tests/test_golden.py`) and the no-stock-Ghidra source scan (now Rust: `native/hydralysis-mcp/tests/no_stock_ghidra.rs`, in the `rust` job) | the toolchain and Python (no package is installed) | an engine, a JDK, game data |
-| `engine` (Python 3.13) | `cargo xtask dev --fixtures`; the pinned engine installed through `hydralysis backend install`; then the executable on the real engine: `test_engine_prepare_native`, `test_cold_session_native`, `test_host_concurrency` | JDK 25 (Temurin, `actions/setup-java`), the pinned engine and client archives | game data, a stock Ghidra |
+| `engine` | `cargo xtask dev --fixtures`; the pinned engine installed through `hydralysis backend install`; then the executable on the real engine: `cargo test -p hydralysis-mcp --release --test engine_prepare_native --test cold_session_native --test host_concurrency` | JDK 25 (Temurin, `actions/setup-java`), Python 3.13 (the engine client's runtime), the pinned engine and client archives | game data, a stock Ghidra |
 
 Each engine-backed test uses its own private data root and daemon and stops it at the end.
 
@@ -38,7 +39,7 @@ To upgrade the engine: run `cargo xtask bump-hydra` against the release files. C
 
 Hydralysis never uses a stock Ghidra. CI proves it in three places:
 
-- `unit` and `engine` set the stock-Ghidra environment hook to an empty value at job level, and
+- `rust` and `engine` set the stock-Ghidra environment hook to an empty value at job level, and
   `cargo xtask ci-engine hermetic` fails if the hook is set, or if a stock launcher is on `PATH`.
 - `engine` then runs `cargo xtask ci-engine hermetic <root> --java <jdk>`: with a deliberately bogus stock hook set, `hydralysis
   backend inspect` must still select the pinned Hydra engine, must report the hook as ignored, and must not have probed the
