@@ -24,6 +24,16 @@ fn text<'a>(request: &'a Value, key: &str) -> &'a str {
     request.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
+fn option<'a>(request: &'a Value, key: &str) -> Option<&'a Value> {
+    request.get("options").and_then(|options| options.get(key))
+}
+
+/// Where a paged walk starts: the cursor when there is one, else the address.
+fn cursor_or_address(info: &ProgramInfo, request: &Value) -> Result<u64> {
+    let cursor = text(request, "cursor");
+    parse_address(info, if cursor.is_empty() { text(request, "address") } else { cursor })
+}
+
 /// `RusticQuery.address(String)` for the default space: `rva:` adds the image base, `va:` and `0x` are dropped,
 /// the rest is a hexadecimal offset. Anything `toAddr` would refuse is declined.
 fn parse_address(info: &ProgramInfo, value: &str) -> Result<u64> {
@@ -78,41 +88,45 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
     let (mut out, limit) = head(program.info(), request)?;
     let action = text(request, "action");
     if action == "data" {
-        let address = parse_address(program.info(), text(request, "address"))?;
+        let address = cursor_or_address(program.info(), request)?;
+        let table = option(request, "table").and_then(Value::as_bool).unwrap_or(false);
         let mut probe = Map::new();
-        crate::data::data_answer(program, address, limit, &mut probe)?;
-        if probe.get("data") == Some(&Value::Null) {
+        crate::data::data_answer(program, address, limit, table, &mut probe)?;
+        if !table && probe.get("data") == Some(&Value::Null) {
             // The engine's answer here is its IllegalArgumentException envelope; the plane knows
             // the same fact from the stored rows and answers it instead of declining.
-            let mut err = Map::new();
-            err.insert("id".into(), Value::String(text(request, "id").to_owned()));
-            err.insert("program".into(), Value::String(program.info().name.clone()));
-            err.insert("sha256".into(), Value::String(program.info().sha256.clone()));
-            err.insert("image_base".into(), json!(format!("0x{}", program.info().image_base)));
-            err.insert("address_kind".into(), json!("VA"));
-            err.insert(
+            out.insert(
                 "error".into(),
                 json!(
                     "java.lang.IllegalArgumentException: no defined data contains this address; table=true requests raw pointer candidates"
                 ),
             );
-            err.insert("error_kind".into(), json!("not_found"));
-            err.insert("recoverable".into(), json!(true));
-            err.insert("ok".into(), json!(false));
-            return Ok(Value::Object(err));
+            out.insert("error_kind".into(), json!("not_found"));
+            out.insert("recoverable".into(), json!(true));
+            out.insert("ok".into(), json!(false));
+            return Ok(Value::Object(out));
+        }
+        if probe.get("data") == Some(&Value::Null) {
+            probe.remove("data"); // the script's Gson leaves null members out
         }
         out.extend(probe);
         out.insert("ok".into(), json!(true));
         return Ok(Value::Object(out));
     }
     if action == "orphans" {
-        crate::orphans::orphans_answer(program, limit, text(request, "cursor"), &mut out)?;
+        let cursor = text(request, "cursor");
+        let from = if cursor.is_empty() { 0 } else { parse_address(program.info(), cursor)? };
+        let referenced_only = option(request, "referenced_only").and_then(Value::as_bool).unwrap_or(false);
+        crate::orphans::orphans_answer(program, limit, from, referenced_only, &mut out)?;
         out.insert("ok".into(), json!(true));
         return Ok(Value::Object(out));
     }
     if action == "scan" {
-        let address = parse_address(program.info(), text(request, "address"))?;
-        crate::scan::scan_answer(program, address, limit, text(request, "cursor"), &mut out)?;
+        let address = cursor_or_address(program.info(), request)?;
+        let given = |key: &str| option(request, key).and_then(Value::as_str).unwrap_or("");
+        let end = if given("end").is_empty() { None } else { Some(parse_address(program.info(), given("end"))?) };
+        let filter = crate::scan::Filter::new(end, given("mnemonic"), given("operand"), given("regex"))?;
+        crate::scan::scan_answer(program, address, limit, &filter, &mut out)?;
         out.insert("ok".into(), json!(true));
         return Ok(Value::Object(out));
     }
@@ -130,8 +144,16 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
         return Ok(Value::Object(out));
     }
     if action == "type" {
-        let path = request.get("options").and_then(|o| o.get("path")).and_then(Value::as_str).unwrap_or("");
-        crate::types::type_detail(program.facade(), path, limit, &mut out)?;
+        let mut path = option(request, "path").and_then(Value::as_str).unwrap_or("").to_owned();
+        if path.is_empty() {
+            let address = parse_address(program.info(), text(request, "address"))?;
+            let (datatype_id, start) = crate::data::defined_data_containing(program, address)?
+                .ok_or_else(|| Error::unsupported("no defined data contains the address (the engine words that error)"))?;
+            let types = program.facade().data_types().map_err(Error::from)?;
+            path.clone_from(&types.get(datatype_id).ok_or_else(|| Error::unsupported("data row type missing"))?.path);
+            out.insert("data_address".into(), Value::String(format!("0x{}", address_text(start))));
+        }
+        crate::types::type_detail(program.facade(), &path, limit, &mut out)?;
         out.insert("ok".into(), json!(true));
         return Ok(Value::Object(out));
     }

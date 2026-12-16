@@ -310,3 +310,28 @@ fn scan_rows_equal_the_engine_or_are_declined() {
     }
     assert_eq!(compared, want.as_object().unwrap().len());
 }
+
+/// Requests with options, cursors and refusals, recorded from `RusticQuery.java` on 12.3-hydra.7
+/// (`fixtures/engine/options.json`). An option the plane drops is a wrong answer, so only these few may be declined.
+#[test]
+fn every_option_is_honoured_as_the_engine_does() {
+    let p = program();
+    let cases = truth("options.json");
+    let mut declined = Vec::new();
+    for case in cases.as_array().unwrap() {
+        let req = &case["request"];
+        let mut want = case["answer"].clone();
+        want.as_object_mut().unwrap().remove("overlay_state"); // the host adds it
+        match answer(&p, req) {
+            Ok(mut got) => {
+                got.as_object_mut().unwrap().remove("overlay_state");
+                assert_eq!(got, want, "{req}");
+            }
+            Err(Error::Unsupported(why)) => declined.push(why),
+            Err(other) => panic!("{req}: {other}"),
+        }
+    }
+    let expected = ["scan end precedes", "the dynamic label of"];
+    assert!(declined.iter().all(|why| expected.iter().any(|text| why.starts_with(text))), "{declined:?}");
+    assert!(declined.len() <= 4, "{declined:?}");
+}

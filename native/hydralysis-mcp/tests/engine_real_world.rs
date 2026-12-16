@@ -278,7 +278,11 @@ pub struct World {
 
 impl World {
     pub fn new(source: &Path, label: &str, target: &str, extra_settings: Value) -> Option<Self> {
-        let root = std::env::temp_dir().join(format!("hyworld-{label}-{}", std::process::id()));
+        // One folder per world: the tests of a binary run in one process, so the pid alone is shared between them.
+        static WORLDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let serial = WORLDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root =
+            std::env::temp_dir().join(format!("hyworld-{label}-{}-{serial}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let exe = root.join(format!(
@@ -324,7 +328,7 @@ impl World {
                 &json!({"exe": exe.to_string_lossy(), "target": target}),
                 Duration::from_secs(600),
             )
-            .ok()?;
+            .unwrap_or_else(|refused| panic!("prepare was refused: {refused}"));
         let prepared = until_ended(&mut main, job["job_id"].as_str().unwrap_or(""), 900.0, None);
         if prepared["state"] != json!("done") {
             panic!(

@@ -17,6 +17,7 @@ mod call;
 mod data;
 mod error;
 mod index;
+mod javare;
 mod layout;
 mod orphans;
 mod program;

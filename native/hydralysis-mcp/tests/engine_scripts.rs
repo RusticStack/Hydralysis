@@ -87,7 +87,7 @@ impl Staging {
         let folder = world.project_folder();
         let scripts = world.root.join("my-scripts");
         std::fs::create_dir_all(&scripts).unwrap();
-        let target = world.ask("status", "", None, 600, json!({}))["target"].clone();
+        let target = world.ask("status", "", None, 300, json!({}))["target"].clone();
         let record = json!({
             "gpr": target["gpr"],
             "program": target["program"],
@@ -109,7 +109,7 @@ impl Staging {
         world.write_config();
         let original_hash = tree_hash(&folder);
         // the daemon is running before any script is staged
-        world.ask("functions", "", Some("scripted"), 600, json!({"limit": 3}));
+        world.ask("functions", "", Some("scripted"), 300, json!({"limit": 3}));
         let daemon_pid = world
             .engine()
             .call("status", json!({}))
@@ -270,7 +270,10 @@ fn a_different_script_of_the_same_name_from_another_folder_is_refused() {
         .join("Same.java")
         .canonicalize()
         .unwrap_or_else(|_| staging.scripts.join("Same.java"));
-    assert_eq!(owners["Same.java"], json!(resolved.to_string_lossy()));
+    // canonicalize answers in the verbatim form; the host records the plain path
+    let resolved = resolved.to_string_lossy();
+    let resolved = resolved.strip_prefix(r"\\?\").unwrap_or(&resolved);
+    assert_eq!(owners["Same.java"], json!(resolved));
     staging.world.close();
 }
 
@@ -428,7 +431,7 @@ fn a_representative_old_style_script_runs_with_arguments_and_is_listed_with_its_
             "functions",
             "",
             Some("scripted"),
-            600,
+            300,
             json!({"limit": 200, "cursor": cursor}),
         );
         enumerated += page["functions"]

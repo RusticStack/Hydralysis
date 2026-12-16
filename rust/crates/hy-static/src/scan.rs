@@ -7,9 +7,11 @@ use capstone::Capstone;
 use capstone::arch::x86::{ArchMode, X86OperandType};
 use capstone::arch::{ArchOperand, BuildsCapstone};
 use ghidra_progdb::Address;
+use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Error, Result};
+use crate::program::address_text;
 
 /// Render one operand in Ghidra's default representation.
 fn render_operand(cs: &Capstone, op: &capstone::arch::x86::X86Operand, insn_addr: u64, insn_len: usize, mnemonic: &str) -> String {
@@ -85,20 +87,50 @@ fn render_operand(cs: &Capstone, op: &capstone::arch::x86::X86Operand, insn_addr
     }
 }
 
+/// The options of a `scan`: which of the decoded instructions are rows, and where the walk ends.
+#[derive(Default)]
+pub struct Filter {
+    /// The last address an instruction may start at.
+    pub end: Option<u64>,
+    /// Lower-case text the mnemonic contains.
+    pub mnemonic: String,
+    /// Lower-case text the operands contain.
+    pub operand: String,
+    /// Searched in `MNEMONIC operands`.
+    pub regex: Option<Regex>,
+}
+
+impl Filter {
+    /// The filter of a request's `options`; `end` is already an address.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` for a regex Java might read differently.
+    pub fn new(end: Option<u64>, mnemonic: &str, operand: &str, regex: &str) -> Result<Self> {
+        let regex = if regex.is_empty() { None } else { Some(crate::javare::compile(regex)?) };
+        Ok(Self { end, mnemonic: mnemonic.to_lowercase(), operand: operand.to_lowercase(), regex })
+    }
+
+    fn accepts(&self, mnemonic: &str, operands: &str) -> bool {
+        mnemonic.to_lowercase().contains(&self.mnemonic)
+            && operands.to_lowercase().contains(&self.operand)
+            && self.regex.as_ref().is_none_or(|regex| regex.is_match(&format!("{mnemonic} {operands}")))
+    }
+}
+
 /// Answer the `scan` action: decoded instructions forward of an address.
 pub fn scan_answer(
     program: &crate::program::StaticProgram,
     address: u64,
     limit: usize,
-    cursor: &str,
+    filter: &Filter,
     out: &mut Map<String, Value>,
 ) -> Result<()> {
     let default_space = program.default_space().to_owned();
-    let start = if cursor.is_empty() {
-        address
-    } else {
-        u64::from_str_radix(cursor.trim_start_matches("0x"), 16).map_err(|e| Error::failed(format!("cursor: {e}")))?
-    };
+    let start = address;
+    if filter.end.is_some_and(|end| end < start) {
+        return Err(Error::unsupported("scan end precedes its start (the engine words that error)"));
+    }
     let rows = program.db().instructions().map_err(|e| Error::failed(format!("instructions: {e}")))?;
     let mut starts: Vec<u64> = rows
         .iter()
@@ -114,8 +146,13 @@ pub fn scan_answer(
     let mut scanned: u64 = 0;
     let mut next: Option<u64> = None;
     let mut idx = 0usize;
+    let mut past_end = false;
     while idx < starts.len() && scanned < 2000 && rows_out.len() < limit {
         let addr = starts[idx];
+        if filter.end.is_some_and(|end| addr > end) {
+            past_end = true;
+            break;
+        }
         idx += 1;
         let probe = program.read_bytes(addr, 15).map_err(|e| Error::failed(format!("bytes at {addr:x}: {e}")))?;
         let Some(len) = crate::x86len::instruction_len(&probe) else {
@@ -228,10 +265,13 @@ pub fn scan_answer(
             }
         }
         let operands = parts.join(", ");
+        if !filter.accepts(&mnemonic, &operands) {
+            continue;
+        }
         let instruction = if parts.is_empty() { mnemonic.clone() } else { format!("{} {}", mnemonic, parts.join(",")) };
         let byte_text = bytes.iter().take(32).map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ");
         rows_out.push(json!({
-            "address": format!("0x{addr:x}"),
+            "address": format!("0x{}", address_text(addr)),
             "mnemonic": mnemonic,
             "operands": operands,
             "bytes": byte_text,
@@ -239,13 +279,12 @@ pub fn scan_answer(
             "instruction": instruction,
         }));
     }
-    let hit_limit = rows_out.len() >= limit;
     out.insert("instructions".into(), Value::Array(rows_out));
     out.insert("scanned".into(), json!(scanned));
-    let more = idx < starts.len() && (hit_limit || scanned >= 2000);
+    let more = !past_end && idx < starts.len() && next.is_none_or(|next| filter.end.is_none_or(|end| next <= end));
     out.insert("truncated".into(), json!(more));
     if more && let Some(n) = next {
-        out.insert("next_cursor".into(), json!(format!("0x{n:x}")));
+        out.insert("next_cursor".into(), json!(format!("0x{}", address_text(n))));
     }
     out.insert("provenance".into(), json!("decoded instructions in saved Ghidra listing; mnemonic/operand are literal substrings, regex (case-insensitive) is matched against 'MNEMONIC operands'; no new disassembly"));
     Ok(())

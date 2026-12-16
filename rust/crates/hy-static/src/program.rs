@@ -483,7 +483,7 @@ impl StaticProgram {
         Ok(out)
     }
 
-    fn block_containing(&self, address: u64) -> Option<&MemoryBlock> {
+    pub(crate) fn block_containing(&self, address: u64) -> Option<&MemoryBlock> {
         self.meta.blocks.iter().find(|b| match &b.start {
             Address::Space { offset, .. } => address >= *offset && address - offset < b.length as u64,
             _ => false,

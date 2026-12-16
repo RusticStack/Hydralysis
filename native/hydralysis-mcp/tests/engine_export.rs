@@ -26,7 +26,7 @@ impl Export {
                 "functions",
                 "",
                 None,
-                600,
+                300,
                 json!({"limit": 100, "cursor": cursor}),
             );
             for item in page["functions"].as_array().cloned().unwrap_or_default() {
@@ -42,7 +42,7 @@ impl Export {
 
     fn start(&mut self, options: Value) -> Value {
         self.world
-            .ask("export", "", None, 600, json!({"options": options}))
+            .ask("export", "", None, 300, json!({"options": options}))
     }
 
     /// The job's own record, as the worker keeps it.
