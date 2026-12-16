@@ -6,6 +6,10 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
+`status show=queue` no longer reports a publish `done` before its view is settled. It settled first and read the queue again for the
+answer, so a decision between the two was reported `done` while the view was still on its old generation. This was the occasional
+"a publish reported done is settled in its view" failure of `view_soak`.
+
 The vendored `hydra-client` launcher's `env_to_carry` now carries the caller's `HYDRA_*`
 variables onto the command line of the environment-free daemon routes (WMI, scheduled task),
 matching the same fix in the engine's Python `ghidra_session.py` (`HYDRA_CPU_PROFILE` and the
