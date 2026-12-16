@@ -488,3 +488,13 @@ fn patience_is_the_default_or_the_twenty_five_second_budget() {
     assert_eq!(hydra::patience_ms(180_000, true), 25_000);
     assert_eq!(hydra::patience_ms(10_000, true), 10_000);
 }
+
+#[test]
+fn a_query_is_sent_again_only_when_it_reads() {
+    let reads = |fields: serde_json::Value| hydra::query_reads(fields.as_object().unwrap());
+    assert!(reads(json!({"request": {"action": "decompile"}})));
+    assert!(!reads(json!({"request": {"action": "apply_overlays"}})));
+    assert!(!reads(json!({"request": {}})));
+    assert!(!reads(json!({})));
+    assert!(!reads(json!({"requestFile": "C:/nowhere/request.json"})));
+}

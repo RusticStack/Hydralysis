@@ -187,6 +187,16 @@ pub fn read_action(action: &str) -> bool {
     READ_ACTIONS.contains(&action)
 }
 
+/// Whether a `query` command only reads: its `action`, from `request` or from the file `requestFile` names. `apply_overlays` keeps
+/// its changes, so it must not be sent again after a lost reply.
+pub fn query_reads(fields: &serde_json::Map<String, Value>) -> bool {
+    let action = match fields.get("request") {
+        Some(request) => request.get("action").and_then(Value::as_str).map(str::to_owned),
+        None => fields.get("requestFile").and_then(Value::as_str).and_then(|path| script_action(&format!("@{path}")).ok().flatten()),
+    };
+    action.is_some_and(|action| read_action(&action))
+}
+
 /// `hydra._script_action` for a `script` call of `RusticQuery.java`, given `str(args[0])`: the `action` of its request
 /// body. `@path` names a file holding the body. `Ok(None)` is the original's "not an action" (every `IndexError`,
 /// `OSError`, `ValueError` and `AttributeError` it swallows).

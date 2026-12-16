@@ -637,6 +637,9 @@ fn connect_error(error: &ConnectError, command: &str) -> EngineError {
 /// `hydra.idempotent`: whether sending COMMAND again after a lost reply cannot do harm.
 #[must_use]
 pub fn idempotent(command: &str, fields: &Map<String, Value>) -> bool {
+    if command == "query" {
+        return pure::query_reads(fields);
+    }
     if command != "script" {
         return pure::idempotent_command(command);
     }
