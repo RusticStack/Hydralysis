@@ -397,9 +397,7 @@ fn pyround0(x: f64) -> f64 {
 /// `render_report` — the one-screen text form python printed after a diff.
 pub fn render_report(report: &Map<String, Value>) -> String {
     let get = |key: &str| report.get(key).cloned().unwrap_or(Value::Null);
-    let brief = |side: &str| -> Map<String, Value> {
-        report.get(side).and_then(Value::as_object).cloned().unwrap_or_default()
-    };
+    let brief = |side: &str| -> Map<String, Value> { report.get(side).and_then(Value::as_object).cloned().unwrap_or_default() };
     let text_of = |v: &Value| -> String {
         match v {
             Value::String(s) => s.clone(),
@@ -415,10 +413,7 @@ pub fn render_report(report: &Map<String, Value>) -> String {
         text_of(b.get("label").unwrap_or(&Value::Null))
     )];
     let engine_version = |side: &Map<String, Value>| -> String {
-        side.get("engine")
-            .and_then(|e| e.get("ghidra_version"))
-            .map(|v| text_of(v))
-            .unwrap_or_else(|| "None".to_string())
+        side.get("engine").and_then(|e| e.get("ghidra_version")).map(|v| text_of(v)).unwrap_or_else(|| "None".to_string())
     };
     out.push(format!(
         "  level={} profile={}  A: {} {}  B: {} {}",

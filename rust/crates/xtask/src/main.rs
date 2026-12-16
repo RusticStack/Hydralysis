@@ -28,10 +28,10 @@ use std::process::{Command, ExitCode};
 mod bump;
 mod ci_engine;
 mod fixtures;
+mod golden;
 mod pgo;
 mod run_tests;
 mod surfaces;
-mod golden;
 mod tool_golden;
 
 const X86_TARGET: &str = "i686-pc-windows-msvc";
