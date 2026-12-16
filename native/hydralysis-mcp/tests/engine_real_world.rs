@@ -387,8 +387,10 @@ impl World {
                 arguments[key] = value.clone();
             }
         }
-        if let Some(options) = fields.get("options").cloned()
-            && !options.is_null()
+        if let Some(options) = fields
+            .get("options")
+            .cloned()
+            .filter(|options| !options.is_null())
         {
             arguments["options"] = options;
         }
@@ -416,8 +418,10 @@ impl World {
                 arguments[key] = value.clone();
             }
         }
-        if let Some(options) = fields.get("options").cloned()
-            && !options.is_null()
+        if let Some(options) = fields
+            .get("options")
+            .cloned()
+            .filter(|options| !options.is_null())
         {
             arguments["options"] = options;
         }
