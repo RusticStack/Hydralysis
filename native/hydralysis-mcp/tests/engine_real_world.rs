@@ -387,10 +387,10 @@ impl World {
                 arguments[key] = value.clone();
             }
         }
-        if let Some(options) = fields.get("options").cloned() {
-            if !options.is_null() {
-                arguments["options"] = options;
-            }
+        if let Some(options) = fields.get("options").cloned()
+            && !options.is_null()
+        {
+            arguments["options"] = options;
         }
         self.main
             .record("ghidra_query", &arguments, Duration::from_secs(600))
@@ -416,10 +416,10 @@ impl World {
                 arguments[key] = value.clone();
             }
         }
-        if let Some(options) = fields.get("options").cloned() {
-            if !options.is_null() {
-                arguments["options"] = options;
-            }
+        if let Some(options) = fields.get("options").cloned()
+            && !options.is_null()
+        {
+            arguments["options"] = options;
         }
         host.record("ghidra_query", &arguments, Duration::from_secs(600))
             .expect("the query answers")
