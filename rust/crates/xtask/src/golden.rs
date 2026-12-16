@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use hy_golden::capture::{indent_json_pub, read_capture};
 use hy_golden::classify;
-use hy_golden::diff::{diff_captures, render_report, render_timing, timing_table, DiffOptions};
+use hy_golden::diff::{DiffOptions, diff_captures, render_report, render_timing, timing_table};
 use hy_golden::trees::{project_copy, tree_hash};
 use serde_json::Value;
 
@@ -24,7 +24,20 @@ fn has_flag(argv: &[String], flag: &str) -> bool {
 fn positional(argv: &[String]) -> Vec<&String> {
     // argparse consumes the value of a known flag; the flags here all take exactly one value, except
     // the booleans --no-text/--allow-mismatch/--json
-    let value_flags = ["--report", "--level", "--profile", "--min-match-pct", "--max-failed-only-in-b", "--examples", "--excerpt-lines", "--out", "--field", "--json", "--markdown", "--unpinned"];
+    let value_flags = [
+        "--report",
+        "--level",
+        "--profile",
+        "--min-match-pct",
+        "--max-failed-only-in-b",
+        "--examples",
+        "--excerpt-lines",
+        "--out",
+        "--field",
+        "--json",
+        "--markdown",
+        "--unpinned",
+    ];
     let mut out = Vec::new();
     let mut skip = false;
     for arg in argv {
@@ -85,11 +98,7 @@ pub fn main(argv: &[String]) -> ExitCode {
                         let _ = std::fs::write(out, dump(&Value::Object(report.clone())));
                     }
                     println!("{}", render_report(&report));
-                    let passed = report
-                        .get("gate")
-                        .and_then(|g| g.get("passed"))
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
+                    let passed = report.get("gate").and_then(|g| g.get("passed")).and_then(Value::as_bool).unwrap_or(false);
                     return if passed { ExitCode::SUCCESS } else { ExitCode::from(1) };
                 }
                 Err(error) => {
