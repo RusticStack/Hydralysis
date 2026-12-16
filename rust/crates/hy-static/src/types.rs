@@ -211,12 +211,8 @@ pub fn types_list(
 }
 
 /// `RusticQuery.inspectType` for a path-resolved type: the summary plus the kind-specific rows
-/// (composite fields, enum values, pointer/array/typedef targets). The address-based lookup
-/// (defined data containing) and `DataTypeParser`-only names are declined.
+/// (composite fields, enum values, pointer/array/typedef targets). `DataTypeParser`-only names are declined.
 pub fn type_detail(prog: &Program<BufferFile>, path: &str, limit: usize, out: &mut serde_json::Map<String, Value>) -> Result<()> {
-    if path.is_empty() {
-        return Err(Error::unsupported("type by containing address needs the engine"));
-    }
     let types = prog.data_types().map_err(Error::from)?;
     let t = types.all().find(|t| t.path == path).ok_or_else(|| Error::unsupported(format!("unknown type: {path}")))?;
     let t = t.clone();

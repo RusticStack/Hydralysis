@@ -6,6 +6,17 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
+The native read plane honours every option of `ghidra_query` `scan`, `data` and `orphans`. Since the plane took these actions
+over, `mnemonic`, `operand`, `regex`, `end`, `table`, `referenced_only` and the `data` cursor were ignored without a word: a filtered
+scan answered unfiltered rows. Also fixed: `image_base` was printed in decimal in the `data` refusal, orphan references came in
+address order instead of the stored order, and a referenced address inside a data item or in undefined bytes lost its label.
+`type` by a typed-data address is now answered natively. Verified against `RusticQuery.java` on 12.3-hydra.7 with 1,087 requests
+on two programs: no answer differs, and what the plane cannot answer exactly goes to the engine.
+
+The real-engine suites no longer pass without running: a refused `prepare` counted as a pass. Running them showed three mistakes
+of their port to Rust, now fixed: a query timeout the host refuses, one folder shared by every test of a binary, and a path compared in
+its verbatim form.
+
 The vendored `hydra-client` launcher's `env_to_carry` now carries the caller's `HYDRA_*`
 variables onto the command line of the environment-free daemon routes (WMI, scheduled task),
 matching the same fix in the engine's Python `ghidra_session.py` (`HYDRA_CPU_PROFILE` and the

@@ -4,18 +4,20 @@ use ghidra_progdb::Address;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Error, Result};
+use crate::program::address_text;
 
 /// Answer the `orphans` action for the whole program.
-pub fn orphans_answer(program: &crate::program::StaticProgram, limit: usize, cursor: &str, out: &mut Map<String, Value>) -> Result<()> {
+pub fn orphans_answer(
+    program: &crate::program::StaticProgram,
+    limit: usize,
+    cursor: u64,
+    referenced_only: bool,
+    out: &mut Map<String, Value>,
+) -> Result<()> {
     let default_space = program.default_space().to_owned();
     if default_space != "ram" {
         return Err(Error::unsupported("orphans lane is verified for the flat ram space only"));
     }
-    let cursor_addr = if cursor.is_empty() {
-        0
-    } else {
-        u64::from_str_radix(cursor.trim_start_matches("0x"), 16).map_err(|e| Error::failed(format!("cursor: {e}")))?
-    };
 
     // Function bodies as sorted non-overlapping ranges for containment tests.
     let mut ranges: Vec<(u64, u64)> = Vec::new();
@@ -39,29 +41,12 @@ pub fn orphans_answer(program: &crate::program::StaticProgram, limit: usize, cur
     let mut starts: Vec<(u64, u8)> = rows
         .iter()
         .filter_map(|r| match r.address {
-            Address::Space { ref space, offset } if *space == default_space && offset >= cursor_addr => Some((offset, r.flags)),
+            Address::Space { ref space, offset } if *space == default_space && offset >= cursor => Some((offset, r.flags)),
             _ => None,
         })
         .collect();
     starts.sort_unstable();
 
-    // References inverted: target -> list of (from, type) for the inbound scans.
-    let refs_from = program.db().references_from().map_err(|e| Error::failed(format!("references: {e}")))?;
-    let mut inbound: std::collections::BTreeMap<u64, Vec<(u64, i8)>> = std::collections::BTreeMap::new();
-    for (from, list) in &refs_from {
-        if let Address::Space { space: fs, offset: fo } = from {
-            if *fs != default_space {
-                continue;
-            }
-            for r in list {
-                if let Address::Space { space: ts, offset: to } = &r.to
-                    && *ts == default_space
-                {
-                    inbound.entry(*to).or_default().push((*fo, r.ref_type));
-                }
-            }
-        }
-    }
     // Function lookup for inbound reference rows.
     let function_name_at = |a: u64| -> Option<String> {
         let idx = ranges.partition_point(|&(_, hi)| hi < a);
@@ -121,24 +106,29 @@ pub fn orphans_answer(program: &crate::program::StaticProgram, limit: usize, cur
         next_cursor = Some(end + 1);
         runs += 1;
 
-        // Inbound references to the run start.
+        // Inbound references to the run start, in stored order (`getReferencesTo`), which is not address order.
         let mut refs_out: Vec<Value> = Vec::new();
         let mut called = false;
         let mut data = false;
-        let mut total = 0usize;
-        if let Some(list) = inbound.get(&start) {
-            for &(fo, rt) in list {
-                total += 1;
-                called |= matches!(rt, 3 | 4 | 8 | 10 | 13 | 14 | 15 | 16 | 18);
-                data |= rt >= 100;
-                if refs_out.len() < 8 {
-                    let mut row = json!({"from": format!("0x{fo:x}"), "type": ghidra_progdb::ref_type_name(rt)});
-                    if let Some(name) = function_name_at(fo) {
-                        row["function"] = json!(name);
-                    }
-                    refs_out.push(row);
+        let list = program.db().references_to_at(&program.space_address(start)).map_err(Error::from)?;
+        let total = list.len();
+        for r in &list {
+            let rt = r.ref_type;
+            called |= matches!(rt, 3 | 4 | 8 | 10 | 13 | 14 | 15 | 16 | 18);
+            data |= rt >= 100;
+            if refs_out.len() < 8 {
+                let mut row = json!({"from": format!("0x{}", crate::data::ghidra_address_text(&r.from)), "type": r.ref_type_name()});
+                if let Address::Space { space, offset } = &r.from
+                    && *space == default_space
+                    && let Some(name) = function_name_at(*offset)
+                {
+                    row["function"] = json!(name);
                 }
+                refs_out.push(row);
             }
+        }
+        if referenced_only && total == 0 {
+            continue;
         }
 
         // Entry bytes: up to 16, uppercase space-separated hex.
@@ -146,9 +136,9 @@ pub fn orphans_answer(program: &crate::program::StaticProgram, limit: usize, cur
         let head = program.read_bytes(start, head_len).map_err(|e| Error::failed(format!("head bytes: {e}")))?;
         let entry_bytes = head.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ");
         rows_out.push(json!({
-            "start": format!("0x{start:x}"),
+            "start": format!("0x{}", address_text(start)),
             "rva": format!("0x{:x}", start.wrapping_sub(image_base)),
-            "end": format!("0x{end:x}"),
+            "end": format!("0x{}", address_text(end)),
             "instructions": count,
             "entry_bytes": entry_bytes,
             "references_to_start": total,
@@ -163,7 +153,7 @@ pub fn orphans_answer(program: &crate::program::StaticProgram, limit: usize, cur
     let more = idx < starts.len();
     out.insert("truncated".into(), json!(more));
     if more && let Some(n) = next_cursor {
-        out.insert("next_cursor".into(), json!(format!("0x{n:x}")));
+        out.insert("next_cursor".into(), json!(format!("0x{}", address_text(n))));
     }
     out.insert("coverage".into(), json!("decoded instructions in the saved listing that no function contains; bytes the analysis never decoded are not listed. A run is evidence for function_create (exact entry bytes and ranges), not a proof of a function."));
     Ok(())

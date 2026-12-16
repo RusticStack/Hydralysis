@@ -431,10 +431,10 @@ fn string_content(program: &StaticProgram, offset: u64, len: usize, unicode: boo
 /// `Address.toString` as ghidra prints endpoints: bare lowercase hex for memory spaces,
 /// `EXTERNAL:` followed by eight hex digits for the external space, `Entry Point` for the
 /// synthetic entry-from address.
-fn ghidra_address_text(addr: &Address) -> String {
+pub(crate) fn ghidra_address_text(addr: &Address) -> String {
     match addr {
         Address::Space { space, offset } if space == "EXTERNAL" => format!("EXTERNAL:{offset:08x}"),
-        Address::Space { offset, .. } => format!("{offset:x}"),
+        Address::Space { offset, .. } => address_text(*offset),
         Address::ExtFrom => "Entry Point".to_owned(),
         _ => format!("{addr:?}"),
     }
@@ -747,6 +747,11 @@ fn dynamic_data_label(program: &StaticProgram, types: &DataTypes, t: &DataType, 
         return Some(format!("{prefix}_{hexpart}"));
     }
     // No class prefix: the reference-level default (`DAT_`, `LAB_`, ...).
+    Some(reference_level_label(program, offset))
+}
+
+/// The default name at an address by the strongest kind of reference to it.
+fn reference_level_label(program: &StaticProgram, offset: u64) -> String {
     let level = program.db().reference_level_at(&program.space_address(offset)).ok().flatten().unwrap_or(0);
     let prefix = match level {
         1 => "DAT_",
@@ -756,65 +761,14 @@ fn dynamic_data_label(program: &StaticProgram, types: &DataTypes, t: &DataType, 
         6 => "FUN_",
         _ => "UNK_",
     };
-    Some(format!("{prefix}{hexpart}"))
+    format!("{prefix}{}", address_label_hex(offset))
 }
 
-/// The data row starting exactly at `address`, if any (rows are key-ordered).
-fn containing_data_start(program: &StaticProgram, address: u64) -> Option<(i64, u64)> {
-    let rows = program.db().data().ok()?;
-    for row in &rows {
-        let start = match &row.address {
-            Address::Space { space, offset } if space == "ram" => *offset,
-            _ => continue,
-        };
-        if start > address {
-            break;
-        }
-        if start == address {
-            return Some((row.datatype_id, start));
-        }
-    }
-    None
-}
-
-/// `RusticQuery.data` for the request's address.
-pub fn data_answer(program: &StaticProgram, address: u64, limit: usize, out: &mut serde_json::Map<String, Value>) -> Result<()> {
-    out.insert("selected_address".into(), json!(format!("0x{}", address_text(address))));
-
-    // Labels: the symbols at the address, `getName(true)` fully qualified, source, primary.
-    let space_addr = program.space_address(address);
-    let facade = program.facade();
-    let symbols = facade.symbols_at(&space_addr);
-    let mut labels = Vec::new();
-    for sym in symbols.iter().take(64) {
-        let name = facade.symbol_path(sym.id).unwrap_or_else(|| sym.name.clone());
-        labels.push(json!({
-            "name": clip(&name, 512),
-            "source": sym.source.name(),
-            "primary": sym.is_primary(),
-        }));
-    }
-    // `SymbolManager.getSymbols`: with no stored symbol at a memory address, the dynamic symbol
-    // appears exactly when something references the address.
-    if labels.is_empty()
-        && !program.xrefs_to(address)?.is_empty()
-        && let Some((datatype_id, start)) = containing_data_start(program, address)
-    {
-        let dtypes = facade.data_types().map_err(Error::from)?;
-        if let Some(t) = dtypes.get(datatype_id)
-            && let Some(name) = dynamic_data_label(program, dtypes, t, start, t.size.unwrap_or(0))
-        {
-            labels.push(json!({"name": clip(&name, 512), "source": "DEFAULT", "primary": true}));
-        }
-    }
-    out.insert("labels".into(), Value::Array(labels));
-    out.insert("labels_truncated".into(), json!(symbols.len() > 64));
-
-    // The defined data containing the address: rows are key-ordered by address; the containing
-    // row starts at or before the address and ends after it.
+/// `Listing.getDefinedDataContaining`: the type id and the start of the defined data row that holds `address`.
+pub(crate) fn defined_data_containing(program: &StaticProgram, address: u64) -> Result<Option<(i64, u64)>> {
+    // Rows are key-ordered by address; the containing row starts at or before the address and ends after it.
     let rows = program.db().data().map_err(Error::from)?;
-    let types = facade.data_types().map_err(Error::from)?;
-    let mut containing = None;
+    let types = program.facade().data_types().map_err(Error::from)?;
     for row in &rows {
         let start = match &row.address {
             Address::Space { space, offset } if space == "ram" => *offset,
@@ -835,11 +789,115 @@ pub fn data_answer(program: &StaticProgram, address: u64, limit: usize, out: &mu
         }
         let length = length.max(0) as u64;
         if address == start || (length > 0 && address < start + length) {
-            containing = Some((row.datatype_id, start));
-            break;
+            return Ok(Some((row.datatype_id, start)));
         }
     }
+    Ok(None)
+}
 
+/// The data row starting exactly at `address`, if any.
+fn containing_data_start(program: &StaticProgram, address: u64) -> Option<(i64, u64)> {
+    defined_data_containing(program, address).ok().flatten().filter(|&(_, start)| start == address)
+}
+
+/// The `table` option of `RusticQuery.data`: consecutive initialised pointer-sized words from `address`, each with the
+/// block and the function its value lands on.
+fn pointer_table(program: &StaticProgram, address: u64, limit: usize, out: &mut serde_json::Map<String, Value>) -> Result<()> {
+    // The plane opens x86:LE:64 programs only.
+    const SIZE: u64 = 8;
+    let space = program.default_space();
+    let mut rows = Vec::new();
+    let mut truncated = false;
+    while rows.len() < limit {
+        let wraps = || Error::unsupported("pointer table wraps the address space");
+        let slot = address.checked_add(rows.len() as u64 * SIZE).ok_or_else(wraps)?;
+        let last = slot.checked_add(SIZE - 1).ok_or_else(wraps)?;
+        let whole = program.block_containing(slot).filter(|block| {
+            block.is_initialized() && matches!(&block.start, Address::Space { offset, .. } if last - offset < block.length as u64)
+        });
+        if whole.is_none() {
+            truncated = true;
+            break;
+        }
+        let value = uint_le(&program.read_bytes(slot, SIZE as usize)?);
+        let target = program.block_containing(value);
+        let mut row = json!({
+            "slot": format!("0x{}", address_text(slot)),
+            "value": format!("0x{value:x}"),
+            "mapped": target.is_some(),
+            "executable": target.is_some_and(ghidra_progdb::MemoryBlock::is_execute),
+        });
+        let function = program
+            .facade()
+            .functions()
+            .iter()
+            .find(|f| crate::rows::is_internal(f, space) && matches!(&f.entry, Address::Space { offset, .. } if *offset == value));
+        if let Some(function) = function {
+            let name = function.name.as_deref().ok_or_else(|| Error::unsupported("function without a computable name"))?;
+            row["target_function"] = json!(clip(name, 512));
+            row["target_entry"] = json!(format!("0x{}", address_text(value)));
+        }
+        rows.push(row);
+    }
+    let count = rows.len();
+    out.insert("pointer_candidates".into(), Value::Array(rows));
+    out.insert("pointer_size".into(), json!(SIZE));
+    out.insert("table_truncated".into(), json!(truncated || count >= limit));
+    if count > 0 {
+        let next = address.checked_add(count as u64 * SIZE).ok_or_else(|| Error::unsupported("pointer table wraps the address space"))?;
+        out.insert("next_cursor".into(), json!(format!("0x{}", address_text(next))));
+    }
+    Ok(())
+}
+
+/// `RusticQuery.data` for the request's address; `table` adds the raw pointer view.
+pub fn data_answer(
+    program: &StaticProgram,
+    address: u64,
+    limit: usize,
+    table: bool,
+    out: &mut serde_json::Map<String, Value>,
+) -> Result<()> {
+    out.insert("selected_address".into(), json!(format!("0x{}", address_text(address))));
+
+    // Labels: the symbols at the address, `getName(true)` fully qualified, source, primary.
+    let space_addr = program.space_address(address);
+    let facade = program.facade();
+    let symbols = facade.symbols_at(&space_addr);
+    let mut labels = Vec::new();
+    for sym in symbols.iter().take(64) {
+        let name = facade.symbol_path(sym.id).unwrap_or_else(|| sym.name.clone());
+        labels.push(json!({
+            "name": clip(&name, 512),
+            "source": sym.source.name(),
+            "primary": sym.is_primary(),
+        }));
+    }
+    // `SymbolManager.getSymbols`: with no stored symbol at a memory address, the dynamic symbol
+    // appears exactly when something references the address.
+    let containing = defined_data_containing(program, address)?;
+    if labels.is_empty() && !program.xrefs_to(address)?.is_empty() {
+        let dtypes = facade.data_types().map_err(Error::from)?;
+        let name = match containing {
+            Some((datatype_id, start)) if start == address => {
+                dtypes.get(datatype_id).and_then(|t| dynamic_data_label(program, dtypes, t, start, t.size.unwrap_or(0)))
+            }
+            // `IMAGE_DOS_HEADER_140000000.e_lfanew`, `DAT_140010270+4`: names built from the component at the address.
+            Some(_) => return Err(Error::unsupported("the dynamic label of an address inside a data item")),
+            // Undefined bytes take the reference-level name; code takes one that depends on the instruction there.
+            None if program.block_containing(address).is_some_and(|block| !block.is_execute()) => {
+                Some(reference_level_label(program, address))
+            }
+            None => return Err(Error::unsupported("the dynamic label of a code address")),
+        };
+        if let Some(name) = name {
+            labels.push(json!({"name": clip(&name, 512), "source": "DEFAULT", "primary": true}));
+        }
+    }
+    out.insert("labels".into(), Value::Array(labels));
+    out.insert("labels_truncated".into(), json!(symbols.len() > 64));
+
+    let types = facade.data_types().map_err(Error::from)?;
     match containing {
         None => {
             // `IllegalArgumentException` in the engine; a deterministic fact of the stored rows.
@@ -927,6 +985,9 @@ pub fn data_answer(program: &StaticProgram, address: u64, limit: usize, out: &mu
     out.insert("references_to".into(), Value::Array(incoming));
     out.insert("references_from".into(), Value::Array(outgoing));
     out.insert("references_truncated".into(), json!(incoming_all.len() > limit || outgoing_all.len() > limit));
+    if table {
+        pointer_table(program, address, limit, out)?;
+    }
     out.insert(
         "provenance".into(),
         json!("saved Ghidra data, references and initialized memory; consecutive raw words are pointer candidates, not proof of vtable extent or runtime objects"),

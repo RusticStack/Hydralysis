@@ -60,7 +60,13 @@ fn queries_answer_from_the_prepared_project() {
     for action in ["decompile", "dossier", "blocks", "pcode", "variables"] {
         let answer = real.ask(action, &address, json!({}));
         assert!(py_truthy(&answer["ok"]), "{action}");
-        assert_eq!(answer["engine"]["mode"], json!("contained"), "{action}");
+        // the native read plane answers blocks; the others need the engine's decompiler
+        let mode = if action == "blocks" {
+            "static"
+        } else {
+            "contained"
+        };
+        assert_eq!(answer["engine"]["mode"], json!(mode), "{action}");
     }
     let traced = real.ask(
         "trace",
