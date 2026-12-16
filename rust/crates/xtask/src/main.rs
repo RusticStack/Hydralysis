@@ -31,6 +31,7 @@ mod fixtures;
 mod golden;
 mod pgo;
 mod run_tests;
+mod soak;
 mod surfaces;
 mod tool_golden;
 
@@ -81,6 +82,10 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         };
+    }
+    if task == "soak" {
+        let rest: Vec<String> = args.map(|s| s.to_string_lossy().into_owned()).collect();
+        return ExitCode::from(soak::main(&rest) as u8);
     }
     if task == "golden" {
         let rest: Vec<String> = args.map(|s| s.to_string_lossy().into_owned()).collect();

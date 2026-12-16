@@ -1,0 +1,75 @@
+{
+ "label": "verify",
+ "exe": "x.exe",
+ "exe_sha256": "abababababababababababababababab",
+ "engine": "eng",
+ "agents": 2,
+ "minutes": 1.5,
+ "after": {
+  "stop": "ok"
+ },
+ "calls": 4,
+ "errors": {
+  "outcome:conflict": 1
+ },
+ "error_samples": {
+  "outcome:conflict": [
+   {
+    "kind": "publish",
+    "agent": "agent-1",
+    "t": 0.3,
+    "detail": "x|y"
+   }
+  ]
+ },
+ "retries": {
+  "busy": 1,
+  "revision_changed": 1
+ },
+ "latency": {
+  "publish": {
+   "n": 1,
+   "ok": 0,
+   "p50_ms": null,
+   "p95_ms": null,
+   "p99_ms": null,
+   "max_ms": null,
+   "busy_retries": 0
+  },
+  "q:decompile": {
+   "n": 2,
+   "ok": 2,
+   "p50_ms": 10.0,
+   "p95_ms": 30.0,
+   "p99_ms": 30.0,
+   "max_ms": 30.0,
+   "busy_retries": 1
+  },
+  "rename:retry": {
+   "n": 1,
+   "ok": 1,
+   "p50_ms": 0,
+   "p95_ms": 0,
+   "p99_ms": 0,
+   "max_ms": 0,
+   "busy_retries": 1
+  }
+ },
+ "trend": [
+  {
+   "pid": 100,
+   "role": "mcp",
+   "samples": 10,
+   "seconds": 135,
+   "private_mib_first": 0.96,
+   "private_mib_last": 0.96,
+   "private_mib_max": 0.96,
+   "private_mib_per_h": 0.23,
+   "handles_first": 102.5,
+   "handles_last": 108.5,
+   "handles_max": 109,
+   "handles_per_h": 240.0
+  }
+ ],
+ "span_s": 90.0
+}

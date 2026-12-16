@@ -74,7 +74,7 @@ pub fn main(argv: &[String]) -> ExitCode {
             // the classify CLI keeps its own parser; pass the command through as python did
             let mut forwarded: Vec<String> = vec![command.to_string()];
             forwarded.extend(rest.iter().cloned());
-            return ExitCode::from(classify::main(&forwarded) as u8);
+            ExitCode::from(classify::main(&forwarded) as u8)
         }
         "diff" => {
             if pos.len() < 2 {
@@ -99,11 +99,11 @@ pub fn main(argv: &[String]) -> ExitCode {
                     }
                     println!("{}", render_report(&report));
                     let passed = report.get("gate").and_then(|g| g.get("passed")).and_then(Value::as_bool).unwrap_or(false);
-                    return if passed { ExitCode::SUCCESS } else { ExitCode::from(1) };
+                    if passed { ExitCode::SUCCESS } else { ExitCode::from(1) }
                 }
                 Err(error) => {
                     eprintln!("golden: {error}");
-                    return ExitCode::from(2);
+                    ExitCode::from(2)
                 }
             }
         }
@@ -121,11 +121,11 @@ pub fn main(argv: &[String]) -> ExitCode {
                     } else {
                         println!("{}", render_timing(&table, ""));
                     }
-                    return ExitCode::SUCCESS;
+                    ExitCode::SUCCESS
                 }
                 Err(error) => {
                     eprintln!("golden: {error}");
-                    return ExitCode::from(2);
+                    ExitCode::from(2)
                 }
             }
         }
@@ -144,7 +144,7 @@ pub fn main(argv: &[String]) -> ExitCode {
                 result.get("bytes").and_then(Value::as_u64).unwrap_or(0),
                 result.get("tree_sha256").and_then(Value::as_str).unwrap_or("")
             );
-            return ExitCode::SUCCESS;
+            ExitCode::SUCCESS
         }
         "project-copy" => {
             if pos.len() < 2 {
@@ -157,17 +157,17 @@ pub fn main(argv: &[String]) -> ExitCode {
                         let _ = std::fs::write(out, dump(&Value::Object(result.clone())));
                     }
                     println!("{}", dump(&Value::Object(result)));
-                    return ExitCode::SUCCESS;
+                    ExitCode::SUCCESS
                 }
                 Err(error) => {
                     eprintln!("golden: {error}");
-                    return ExitCode::from(2);
+                    ExitCode::from(2)
                 }
             }
         }
         _ => {
             eprintln!("golden: unknown command {command}");
-            return ExitCode::from(2);
+            ExitCode::from(2)
         }
     }
 }
