@@ -141,6 +141,7 @@ align = ["phase", "frame_offset"]
 /// The class fixture: built frameloop, a workspace on the real engine, a daemon the executable
 /// itself started — verified to advertise the trace capability.
 struct Live {
+    arch: String,
     temp: PathBuf,
     root: PathBuf,
     workspace: Workspace,
@@ -227,6 +228,7 @@ impl Live {
         let answer = server.ask(INITIALIZE, Duration::from_secs(60)).ok()??;
         assert!(String::from_utf8_lossy(&answer).contains("\"result\""));
         Some(Self {
+            arch: arch.to_string(),
             temp,
             root,
             workspace,
@@ -337,6 +339,13 @@ impl Live {
     }
 
     fn profile(&self) -> String {
+        // python's LiveTrace.profile returns "baseline"; LiveTraceX86 overrides it to write the
+        // 32-bit profile and answer its path
+        if self.arch == "x86" {
+            let path = self.temp.join("frameloop-x86.toml");
+            std::fs::write(&path, PROFILE_X86).unwrap();
+            return path.to_string_lossy().into_owned();
+        }
         "baseline".to_string()
     }
 

@@ -260,7 +260,8 @@ fn agents_on_one_target_neither_corrupt_nor_block() {
     let prepared = Arc::new(std::sync::Mutex::new(false));
     let answered_during = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut work: Vec<Box<dyn FnOnce() -> usize + Send>> = Vec::new();
-    for agent in agents[..4].iter().cloned() {
+    for agent in agents[..4].iter() {
+        let agent = agent.clone();
         let first = first.clone();
         let prepared = prepared.clone();
         let answered_during = answered_during.clone();

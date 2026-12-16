@@ -150,6 +150,12 @@ pub fn py_dumps_canonical_utf8(value: &Value) -> String {
     dump_utf8(value, ",", ":", true)
 }
 
+/// `json.dumps(value, ensure_ascii=False, sort_keys=True)` with the Python default separators: the
+/// form the golden recordings write one line per step.
+pub fn py_dumps_sorted_utf8(value: &Value) -> String {
+    dump_utf8(value, ", ", ": ", true)
+}
+
 fn dump_utf8(value: &Value, comma: &str, colon: &str, sort_keys: bool) -> String {
     match value {
         Value::Object(map) => {

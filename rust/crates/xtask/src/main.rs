@@ -31,6 +31,7 @@ mod fixtures;
 mod pgo;
 mod run_tests;
 mod surfaces;
+mod tool_golden;
 
 const X86_TARGET: &str = "i686-pc-windows-msvc";
 const PROFILE: &str = "exe";
@@ -54,7 +55,8 @@ const USAGE: &str = "usage: cargo xtask dist [--out DIR] [--jobs N] [--offline]
        cargo xtask fixtures build <out_dir> [--arch x64|x86] [--only NAME[,NAME...]]
        cargo xtask fixtures gen-fnv-names [--output PATH]
        cargo xtask fixtures make-trace-expected [--out-dir DIR]
-       cargo xtask fixtures prepare <out_dir> [--exe PATH]";
+       cargo xtask fixtures prepare <out_dir> [--exe PATH]
+       cargo xtask tool-golden record --out FILE [--data DIR] [--engine DIR] [--client FILE] [--keep] [-- SERVER...] | compare BASELINE CANDIDATE | selfcheck [--data DIR] [--engine DIR] [--client FILE]";
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
@@ -78,6 +80,10 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         };
+    }
+    if task == "tool-golden" {
+        let rest: Vec<String> = args.map(|a| a.to_string_lossy().into_owned()).collect();
+        return ExitCode::from(tool_golden::main(&rest, &workspace()) as u8);
     }
     if task == "bump-hydra" {
         let options = match bump::parse(args, workspace()) {

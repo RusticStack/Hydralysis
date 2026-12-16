@@ -25,7 +25,7 @@ concurrency:
 jobs:
   rust:
     # The one Cargo workspace. rustup is on windows-latest; the toolchain is the workspace's rust-version line, with the x86 target of
-    # the 32-bit agent. Python is only the test fixtures' build script here.
+    # the 32-bit agent. No python takes part: the fixtures build is cargo xtask fixtures build.
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -34,10 +34,7 @@ jobs:
       CC_KNOWN_WRAPPER_CUSTOM: ""
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: "3.13"
-      # The same fixed JDK as the unit job: the backend-inspection recordings the ported tests replay include the discovered JDK.
+      # The same fixed JDK the unit job pinned: the backend-inspection recordings the ported tests replay include the discovered JDK.
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
@@ -60,7 +57,7 @@ jobs:
       - name: The development layout (the host, both agent libraries with their records, the runtime fixtures)
         run: cargo xtask dev --fixtures
       - name: Build the frameloop fixture of the live runtime tests
-        run: python tests/fixtures/build_fixtures.py "${{ runner.temp }}\fx" --arch x64 --only frameloop
+        run: cargo xtask fixtures build "${{ runner.temp }}\fx" --arch x64 --only frameloop
       - name: cargo-nextest
         # Pinned binary: nextest runs every test binary of the workspace concurrently, so the big
         # differential suites overlap instead of queueing behind one another.
@@ -74,45 +71,6 @@ jobs:
           HY_FIXTURES: ${{ runner.temp }}\fx\x64
         # The vendored ghidra-fmt crates keep unit tests that read the engine's testdata, which VENDORED.md leaves out; hy-static tests that reader.
         run: cargo nextest run --locked --workspace --no-fail-fast --exclude ghidra-fmt-btree --exclude ghidra-fmt-chain --exclude ghidra-fmt-db --exclude ghidra-fmt-gbf --exclude ghidra-lang --exclude ghidra-progdb
-
-  unit:
-    # Hydralysis targets Windows PEs on Windows hosts. This job needs no engine or game data. A fixed JDK 25 is part of
-    # the environment because backend-inspection recordings include the discovered JDK. The product is
-    # hydralysis.exe; the tests are Python and drive it (no package is installed: the tests import only tests/). Python's answers
-    # are the recordings under tests/recordings. HYDRALYSIS_REQUIRE_BINARIES makes a module fail instead of skipping without the exe.
-    runs-on: windows-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.15"]
-    env:
-      # The stock-Ghidra hook is scrubbed (empty is unset for Hydralysis, which tests it for truthiness);
-      # the hermetic step below proves it.
-      GHIDRA_INSTALL_DIR: ""
-      RUSTC_WRAPPER: ""
-      CC_KNOWN_WRAPPER_CUSTOM: ""
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: ${{ matrix.python }}
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
-        with:
-          distribution: temurin
-          java-version: "25"
-      - name: Toolchain
-        run: rustup toolchain install 1.99.1 --profile minimal -t i686-pc-windows-msvc && rustup default 1.99.1
-      - name: Build the executable, both agent libraries and the runtime fixtures (cargo xtask dev)
-        run: cargo xtask dev --fixtures
-      - name: Hermetic - no stock Ghidra is visible
-        run: cargo xtask ci-engine hermetic
-      - name: Unit tests (the executable's suites, the synthetic golden-harness tests, the source and document guards)
-        env:
-          PYTHONPATH: tests
-          HYDRALYSIS_REQUIRE_BINARIES: "1"
-          HYDRALYSIS_TEST_ROOT: ${{ runner.temp }}\hydralysis-tests
-        run: python -m unittest discover -s tests -v
 
   engine:
     # The real engine: the pinned Hydra release, a JDK 25, the env-gated end-to-end suites of the executable.

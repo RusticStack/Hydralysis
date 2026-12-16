@@ -25,16 +25,16 @@ The linker folds identical code (`/OPT:ICF`), as it does in shipped games: on x8
 ## Running
 
 ```text
-python tests/fixtures/build_fixtures.py <build-dir>
-python tests/fixtures/prepare_fixtures.py <build-dir>
-python tests/fixtures/verify_fixtures.py <build-dir> [check ...]
+cargo xtask fixtures build <build-dir>
+HYDRALYSIS_FIXTURES=<build-dir> cargo test -p hydralysis-mcp --test verify_fixtures -- --ignored prepare_fixtures
+HYDRALYSIS_FIXTURES=<build-dir> cargo test -p hydralysis-mcp --test verify_fixtures -- --ignored verify_fixtures
 ```
 
 `build` needs the MSVC build tools (found with `vswhere`). `prepare` registers each build
 as a target named `fx-<arch>-<name>-<sha8>` (one analysis per build, never re-imported).
 `verify` prints PASS or FAIL with its evidence per check and architecture; the runtime
 checks spawn the fixture under a RusticRE session and stop it through a stop file. `prepare` and `verify` ask
-`hydralysis.exe` (`tests/fixtures/exe_client.py`: `hydralysis call <tool>`, the build `tests/testlib.py` finds). The results
+`hydralysis.exe` (the ported harness client: `hydralysis call <tool>`, the build the test harness finds). The results
 below were measured through the Python package before it was deleted; the `scenario` check ran a Python-only script and is gone.
 
 ## Results (2026-10-27, Hydra 12.3-hydra.2, Frida 17.24.3)
