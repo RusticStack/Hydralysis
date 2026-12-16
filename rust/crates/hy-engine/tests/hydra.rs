@@ -436,7 +436,7 @@ fn a_bad_count_is_refused() {
 #[test]
 fn paths_java_and_heap_follow_the_settings() {
     let c = config(json!({"java_home": "C:\\jdk", "hydra_max_heap": "8G", "hydra_idle_s": "60", "hydra_keep_warm_s": 5.9})).unwrap();
-    assert_eq!(c["scriptPath"], json!([r"C:\data\root\hydra\scripts", r"C:\data\root\hydra\user-scripts"]));
+    assert_eq!(c["scriptPath"], json!([r"C:\data\root\hydra\user-scripts"]));
     assert_eq!(c["tmpdir"], json!(r"C:\data\root\hydra\tmp"));
     assert_eq!(c["java"], json!("C:\\jdk"));
     assert_eq!(c["maxHeap"], json!("8G"));

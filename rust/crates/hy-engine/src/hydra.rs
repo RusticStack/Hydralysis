@@ -197,8 +197,7 @@ pub fn query_reads(fields: &serde_json::Map<String, Value>) -> bool {
     action.is_some_and(|action| read_action(&action))
 }
 
-/// `hydra._script_action` for a `script` call of `RusticQuery.java`, given `str(args[0])`: the `action` of its request
-/// body. `@path` names a file holding the body. `Ok(None)` is the original's "not an action" (every `IndexError`,
+/// The `action` of a `query` request, given its JSON text. `@path` names a file holding the text. `Ok(None)` is the original's "not an action" (every `IndexError`,
 /// `OSError`, `ValueError` and `AttributeError` it swallows).
 pub fn script_action(first_argument: &str) -> Res<Option<String>> {
     let text = match first_argument.strip_prefix('@') {
@@ -463,7 +462,7 @@ pub fn daemon_config(settings: &Map<String, Value>, root: &Path) -> Res<Value> {
     let text = |path: PathBuf| Value::String(path.to_string_lossy().into_owned());
     let hydra = root.join("hydra");
     let mut config = Map::new();
-    config.insert("scriptPath".into(), Value::Array(vec![text(hydra.join("scripts")), text(hydra.join("user-scripts"))]));
+    config.insert("scriptPath".into(), Value::Array(vec![text(hydra.join("user-scripts"))]));
     config.insert("tmpdir".into(), text(hydra.join("tmp")));
     let number = |key: &str, default: i64| -> Res<i64> {
         match settings.get(key) {

@@ -3,7 +3,7 @@
 `tools/golden.py` records what a decompiler says about every function of an analysed program and
 compares two such records. It is the evidence gate for anything that can change decompiler
 output: a Hydra Engine release, an upstream Ghidra merge (the decompiler's C++ and the type
-system change there), a RusticQuery change. The question it answers is not "does it build" but
+system change there), a change of the engine's `query` command. The question it answers is not "does it build" but
 "did the C that agents read change, and did any function stop decompiling".
 
 Stock Ghidra is **not** a dependency of Hydralysis or Hydra. The harness can also run a stock
@@ -34,7 +34,7 @@ line up.
 
 | `--path` | What runs | Why it exists |
 | --- | --- | --- |
-| `production` | One `RusticQuery.java` `decompile` request per function through the same `query.run_script` the MCP tools and the export job use. Since 0.5.0 `RusticQuery` calls `DecompileOptions.grabFromProgram` (through one helper, before `openProgram`), so it decompiles on the program's own options (`DecompileOptions.grabFromProgram`). Before 0.5.0 it opened `DecompInterface` without `setOptions` and ran on the native defaults, so a capture made then is not comparable with one made now. Hydra only. | This is what agents get. |
+| `production` | One `query` `decompile` request per function through the same `query.run_script` the MCP tools and the export job use. It calls `DecompileOptions.grabFromProgram` (through one helper, before `openProgram`), so it decompiles on the program's own options (`DecompileOptions.grabFromProgram`). Before 0.5.0 it opened `DecompInterface` without `setOptions` and ran on the native defaults, so a capture made then is not comparable with one made now. Hydra only. | This is what agents get. |
 | `explicit` | `tools/golden/GoldenExport.java`, one script run for the whole program, with `DecompileOptions` set explicitly. `--options-mode fixed` (default) sets a documented list and reads nothing from the program; `--options-mode program` also calls `grabFromProgram`, which is `DecompileOptions.grabFromProgram`. The header carries every option value and a hash of them. | The same source runs under Hydra's `script` command and under stock `analyzeHeadless`, so two engines are compared with one driver and identical options. |
 
 The options change the output (calling conventions printed on the signature, `in_ECX` versus a
@@ -132,7 +132,7 @@ why.
 
 ## Parity of the production path with `DecompileOptions.grabFromProgram`
 
-`RusticQuery` used to open its decompiler without `setOptions`. The first baselines (2026-10-27,
+The query code (then `RusticQuery.java`) used to open its decompiler without `setOptions`. The first baselines (2026-10-27,
 Hydra 12.3-hydra.2) showed what that cost, and the comparison that shows it is the easy one to
 get wrong: `explicit` in its default `fixed` mode reads nothing from the program, so it loses the
 calling conventions (`in_ECX` locals instead of `this`) and is the wrong oracle for the program's own options.

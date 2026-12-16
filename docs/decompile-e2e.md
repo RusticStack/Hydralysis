@@ -1,7 +1,7 @@
 # Decompile end to end through Hydralysis
 
-`ghidra-query --action decompile` (CLI) and `ghidra_query` (MCP) ask the RusticQuery script first (seconds). The script has its
-own limits: a body in several pieces ends in "No pcode could be generated", and a huge function runs past the script's timeout. In
+`ghidra-query --action decompile` (CLI) and `ghidra_query` (MCP) ask the engine's `query` command first (seconds). It has its
+own limits: a body in several pieces ends in "No pcode could be generated", and a huge function runs past its timeout. In
 those cases Hydralysis retries with the engine's own `decompile` command (engine PROTOCOL-3 section 8.21), which classifies the
 pieces, returns partial C on overflow, sizes its response budget itself and pages.
 

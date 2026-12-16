@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::copies::{Copies, engine_err, open_named, open_program, random_hex};
 use crate::jobs;
-use crate::link::{Link, script_dirs};
+use crate::link::{Link, user_scripts};
 use crate::targets;
 
 /// What the MCP host does with a call.
@@ -239,8 +239,7 @@ fn run_inner(
             Ok(_) => {}
         }
     }
-    let [own, user] = script_dirs(settings);
-    let staged = stage(&own, &user, &folder.join(&name))?;
+    let staged = stage(&user_scripts(settings), &folder.join(&name))?;
     let program = program_for(settings, &link, &selected)?;
     let master_read = selected.get("master_read").is_some_and(hy_views::records::truthy);
     let on_view = !master_read && has_overlays(settings, &selected)?;

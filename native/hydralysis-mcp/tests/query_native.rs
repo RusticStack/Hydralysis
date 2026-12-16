@@ -470,7 +470,8 @@ impl RunWorld {
                 .as_list()
                 .unwrap()
                 .iter()
-                .map(|c| c.as_str().unwrap().to_owned())
+                // the recorded server ran its query script; the engine now has the `query` command (DECISIONS.md)
+                .map(|c| c.as_str().unwrap().replace("script", "query"))
                 .collect();
             assert_eq!(
                 (python_error, same(python_text, &self.root)),
@@ -870,7 +871,7 @@ fn a_session_of_queries_starts_no_process_and_is_the_only_client() {
         );
     }
     let commands = world.wire.commands();
-    assert!(commands.iter().any(|(_, command)| command == "script"));
+    assert!(commands.iter().any(|(_, command)| command == "query"));
     let clients: std::collections::HashSet<String> =
         commands.iter().map(|(client, _)| client.clone()).collect();
     assert_eq!(

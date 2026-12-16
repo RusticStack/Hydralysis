@@ -54,21 +54,10 @@ fn fields(pairs: Vec<(&str, Value)>) -> Map<String, Value> {
     pairs.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()
 }
 
-/// A project of its own for the job: the engine's `create_project`, or on an engine before that command `RusticSetup.java`.
+/// A project of its own for the job.
 fn create_project(engine: &Engine, directory: &Path) -> Result<Value, EngineError> {
     let folder = directory.to_string_lossy().into_owned();
-    match engine.call("create_project", &fields(vec![("directory", json!(folder)), ("name", json!("analysis"))])) {
-        Err(error) if error.code == "unknown_command" => engine.call(
-            "script",
-            &fields(vec![
-                ("script", json!("RusticSetup.java")),
-                ("program", Value::Null),
-                ("args", json!([folder, "analysis"])),
-                ("timeout", json!(120)),
-            ]),
-        ),
-        other => other,
-    }
+    engine.call("create_project", &fields(vec![("directory", json!(folder)), ("name", json!("analysis"))]))
 }
 
 fn prepare_job(path: &Path, record: &Map<String, Value>, settings: &Value, cancelled: &dyn Fn() -> bool) -> Res<()> {
@@ -94,7 +83,15 @@ fn prepare_job(path: &Path, record: &Map<String, Value>, settings: &Value, cance
         return Err(Fail::value("binary changed during snapshot; no import started"));
     }
     let project_dir = directory.join("project");
-    let created = create_project(&engine, &project_dir)?;
+    let created = match create_project(&engine, &project_dir) {
+        Err(error) if error.code == "unknown_command" => {
+            return Err(Fail::runtime(
+                "this Hydra Engine is too old for Hydralysis: it has no `create_project` command. Run `backend action=install`, then `backend action=stop`"
+                    .to_owned(),
+            ));
+        }
+        other => other?,
+    };
     let gpr = project_dir.join("analysis.gpr");
     if !gpr.is_file() {
         let output = created.get("output").map_or_else(|| "None".to_owned(), py_str);

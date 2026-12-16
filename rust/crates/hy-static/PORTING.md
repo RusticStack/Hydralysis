@@ -3,7 +3,7 @@
 > The Python originals this file maps were removed with the Python product (lane `r/h8-nopy`); b8dd152 is the last tree that has them. Kept as the port's history.
 
 Not a port of one Python module: a second way to answer some `ghidra_query` questions. `query.py` normally runs
-`RusticQuery.java` in the Hydra Engine daemon. With `HYDRALYSIS_IMPL=rust` and `hydralysis_native` built,
+the Hydra Engine's `query` command (formerly `RusticQuery.java`, the name used below). With `HYDRALYSIS_IMPL=rust` and `hydralysis_native` built,
 `QueryRunner._ask` first asks `hydralysis.staticplane`, which calls `hy_static` (through `native/src/static_plane.rs`).
 `hy_static` opens the program's `db.N.gbf` read-only through the vendored `ghidra-progdb`
 (`native/vendor/ghidra-fmt`, engine commit 13e7458cc3, see its `VENDORED.md`). A refusal is `None` in Python and the

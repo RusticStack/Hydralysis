@@ -107,7 +107,7 @@ Query actions:
 
 Traces report unknown aliasing, indirect calls and runtime reachability; they do not prove source types or feasible paths.
 
-Function/xref/type pages and scans disclose truncation and continuation. Default decompiler output is capped at 32,000 characters. Each query runs contained: its changes are rolled back and never saved, but while it runs, other clients can see them. RusticQuery's read actions do not modify the program. Queries have a 30-second default deadline, capped at 300. The engine stops after `hydra_idle_s` idle seconds (default two hours) and keeps programs warm for `hydra_keep_warm_s`.
+Function/xref/type pages and scans disclose truncation and continuation. Default decompiler output is capped at 32,000 characters. Each query runs contained: its changes are rolled back and never saved, but while it runs, other clients can see them. The engine's read actions do not modify the program. Queries have a 30-second default deadline, capped at 300. The engine stops after `hydra_idle_s` idle seconds (default two hours) and keeps programs warm for `hydra_keep_warm_s`.
 
 ## Correct the analysis
 
@@ -202,7 +202,7 @@ Hydralysis covers native PE inspection and saved analysis. It is not a replaceme
 - **An append log has no rotation yet.** `CURRENT.log` and `backups.log` are read in full by the lineage open, `verify` and the doctor (linear in their size, one line per commit or backup).
 - **A stalled call on hydra.2/3 is abandoned, not ended.** The deadline sends `cancel`, then abandons the worker thread and its connection; the engine keeps the request, its slot and any lock until it ends by itself. At most 8 abandoned user connections per process are tolerated (the supervisor probe has its own budget of 3). hydra.4 releases a dead client after `cleanupGraceS + abandonWaitS`.
 - **A leave can stall the other readers of a program.** Hydralysis avoids its own leaves while its own reads run (the leave gate), but it cannot avoid another process's leave or a `close_program`. On hydra.2/3 the stall reaches every reader of that program; on hydra.4 a plain reader's leave takes no exclusive lock, while an owner's or writer's leave of an open program still queues it, bounded. The stall is a visible `busy`, not a hang.
-- **The `lane:"quick"` hint is trust-based.** RusticQuery polls for cancellation and is hash-pinned; a user script that claims `quick` is not policed, and one that never polls keeps its quick slot past its timeout.
+- **The `lane:"quick"` hint is trust-based.** The engine's `query` polls for cancellation; a user script that claims `quick` is not policed, and one that never polls keeps its quick slot past its timeout.
 - **Bulk edits have no per-subject `before`** (`import_types`, `import_archive`); drift is detected by the input hash. A struct and a prototype that uses it are different subjects, and a subset commit (`only`) can ship an edit without the pending struct it uses: subset commits have no semantic dependency tracking.
 - **`Revision.of` is metadata for large files** (size and modification time above 1 MiB): it shows that the saved state is the same, not that the bytes are intact; integrity is the manifest hash.
 - **A backup verifies the bytes it reads back through the OS cache after a flush**, not the media. Re-hash with `backend --action backups` (verify) and keep an independent copy.

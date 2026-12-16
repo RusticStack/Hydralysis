@@ -6,8 +6,9 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
-On an engine with the `query` command (capability `query`, hydra-engine PR #9) the host uses it instead of having the engine
-compile `RusticQuery.java`. The pinned 12.3-hydra.7 does not have it and gets the script as before.
+Hydralysis no longer carries Java: `RusticQuery.java` and `RusticSetup.java` are removed. Queries use the engine's `query` command and
+`prepare` its `create_project` (hydra-engine PRs #9 and #8), so an engine without them, 12.3-hydra.7 included, is refused with the
+install command to run. Answers and cached fingerprints are unchanged. A user script may now be called `RusticQuery.java`.
 
 The native read plane honours every option of `ghidra_query` `scan`, `data` and `orphans`. Since the plane took these actions
 over, `mnemonic`, `operand`, `regex`, `end`, `table`, `referenced_only` and the `data` cursor were ignored without a word: a filtered

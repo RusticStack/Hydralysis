@@ -37,7 +37,7 @@
                     {"path": "skills/hydralysis/SKILL.md", "contains": "no corruption was seen in the tests listed"},
                     {"path": "skills/ghidra-project/SKILL.md", "contains": "no corruption was seen in the tests listed"}]},
     {"id": "C2", "surface": "hydralysis", "class": "true_today", "flips": "E4, Y4e",
-     "text": "A contained script's changes are rolled back and never saved; while it runs, other clients can see them. RusticQuery's read actions do not modify the program.",
+     "text": "A contained script's changes are rolled back and never saved; while it runs, other clients can see them. The engine's read actions do not modify the program.",
      "evidence": "README.md",
      "appears_in": [{"path": "README.md", "contains": "while it runs, other clients can see them"},
                     {"path": "skills/hydralysis/SKILL.md", "contains": "while it runs, other clients can see them"},

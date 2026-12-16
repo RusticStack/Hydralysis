@@ -885,7 +885,7 @@ fn py_truthy(value: &Value) -> bool {
 fn with_second_effect(world: &ViewWorld, name: &str, effect: Value) {
     let used = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let name = name.to_string();
-    world.wire.rewrite("script", move |_fields, result| {
+    world.wire.rewrite("query", move |_fields, result| {
         if used.load(std::sync::atomic::Ordering::SeqCst)
             || !result.is_object()
             || result.get("output").is_none()
@@ -937,7 +937,7 @@ fn a_partially_converged_record_is_settled_by_take_mine() {
         .unwrap_or_default()
         .to_string();
     assert_eq!(agents.world.name_of(A, "two"), "X"); // the read applies the record and records its effects
-    agents.world.wire.remove_rewrite("script");
+    agents.world.wire.remove_rewrite("query");
     agents.world.edit("Y", B, "one", json!({}));
     assert_eq!(
         agents.world.publish("one", json!({}))["outcome"],
@@ -977,7 +977,7 @@ fn a_chain_conflict_on_an_up_to_date_view_is_listed_and_settled_by_take_mine() {
         .unwrap_or_default()
         .to_string();
     assert_eq!(agents.world.name_of(A, "one"), "X");
-    agents.world.wire.remove_rewrite("script");
+    agents.world.wire.remove_rewrite("query");
     let body = agents.world.publish("one", json!({}));
     assert_eq!(
         body.get("error"),

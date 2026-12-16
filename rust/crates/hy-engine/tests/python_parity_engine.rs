@@ -395,6 +395,17 @@ fn client_stamps() {
     run_calls("client_stamps", "client_stamps", cases, true).finish("client_stamps");
 }
 
+/// What Python wrote, without its own `hydra/scripts` folder: Hydralysis has no scripts of its own (DECISIONS.md).
+fn without_own_scripts(mut want: Got) -> Got {
+    if let Got::Ok(config) = &mut want {
+        let folders = config["scriptPath"].as_array_mut().expect("scriptPath");
+        assert_eq!(folders.len(), 2);
+        let own = folders.remove(0);
+        assert!(string(&own).ends_with("scripts") && !string(&own).ends_with("user-scripts"), "{own}");
+    }
+    want
+}
+
 #[test]
 fn daemon_config_of_random_settings() {
     let cases = list(&hydra_fixture()["daemon_config"]);
@@ -402,7 +413,7 @@ fn daemon_config_of_random_settings() {
     let mut parity = Parity::default();
     for (index, case) in cases.iter().enumerate() {
         let root = Root::new("daemon_config", index);
-        let want = python(&root.value(&case["python"]));
+        let want = without_own_scripts(python(&root.value(&case["python"])));
         let answer = rust("daemon_config", &root.args(string(&case["args"])));
         parity.same(&want, &answer, &format!("case {index}"));
         if let (Got::Ok(want), Got::Ok(answer)) = (&want, &answer) {
@@ -882,7 +893,7 @@ fn exe_daemon_config_of_unusual_settings() {
         let root = Root::new("exe-daemon_config", index);
         root.build(case.get("tree"));
         let args = root.args(string(&case["args"]));
-        let (exe, want) = (exe_daemon_config(&args), python(&root.value(&case["python"])));
+        let (exe, want) = (exe_daemon_config(&args), without_own_scripts(python(&root.value(&case["python"]))));
         if exe == want {
             same += 1;
             continue;
