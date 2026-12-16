@@ -17,6 +17,10 @@ The real-engine suites no longer pass without running: a refused `prepare` count
 of their port to Rust, now fixed: a query timeout the host refuses, one folder shared by every test of a binary, and a path compared in
 its verbatim form.
 
+`status show=queue` no longer reports a publish `done` before its view is settled. It settled first and read the queue again for the
+answer, so a decision between the two was reported `done` while the view was still on its old generation. This was the occasional
+"a publish reported done is settled in its view" failure of `view_soak`.
+
 The vendored `hydra-client` launcher's `env_to_carry` now carries the caller's `HYDRA_*`
 variables onto the command line of the environment-free daemon routes (WMI, scheduled task),
 matching the same fix in the engine's Python `ghidra_session.py` (`HYDRA_CPU_PROFILE` and the
@@ -45,7 +49,6 @@ Verification: `cargo check --workspace` and `cargo test --workspace --no-run` bo
 behavior against a live engine was not re-tested for this change; the static read plane's own
 differential tests (`oracle_diff`, `python_parity_static_plane`) are unchanged in what they assert
 for the read actions.
-
 
 - **`hydralysis.exe` is the product, and the Python product is gone.** The Python package (`src/hydralysis`), its extension
   `hydralysis._native`, the wheel (`pip install` of `hydralysis-<v>-cp313-abi3-win_amd64.whl`) and the `rusticre` console script
@@ -137,7 +140,6 @@ Semantic trace (for 0.8.0, which pins engine 12.3-hydra.6; the version is bumped
 - Partial decompile results: the engine fields `fragments` (`[{start,end,class: code|data|unknown}]`), `truncated`, `bytes_emitted` and `reason` are carried through unchanged and summarised (`decompile`); a decompile the engine stopped on purpose is a partial result, not a failure (`query.accepted`, export rows). New `hydralysis.decompile_result` turns them into evidence coverage, and two limitation codes join the evidence catalog: `decompile_truncated` (bounds coverage) and `non_code_fragments`. Tested against fake engine replies only; the engine side is on the engine's `trace/issues-eng`.
 - Decompile end to end through Hydralysis (hydra-engine issues 6 and 7, engine PROTOCOL-3 8.21). When the RusticQuery script cannot answer ("No pcode could be generated", a timeout, a buffer overflow) `ghidra_query decompile` retries with the engine's own `decompile` command, labelled `fallback` (`via`, `reason`, `engine_s`, `timeout_s`, `job`), so partial C and `fragments` reach the caller. That retry can take minutes, so it runs as a decompile job (`decompile-<id>`, `hydralysis.decompile_job`): the call returns the job at once, `job` with the id reports progress and then the `result`, and the CLI follows it itself (progress on stderr, `--wait SECONDS`, default 3600, 0 = print the job and return). Ranges now match the engine: `max_result_mb` 1..1024 (omitted = the engine's adaptive budget), new `max_result_kb` 1..1048576 (wins over MB; CLI `--max-result-kb`) and `offset` (characters; CLI `--offset`) for paging. Replies carry `partial`, `cut`, `budget`, `offset` and `next_offset` (summarised in `decompile`). Evidence: `decompile_truncated` is a cut by a cap the caller named, new `decompile_budget_limited` a cut by the engine's auto budget, new `decompile_paged` a page with `next_offset`. MCP catalog unchanged (options carry the new fields). Real target (Cyberpunk2077.exe 2.5): see `docs/decompile-e2e.md`.
 - Docs: the README links to the engine README's "System requirements" (spec 14.13): minimum, reference, recommended and optional-capability requirements with the recorded i7-13700KF runs, the support matrix and the resource-constrained behaviour (refused or explicitly partial, never different evidence). The 16-agent and multi-project measurements behind the trace daemon-impact gate are in the engine's `docs/release-notes-12.3-hydra.6.md` (four of the 16 agents there are Hydralysis agents).
-
 
 ## 0.7.0
 
