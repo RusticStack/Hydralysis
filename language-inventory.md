@@ -6,8 +6,7 @@ Counted from `git ls-files` on `main` after the xtask tool ports merged (tracked
 
 | Language | Files | Lines | Where |
 |---|---:|---:|---|
-| Rust | 414 | 162,192 | `rust/`: 107,196 lines; `native/` product and vendored Rust: 54,996 lines |
-| Python | 56 | 19,872 | test harness: 44 files/15,560 lines; test fixtures: 7 files/2,221 lines; development tools: 3 files/1,772 lines; benchmark: 1 file/177 lines; generated Python binding: 1 file/142 lines |
+| Rust | 527 | 217,439 | `rust/` crates and `native/` product and vendored Rust; the test harness, the xtask tooling and the product are all Rust |
 | Java | 3 | 3,006 | engine scripts: 2 files/2,801 lines; development oracle: 1 file/205 lines |
 | C | 19 | 1,719 | test fixtures |
 | C/C++ header | 2 | 113 | test fixtures |
@@ -15,16 +14,7 @@ Counted from `git ls-files` on `main` after the xtask tool ports merged (tracked
 
 ## Python inventory
 
-| Area | Files | Lines | Notes |
-|---|---:|---:|---|
-| tests | 44 | 15,560 | unittest harness, fake engine/runtime, orchestration and assertions |
-| test fixtures | 7 | 2,221 | fixture builders and expected-output generators |
-| development tools | 3 | 1,772 | golden/soak utilities |
-| benchmark | 1 | 177 | Windows-only engine benchmark driver |
-| generated Python binding | 1 | 142 | rust-anything PyO3 wrapper, generated rather than handwritten product code |
-| **Total** | **56** | **19,872** | |
-
-Progress since the first inventory: `tools/count_surfaces.py`, `.github/scripts/ci_engine.py`, `tools/run_tests.py` and `tools/bump_hydra.py` are replaced by `cargo xtask surfaces`, `ci-engine`, `run-tests` and `bump-hydra`. The CI workflows invoke those Rust implementations.
+**None. Python is fully ported.** The 56 tracked python files of the first inventory — the unittest harness, the fake engine and runtime, the fixture builders, the golden/soak utilities and the benchmark driver — are all replaced by Rust implementations whose outputs were verified byte-identical against the python originals on Windows CI, and the files are deleted. The CI runs no python leg; the pinned hydra engine's own client (`ghidra_session.py`, inside the engine zip, external software) is the only python the engine job ever executes.
 
 ## Java inventory
 
