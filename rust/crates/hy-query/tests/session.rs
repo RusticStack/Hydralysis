@@ -603,3 +603,37 @@ fn max_characters_is_converted_like_python_int() {
     // Python reads the digits of every script
     assert!(matches!(py_int(&json!("\u{663}")), Ok(3)));
 }
+
+/// An engine with the `query` command.
+struct Native(Mutex<Vec<(String, Map<String, Value>)>>);
+
+impl Engine for Native {
+    fn key(&self) -> &str {
+        "n"
+    }
+    fn supports(&self, name: &str) -> bool {
+        name == "query"
+    }
+    fn call(&self, command: &str, fields: &Map<String, Value>) -> Result<Value, EngineError> {
+        self.0.lock().unwrap().push((command.to_string(), fields.clone()));
+        Ok(json!({"output": "{\"ok\": true}"}))
+    }
+}
+
+#[test]
+fn an_engine_with_the_query_command_is_asked_without_a_script() {
+    let engine = Native(Mutex::new(Vec::new()));
+    let dir = std::env::temp_dir().join(format!("hyq-native-{}", std::process::id()));
+    run_script(&engine, "k", &json!({"action": "decompile"}), 30, None, 0, None).unwrap();
+    run_script(&engine, "k", &json!({"action": "decompile", "pad": "x".repeat(300_000)}), 30, Some(&dir), 0, None).unwrap();
+    let calls = engine.0.lock().unwrap();
+    for (command, fields) in calls.iter() {
+        assert_eq!(command, "query");
+        assert!(!fields.contains_key("script") && !fields.contains_key("args"));
+    }
+    assert_eq!(calls[0].1["request"], json!({"action": "decompile"}));
+    assert_eq!(calls[0].1["pure"], json!(true));
+    assert!(calls[1].1["requestFile"].as_str().unwrap().contains("request-"));
+    assert!(!calls[1].1.contains_key("request") && !calls[1].1.contains_key("pure"));
+    let _ = std::fs::remove_dir_all(dir);
+}

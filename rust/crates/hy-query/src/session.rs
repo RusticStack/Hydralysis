@@ -655,21 +655,27 @@ pub fn run_script(
     wait_ms: i64,
     deadline_s: Option<f64>,
 ) -> Result<(Value, Value), ScriptError> {
+    // an engine with the `query` command has the query code built in; the others compile RusticQuery.java
+    let native = engine.supports("query");
     let body = py_dumps_string(request);
-    let mut argument = body.clone();
     let mut path = None;
     if body.chars().count() > 256 * 1024 {
         let dir = request_dir.ok_or(ScriptError::TooLarge)?;
         std::fs::create_dir_all(dir)?;
         let file = dir.join(format!("request-{}.json", unique_hex()));
         std::fs::write(&file, &body)?;
-        argument = format!("@{}", file.display());
         path = Some(file);
     }
     let mut fields = Map::new();
-    fields.insert("script".into(), json!("RusticQuery.java"));
     fields.insert("program".into(), json!(program_key));
-    fields.insert("args".into(), json!([argument]));
+    match (native, &path) {
+        (true, Some(file)) => fields.insert("requestFile".into(), json!(file.to_string_lossy())),
+        (true, None) => fields.insert("request".into(), request.clone()),
+        (false, file) => {
+            fields.insert("script".into(), json!("RusticQuery.java"));
+            fields.insert("args".into(), json!([file.as_ref().map_or(body, |file| format!("@{}", file.display()))]))
+        }
+    };
     fields.insert("maxChars".into(), json!(MAX_CHARS));
     fields.insert("timeout".into(), json!(timeout_s.saturating_add(5)));
     fields.insert("wait".into(), json!(if wait_ms != 0 { wait_ms } else { patience_ms(engine, BUSY_WAIT_MS) }));
@@ -684,7 +690,7 @@ pub fn run_script(
     if let Some(d) = deadline_s {
         fields.insert("deadline".into(), json!(d));
     }
-    let result = engine.call("script", &fields);
+    let result = engine.call(if native { "query" } else { "script" }, &fields);
     if let Some(p) = path {
         let _ = std::fs::remove_file(p);
     }

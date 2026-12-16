@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use hy_engine::hydra::{ErrorParts, engine_error_text, idempotent_command, read_action, script_action};
+use hy_engine::hydra::{ErrorParts, engine_error_text, idempotent_command, query_reads, read_action, script_action};
 use hy_query::session::{Engine, EngineError};
 use hy_views::layout::{Settings, root_path};
 use hydra_client::{ConnectOptions, Endpoint, Error as ClientError, Session};
@@ -418,6 +418,9 @@ impl Link {
     }
 
     fn idempotent(command: &str, fields: &Map<String, Value>) -> bool {
+        if command == "query" {
+            return query_reads(fields);
+        }
         if command != "script" {
             return idempotent_command(command);
         }
