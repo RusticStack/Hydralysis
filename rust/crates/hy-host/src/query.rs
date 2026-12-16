@@ -1122,8 +1122,12 @@ impl Runner {
         let csid = csid.filter(|csid| !csid.is_empty());
         if let Some(csid) = csid {
             hy_views::publish::wait_decision(&self.settings, id, csid, STATUS_WAIT_S)?; // a still-queued changeset: answer when it is decided, or in 0.5 s
+        }
+        let status = hy_views::queue::queue_status(&self.settings, id, csid, self.host.jobs())?;
+        if let Some(csid) = csid {
             // `done` means settled: a decided changeset of this view is final in its store before it is reported (the leader and the
-            // publish job settle it too, idempotently by csid), so no later finalization moves the view under its owner
+            // publish job settle it too, idempotently by csid), so no later finalization moves the view under its owner. This comes
+            // after the status is read: a decision between a settle and a later read would be reported `done` and not be settled.
             let own = hy_views::queue::read_changeset(&self.settings, id, csid)
                 .is_ok_and(|cs| cs.get("view_key").and_then(Value::as_str) == selected.get("key").and_then(Value::as_str));
             if own && hy_views::publish::settle_decided(&self.host, &self.settings, id, csid)?.is_some() {
@@ -1131,7 +1135,6 @@ impl Runner {
                 copies::close_superseded_readers(&self.settings, selected, self.host.copies());
             }
         }
-        let status = hy_views::queue::queue_status(&self.settings, id, csid, self.host.jobs())?;
         let mut out = Map::new();
         out.insert("target".into(), Value::Object(target));
         out.extend(status.as_object().cloned().unwrap_or_default());
