@@ -31,6 +31,7 @@ mod fixtures;
 mod pgo;
 mod run_tests;
 mod surfaces;
+mod golden;
 mod tool_golden;
 
 const X86_TARGET: &str = "i686-pc-windows-msvc";
@@ -56,7 +57,7 @@ const USAGE: &str = "usage: cargo xtask dist [--out DIR] [--jobs N] [--offline]
        cargo xtask fixtures gen-fnv-names [--output PATH]
        cargo xtask fixtures make-trace-expected [--out-dir DIR]
        cargo xtask fixtures prepare <out_dir> [--exe PATH]
-       cargo xtask tool-golden record --out FILE [--data DIR] [--engine DIR] [--client FILE] [--keep] [-- SERVER...] | compare BASELINE CANDIDATE | selfcheck [--data DIR] [--engine DIR] [--client FILE]";
+       cargo xtask golden <diff|timing|treehash|project-copy|classify|fixtures> ...\n       cargo xtask tool-golden record --out FILE [--data DIR] [--engine DIR] [--client FILE] [--keep] [-- SERVER...] | compare BASELINE CANDIDATE | selfcheck [--data DIR] [--engine DIR] [--client FILE]";
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
@@ -80,6 +81,10 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         };
+    }
+    if task == "golden" {
+        let rest: Vec<String> = args.map(|s| s.to_string_lossy().into_owned()).collect();
+        return golden::main(&rest);
     }
     if task == "tool-golden" {
         let rest: Vec<String> = args.map(|a| a.to_string_lossy().into_owned()).collect();

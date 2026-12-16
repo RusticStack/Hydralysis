@@ -393,3 +393,67 @@ pub fn stratified_sample(rows: &[Map<String, Value>], count: usize, seed: u64) -
 fn pyround0(x: f64) -> f64 {
     format!("{x:.0}").parse().unwrap()
 }
+
+/// `render_report` — the one-screen text form python printed after a diff.
+pub fn render_report(report: &Map<String, Value>) -> String {
+    let get = |key: &str| report.get(key).cloned().unwrap_or(Value::Null);
+    let brief = |side: &str| -> Map<String, Value> {
+        report.get(side).and_then(Value::as_object).cloned().unwrap_or_default()
+    };
+    let text_of = |v: &Value| -> String {
+        match v {
+            Value::String(s) => s.clone(),
+            Value::Null => "None".to_string(),
+            other => other.to_string(),
+        }
+    };
+    let a = brief("A");
+    let b = brief("B");
+    let mut out = vec![format!(
+        "golden diff  A={}  B={}",
+        text_of(a.get("label").unwrap_or(&Value::Null)),
+        text_of(b.get("label").unwrap_or(&Value::Null))
+    )];
+    let engine_version = |side: &Map<String, Value>| -> String {
+        side.get("engine")
+            .and_then(|e| e.get("ghidra_version"))
+            .map(|v| text_of(v))
+            .unwrap_or_else(|| "None".to_string())
+    };
+    out.push(format!(
+        "  level={} profile={}  A: {} {}  B: {} {}",
+        text_of(&get("level")),
+        text_of(&get("profile")),
+        text_of(a.get("path").unwrap_or(&Value::Null)),
+        engine_version(&a),
+        text_of(b.get("path").unwrap_or(&Value::Null)),
+        engine_version(&b)
+    ));
+    let counts = report.get("counts").and_then(Value::as_object).cloned().unwrap_or_default();
+    for name in CLASSES {
+        out.push(format!("  {:<32} {}", name, counts.get(name).and_then(|v| v.as_u64()).unwrap_or(0)));
+    }
+    out.push(format!(
+        "  matched (identical + normalised) {} of {} ok in A = {}%",
+        text_of(&get("matched")),
+        text_of(&get("compared_base_ok_in_A")),
+        get("match_pct").as_f64().map(|x| format!("{x:.2}")).unwrap_or_else(|| "None".to_string())
+    ));
+    if let Some(warnings) = report.get("warnings").and_then(Value::as_array) {
+        for warning in warnings {
+            out.push(format!("  warning: {}", text_of(warning)));
+        }
+    }
+    let gate = report.get("gate").and_then(Value::as_object).cloned().unwrap_or_default();
+    if gate.get("passed").and_then(Value::as_bool).unwrap_or(false) {
+        out.push("  gate: PASS".to_string());
+    } else {
+        let problems = gate
+            .get("problems")
+            .and_then(Value::as_array)
+            .map(|list| list.iter().map(|p| text_of(p)).collect::<Vec<_>>().join("; "))
+            .unwrap_or_default();
+        out.push(format!("  gate: FAIL: {problems}"));
+    }
+    out.join("\n")
+}

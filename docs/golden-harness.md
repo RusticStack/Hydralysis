@@ -47,8 +47,10 @@ of different options for a gate; `diff` refuses unless `--allow-mismatch`. Compa
 ## Running it
 
 The Hydra-side capture (`capture --engine`, `capture-set`, `prepare`) drove the deleted Python package and was removed from
-`tools/golden.py`; the commands below that use it are the record of how the baselines were made, and run from b8dd152. The
-stock-Ghidra capture, `diff`, `timing`, `treehash` and `project-copy` still run here.
+`tools/golden.py`; the commands below that use it are the record of how the baselines were made, and run from b8dd152.
+`diff`, `timing`, `treehash` and `project-copy` are ported: `cargo xtask golden <command>` (byte-identical, verified
+against the Python original). The stock-Ghidra capture is not portable — the source scan forbids even naming the stock
+hooks in the crates — and stays a historical record of b8dd152, as does the classify tool (`cargo xtask golden classify`).
 
 ```text
 set JAVA_HOME=C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot
@@ -56,7 +58,7 @@ set ENG=<hydra install>\ghidra_12.3_DEV
 set CLIENT=<hydra-client dir>\ghidra_session.py
 
 rem A COPY of the analysed project, proven identical, source proven untouched:
-python tools/golden.py project-copy <kotor project> <goldens>\kotor-src-copy
+cargo xtask golden project-copy <kotor project> <goldens>\kotor-src-copy
 
 python tools/golden.py capture --engine %ENG% --client %CLIENT% --project <copy>\kotor.gpr ^
     --path production --label hydra-2 --date 2026-10-27 --out <baselines>\hydra-2\kotor\production
@@ -67,9 +69,9 @@ rem the other engine, same driver, stock Ghidra (explicit path only):
 python tools/golden.py capture --stock <stock ghidra install> --project <second copy>\kotor.gpr ^
     --program-name swkotor.exe --label ghidra-12.1.4 --out <baselines>\ghidra-12.1.4\kotor\explicit
 
-python tools/golden.py diff <baselines>\hydra-2\kotor\explicit <new>\kotor\explicit ^
+cargo xtask golden diff <baselines>\hydra-2\kotor\explicit <new>\kotor\explicit ^
     --profile corpus --report report.json
-python tools/golden.py timing <baselines>\hydra-2\kotor\production
+cargo xtask golden timing <baselines>\hydra-2\kotor\production
 ```
 
 `capture` starts its own Hydra daemon with a fresh state directory under
@@ -189,7 +191,7 @@ quote it per bucket, not as one number.
 
 ## Files
 
-- `tools/golden.py`: capture, capture-set, diff, timing, treehash, project-copy, prepare.
+- `tools/golden.py` (deleted; `cargo xtask golden` carries diff, timing, treehash, project-copy, classify): capture, capture-set and prepare were the Python-package drivers, removed with it.
 - `tools/golden/GoldenExport.java`: the explicit-options driver (plain GhidraScript, runs under
   stock `analyzeHeadless` and under Hydra's `script`).
 - `tests/test_golden.py`: normaliser, diff and gate tests.

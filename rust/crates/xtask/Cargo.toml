@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 libc = "0.2"
 hy-test-harness = { path = "../hy-test-harness" }
+hy-golden = { path = "../hy-golden" }
 regex.workspace = true
 windows-sys.workspace = true
 serde_json.workspace = true
