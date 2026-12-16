@@ -181,6 +181,7 @@ fn a_whole_session_starts_no_python() {
         .as_str()
         .unwrap_or_default()
         .to_string();
+    let error_face = regex::Regex::new(r"^[A-Za-z]*Error: ").unwrap();
     for action in [
         "function",
         "xrefs",
@@ -193,12 +194,7 @@ fn a_whole_session_starts_no_python() {
             "ghidra_query",
             &json!({"target": "quick", "action": action, "address": first, "limit": 3}),
         );
-        assert!(
-            !regex::Regex::new(r"^[A-Za-z]*Error: ")
-                .unwrap()
-                .is_match(&reply),
-            "{action}"
-        );
+        assert!(!error_face.is_match(&reply), "{action}");
     }
     cold.ask(
         "ghidra_query",

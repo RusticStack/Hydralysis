@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 mod prepare_world;
 use prepare_world::*;
 
+#[allow(unused_imports)]
 pub use prepare_world::{env_var, py_truthy};
 
 pub fn engine_dir() -> Option<String> {
@@ -165,13 +166,10 @@ pub fn tree_hash(folder: &Path) -> String {
         }
         let mut body = std::fs::read(&path).unwrap_or_default();
         if name.ends_with(".fork.json") {
-            if let Ok(record) = serde_json::from_slice::<Value>(&body) {
-                if let Value::Object(map) = record {
-                    let mut stripped = map.clone();
-                    stripped.shift_remove("state");
-                    body = hy_test_harness::pyjson::py_dumps_sorted(&Value::Object(stripped))
-                        .into_bytes();
-                }
+            if let Ok(Value::Object(mut stripped)) = serde_json::from_slice::<Value>(&body) {
+                stripped.shift_remove("state");
+                body =
+                    hy_test_harness::pyjson::py_dumps_sorted(&Value::Object(stripped)).into_bytes();
             }
         }
         let relative = path
