@@ -376,7 +376,7 @@ fn the_draft_body_is_this_versions_section_only() {
 }
 
 #[test]
-fn the_release_waits_for_the_unit_and_engine_jobs() {
+fn the_release_waits_for_the_rust_and_engine_jobs() {
     let text = release_yml();
     // tests.yml runs unless .github/local-test-record.json covers this commit (only documents or workflows changed)
     let tests_job = Regex::new(
@@ -391,7 +391,7 @@ fn the_release_waits_for_the_unit_and_engine_jobs() {
     assert!(text.contains("grep -v -E '\\.md$|^\\.github/'"));
     let tests = read(".github/workflows/tests.yml");
     assert!(tests.contains("\n  workflow_call:\n"));
-    assert!(Regex::new(r"\n  unit:\n").expect("unit").is_match(&tests));
+    assert!(Regex::new(r"\n  rust:\n").expect("rust").is_match(&tests));
     assert!(Regex::new(r"\n  engine:\n")
         .expect("engine")
         .is_match(&tests));

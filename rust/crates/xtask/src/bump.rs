@@ -21,7 +21,7 @@ const CONNECTION: &str = "rust/crates/hy-orch/src/connection.rs";
 const LINK: &str = "rust/crates/hy-host/src/link.rs";
 const BACKENDS: &str = "rust/crates/hy-orch/src/backends.rs";
 const CATALOG: &str = "native/hydralysis-mcp/catalog.json";
-const FAKE: &str = "tests/fakehydra.py";
+const FAKE: &str = "rust/crates/hy-test-harness/src/fakehydra.rs";
 const README: &str = "README.md";
 const THIRD_PARTY: &str = "THIRD_PARTY.md";
 const EDIT_SET: [&str; 7] = [CONNECTION, LINK, BACKENDS, CATALOG, FAKE, README, THIRD_PARTY];
@@ -642,7 +642,8 @@ mod tests {
         assert_eq!(catalog["hydra_protocol"], json!(3));
         let fake = fs::read_to_string(sandbox.tree.join(FAKE)).unwrap();
         assert!(fake.contains(&format!("\"hydraVersion\": \"{RELEASE}\"")));
-        assert_eq!(fake.matches("\"protocol\": 2, **").count(), 2);
+        // the rust port consolidates python's two hello paths into one
+        assert_eq!(fake.matches("\"protocol\": 2").count(), 1);
         let once = sandbox.snapshot(&sandbox.tree);
         run(&options).unwrap();
         assert_eq!(sandbox.snapshot(&sandbox.tree), once);
