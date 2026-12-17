@@ -158,7 +158,7 @@ fn seq_of(r: &Value) -> i64 {
 /// The records S of a commit in `seq` order, closed under dependency and batch (or `selection_not_closed`).
 /// Returns (S, added): the ids the closure added because `include_dependencies` was set.
 pub fn select(store: &Store, only: Option<&Value>, include_dependencies: bool) -> Result<(Vec<Value>, Vec<String>)> {
-    let mut pending = pending_of(store);
+    let mut pending: Vec<Value> = pending_of(store).into_iter().cloned().collect();
     pending.sort_by_key(seq_of);
     let ids = only.and_then(|o| o.get("ids")).filter(|v| !v.is_null());
     let authors = only.and_then(|o| o.get("authors")).filter(|v| !v.is_null());

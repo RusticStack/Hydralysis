@@ -16,7 +16,7 @@ use crate::gens::{live_generations, read_manifest};
 use crate::layout::{Settings, generation_dir, now_f64, root_path};
 use crate::records::{agent_name, truthy};
 use crate::revisions;
-use crate::store::{self, Store, Target, committed_ids, digest_of, load_store, pending_of, save_store};
+use crate::store::{self, Store, Target, committed_ids, digest_of, load_store, pending_of, save_store, with_store};
 
 /// The per-view lock bound (D44).
 pub const SYNC_LOCK_S: f64 = 30.0;
@@ -254,13 +254,9 @@ pub fn settle(settings: &Settings, selected: &Target, retire_copies: Option<&dyn
     if mine.is_empty() {
         return Ok(false);
     }
-    let known: BTreeSet<String> = load_store(settings, selected)?["changesets"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|c| c["csid"].as_str())
-        .map(str::to_string)
-        .collect();
+    let known: BTreeSet<String> = with_store(settings, selected, |store| {
+        store["changesets"].as_array().into_iter().flatten().filter_map(|c| c["csid"].as_str()).map(str::to_string).collect()
+    })?;
     let mut changed = false;
     for (row, item) in mine.iter().filter(|(_, i)| !known.contains(i["csid"].as_str().unwrap_or_default())) {
         let csid = item["csid"].as_str().unwrap_or_default();

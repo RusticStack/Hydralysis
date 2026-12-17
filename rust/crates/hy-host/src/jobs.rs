@@ -117,9 +117,9 @@ fn decided_publish(path: &Path, record: &Map<String, Value>) -> Option<Result<Ma
     let revision = host
         .resolve_target(&settings, name)
         .and_then(|target| with_view(&target, view))
-        .and_then(|selected| hy_views::store::load_store(&settings, &selected))
+        .and_then(|selected| hy_views::store::with_store(&settings, &selected, |store| store.get("revision").and_then(Value::as_i64)))
         .ok()
-        .and_then(|store| store.get("revision").and_then(Value::as_i64));
+        .flatten();
     let finished = json!(now_f64());
     Some(match hy_views::publish::outcome_of(&result, revision) {
         Ok(answer) => update(path, &[("state", json!("done")), ("result", answer), ("finished_at", finished)]),

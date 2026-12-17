@@ -203,7 +203,7 @@ fn plan(settings: &Settings, selected: &Target, options: &Map<String, Value>, en
         })
         .collect();
     let chosen_ids: BTreeSet<&str> = chosen.iter().map(id_of).collect();
-    let outside: Vec<Value> = pending_of(&facts.store).into_iter().filter(|r| !chosen_ids.contains(id_of(r))).collect();
+    let outside: Vec<Value> = pending_of(&facts.store).into_iter().filter(|r| !chosen_ids.contains(id_of(r))).cloned().collect();
     let sampled: BTreeSet<String> = proof::sample(chosen).into_iter().collect();
     let excluded: Vec<String> = proof::excluded(&outside).intersection(&sampled).cloned().collect();
     let preview = backups::preview(&Value::Object(settings.clone()), facts.lineage_id.as_deref().unwrap_or("L-00000000"), facts.head_gpr())
@@ -486,7 +486,7 @@ impl Run<'_> {
             let budget = options.get("snapshot_budget_s").and_then(Value::as_f64).unwrap_or(SNAPSHOT_BUDGET_S);
             let (reference, marker) = self.capture_reference(&fork_gpr, &chosen, &store, budget)?;
             let chosen_ids: BTreeSet<&str> = chosen.iter().map(id_of).collect();
-            let outside: Vec<Value> = pending_of(&store).into_iter().filter(|r| !chosen_ids.contains(id_of(r))).collect();
+            let outside: Vec<Value> = pending_of(&store).into_iter().filter(|r| !chosen_ids.contains(id_of(r))).cloned().collect();
             let excluded_all = proof::excluded(&outside);
             let reference_names: Vec<&String> = reference.keys().collect();
             // Written while the view lock is held: from this line on, a revert of a selected record is refused, so the records the

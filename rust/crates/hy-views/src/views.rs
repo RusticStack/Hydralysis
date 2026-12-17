@@ -102,8 +102,8 @@ pub fn describe(settings: &Settings, template: &Target, record: &Map<String, Val
     let mut target = template.clone();
     target.insert("key".into(), record.get("key").cloned().unwrap_or(Value::Null));
     target.insert("view".into(), record.get("view").cloned().unwrap_or(Value::Null));
-    match load_store(settings, &target) {
-        Ok(store) => records::describe(record, Some(pending_of(&store).len()), store.get("base").cloned(), None),
+    match store::with_store(settings, &target, |store| (pending_of(store).len(), store.get("base").cloned())) {
+        Ok((pending, base)) => records::describe(record, Some(pending), base, None),
         Err(_) => records::describe(record, None, record.get("base").cloned(), None),
     }
 }
@@ -352,7 +352,7 @@ pub fn rebase(host: &dyn Host, settings: &Settings, selected: &Target, options: 
     let expect = options["expect_revision"].as_i64().unwrap_or(0);
     let _decision = reconcile(&store, expect, &[WILDCARD.to_string()])?;
     let base_gen = base_generation(&store);
-    let pending = pending_of(&store);
+    let pending: Vec<Value> = pending_of(&store).into_iter().cloned().collect();
     let current = binding.as_ref().is_some_and(|b| b["generation"].as_i64() == Some(base_gen));
     let Some(binding) = binding.filter(|_| !(current && pending.is_empty())) else {
         return Ok(up_to_date(selected, &store));
@@ -541,7 +541,7 @@ pub fn merge(
         .collect();
     let seq = |r: &Value| r["seq"].as_i64().unwrap_or(0);
     let id_of = |v: &Value| v["id"].as_str().unwrap_or_default().to_string();
-    let mine_pending = pending_of(&mine);
+    let mine_pending: Vec<Value> = pending_of(&mine).into_iter().cloned().collect();
     let candidates: Vec<Value> = mine_pending.iter().filter(|r| seq(r) > through && !merged_already.contains(&id_of(r))).cloned().collect();
     // What a crash between the destination's write and the source's mark left behind: those are already there.
     let already_there: Vec<&Value> = mine_pending.iter().filter(|r| merged_already.contains(&id_of(r)) && seq(r) > through).collect();

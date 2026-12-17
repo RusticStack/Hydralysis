@@ -757,7 +757,9 @@ pub struct Held {
 /// The store at PATH with its log applied, held. `None` when the next write would be a snapshot anyway (no sealed version-3
 /// snapshot, the log switched off), so there is nothing to append to.
 ///
-/// The caller holds the store's lock. Another thread that reads meanwhile finds no cached store and reads the files.
+/// A caller that will write holds the store's lock. One that only reads need not, but then the files may have changed while they
+/// were read: it must ask [`Held::is_current`] before it believes the store. Another thread that reads meanwhile finds no cached
+/// store and reads the files.
 pub fn hold(path: &Path) -> Result<Option<Held>> {
     if !enabled() {
         return Ok(None);
@@ -829,7 +831,8 @@ impl Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        if let Some(entry) = self.entry.take() {
+        // A store that was taken out and not put back (its cleaning failed) is not what the files hold.
+        if let Some(entry) = self.entry.take().filter(|entry| entry.record.as_object().is_some_and(|store| !store.is_empty())) {
             remember(&entry.key.clone(), entry);
         }
     }

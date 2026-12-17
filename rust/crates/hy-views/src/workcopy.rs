@@ -285,7 +285,7 @@ fn py_eq(a: &Value, b: &Value) -> bool {
 ///
 /// `wanted` is the marker the store asks for (`state_of`): the program must also have been built on the same base and the
 /// same committed set. A marker without `base` is a v2 marker: it matches only generation 0 with an empty committed set.
-pub fn prefix_matches(records: &[Value], marker: Option<&Value>, wanted: Option<&Value>) -> Option<usize> {
+pub fn prefix_matches<R: std::borrow::Borrow<Value>>(records: &[R], marker: Option<&Value>, wanted: Option<&Value>) -> Option<usize> {
     let marker = match marker {
         Some(m) if truthy(m) => m,
         _ => return Some(0),
@@ -307,7 +307,7 @@ pub fn prefix_matches(records: &[Value], marker: Option<&Value>, wanted: Option<
     }
     let count = marker.get("edits").map_or(Some(-1), |v| if v.is_boolean() { None } else { v.as_i64() })?;
     let count = usize::try_from(count).ok().filter(|c| *c <= records.len())?;
-    let ids: Vec<&str> = records[..count].iter().map(|r| r["id"].as_str().unwrap_or_default()).collect();
+    let ids: Vec<&str> = records[..count].iter().map(|r| r.borrow()["id"].as_str().unwrap_or_default()).collect();
     (marker.get("ids_sha256") == Some(&json!(digest_of(&ids)))).then_some(count)
 }
 
@@ -511,6 +511,9 @@ pub fn read_gpr(settings: &Settings, target: &Target) -> Result<String> {
     if !target.get("lineage").is_some_and(truthy) || !sealed::exists(&store_path(settings, target)?) {
         return Ok(tstr(target, "gpr").to_string());
     }
+    if store::with_store(settings, target, |store| stale_reason(store, target).is_none())? {
+        return Ok(tstr(target, "gpr").to_string());
+    }
     let store = load_store(settings, target)?;
     if stale_reason(&store, target).is_some() { base_master_gpr(settings, target, &store) } else { Ok(tstr(target, "gpr").to_string()) }
 }
@@ -520,7 +523,7 @@ pub fn require_revision(settings: &Settings, target: &Target, expect: Option<i64
     match expect {
         Some(e) => Ok(e),
         None => {
-            let current = load_store(settings, target)?["revision"].as_i64().unwrap_or(0);
+            let current = store::with_store(settings, target, |store| store["revision"].as_i64().unwrap_or(0))?;
             Err(Error::Runtime(py_dumps(&revisions::missing_payload(current, view_of(target), what))))
         }
     }

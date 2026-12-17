@@ -259,17 +259,48 @@ fn reread_closure(path: PathBuf) -> impl Fn() -> hy_core::Result<Option<Value>> 
 /// The store in its version-3 shape. A v1 or v2 file upgrades in memory (its `version` still says what was read) and on disk
 /// at its first write.
 pub fn load_store(settings: &Settings, target: &Target) -> Result<Store> {
+    with_store(settings, target, Store::clone)
+}
+
+/// What READ makes of the store [`load_store`] answers, without a copy of it when this process holds it. The stores this
+/// process holds are locked while READ runs, so it must not open one.
+pub fn with_store<T>(settings: &Settings, target: &Target, read: impl FnOnce(&Store) -> T) -> Result<T> {
     let path = store_path(settings, target)?;
     refuse_oversized(&path)?;
     let sha = tstr(target, "sha256");
-    if let Some(store) = hy_store::storelog::read_clean(&path, |held| same_answer(held, sha).then(|| held.clone())) {
-        return Ok(store);
+    let mut read = Some(read);
+    let mut once = |store: &Store| read.take().map(|read| read(store));
+    if let Some(answer) = hy_store::storelog::read_clean(&path, |held| if same_answer(held, sha) { once(held) } else { None }) {
+        return Ok(answer);
     }
+    // Kept parsed for the next read, as a mutation keeps it. Without the view lock the files may change while they are read:
+    // then, and where `open_store` does not hold a store either, the answer comes from a reader that retries.
+    if let Ok(Some(mut held)) = hy_store::storelog::hold(&path)
+        && !held.is_clean()
+    {
+        let record = Value::Object(held.take_store());
+        if held.is_current(&path) {
+            let (store, settled) = clean_loaded(record, target, &path)?;
+            let answer = once(&store);
+            if settled {
+                held.set_clean(store);
+            } else {
+                held.into_store();
+            }
+            return Ok(answer.expect("no store was read before"));
+        }
+        held.into_store();
+    }
+    let store = load_files(target, path)?;
+    Ok(once(&store).expect("no store was read before"))
+}
+
+fn load_files(target: &Target, path: PathBuf) -> Result<Store> {
     let snapshot = store_record(&path)?;
     let reread = reread_closure(path.clone());
     let record = hy_store::storelog::read(&path, snapshot, Some(&reread))?;
     let Some(record) = record else {
-        let mut fresh = empty_store(sha);
+        let mut fresh = empty_store(tstr(target, "sha256"));
         if let Some(b) = lineage_binding(target) {
             fresh.insert("base".into(), b); // a view created after a commit starts on the head generation
         }
@@ -556,25 +587,29 @@ pub fn committed_ids(store: &Store) -> std::collections::BTreeSet<String> {
 }
 
 /// The records the working copy replays: every record not in a live commit, in `seq` (store) order.
-pub fn pending_of(store: &Store) -> Vec<Value> {
-    let committed = committed_ids(store);
-    store
-        .get("edits")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|e| !committed.contains(e["id"].as_str().unwrap_or_default()))
-        .cloned()
-        .collect()
+pub fn pending_of(store: &Store) -> Vec<&Value> {
+    let edits = store.get("edits").and_then(Value::as_array).into_iter().flatten();
+    outside(&committed_ids(store), edits)
+}
+
+fn outside<'a>(committed: &std::collections::BTreeSet<String>, edits: impl Iterator<Item = &'a Value>) -> Vec<&'a Value> {
+    edits.filter(|e| !committed.contains(e["id"].as_str().unwrap_or_default())).collect()
 }
 
 /// The overlay marker of 4.2: the pending list plus the base and the committed set it was built on.
 pub fn state_of(store: &Store) -> Value {
-    let ids: Vec<String> = pending_of(store).iter().map(|e| e["id"].as_str().unwrap_or_default().to_string()).collect();
+    state_with(store, &store["revision"], &[])
+}
+
+/// [`state_of`] the store with EXTRA after its records, at REVISION.
+pub fn state_with(store: &Store, revision: &Value, extra: &[Value]) -> Value {
+    let committed = committed_ids(store);
+    let edits = store.get("edits").and_then(Value::as_array).into_iter().flatten().chain(extra);
+    let ids: Vec<&str> = outside(&committed, edits).into_iter().map(|e| e["id"].as_str().unwrap_or_default()).collect();
     let base = store.get("base").filter(|b| truthy(b)).cloned().unwrap_or_else(default_base);
-    let committed: Vec<String> = committed_ids(store).into_iter().collect();
+    let committed: Vec<String> = committed.into_iter().collect();
     json!({
-        "revision": store["revision"], "edits": ids.len(), "ids_sha256": digest_of(&ids),
+        "revision": revision, "edits": ids.len(), "ids_sha256": digest_of(&ids),
         "base": {"lineage": base.get("lineage").cloned().unwrap_or_else(|| json!("")), "generation": base.get("generation").cloned().unwrap_or_else(|| json!(0))},
         "committed_sha256": digest_of(&committed),
     })
@@ -586,15 +621,14 @@ pub fn state_text(state: &Value) -> String {
 }
 
 pub fn has_overlays(settings: &Settings, target: &Target) -> Result<bool> {
-    Ok(sealed::exists(&store_path(settings, target)?) && !pending_of(&load_store(settings, target)?).is_empty())
+    Ok(sealed::exists(&store_path(settings, target)?) && with_store(settings, target, |store| !pending_of(store).is_empty())?)
 }
 
 pub fn expected_state(settings: &Settings, target: &Target) -> Result<Option<String>> {
     if !sealed::exists(&store_path(settings, target)?) {
         return Ok(None);
     }
-    let store = load_store(settings, target)?;
-    Ok(if pending_of(&store).is_empty() { None } else { Some(state_text(&state_of(&store))) })
+    with_store(settings, target, |store| if pending_of(store).is_empty() { None } else { Some(state_text(&state_of(store))) })
 }
 
 /// `working/<key>`: the view's working-copy directory.
@@ -613,35 +647,42 @@ pub fn working_state(settings: &Settings, target: &Target) -> Result<Map<String,
 
 /// A short summary of a store for a reply. `store` is the copy the caller already loaded.
 pub fn summary(settings: &Settings, target: &Target, store: Option<Store>) -> Result<Value> {
-    let store = match store {
-        Some(s) => s,
-        None => load_store(settings, target)?,
-    };
-    let state = working_state(settings, target)?;
-    let journal = store["journal"].as_array().cloned().unwrap_or_default();
-    let latest = journal.iter().max_by_key(|e| e["revision"].as_i64().unwrap_or(0));
-    let pending = pending_of(&store);
-    let edits = store["edits"].as_array().cloned().unwrap_or_default();
+    match store {
+        Some(store) => Ok(summary_of(&store, &working_state(settings, target)?)),
+        None => {
+            let state = working_state(settings, target);
+            with_store(settings, target, |store| state.map(|state| summary_of(store, &state)))?
+        }
+    }
+}
+
+fn summary_of(store: &Store, state: &Map<String, Value>) -> Value {
+    let latest = store["journal"].as_array().into_iter().flatten().max_by_key(|e| e["revision"].as_i64().unwrap_or(0));
+    let pending = pending_of(store);
+    let edits = store["edits"].as_array().map_or(&[][..], Vec::as_slice);
     let recent: Vec<Value> = edits
         .iter()
         .skip(edits.len().saturating_sub(10))
         .map(|e| json!({"id": e["id"], "address": e["address"], "kind": e["options"].get("kind"), "by": e.get("by"), "at": e.get("at")}))
         .collect();
-    let in_sync = !state.is_empty() && state.get("state").and_then(Value::as_str) == Some(state_text(&state_of(&store)).as_str());
-    Ok(json!({
+    let in_sync = !state.is_empty() && state.get("state").and_then(Value::as_str) == Some(state_text(&state_of(store)).as_str());
+    json!({
         "revision": store["revision"], "view_revision": store["revision"], "edits": edits.len(), "pending": pending.len(),
         "committed": edits.len() - pending.len(),
         "latest_editor": latest.map_or(Value::Null, |l| json!({"by": l["by"], "at": l["at"]})),
         "reverted": store["reverted"].as_array().map_or(0, Vec::len),
         "working_copy": state.get("fork_gpr"), "working_state": state.get("state"), "in_sync": in_sync,
         "last_sync": state.get("last_sync"), "recent": recent,
-    }))
+    })
 }
 
 /// The view's records after revision `since` (by `seq`), each with its effects and whether a live commit holds it.
 pub fn changes(settings: &Settings, target: &Target, since: i64, state: &str, limit: usize) -> Result<Value> {
-    let store = load_store(settings, target)?;
-    let committed = committed_ids(&store);
+    with_store(settings, target, |store| changes_of(store, since, state, limit))
+}
+
+fn changes_of(store: &Store, since: i64, state: &str, limit: usize) -> Value {
+    let committed = committed_ids(store);
     let mut rows = Vec::new();
     for edit in store["edits"].as_array().into_iter().flatten() {
         let mine = if committed.contains(edit["id"].as_str().unwrap_or_default()) { "committed" } else { "pending" };
@@ -665,7 +706,7 @@ pub fn changes(settings: &Settings, target: &Target, since: i64, state: &str, li
         out["next_since"] = n;
     }
     out["archived_commits"] = json!(store.get("archived").and_then(Value::as_array).map_or(0, Vec::len));
-    Ok(out)
+    out
 }
 
 /// `master_generation_changed` when the view holds records on a generation that is no longer the head (4.7).
@@ -705,6 +746,9 @@ pub fn with_view(target: &Target, view: &str) -> Result<Target> {
 mod tests {
     use super::*;
 
+    /// The store cache is one per process and a test here drops it.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn settings(root: &Path) -> Settings {
         json!({"root": root.to_str().unwrap()}).as_object().unwrap().clone()
     }
@@ -720,6 +764,111 @@ mod tests {
     fn edit(id: &str, seq: i64, address: &str, name: &str) -> Value {
         json!({"id": id, "address": address, "options": {"kind": "rename", "name": name}, "seq": seq, "by": {"client": "c"}, "at": 1.5,
                "effects": [{"subject": format!("address:{address}"), "field": "name", "before": "a", "after": name}]})
+    }
+
+    /// Every way to read the store answers what the files hold, whatever this process keeps of it. Returns the answer's text.
+    fn read_alike(s: &Settings, t: &Target) -> String {
+        let text = |store: Result<Store>| store.map_or_else(|error| format!("refused: {error}"), |store| Value::Object(store).to_string());
+        let files = text(load_files(t, store_path(s, t).unwrap()));
+        for round in 0..2 {
+            assert_eq!(text(load_store(s, t)), files, "load {round}");
+            assert_eq!(text(with_store(s, t, Store::clone)), files, "with {round}");
+        }
+        hy_store::storelog::clear_cache();
+        assert_eq!(text(with_store(s, t, Store::clone)), files, "nothing kept");
+        assert_eq!(text(load_store(s, t)), files, "kept by the read before");
+        files
+    }
+
+    #[test]
+    fn a_kept_store_is_the_one_on_disk() {
+        let _serial = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let d = tempfile::Builder::new().prefix("hs").tempdir().unwrap();
+        let s = settings(d.path());
+        let t = target(Some(("L-0000abcd", 2)));
+        let path = store_path(&s, &t).unwrap();
+        read_alike(&s, &t); // no file
+        let mut store = load_store(&s, &t).unwrap();
+        save_store(&s, &t, &store).unwrap();
+        read_alike(&s, &t); // no record: it follows the head
+        let moved = target(Some(("L-0000abcd", 3)));
+        assert_eq!(load_store(&s, &moved).unwrap()["base"]["generation"], 3);
+        read_alike(&s, &moved);
+
+        // Snapshot and log of two states, put back behind this process's back as another process would leave them.
+        let files = [path.clone(), hy_store::storelog::log_path(&path)];
+        let keep = |files: &[PathBuf]| files.iter().map(|f| std::fs::read(f).ok()).collect::<Vec<_>>();
+        let mut states = Vec::new();
+        for n in 1..=70_i64 {
+            let edits = store.get_mut("edits").and_then(Value::as_array_mut).unwrap();
+            edits.push(edit(&format!("{n:032x}"), n, "0x401000", &format!("n{n}")));
+            store.insert("revision".into(), json!(n));
+            save_store(&s, &t, &store).unwrap();
+            if n % 23 == 0 {
+                let text = read_alike(&s, &t);
+                assert!(hy_store::storelog::read_clean(&path, |_| Some(())).is_some(), "a read keeps the store");
+                states.push((keep(&files), text));
+            }
+        }
+        for (bytes, text) in states.iter().rev().chain(&states) {
+            for (file, bytes) in files.iter().zip(bytes) {
+                match bytes {
+                    Some(bytes) => std::fs::write(file, bytes).unwrap(),
+                    None => drop(std::fs::remove_file(file)),
+                }
+            }
+            assert_eq!(read_alike(&s, &t), *text);
+        }
+
+        let mut wrong = t.clone();
+        wrong.insert("sha256".into(), json!("cd".repeat(32)));
+        assert!(read_alike(&s, &wrong).contains("belong to another build or format"));
+        for _ in 0..2 {
+            let refused = with_store(&s, &wrong, |_| ()).unwrap_err().to_string();
+            assert!(refused.contains("belong to another build or format"), "{refused}");
+            assert!(open_store(&s, &wrong).is_err());
+            let open = open_store(&s, &t).unwrap();
+            assert_eq!(open.store()["edits"].as_array().unwrap().len(), 69);
+        }
+        assert!(!read_alike(&s, &t).starts_with("refused"), "the refusal of one target is not the other's");
+
+        // Damage in the middle of the log, then a damaged snapshot (read from its backup), then an old format.
+        let log = std::fs::read(&files[1]).unwrap();
+        let mut damaged = log.clone();
+        damaged[20] ^= 1;
+        std::fs::write(&files[1], &damaged).unwrap();
+        assert!(read_alike(&s, &t).starts_with("refused"));
+        std::fs::write(&files[1], &log).unwrap();
+        let snapshot = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &snapshot[..snapshot.len() / 2]).unwrap();
+        read_alike(&s, &t);
+        let old = json!({"version": 1, "sha256": "ab".repeat(32), "revision": 1, "edits": [{"id": "1".repeat(32), "address": "0x401000", "options": {"kind": "rename", "name": "x"}}]});
+        std::fs::write(&path, old.to_string()).unwrap();
+        std::fs::remove_file(&files[1]).unwrap();
+        assert!(!read_alike(&s, &t).starts_with("refused"));
+    }
+
+    #[test]
+    fn the_state_with_more_records_is_the_state_of_the_longer_store() {
+        let mut store = empty_store("ab");
+        let records: Vec<Value> = (1..=5).map(|n| edit(&format!("{n:032x}"), n, "0x401000", "x")).collect();
+        store.insert("base".into(), json!({"lineage": "L-0000abcd", "generation": 2}));
+        // a live commit that also names a record still to come, and a reverted one
+        store.insert(
+            "commits".into(),
+            json!([{"ids": [records[0]["id"], records[3]["id"]]}, {"ids": [records[1]["id"]], "reverted": true}]),
+        );
+        for held in 0..=5 {
+            store.insert("edits".into(), json!(records[..held]));
+            for upto in held..=5 {
+                let mut longer = store.clone();
+                longer.insert("edits".into(), json!(records[..upto]));
+                longer.insert("revision".into(), json!(40 + upto));
+                assert_eq!(state_text(&state_with(&store, &json!(40 + upto), &records[held..upto])), state_text(&state_of(&longer)));
+            }
+        }
+        let pending: Vec<&str> = pending_of(&store).iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(pending, [1, 2, 4].map(|i| records[i]["id"].as_str().unwrap()));
     }
 
     #[test]

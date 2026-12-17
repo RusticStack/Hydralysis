@@ -12,7 +12,7 @@ use hy_views::layout::{Settings, now_f64, root_path};
 use hy_views::locks::{LaneLock, locked};
 use hy_views::records::truthy;
 use hy_views::settle::view_lock;
-use hy_views::store::{Store, Target, directory, load_store, pending_of, state_of, state_text, working_state};
+use hy_views::store::{Store, Target, directory, load_store, pending_of, state_text, state_with, working_state};
 use hy_views::workcopy::{
     base_key, bases_root, forget_current, forks_on_disk, norm, prefix_matches, replayable, retire, same_base, superseded_forks,
     view_folders,
@@ -283,11 +283,11 @@ impl From<ApplyError> for Error {
 
 /// Applies RECORDS in one owner transaction, the marker set to STATE (`null` clears it).
 #[allow(clippy::too_many_arguments)]
-pub fn apply(
+pub fn apply<R: std::borrow::Borrow<Value>>(
     settings: &Settings,
     writer: &Link,
     key: &str,
-    records: &[Value],
+    records: &[R],
     state: &Value,
     timeout_s: i64,
     target: Option<&Target>,
@@ -299,6 +299,7 @@ pub fn apply(
     let batch = folder.join(format!("overlays-{}.json", random_hex(16)));
     let mut sent = Vec::with_capacity(records.len());
     for record in records {
+        let record = record.borrow();
         let mut item = match target {
             Some(target) => replayable(settings, target, record).map_err(refused)?,
             None => json!({"id": record["id"], "address": record["address"], "options": record["options"]}),
@@ -591,7 +592,7 @@ fn build_base(
         let mut upgraded = writer.ask("info", &[("program", json!(program.key))]).map_err(engine_err)?.get("changed").is_some_and(truthy);
         let mut cleared = false;
         if marker(settings, writer, &program.key)?.is_some_and(|m| truthy(&m)) {
-            apply(settings, writer, &program.key, &[], &Value::Null, 120, None, false)?;
+            apply::<Value>(settings, writer, &program.key, &[], &Value::Null, 120, None, false)?;
             cleared = true;
             upgraded = true;
         }
@@ -929,14 +930,9 @@ impl Copies {
     ) -> Result<Value> {
         let extra_records = extra.unwrap_or_default();
         let mut records = pending_of(store);
-        records.extend_from_slice(extra_records);
-        let mut future = store.clone();
+        records.extend(extra_records);
         let revision = store.get("revision").and_then(Value::as_i64).unwrap_or(0) + extra_records.len() as i64;
-        future.insert("revision".into(), json!(revision));
-        let mut edits = store.get("edits").and_then(Value::as_array).cloned().unwrap_or_default();
-        edits.extend_from_slice(extra_records);
-        future.insert("edits".into(), Value::Array(edits));
-        let wanted = state_of(&future);
+        let wanted = state_with(store, &json!(revision), extra_records);
         let wanted_text = state_text(&wanted);
         let current = working_state(settings, target)?;
         let started = Instant::now();
@@ -965,7 +961,7 @@ impl Copies {
         }
         let refresh_writable = OpenOptions { writable: true, upgrade: true, refresh: true, ..OpenOptions::default() };
         let mut program: Option<Row> = None;
-        let mut pending: Vec<Value> = Vec::new();
+        let mut pending: Vec<&Value> = Vec::new();
         let mut gpr = fork_gpr.clone();
         if reusable {
             let opening = Instant::now();

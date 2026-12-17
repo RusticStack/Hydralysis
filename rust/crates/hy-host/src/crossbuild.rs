@@ -13,7 +13,7 @@ use hy_query::session::run_script;
 use hy_views::error::{Error, Result};
 use hy_views::layout::{Settings, root_path};
 use hy_views::locks::locked;
-use hy_views::store::{Target, load_store, state_of, with_view};
+use hy_views::store::{Target, load_store, state_of, with_store, with_view};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
@@ -131,7 +131,7 @@ fn confidence(method: &str, function: &Function) -> f64 {
 /// The target's fingerprint file, computed once per build, fingerprint code and overlay state.
 fn fingerprints(settings: &Settings, name: &str, view: &str) -> Result<PathBuf> {
     let selected = with_view(&targets::resolve(settings, name)?, view)?;
-    let state = state_of(&load_store(settings, &selected)?);
+    let state = with_store(settings, &selected, state_of)?;
     let directory = root_path(settings).join("fingerprints");
     std::fs::create_dir_all(&directory)?;
     let revision = match &state["revision"] {
@@ -151,7 +151,7 @@ fn fingerprints(settings: &Settings, name: &str, view: &str) -> Result<PathBuf> 
     let lock = path.with_extension("lock");
     let _guard =
         locked(&lock, 5.0, "fingerprint").map_err(|busy| Error::Core(hy_core::Error::lock_busy("fingerprint", &lock, busy.waited_s)))?;
-    if state_of(&load_store(settings, &selected)?) != state {
+    if with_store(settings, &selected, state_of)? != state {
         return Err(Error::Runtime("overlays changed before fingerprinting; retry the diff".into()));
     }
     if !path.is_file() {
@@ -170,7 +170,7 @@ fn fingerprints(settings: &Settings, name: &str, view: &str) -> Result<PathBuf> 
             return Err(Error::Runtime(format!("fingerprints for {name} failed: {error}")));
         }
     }
-    if state_of(&load_store(settings, &selected)?) != state {
+    if with_store(settings, &selected, state_of)? != state {
         return Err(Error::Runtime("overlays changed during fingerprinting; retry the diff".into()));
     }
     Ok(path)
@@ -296,7 +296,7 @@ fn record_of(path: &Path, line: &str) -> Result<(String, Info, Row)> {
 }
 
 fn state(settings: &Settings, target: &Target) -> Result<Value> {
-    Ok(state_of(&load_store(settings, target)?))
+    with_store(settings, target, state_of)
 }
 
 /// Diff the build the job's options name (`against`) into the job's target; OUTPUT is the job's folder.
