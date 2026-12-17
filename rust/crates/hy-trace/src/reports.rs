@@ -214,6 +214,27 @@ pub enum Gap {
     Range(i64, i64),
 }
 
+/// A frame as Python's dict sees it: two frames are one key exactly when [`Key::py_eq`] holds.
+#[derive(PartialEq, Eq, Hash)]
+enum FrameKey<'k> {
+    Null,
+    Int(i64),
+    Str(&'k str),
+}
+
+impl<'k> FrameKey<'k> {
+    /// `None` for a pair, which is no frame.
+    fn of(frame: &'k Key) -> Option<FrameKey<'k>> {
+        match frame {
+            Key::Null => Some(FrameKey::Null),
+            Key::Bool(flag) => Some(FrameKey::Int(i64::from(*flag))),
+            Key::Int(n) => Some(FrameKey::Int(*n)),
+            Key::Str(s) => Some(FrameKey::Str(s)),
+            Key::Tuple(_) => None,
+        }
+    }
+}
+
 type PhaseOrder = HashMap<String, i64>;
 
 fn phase_rank(order: &PhaseOrder, phase: &Option<Arc<str>>) -> Option<i64> {
@@ -288,18 +309,17 @@ pub fn write_survival_tree<'e>(
             && event.kind.as_deref() == Some(kind)
             && (kind == "core.state.write" || event.function_is(consumer))
     };
-    let mut spellings: Vec<&'e Key> = Vec::new();
+    let mut spellings: HashMap<FrameKey<'e>, &'e Key> = HashMap::new();
     for kind in ["core.state.write", "core.state.read"] {
         for event in events.iter().filter(|event| grouped(event, kind)) {
-            if matches!(event.frame, Key::Tuple(_)) {
+            let Some(key) = FrameKey::of(&event.frame) else {
                 return Err(Error::unsupported("a frame that is a list (Python: unhashable)"));
-            }
-            if !spellings.iter().any(|known| known.py_eq(&event.frame)) {
-                spellings.push(&event.frame);
-            }
+            };
+            spellings.entry(key).or_insert(&event.frame);
         }
     }
-    let spelled = |frame: &Key| *spellings.iter().find(|known| known.py_eq(frame)).expect("every grouped frame is spelled");
+    let spelled =
+        |frame: &'e Key| FrameKey::of(frame).and_then(|key| spellings.get(&key).copied()).expect("every grouped frame is spelled");
     let mut writes: BTreeMap<&'e Key, Vec<&'e Event>> = BTreeMap::new();
     let mut reads: BTreeMap<&'e Key, Vec<&'e Event>> = BTreeMap::new();
     for event in events {
@@ -1047,6 +1067,49 @@ mod tests {
         let bare = [write(0, "w", "u", "Our", 9, true, 1, 1), read(0, "r", "r", 9, 2, 2)];
         let report = write_survival(&bare, "Actor.speed", "Render", &[], &[], 3).unwrap();
         assert_eq!(report["per_frame"][0]["verdict"], "unknown");
+    }
+
+    #[test]
+    fn a_frame_key_is_equal_exactly_when_python_finds_the_frames_equal() {
+        let text = |text: &str| Key::Str(text.into());
+        let frames = [
+            Key::Null,
+            Key::Bool(false),
+            Key::Bool(true),
+            Key::Int(0),
+            Key::Int(1),
+            Key::Int(-1),
+            Key::Int(i64::MAX),
+            text(""),
+            text("1"),
+            text("True"),
+            text("None"),
+        ];
+        for a in &frames {
+            for b in &frames {
+                let (left, right) = (FrameKey::of(a).expect("a frame"), FrameKey::of(b).expect("a frame"));
+                assert_eq!(left == right, a.py_eq(b), "{a:?} and {b:?}");
+            }
+        }
+        assert!(FrameKey::of(&Key::Tuple(vec![Key::Int(1)])).is_none());
+    }
+
+    #[test]
+    fn equal_frames_are_one_frame_spelled_as_the_first_write_spells_it() {
+        let spelled = |writes: [Key; 2], reads: Key| {
+            let mut events = vec![read(1, "r", "render", 9, 1, 1)];
+            events[0].frame = reads;
+            for (seq, frame) in (2..).zip(writes) {
+                let mut event = write(1, "w", "update", "OurHook", 9, true, seq, 1);
+                event.frame = frame;
+                events.push(event);
+            }
+            let report = survival(&events, &[]);
+            assert_eq!(report["per_frame"].as_array().unwrap().len(), 1);
+            report["per_frame"][0]["frame"].clone()
+        };
+        assert_eq!(spelled([Key::Bool(true), Key::Int(1)], Key::Int(1)), json!(true));
+        assert_eq!(spelled([Key::Int(1), Key::Bool(true)], Key::Bool(true)), json!(1));
     }
 
     #[test]
