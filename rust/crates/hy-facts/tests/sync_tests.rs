@@ -118,3 +118,72 @@ fn sync_cursors_advance_without_regressing() {
     assert!(advance_cursor(&path, EngineSource::Ida, 1).is_err());
     advance_cursor(&path, EngineSource::Ida, 2).unwrap();
 }
+
+fn framed(seq: u64) -> Vec<u8> {
+    let mut entry = change(EngineSource::Ida);
+    (entry.seq, entry.id, entry.ts) = (seq, format!("other-{seq}"), "t".into());
+    hy_core::appendlog::frame(&serde_json::to_value(entry).unwrap())
+}
+
+/// The sequence an append gets, which must be one above everything the file then holds.
+fn next(log: &ChangeLog) -> u64 {
+    let expected = log.entries().unwrap().iter().map(|entry| entry.seq).max().unwrap_or(0) + 1;
+    let mut entry = change(EngineSource::Hydra);
+    log.append(&mut entry).unwrap();
+    assert_eq!(entry.seq, expected);
+    assert_eq!(log.entries().unwrap().last().unwrap(), &entry);
+    expected
+}
+
+#[test]
+fn a_sequence_follows_the_log_whatever_another_process_did_to_it() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("changelog.log");
+    let log = ChangeLog::open(&path);
+    assert_eq!((next(&log), next(&log)), (1, 2));
+
+    // Another process appends, not in the order of the sequences.
+    let add = |bytes: &[u8]| std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(bytes).unwrap();
+    add(&framed(50));
+    add(&framed(7));
+    assert_eq!((next(&log), next(&log)), (51, 52));
+
+    // A torn line is repaired before the append.
+    add(b"deadbeef {\"seq\":90");
+    assert_eq!(next(&log), 53);
+
+    // The file is replaced: by a shorter one, by one that is as long but ends in another line, by none.
+    std::fs::write(&path, framed(3)).unwrap();
+    assert_eq!(next(&log), 4);
+    let long = std::fs::read(&path).unwrap().len();
+    let mut same = framed(8);
+    same.extend(framed(9));
+    let padding = long.checked_sub(same.len()).expect("the replaced lines are shorter");
+    let mut entry = change(EngineSource::Ida);
+    (entry.seq, entry.id, entry.ts) = (9, format!("other-9{}", "x".repeat(padding)), "t".into());
+    same.truncate(framed(8).len());
+    same.extend(hy_core::appendlog::frame(&serde_json::to_value(entry).unwrap()));
+    assert_eq!(same.len(), long);
+    std::fs::write(&path, same).unwrap();
+    assert_eq!(next(&log), 10);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(next(&log), 1);
+}
+
+#[test]
+fn corruption_another_process_left_is_refused_and_nothing_is_appended() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("changelog.log");
+    let log = ChangeLog::open(&path);
+    next(&log);
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes.extend_from_slice(b"00000000 {}\n");
+    bytes.extend(framed(5));
+    std::fs::write(&path, &bytes).unwrap();
+    for _ in 0..2 {
+        let refused = log.append(&mut change(EngineSource::Hydra)).unwrap_err().to_string();
+        assert_eq!(refused, log.entries().unwrap_err().to_string());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+}
