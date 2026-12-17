@@ -518,7 +518,7 @@ impl Image {
         };
         let rounds = |count: u64, room: i128| -> u64 { i128::from(count).min(room / 4).max(0) as u64 };
         let mut exports = Vec::new();
-        let mut counts: HashMap<(Vec<u8>, u64), u32> = HashMap::new();
+        let mut counts: HashMap<(&[u8], u64), u32> = HashMap::new();
         for index in 0..rounds(names, boundary(at_names)) {
             let Some(ordinal) = u16_at(ordinal_table, index as usize * 2) else {
                 return Ok(Vec::new());
@@ -546,7 +546,7 @@ impl Image {
             if self.offset_of(name_rva).is_err() {
                 return Err(Unsure("export name outside the file"));
             }
-            let key = (name.to_vec(), address);
+            let key = (name, address);
             let seen = counts.entry(key).or_insert(0);
             *seen += 1;
             if *seen > 10 {
