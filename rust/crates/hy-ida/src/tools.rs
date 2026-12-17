@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const MAX_LIMIT: usize = 200;
+/// Hex-Rays needs minutes for a few very large functions.
+const DECOMPILE_TIMEOUT_MS: u64 = 300_000;
 
 /// Shared context for executing IDA tools against an [`IdaPool`].
 pub struct IdaContext {
@@ -40,13 +42,18 @@ impl IdaContext {
     }
 
     fn require_meta(&self, idb: &Path) -> Result<WorkerMetadata> {
-        self.pool
+        let meta = self
+            .pool
             .worker_metadata(idb)
-            .ok_or_else(|| IdaError::NotFound(format!("no open IDA worker for {}; call ida.open first", idb.display())))
-    }
-
-    fn engine_version(&self) -> &str {
-        &self.pool.config().engine_version
+            .ok_or_else(|| IdaError::NotFound(format!("no open IDA worker for {}; call ida.open first", idb.display())))?;
+        if meta.analyzing {
+            return Err(IdaError::WorkerFailed {
+                code: crate::protocol::STILL_ANALYZING.into(),
+                message: "IDA is still analysing this program; ida action=open waits for it".into(),
+                details: Map::new(),
+            });
+        }
+        Ok(meta)
     }
 
     fn apply_facts<T>(&self, meta: &WorkerMetadata, ingest: impl FnOnce(&mut hy_facts::FactStore) -> Result<T>) -> Option<String> {
@@ -69,7 +76,7 @@ impl IdaContext {
             return Ok(None);
         };
         let mut claim =
-            Claim::new(input.target, &meta.sha256[..12], input.kind, input.name, input.note, &format!("ida:{}", self.engine_version()));
+            Claim::new(input.target, &meta.sha256[..12], input.kind, input.name, input.note, &format!("ida:{}", meta.engine_version));
         claim.address = format!("rva:{:#x}", input.rva);
         claim.subject_sha256 = meta.sha256.clone();
         claim.confidence = Some(input.confidence.to_owned());
@@ -93,6 +100,19 @@ impl IdaContext {
         cancel: Option<&dyn Fn() -> bool>,
     ) -> Result<Value> {
         let opened = self.pool.open(req, cancel)?;
+        if opened.analyzing {
+            return Ok(json!({
+                "target": target,
+                "sha256": opened.sha256,
+                "engine": "ida",
+                "engine_version": opened.engine_version,
+                "idb": opened.idb.to_string_lossy(),
+                "state": "analyzing",
+                "functions": opened.functions,
+                "worker_pid": opened.worker_pid,
+                "next": "IDA goes on in the background; call ida action=open with the same arguments to wait for it",
+            }));
+        }
         let sync_report = self
             .pool
             .worker_metadata(&opened.idb)
@@ -123,6 +143,7 @@ impl IdaContext {
 
         Ok(json!({
             "target": target,
+            "state": "ready",
             "sha256": opened.sha256,
             "engine": "ida",
             "engine_version": opened.engine_version,
@@ -168,7 +189,7 @@ impl IdaContext {
             json!({
                 "sha256": meta.sha256,
                 "engine": "ida",
-                "engine_version": self.engine_version(),
+                "engine_version": meta.engine_version,
                 "image_base": format!("{:#x}", meta.image_base),
                 "total": reply.get("total").cloned().unwrap_or(json!(meta.functions)),
                 "functions": reply.get("functions").cloned().unwrap_or_else(|| json!([])),
@@ -211,7 +232,7 @@ impl IdaContext {
 
             let mut params = Map::new();
             params.insert("address".into(), json!(addr));
-            let reply = self.pool.call(idb, METHOD_DECOMPILE, params, None, None)?;
+            let reply = self.pool.call(idb, METHOD_DECOMPILE, params, Some(DECOMPILE_TIMEOUT_MS), None)?;
             let rva = parse_u64_field(&reply, "rva")
                 .or(parsed_rva)
                 .ok_or_else(|| IdaError::WorkerProtocol("decompile reply missing `rva`".into()))?;
@@ -230,7 +251,7 @@ impl IdaContext {
                 pseudocode,
                 cited_line,
                 revision: meta.revision,
-                engine_version: self.engine_version().to_owned(),
+                engine_version: meta.engine_version.clone(),
             };
             self.cache.save_decompile(&entry)?;
             if facts_error.is_none() {
@@ -256,7 +277,7 @@ impl IdaContext {
                 json!({
                     "sha256": meta.sha256,
                     "engine": "ida",
-                    "engine_version": self.engine_version(),
+                    "engine_version": meta.engine_version,
                     "count": results.len(),
                     "results": results,
                 }),
@@ -281,7 +302,7 @@ impl IdaContext {
         Ok(json!({
             "sha256": meta.sha256,
             "engine": "ida",
-            "engine_version": self.engine_version(),
+            "engine_version": meta.engine_version,
             "rva": format!("{rva:#x}"),
             "va": format!("{va:#x}"),
             "instructions": instructions,
@@ -313,13 +334,14 @@ impl IdaContext {
             json!({
                 "sha256": meta.sha256,
                 "engine": "ida",
-                "engine_version": self.engine_version(),
+                "engine_version": meta.engine_version,
                 "rva": format!("{rva:#x}"),
                 "direction": direction,
                 "callers": reply.get("callers").cloned().unwrap_or_else(|| json!([])),
                 "callees": reply.get("callees").cloned().unwrap_or_else(|| json!([])),
                 "data_refs": reply.get("data_refs").cloned().unwrap_or_else(|| json!([])),
                 "indirect_resolved": reply.get("indirect_resolved").cloned().unwrap_or_else(|| json!([])),
+                "truncated": reply.get("truncated").cloned().unwrap_or(Value::Bool(false)),
             }),
             facts_error,
         ))
@@ -351,13 +373,14 @@ impl IdaContext {
         Ok(json!({
             "sha256": meta.sha256,
             "engine": "ida",
-            "engine_version": self.engine_version(),
+            "engine_version": meta.engine_version,
+            "total": reply.get("total").cloned().unwrap_or(Value::Null),
             "strings": reply.get("strings").cloned().unwrap_or_else(|| json!([])),
             "next_cursor": reply.get("next_cursor").cloned().unwrap_or(Value::Null),
         }))
     }
 
-    /// `ida.types`: local types list/get/apply/export (`ida_typeinf`).
+    /// `ida.types`: local types list/get/apply/export (`ida_typeinf`); PAGE is the name filter, the cursor and the limit.
     pub fn types(
         &self,
         idb: &Path,
@@ -365,8 +388,9 @@ impl IdaContext {
         name: Option<&str>,
         declaration: Option<&str>,
         address: Option<&str>,
-        limit: usize,
+        page: (Option<&str>, Option<&str>, usize),
     ) -> Result<Value> {
+        let (contains, cursor, limit) = page;
         if !matches!(action, "list" | "get" | "apply" | "export") {
             return Err(IdaError::InvalidArgument("types action must be `list`, `get`, `apply`, or `export`".into()));
         }
@@ -384,9 +408,15 @@ impl IdaContext {
         if let Some(a) = address.filter(|s| !s.is_empty()) {
             params.insert("address".into(), json!(a));
         }
+        for (key, value) in [("contains", contains), ("cursor", cursor)] {
+            if let Some(value) = value.filter(|s| !s.is_empty()) {
+                params.insert(key.into(), json!(value));
+            }
+        }
         let reply = self.pool.call(idb, METHOD_TYPES, params, None, None)?;
         if action == "apply" {
             let _ = self.cache.invalidate_decompiles(&meta.sha256);
+            self.pool.changed(idb);
         }
         let rows = reply.get("types").and_then(Value::as_array).cloned().unwrap_or_default();
         let facts_error = if rows.is_empty() { None } else { self.apply_facts(&meta, |store| facts::ingest_types(store, &rows)) };
@@ -394,7 +424,7 @@ impl IdaContext {
             json!({
                 "sha256": meta.sha256,
                 "engine": "ida",
-                "engine_version": self.engine_version(),
+                "engine_version": meta.engine_version,
                 "action": action,
                 "result": reply,
             }),
@@ -413,12 +443,15 @@ impl IdaContext {
         params.insert("script_sha256".into(), json!(validated.sha256));
 
         let reply = self.pool.call(idb, METHOD_EXECUTE_PYTHON, params, Some(validated.timeout_s.saturating_mul(1000)), None)?;
+        if !validated.readonly {
+            self.pool.changed(idb);
+        }
         let raw_output = reply.get("output").and_then(Value::as_str).unwrap_or_default();
         let (output, truncated) = self.sandbox.cap_output(raw_output);
         Ok(json!({
             "sha256": meta.sha256,
             "engine": "ida",
-            "engine_version": self.engine_version(),
+            "engine_version": meta.engine_version,
             "script_sha256": validated.sha256,
             "readonly": validated.readonly,
             "output": output,

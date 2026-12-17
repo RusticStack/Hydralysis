@@ -136,6 +136,9 @@ fn synchronize_inner(
         report.through = entry.seq;
     }
 
+    if report.applied > 0 {
+        pool.changed(idb);
+    }
     if report.through != cursor {
         advance_cursor(cursor_path, EngineSource::Ida, report.through).map_err(sync_error)?;
     }

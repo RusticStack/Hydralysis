@@ -43,7 +43,7 @@ Give Hydralysis an executable and your agent can ask about it: what it imports, 
 - **Remembers with sources.** A finding is stored only with the evidence that proves it, and stays readable across sessions and builds.
 - **Built for agents.** The tool list is small (about 13 KB), answers are bounded and say when there is more, and a refusal names the call to make instead.
 
-It can also drive your own IDA Pro install next to the built-in engine, through a worker command you provide.
+IDA Pro is not needed. If you have IDA Pro 9 installed, Hydralysis finds it and the `ida` tool can ask it too: decompile the same function with both, or list where the two disagree. Names you give with `ghidra_query` in Hydralysis are carried into the IDA database.
 
 ## Quick start
 
@@ -130,7 +130,7 @@ hydralysis prepare --adopt C:/re/MyGame --exe C:/games/MyGame/MyGame.exe --targe
 | `ghidra_run` | Run your own Ghidra script; its changes are rolled back |
 | `runtime`, `trace` | Watch your own process live, then query what it did |
 | `evidence_add`, `evidence_list` | Record a finding with its source and read it back |
-| `ida` | Ask an IDA Pro you own and have set up |
+| `ida` | Ask the IDA Pro 9 you have installed (optional) |
 
 Every tool is also callable from scripts: `hydralysis call <tool> --args '<json>'` prints one JSON reply. `hydralysis --help` lists the commands.
 

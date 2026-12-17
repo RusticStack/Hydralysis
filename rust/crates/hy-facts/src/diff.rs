@@ -4,7 +4,7 @@
 
 use crate::error::Result;
 use crate::key::EngineSource;
-use crate::store::{FactStore, FunctionFact, VtableFact, XrefFact, XrefKind};
+use crate::store::{FactStore, FunctionFact, NameFact, VtableFact, XrefFact, XrefKind};
 use crate::types_ir::FieldDef;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -131,8 +131,46 @@ fn boundary(function: &FunctionFact) -> BoundarySide {
     }
 }
 
+/// The bytes a function covers, as sorted ranges with touching ones joined: the engines cut and order them differently.
+fn covered(function: &FunctionFact) -> Vec<(u32, u32)> {
+    let mut ranges: Vec<(u32, u32)> = function.chunks.iter().map(|chunk| (chunk.start_rva, chunk.end_rva)).collect();
+    if ranges.is_empty() {
+        ranges.push((function.rva, function.end_rva));
+    }
+    ranges.sort_unstable();
+    let mut joined: Vec<(u32, u32)> = Vec::new();
+    for (start, end) in ranges {
+        match joined.last_mut() {
+            Some(last) if start <= last.1.saturating_add(1) => last.1 = last.1.max(end),
+            _ => joined.push((start, end)),
+        }
+    }
+    joined
+}
+
 fn prologue_normalized(text: &str) -> String {
     text.bytes().filter(|byte| !byte.is_ascii_whitespace()).map(|byte| (byte as char).to_ascii_lowercase()).collect()
+}
+
+/// The prologue bytes both engines can have seen: one of them stops at the end of a short function, the other does not.
+fn same_prologue(left: &FunctionFact, right: &FunctionFact) -> bool {
+    let (a, b) = (prologue_normalized(&left.prologue_hex), prologue_normalized(&right.prologue_hex));
+    let shorter = 2 * left.size.min(right.size) as usize;
+    let cut = |text: &str| text.get(..shorter.min(text.len())).unwrap_or(text).to_owned();
+    cut(&a) == cut(&b)
+}
+
+/// A name the engine made up from the address (`FUN_140001000`, `sub_140001000`), which says nothing about the function.
+fn placeholder(name: &str) -> bool {
+    let name = name.strip_prefix("thunk_").or_else(|| name.strip_prefix("j_")).unwrap_or(name);
+    ["FUN_", "sub_", "nullsub_", "loc_", "LAB_", "unknown_libname_"]
+        .iter()
+        .filter_map(|prefix| name.strip_prefix(prefix))
+        .any(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'_'))
+}
+
+fn given_names(names: &[NameFact]) -> BTreeSet<&str> {
+    names.iter().map(|fact| fact.name.as_str()).filter(|name| !placeholder(name)).collect()
 }
 
 fn caller_side(xrefs: &[XrefFact]) -> CallerSide {
@@ -233,14 +271,14 @@ pub fn diff_rvas(store: &FactStore, request: &DiffRequest) -> Result<DiffReport>
         saw_fact |= left_function.is_some() || right_function.is_some();
         match (&left_function, &right_function) {
             (Some(left), Some(right)) => {
-                if left.end_rva != right.end_rva || left.size != right.size || left.chunks != right.chunks {
+                if covered(left) != covered(right) {
                     disagreements.push(Disagreement::FunctionBoundary {
                         rva: hex_rva(rva),
                         hydra: Some(boundary(left)),
                         ida: Some(boundary(right)),
                     });
                 }
-                if prologue_normalized(&left.prologue_hex) != prologue_normalized(&right.prologue_hex) {
+                if !same_prologue(left, right) {
                     disagreements.push(Disagreement::PrologueBytes {
                         rva: hex_rva(rva),
                         hydra: Some(left.prologue_hex.clone()),
@@ -268,7 +306,7 @@ pub fn diff_rvas(store: &FactStore, request: &DiffRequest) -> Result<DiffReport>
         saw_fact |= !left_names.is_empty() || !right_names.is_empty();
         let left_text = left_names.iter().map(|name| format!("{}:{}", name.name_source.as_str(), name.name)).collect::<BTreeSet<_>>();
         let right_text = right_names.iter().map(|name| format!("{}:{}", name.name_source.as_str(), name.name)).collect::<BTreeSet<_>>();
-        if left_text != right_text {
+        if given_names(&left_names) != given_names(&right_names) {
             disagreements.push(Disagreement::FunctionName {
                 rva: hex_rva(rva),
                 hydra: left_text.into_iter().collect(),
@@ -283,7 +321,16 @@ pub fn diff_rvas(store: &FactStore, request: &DiffRequest) -> Result<DiffReport>
         let right_callers = caller_side(&right_xrefs);
         let hydra_set = left_callers.direct.iter().chain(left_callers.indirect.iter()).cloned().collect::<BTreeSet<_>>();
         let ida_set = right_callers.direct.iter().chain(right_callers.indirect.iter()).cloned().collect::<BTreeSet<_>>();
-        if hydra_set != ida_set {
+        if hydra_set.is_empty() != ida_set.is_empty() {
+            // an engine that was never asked for the callers stores none, so "no callers" is a gap here, not a count
+            let (present_in, missing_in) = if ida_set.is_empty() { (left_engine, right_engine) } else { (right_engine, left_engine) };
+            disagreements.push(Disagreement::MissingInEngine {
+                dimension: "callers".into(),
+                rva: Some(hex_rva(rva)),
+                present_in: present_in.to_string(),
+                missing_in: missing_in.to_string(),
+            });
+        } else if hydra_set != ida_set {
             disagreements.push(Disagreement::CallerCount {
                 rva: hex_rva(rva),
                 hydra_count: left_callers.count,

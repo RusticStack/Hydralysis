@@ -31,8 +31,7 @@ pub trait IdaTransport: Send + Sync {
 /// Concrete transport that spawns an external worker command configured in `IdaConfig::worker_command`
 /// and speaks newline-delimited JSON RPC over stdin/stdout.
 ///
-/// No Python shim is bundled in the repository; host environments with IDA Pro 9.5 provide the
-/// external worker command boundary.
+/// Used only when one is configured: [`crate::idat::IdatTransport`] runs the worker this crate brings inside `idat` itself.
 #[derive(Debug, Default, Clone)]
 pub struct ExternalCommandTransport;
 
@@ -51,9 +50,7 @@ struct ExternalWorkerHandle {
 impl IdaTransport for ExternalCommandTransport {
     fn spawn(&self, config: &IdaConfig, idb_path: &Path) -> Result<Arc<dyn IdaWorkerHandle>> {
         let Some((program, args)) = config.worker_command.split_first() else {
-            return Err(IdaError::Config(
-                "no external IDA worker_command configured; live IDA Pro 9.5 worker bootstrap requires host IDA access".into(),
-            ));
+            return Err(IdaError::Config("no worker_command is configured".into()));
         };
         let mut cmd = Command::new(program);
         cmd.args(args)

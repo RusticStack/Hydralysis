@@ -80,7 +80,7 @@ fn status_adopt_doctor_and_stop_of_a_real_daemon() {
     let done = agent.until_ended(job["job_id"].as_str().unwrap_or(""), 600.0);
     assert_eq!(done["state"], json!("done"), "{}", serde_json::to_string(&done).unwrap_or_default());
     let status = agent.record("backend", &json!({"action": "status"}));
-    assert_eq!(status["daemon"], json!("running"));
+    assert_eq!(status["daemon"], json!("running"), "{status}");
     assert!(py_truthy(&status["ghidraVersion"]));
     let report = agent.record("backend", &json!({"action": "doctor", "options": {"verbose": true}}));
     assert_eq!(report["sections"]["daemon"]["daemon"], json!("running"), "{}", report["sections"]["daemon"]);

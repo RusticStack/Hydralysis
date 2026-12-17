@@ -64,7 +64,7 @@ fn all_eight_tools_carry_sha256_engine_and_citations() {
     assert_eq!(strings["strings"][0]["text"], "swkotor");
 
     // 7. ida.types
-    let types = ctx.types(&idb, "list", None, None, None, 20).unwrap();
+    let types = ctx.types(&idb, "list", None, None, None, (None, None, 20)).unwrap();
     assert_eq!(types["sha256"], sha);
     assert_eq!(types["action"], "list");
 
@@ -74,7 +74,7 @@ fn all_eight_tools_carry_sha256_engine_and_citations() {
     let fingerprint = BuildFingerprint { sha256: sha.clone(), pe_timestamp: 0x5f5e1000, pe_size: 4096, image_base: 0x0040_0000, bits: 32 };
     let facts = FactStore::open(&dir.path().join("facts.db"), &fingerprint).unwrap();
     let function = facts.function_at(0x142a0, EngineSource::Ida).unwrap().unwrap();
-    assert_eq!(function.end_rva, 0x14310);
+    assert_eq!(function.end_rva, 0x1430f, "stored boundaries are the last byte, as the Hydra side stores them");
     assert_eq!(facts.names_at(0x142a0, EngineSource::Ida).unwrap()[0].name, "CServerExoApp__Update");
     assert_eq!(
         facts.decompile_at(0x142a0, EngineSource::Ida).unwrap().unwrap().signature,
@@ -125,7 +125,7 @@ fn decompile_caches_by_sha256_and_rva_and_invalidates_on_types_apply() {
     assert_eq!(fake.counters.decompiles.load(Ordering::SeqCst), 1);
 
     // Applying a type invalidates decompile cache.
-    ctx.types(&idb, "apply", Some("Foo"), Some("struct Foo { int x; };"), None, 10).unwrap();
+    ctx.types(&idb, "apply", Some("Foo"), Some("struct Foo { int x; };"), None, (None, None, 10)).unwrap();
     let third = ctx.decompile(&idb, "t", &["rva:0x142a0".into()], false, false).unwrap();
     assert_eq!(third["cached"], false);
     assert_eq!(fake.counters.decompiles.load(Ordering::SeqCst), 2);

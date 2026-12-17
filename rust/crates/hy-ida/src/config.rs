@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 pub const DEFAULT_ENGINE_VERSION: &str = "9.5";
-pub const DEFAULT_MODE: &str = "idalib";
+pub const DEFAULT_MODE: &str = "idat";
 
 /// Registered IDA backend configuration persisted in `<root>/backend.json["ida"]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,7 +17,7 @@ pub struct IdaConfig {
     pub ida_dir: PathBuf,
     #[serde(default)]
     pub idat_path: Option<PathBuf>,
-    /// External worker command (`[executable, arg1, ...]`) speaking the newline-JSON RPC protocol.
+    /// A worker of your own (`[executable, arg1, ...]`) speaking the newline-JSON protocol; empty uses the one in Hydralysis.
     #[serde(default)]
     pub worker_command: Vec<String>,
     #[serde(default = "default_engine_version")]
@@ -103,7 +103,7 @@ pub fn parse_backend_block(map: &Map<String, Value>) -> Result<Option<IdaConfig>
     Ok(Some(cfg))
 }
 
-/// Resolve IDA configuration from settings, environment (`HYDRALYSIS_IDA_DIR`), or `<root>/backend.json`.
+/// Resolve IDA configuration from settings, environment (`HYDRALYSIS_IDA_DIR`), `<root>/backend.json`, or an installed IDA.
 pub fn resolve_ida_config(settings: &Value, root: &Path) -> Result<Option<IdaConfig>> {
     if let Some(obj) = settings.as_object() {
         if let Some(mut cfg) = parse_backend_block(obj)? {
@@ -151,7 +151,14 @@ pub fn resolve_ida_config(settings: &Value, root: &Path) -> Result<Option<IdaCon
         return Ok(Some(cfg));
     }
 
-    Ok(None)
+    Ok(crate::idat::discover().map(|ida_dir| IdaConfig {
+        idat_path: default_idat_for(&ida_dir),
+        ida_dir,
+        worker_command: Vec::new(),
+        engine_version: DEFAULT_ENGINE_VERSION.to_owned(),
+        mode: DEFAULT_MODE.to_owned(),
+        seal: None,
+    }))
 }
 
 /// Persist an `IdaConfig` into `<root>/backend.json["ida"]` with an updated seal, preserving other keys.
@@ -184,21 +191,24 @@ pub fn inspect_ida_backend(settings: &Value, root: &Path) -> Result<IdaBackendRe
             engine_version: DEFAULT_ENGINE_VERSION.to_owned(),
             mode: DEFAULT_MODE.to_owned(),
             seal_ok: false,
-            reason: Some("no IDA backend configured (set ida_dir, HYDRALYSIS_IDA_DIR, or backend.json[\"ida\"])".into()),
+            reason: Some(
+                "no IDA Pro installation found; every other tool works without it. If IDA is elsewhere: ida action=install options.ida_dir"
+                    .into(),
+            ),
         });
     };
 
     let expected_seal = compute_seal(&cfg);
     let seal_ok = cfg.seal.as_deref().is_none_or(|s| s == expected_seal);
     let dir_exists = cfg.ida_dir.is_dir();
-    let has_worker = !cfg.worker_command.is_empty();
+    let has_worker = !cfg.worker_command.is_empty() || cfg.idat_path.as_deref().is_some_and(Path::is_file);
 
     let reason = if !dir_exists {
         Some(format!("ida_dir does not exist: {}", cfg.ida_dir.display()))
     } else if !seal_ok {
         Some("backend.json ida seal mismatch; re-register IDA backend".into())
     } else if !has_worker {
-        Some("no external IDA worker_command configured; idat alone does not speak the newline-JSON RPC protocol".into())
+        Some(format!("no idat executable in {}; Hydralysis needs IDA Pro 9 with IDAPython", cfg.ida_dir.display()))
     } else {
         None
     };

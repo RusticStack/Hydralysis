@@ -17,6 +17,9 @@ pub const METHOD_TYPES: &str = "types";
 pub const METHOD_RENAME: &str = "rename";
 pub const METHOD_EXECUTE_PYTHON: &str = "execute_python";
 
+/// The error code of a worker that is alive and busy with its analysis.
+pub const STILL_ANALYZING: &str = "analyzing";
+
 /// Methods safe to retry once after transparent worker crash recovery.
 pub fn is_idempotent_method(method: &str) -> bool {
     matches!(method, METHOD_PING | METHOD_FUNCTIONS | METHOD_DECOMPILE | METHOD_DISASM | METHOD_XREFS | METHOD_STRINGS)

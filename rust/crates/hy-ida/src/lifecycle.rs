@@ -4,7 +4,7 @@ use crate::cache::{normalize_sha256, sha256_file};
 use crate::config::IdaConfig;
 use crate::error::{IdaError, Result};
 use crate::protocol::{
-    METHOD_CLOSE_DATABASE, METHOD_OPEN_DATABASE, METHOD_PING, METHOD_SAVE_DATABASE, WorkerRequest, is_idempotent_method,
+    METHOD_CLOSE_DATABASE, METHOD_OPEN_DATABASE, METHOD_PING, METHOD_SAVE_DATABASE, STILL_ANALYZING, WorkerRequest, is_idempotent_method,
 };
 use crate::transport::{IdaTransport, IdaWorkerHandle};
 use hy_core::lock::{self, LockGuard};
@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 /// Tuning parameters for [`IdaPool`].
@@ -30,7 +30,7 @@ pub struct PoolConfig {
 
 impl Default for PoolConfig {
     fn default() -> Self {
-        Self { stale_ping_after: Duration::from_secs(30), lease_timeout_s: 10.0, default_call_timeout_ms: 60_000 }
+        Self { stale_ping_after: Duration::from_secs(30), lease_timeout_s: 30.0, default_call_timeout_ms: 300_000 }
     }
 }
 
@@ -45,7 +45,7 @@ pub struct OpenIdbRequest {
     pub expected_sha256: Option<String>,
     /// Force re-analysis instead of resuming an existing saved IDB.
     pub reanalyze: bool,
-    /// Optional open/analysis timeout in seconds.
+    /// How long to wait for the analysis in seconds; it goes on afterwards. `None` waits until it is done.
     pub timeout_s: Option<u64>,
 }
 
@@ -65,6 +65,9 @@ pub struct OpenIdbResult {
     pub reused: bool,
     pub worker_pid: Option<u32>,
     pub engine_version: String,
+    /// True while IDA is still analysing: opening again waits for more of it.
+    #[serde(default)]
+    pub analyzing: bool,
 }
 
 /// Summary returned by [`IdaPool::close`].
@@ -86,10 +89,19 @@ pub struct WorkerMetadata {
     pub bits: u32,
     pub functions: u64,
     pub revision: u64,
+    pub analyzing: bool,
+    pub engine_version: String,
 }
+
+/// The first reply names the build and is needed in any case; only a cancellation ends the wait for it early.
+const FIRST_REPLY_MS: u64 = 24 * 3600 * 1000;
+/// How long one request to the worker waits for the analysis, so that a cancellation is seen between two of them.
+const ANALYSIS_SLICE_MS: u64 = 1000;
 
 struct LiveWorker {
     handle: Arc<dyn IdaWorkerHandle>,
+    /// Cloned for as long as a call runs, so that the worker is not given up under it.
+    in_use: Arc<()>,
     _lease: LockGuard,
     idb: PathBuf,
     sha256: String,
@@ -99,6 +111,8 @@ struct LiveWorker {
     bits: u32,
     functions: u64,
     revision: u64,
+    analyzing: bool,
+    engine_version: String,
     last_used: Instant,
 }
 
@@ -113,6 +127,8 @@ impl LiveWorker {
             bits: self.bits,
             functions: self.functions,
             revision: self.revision,
+            analyzing: self.analyzing,
+            engine_version: self.engine_version.clone(),
         }
     }
 }
@@ -179,6 +195,24 @@ pub fn lease_path_for(idb: &Path) -> PathBuf {
     idb.with_file_name(name)
 }
 
+/// The file a process writes again and again while it waits for a database that another one holds.
+fn wanted_path_for(idb: &Path) -> PathBuf {
+    let mut name = idb.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(".ida.wanted");
+    idb.with_file_name(name)
+}
+
+fn is_wanted(idb: &Path) -> bool {
+    let written = std::fs::metadata(wanted_path_for(idb)).and_then(|found| found.modified());
+    written.is_ok_and(|at| at.elapsed().is_ok_and(|age| age < WANTED_FOR))
+}
+
+/// How long one `.ida.wanted` mark counts: a process that still waits writes it every [`WANTED_AGAIN_S`].
+const WANTED_FOR: Duration = Duration::from_secs(3);
+const WANTED_AGAIN_S: f64 = 0.5;
+/// A worker in use is given up only after this pause, so that two agents do not take it from each other at every call.
+const IDLE_BEFORE_SHARING: Duration = Duration::from_secs(1);
+
 struct FlightGuard<'a> {
     pool: &'a IdaPool,
     key: String,
@@ -227,8 +261,37 @@ impl IdaPool {
         lock_mutex(&self.state).workers.len()
     }
 
-    /// Open a database or reuse its live worker, verifying the binary SHA-256.
+    /// Open a database or reuse its live worker, verifying the binary SHA-256, and wait for the analysis as long as REQ allows.
     pub fn open(&self, req: &OpenIdbRequest, cancel: Option<&dyn Fn() -> bool>) -> Result<OpenIdbResult> {
+        let start = Instant::now();
+        let mut opened = self.attach(req, cancel)?;
+        while opened.analyzing && req.timeout_s.is_none_or(|limit| start.elapsed() < Duration::from_secs(limit)) {
+            let mut params = Map::new();
+            params.insert("idb".into(), json!(opened.idb.to_string_lossy()));
+            let reply = match self.call(&opened.idb, METHOD_OPEN_DATABASE, params, Some(ANALYSIS_SLICE_MS), cancel) {
+                Err(IdaError::WorkerFailed { code, .. }) if code == STILL_ANALYZING => continue,
+                reply => reply?,
+            };
+            opened.analyzing = reply.get("analyzing").and_then(Value::as_bool).unwrap_or(false);
+            opened.functions = reply.get("functions").and_then(Value::as_u64).unwrap_or(opened.functions);
+            let (_, key) = canonical_key(&opened.idb);
+            if let Some(worker) = lock_mutex(&self.state).workers.get_mut(&key) {
+                worker.analyzing = opened.analyzing;
+                worker.functions = opened.functions;
+            }
+        }
+        Ok(opened)
+    }
+
+    /// Note that the database behind IDB changed: what was cached about it no longer holds.
+    pub fn changed(&self, idb: &Path) {
+        let (_, key) = canonical_key(idb);
+        if let Some(worker) = lock_mutex(&self.state).workers.get_mut(&key) {
+            worker.revision = worker.revision.wrapping_add(1);
+        }
+    }
+
+    fn attach(&self, req: &OpenIdbRequest, cancel: Option<&dyn Fn() -> bool>) -> Result<OpenIdbResult> {
         if cancel.is_some_and(|c| c()) {
             return Err(IdaError::Cancelled("ida.open cancelled".into()));
         }
@@ -291,12 +354,64 @@ impl IdaPool {
                         resumed: false,
                         reused: true,
                         worker_pid: handle.pid(),
-                        engine_version: self.config.engine_version.clone(),
+                        engine_version: meta.engine_version,
+                        analyzing: meta.analyzing,
                     });
                 }
                 // Evict dead worker and loop to spawn fresh under single-flight gate.
                 self.evict(&key);
             }
+        }
+    }
+
+    /// Take the database for this process. Another process that holds it without using it sees the request and closes it.
+    fn lease(&self, idb: &Path, lease_path: &Path, cancel: Option<&dyn Fn() -> bool>) -> Result<LockGuard> {
+        let start = Instant::now();
+        let wanted = wanted_path_for(idb);
+        loop {
+            let left = self.pool_cfg.lease_timeout_s - start.elapsed().as_secs_f64();
+            match lock::lock(lease_path, left.clamp(0.0, WANTED_AGAIN_S), "IDA database") {
+                Ok(lease) => {
+                    let _ = std::fs::remove_file(&wanted);
+                    return Ok(lease);
+                }
+                Err(hy_core::Error::LockBusy { .. }) => {}
+                Err(other) => return Err(IdaError::Core(other)),
+            }
+            if cancel.is_some_and(|cancelled| cancelled()) {
+                return Err(IdaError::Cancelled("waiting for another process to give the database up".into()));
+            }
+            if left <= WANTED_AGAIN_S {
+                return Err(IdaError::DatabaseBusy { idb: idb.to_path_buf(), waited_s: start.elapsed().as_secs_f64() });
+            }
+            let _ = std::fs::write(&wanted, b"");
+        }
+    }
+
+    /// Watch for other processes that want a database this pool holds, and give up those nobody here is using.
+    pub fn share(self: &Arc<Self>) {
+        let pool: Weak<Self> = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            while let Some(pool) = pool.upgrade() {
+                pool.give_up_wanted();
+                drop(pool);
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        });
+    }
+
+    fn give_up_wanted(&self) {
+        let wanted: Vec<LiveWorker> = {
+            let mut state = lock_mutex(&self.state);
+            let idle = |worker: &LiveWorker| {
+                !worker.analyzing && Arc::strong_count(&worker.in_use) == 1 && worker.last_used.elapsed() >= IDLE_BEFORE_SHARING
+            };
+            let keys: Vec<String> =
+                state.workers.iter().filter(|(_, worker)| idle(worker) && is_wanted(&worker.idb)).map(|(key, _)| key.clone()).collect();
+            keys.iter().filter_map(|key| state.workers.remove(key)).collect()
+        };
+        for worker in wanted {
+            self.finish(worker);
         }
     }
 
@@ -312,10 +427,7 @@ impl IdaPool {
         let mut guard = FlightGuard { pool: self, key: key.to_owned(), flight, outcome: None };
 
         let lease_path = lease_path_for(idb_abs);
-        let lease = lock::lock(&lease_path, self.pool_cfg.lease_timeout_s, "IDA database").map_err(|err| match err {
-            hy_core::Error::LockBusy { waited_s, .. } => IdaError::DatabaseBusy { idb: idb_abs.to_path_buf(), waited_s },
-            other => IdaError::Core(other),
-        })?;
+        let lease = self.lease(idb_abs, &lease_path, cancel)?;
 
         let resumed = idb_abs.is_file() && !req.reanalyze;
         let handle = self.transport.spawn(&self.config, idb_abs)?;
@@ -327,9 +439,9 @@ impl IdaPool {
         }
         params.insert("reanalyze".into(), json!(req.reanalyze));
         params.insert("resumed".into(), json!(resumed));
+        params.insert("wait_ms".into(), json!(0));
 
-        let timeout_ms = req.timeout_s.map(|s| s.saturating_mul(1000));
-        let reply = match handle.call(&self.next_req(METHOD_OPEN_DATABASE, params, timeout_ms), cancel) {
+        let reply = match handle.call(&self.next_req(METHOD_OPEN_DATABASE, params, Some(FIRST_REPLY_MS)), cancel) {
             Ok(val) => val,
             Err(err) => {
                 let _ = handle.terminate();
@@ -368,10 +480,14 @@ impl IdaPool {
         let pe_size =
             parsed_exe.as_ref().map(|image| image.data().len() as u64).or_else(|| parse_u64_field(&reply, "pe_size")).unwrap_or(0);
         let worker_resumed = reply.get("resumed").and_then(Value::as_bool).unwrap_or(resumed);
+        let analyzing = reply.get("analyzing").and_then(Value::as_bool).unwrap_or(false);
+        let engine_version =
+            reply.get("engine_version").and_then(Value::as_str).map_or_else(|| self.config.engine_version.clone(), str::to_owned);
         let pid = handle.pid();
 
         let live = LiveWorker {
             handle,
+            in_use: Arc::new(()),
             _lease: lease,
             idb: idb_abs.to_path_buf(),
             sha256: reported_sha.clone(),
@@ -380,7 +496,9 @@ impl IdaPool {
             image_base,
             bits,
             functions,
-            revision: 1,
+            revision: reply.get("revision").and_then(Value::as_u64).unwrap_or(1),
+            analyzing,
+            engine_version: engine_version.clone(),
             last_used: Instant::now(),
         };
         lock_mutex(&self.state).workers.insert(key.to_owned(), live);
@@ -396,7 +514,8 @@ impl IdaPool {
             resumed: worker_resumed,
             reused: false,
             worker_pid: pid,
-            engine_version: self.config.engine_version.clone(),
+            engine_version,
+            analyzing,
         };
         guard.outcome = Some(Ok(result.clone()));
         Ok(result)
@@ -416,13 +535,18 @@ impl IdaPool {
         let max_attempts = if is_idempotent_method(method) { 2 } else { 1 };
 
         for attempt in 0..max_attempts {
-            let (handle, meta, needs_ping) = {
+            let (handle, mut in_use, meta, needs_ping) = {
                 let state = lock_mutex(&self.state);
                 let worker = state
                     .workers
                     .get(&key)
                     .ok_or_else(|| IdaError::NotFound(format!("no open IDA worker for {}; call ida.open first", idb_abs.display())))?;
-                (Arc::clone(&worker.handle), worker.metadata(), worker.last_used.elapsed() >= self.pool_cfg.stale_ping_after)
+                (
+                    Arc::clone(&worker.handle),
+                    Arc::clone(&worker.in_use),
+                    worker.metadata(),
+                    worker.last_used.elapsed() >= self.pool_cfg.stale_ping_after,
+                )
             };
 
             let healthy =
@@ -444,17 +568,16 @@ impl IdaPool {
                     cancel,
                 )?;
                 let state = lock_mutex(&self.state);
-                Arc::clone(
-                    &state
-                        .workers
-                        .get(&key)
-                        .ok_or_else(|| IdaError::WorkerDead("worker vanished immediately after respawn".into()))?
-                        .handle,
-                )
+                let worker =
+                    state.workers.get(&key).ok_or_else(|| IdaError::WorkerDead("worker vanished immediately after respawn".into()))?;
+                in_use = Arc::clone(&worker.in_use);
+                Arc::clone(&worker.handle)
             };
 
             let req = self.next_req(method, params.clone(), timeout_ms);
-            match active_handle.call(&req, cancel) {
+            let outcome = active_handle.call(&req, cancel);
+            drop(in_use);
+            match outcome {
                 Ok(val) => {
                     if let Some(worker) = lock_mutex(&self.state).workers.get_mut(&key) {
                         worker.last_used = Instant::now();
@@ -493,11 +616,17 @@ impl IdaPool {
         let Some(worker) = removed else {
             return Ok(CloseIdbResult { idb: idb_abs, saved: false, closed: false });
         };
+        Ok(CloseIdbResult { idb: idb_abs, saved: self.finish(worker), closed: true })
+    }
+
+    /// Save and end a worker that is no longer in the pool; whether it was saved.
+    fn finish(&self, worker: LiveWorker) -> bool {
+        let idb_abs = worker.idb.clone();
 
         let saved = if worker.handle.is_alive() {
             let mut save_params = Map::new();
             save_params.insert("idb".into(), json!(idb_abs.to_string_lossy()));
-            worker.handle.call(&self.next_req(METHOD_SAVE_DATABASE, save_params, Some(30_000)), None).is_ok()
+            worker.handle.call(&self.next_req(METHOD_SAVE_DATABASE, save_params, Some(300_000)), None).is_ok()
         } else {
             false
         };
@@ -508,9 +637,7 @@ impl IdaPool {
             let _ = worker.handle.call(&self.next_req(METHOD_CLOSE_DATABASE, close_params, Some(15_000)), None);
         }
         let _ = worker.handle.terminate();
-        drop(worker);
-
-        Ok(CloseIdbResult { idb: idb_abs, saved, closed: true })
+        saved
     }
 
     /// Save and close every active worker in the pool (for graceful shutdown or `backend action=stop`).
