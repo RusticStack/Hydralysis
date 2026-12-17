@@ -6,6 +6,7 @@
 //! disk never delays the agent's acknowledgement; [`Pump::close`] flushes synchronously, so a finalized segment is
 //! durable.
 
+use crate::scan::Members;
 use crate::wire::{SegmentEncoder, canon_bytes, genesis_hash, hex};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -475,6 +476,7 @@ pub fn verify_segment(path: &Path, segment_id: &str) -> Value {
     if data.is_empty() {
         return json!({"outcome": "empty", "records": 0});
     }
+    let mut members = Members::new(["n", "prev", "hash"]);
     let mut previous = genesis_hash(segment_id);
     let (mut expect_n, mut cursor, mut records) = (0u64, 0usize, 0u64);
     while cursor < data.len() {
@@ -483,20 +485,17 @@ pub fn verify_segment(path: &Path, segment_id: &str) -> Value {
         };
         let end = cursor + found;
         let line = &data[cursor..end];
-        let parsed: Option<Value> = frame_ok(line).then(|| serde_json::from_slice(&line[9..]).ok()).flatten();
-        let Some(Value::Object(object)) = parsed else {
+        if !frame_ok(line) || !members.read(&line[9..]) {
             let outcome = if end + 1 < data.len() { "corrupt" } else { "torn-tail" };
             return json!({"outcome": outcome, "records": records, "offset": cursor});
-        };
-        let claimed = object.get("hash").and_then(Value::as_str).map(str::to_owned);
+        }
+        let [n, prev, claimed] = [0, 1, 2].map(|slot| members.take(slot).unwrap_or(Value::Null));
         let body = &line[9..];
-        let hash_ok =
-            claimed.as_deref().is_some_and(|claim| body_hash_matches(body, claim) || record_hash(&object).as_deref() == Some(claim));
-        let n = object.get("n").cloned().unwrap_or(Value::Null);
-        if n.as_u64() != Some(expect_n) || object.get("prev").and_then(Value::as_str) != Some(previous.as_str()) || !hash_ok {
+        let hash_ok = claimed.as_str().is_some_and(|claim| body_hash_matches(body, claim) || record_hash(body).as_deref() == Some(claim));
+        if n.as_u64() != Some(expect_n) || prev.as_str() != Some(previous.as_str()) || !hash_ok {
             return json!({"outcome": "chain-break", "records": records, "offset": cursor, "n": n});
         }
-        previous = claimed.unwrap_or_default();
+        previous = if let Value::String(claim) = claimed { claim } else { String::new() };
         expect_n += 1;
         cursor = end + 1;
         records += 1;
@@ -530,9 +529,9 @@ fn body_hash_matches(body: &[u8], claimed: &str) -> bool {
     hex(&digest.finalize()) == claimed
 }
 
-/// The hash of the record's canonical form without its `hash`; `None` when it has no canonical form.
-fn record_hash(record: &Map<String, Value>) -> Option<String> {
-    let mut rest = record.clone();
+/// The hash of BODY's canonical form without its `hash`; `None` when it has no canonical form.
+fn record_hash(body: &[u8]) -> Option<String> {
+    let mut rest: Map<String, Value> = serde_json::from_slice(body).ok()?;
     rest.remove("hash");
     let canonical = canon_bytes(&Value::Object(rest)).ok()?;
     Some(hex(&Sha256::digest(&canonical)))
@@ -544,8 +543,12 @@ mod tests {
     use crate::wire::{F_BUF, F_RET, F_WIDE, MAGIC, Site};
     use std::collections::HashMap;
 
+    fn hash_of(record: &Map<String, Value>) -> String {
+        record_hash(&serde_json::to_vec(record).expect("a record serialises")).expect("a canonical record")
+    }
+
     fn framed(mut record: Map<String, Value>) -> Vec<u8> {
-        let hash = record_hash(&record).expect("a canonical record");
+        let hash = hash_of(&record);
         record.insert("hash".into(), json!(hash));
         canon_bytes(&Value::Object(record)).expect("a canonical record")
     }
@@ -554,14 +557,81 @@ mod tests {
     fn the_cut_finds_the_same_hash_as_canonicalising_again_and_never_a_wrong_one() {
         let record: Map<String, Value> = json!({"a": 1, "z": "caf\u{e9}", "n": 0, "prev": "p"}).as_object().unwrap().clone();
         let body = framed(record.clone());
-        let hash = record_hash(&record).unwrap();
+        let hash = hash_of(&record);
         assert!(body_hash_matches(&body, &hash));
         assert!(!body_hash_matches(&body, &"0".repeat(64)));
         let first: Map<String, Value> = json!({"a": 1}).as_object().unwrap().clone();
-        let leading = format!("{{\"hash\":\"{}\",\"a\":1}}", record_hash(&first).unwrap());
-        assert!(body_hash_matches(leading.as_bytes(), &record_hash(&first).unwrap()));
+        let leading = format!("{{\"hash\":\"{}\",\"a\":1}}", hash_of(&first));
+        assert!(body_hash_matches(leading.as_bytes(), &hash_of(&first)));
         let twice = format!("{{\"a\":\"\\\"hash\\\":\\\"{hash}\\\"\",\"hash\":\"{hash}\"}}");
         assert!(!body_hash_matches(twice.as_bytes(), &"1".repeat(63)));
+    }
+
+    /// What [`verify_segment`] said of a line when it built the whole record of it.
+    fn plain(line: &[u8], expect_n: u64, previous: &str) -> Result<String, &'static str> {
+        let Some(Value::Object(object)) = frame_ok(line).then(|| serde_json::from_slice(&line[9..]).ok()).flatten() else {
+            return Err("torn-tail");
+        };
+        let mut rest = object.clone();
+        rest.remove("hash");
+        let hash = canon_bytes(&Value::Object(rest)).ok().map(|bytes| hex(&Sha256::digest(&bytes)));
+        let claimed = object.get("hash").and_then(Value::as_str);
+        let hash_ok = claimed.is_some_and(|claim| body_hash_matches(&line[9..], claim) || hash.as_deref() == Some(claim));
+        let n_ok = object.get("n").and_then(Value::as_u64) == Some(expect_n);
+        let chained = object.get("prev").and_then(Value::as_str) == Some(previous);
+        if n_ok && chained && hash_ok { Ok(claimed.unwrap_or_default().to_owned()) } else { Err("chain-break") }
+    }
+
+    #[test]
+    fn a_line_is_judged_as_by_its_whole_record() {
+        let dir = workdir("judged");
+        let path = dir.join("agent.seg");
+        let start = genesis_hash("s");
+        let record = |extra: Value| {
+            let mut record: Map<String, Value> =
+                json!({"n": 0, "prev": start, "payload": {"a": [1, {"b": "caf\u{e9}"}]}}).as_object().unwrap().clone();
+            record.extend(extra.as_object().unwrap().clone());
+            record
+        };
+        let good = String::from_utf8(framed(record(json!({})))).unwrap();
+        let hash = serde_json::from_str::<Value>(&good).unwrap()["hash"].as_str().unwrap().to_owned();
+        // spaced, reordered and doubled members keep the canonical form and so the hash
+        let mut bodies = vec![
+            good.clone(),
+            good.replace(':', ": "),
+            format!("{{\"hash\":\"{hash}\",{}", &good.replace(&format!("\"hash\":\"{hash}\","), "")[1..]),
+            good.replacen('{', "{\"n\":7,", 1),
+            good.replacen('{', &format!("{{\"hash\":\"{}\",", "0".repeat(64)), 1),
+            good.replace(&hash, &"0".repeat(64)),
+            good.replace(&format!("\"{hash}\""), "null"),
+            good.replace("[1,", "[1.5,"),
+            good.replace("[1,", "[1e999,"),
+            good.replace("\"b\"", "\"c\""),
+            good.replace("\\u00e9", "\\ud800"),
+            good[..good.len() - 1].to_owned(),
+            "[]".to_owned(),
+            "{}".to_owned(),
+        ];
+        for extra in [json!({"n": 1}), json!({"n": "0"}), json!({"prev": "x"}), json!({"prev": null}), json!({"more": "\"hash\""})] {
+            bodies.push(String::from_utf8(framed(record(extra.clone())).clone()).unwrap_or_default());
+        }
+        let (mut clean, mut broken, mut torn) = (0, 0, 0);
+        for body in bodies {
+            let line = format!("{:08x} {body}", crc32fast::hash(body.as_bytes()));
+            std::fs::write(&path, format!("{line}\n")).unwrap();
+            let found = verify_segment(&path, "s");
+            match plain(line.as_bytes(), 0, &start) {
+                Ok(head) => {
+                    assert_eq!(found, json!({"outcome": "clean", "records": 1, "head": head}), "{body}");
+                    clean += 1;
+                }
+                Err(outcome) => {
+                    assert_eq!(found["outcome"], outcome, "{body}");
+                    if outcome == "torn-tail" { torn += 1 } else { broken += 1 }
+                }
+            }
+        }
+        assert!(clean >= 4 && broken >= 6 && torn >= 4, "{clean} clean, {broken} broken, {torn} torn");
     }
 
     fn sites() -> HashMap<u16, Arc<Site>> {
