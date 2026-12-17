@@ -1,4 +1,7 @@
-use hy_facts::{BuildFingerprint, EngineSource, FactStore, FieldDef, NameSource, TypeDef, TypeFact, TypeKind, XrefFact, XrefKind};
+use hy_facts::{
+    BuildFingerprint, EngineSource, FactStore, FieldDef, NameSource, TypeDef, TypeFact, TypeKind, VtableFact, VtableSlot, XrefFact,
+    XrefKind,
+};
 use serde_json::json;
 
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -77,4 +80,47 @@ fn facts_from_another_build_are_refused() {
     };
     assert!(store.upsert_type(&fact).is_err());
     assert_eq!(NameSource::UserLabel.as_str(), "user_label");
+}
+
+fn vtable(rva: u32, slots: &[(u32, u32)]) -> VtableFact {
+    VtableFact {
+        sha256: SHA.into(),
+        vtable_rva: rva,
+        source_engine: EngineSource::Hydra,
+        class_name: format!("C{rva:x}"),
+        name_source: NameSource::MsvcRtti,
+        slot_count: 8,
+        slots: slots.iter().map(|&(slot_index, fn_rva)| VtableSlot { slot_index, fn_rva, fn_name: None }).collect(),
+    }
+}
+
+#[test]
+fn vtables_are_found_by_any_of_several_functions() {
+    let (dir, mut store) = store("vtables");
+    let tables = [
+        vtable(0x5000, &[(0, 0x1000), (1, 0x2000), (2, 0x1000)]),
+        vtable(0x4000, &[(0, 0x1000)]),
+        vtable(0x6000, &[(3, 0x3000)]),
+        vtable(0x7000, &[]),
+    ];
+    for table in &tables {
+        store.upsert_vtable(table).unwrap();
+    }
+    store.upsert_vtable(&VtableFact { source_engine: EngineSource::Ida, ..vtable(0x5000, &[(0, 0x2000)]) }).unwrap();
+    let asked = [0x2000, 0x1000, 0x1000, 0x9999];
+    let found = store.vtables_pointing_at(&asked, EngineSource::Hydra).unwrap();
+    for rva in asked {
+        let alone = store.vtables_pointing_at(&[rva], EngineSource::Hydra).unwrap().pointing_at(rva).unwrap();
+        let mut expected: Vec<VtableFact> =
+            tables.iter().filter(|table| table.slots.iter().any(|slot| slot.fn_rva == rva)).cloned().collect();
+        expected.sort_by_key(|table| table.vtable_rva);
+        assert_eq!(found.pointing_at(rva).unwrap(), expected, "{rva:#x}");
+        assert_eq!(alone, expected, "{rva:#x}");
+    }
+    assert!(found.pointing_at(0x3000).unwrap().is_empty(), "it was not asked for");
+    assert!(store.vtables_pointing_at(&[], EngineSource::Hydra).unwrap().pointing_at(0x1000).unwrap().is_empty());
+
+    let db = rusqlite::Connection::open(dir.path().join("vtables.sqlite")).unwrap();
+    db.execute("UPDATE vtables SET slots_json = 'x' WHERE vtable_rva = ?1", [0x7000]).unwrap();
+    assert!(store.vtables_pointing_at(&[0x1000], EngineSource::Hydra).is_err(), "a damaged table is not passed over");
 }

@@ -262,6 +262,8 @@ pub fn diff_rvas(store: &FactStore, request: &DiffRequest) -> Result<DiffReport>
     let mut rvas_with_facts = 0usize;
     let mut agreed_rvas = 0usize;
 
+    // Read at the first RVA that asks for them, then kept: a pass decodes every stored vtable.
+    let (mut left_pointing, mut right_pointing) = (None, None);
     for &rva in &request.rvas {
         let mut disagreements = Vec::new();
         let mut saw_fact = false;
@@ -341,9 +343,17 @@ pub fn diff_rvas(store: &FactStore, request: &DiffRequest) -> Result<DiffReport>
         }
 
         let mut left_vtables = vtable_map(store.vtable_at(rva, left_engine)?);
-        add_vtables(&mut left_vtables, store.vtables_pointing_at(rva, left_engine)?);
+        let pointing = match &left_pointing {
+            Some(known) => known,
+            None => left_pointing.insert(store.vtables_pointing_at(&request.rvas, left_engine)?),
+        };
+        add_vtables(&mut left_vtables, pointing.pointing_at(rva)?);
         let mut right_vtables = vtable_map(store.vtable_at(rva, right_engine)?);
-        add_vtables(&mut right_vtables, store.vtables_pointing_at(rva, right_engine)?);
+        let pointing = match &right_pointing {
+            Some(known) => known,
+            None => right_pointing.insert(store.vtables_pointing_at(&request.rvas, right_engine)?),
+        };
+        add_vtables(&mut right_vtables, pointing.pointing_at(rva)?);
         saw_fact |= !left_vtables.is_empty() || !right_vtables.is_empty();
         for vtable_rva in left_vtables.keys().chain(right_vtables.keys()).copied().collect::<BTreeSet<_>>() {
             match (left_vtables.get(&vtable_rva), right_vtables.get(&vtable_rva)) {

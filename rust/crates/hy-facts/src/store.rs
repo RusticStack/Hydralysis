@@ -8,6 +8,7 @@ use crate::schema::{MODEL, SCHEMA};
 use crate::types_ir::{TypeDef, TypeKind, VtableSlot};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::Path;
 
 fn i64_u32(value: u32) -> i64 {
@@ -126,6 +127,43 @@ pub struct DecompileFact {
 pub struct FactStore {
     connection: Connection,
     fingerprint: BuildFingerprint,
+}
+
+struct StoredVtable {
+    vtable_rva: i64,
+    class_name: String,
+    name_source: String,
+    slot_count: u32,
+    slots: Vec<VtableSlot>,
+}
+
+/// The answer of [`FactStore::vtables_pointing_at`].
+pub struct VtablesByFunction {
+    sha256: String,
+    engine: EngineSource,
+    tables: Vec<StoredVtable>,
+    by_function: HashMap<u32, Vec<usize>>,
+}
+
+impl VtablesByFunction {
+    /// Those of one of the functions asked for (none for any other), in the order of the vtable addresses.
+    pub fn pointing_at(&self, fn_rva: u32) -> Result<Vec<VtableFact>> {
+        let found = self.by_function.get(&fn_rva).into_iter().flatten();
+        found
+            .map(|&index| {
+                let table = &self.tables[index];
+                Ok(VtableFact {
+                    sha256: self.sha256.clone(),
+                    vtable_rva: u32_i64(table.vtable_rva, "vtable RVA")?,
+                    source_engine: self.engine,
+                    class_name: table.class_name.clone(),
+                    name_source: NameSource::parse(&table.name_source)?,
+                    slot_count: table.slot_count,
+                    slots: table.slots.clone(),
+                })
+            })
+            .collect()
+    }
 }
 
 impl FactStore {
@@ -449,31 +487,32 @@ impl FactStore {
         .transpose()
     }
 
-    /// Vtables whose slots point at `fn_rva`, for consumers that start from a function rather than a vtable address.
-    pub fn vtables_pointing_at(&self, fn_rva: u32, engine: EngineSource) -> Result<Vec<VtableFact>> {
+    /// The vtables of ENGINE whose slots point at any of `fn_rvas`, for consumers that start from functions rather than a vtable
+    /// address. One pass decodes every stored vtable, so a damaged one is an error whichever functions are asked for.
+    pub fn vtables_pointing_at(&self, fn_rvas: &[u32], engine: EngineSource) -> Result<VtablesByFunction> {
+        let mut by_function: HashMap<u32, Vec<usize>> = fn_rvas.iter().map(|&rva| (rva, Vec::new())).collect();
+        let mut tables = Vec::new();
         let mut statement = self.connection.prepare(
             "SELECT vtable_rva, class_name, name_source, slots_json FROM vtables WHERE sha256 = ?1 AND source_engine = ?2 ORDER BY vtable_rva",
         )?;
-        let rows = statement.query_map(params![self.fingerprint.sha256, engine.as_str()], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?))
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (vtable_rva, class, source, slots) = row?;
-            let (slot_count, slots) = Self::decode_vtable_slots(&slots)?;
-            if slots.iter().any(|slot| slot.fn_rva == fn_rva) {
-                out.push(VtableFact {
-                    sha256: self.fingerprint.sha256.clone(),
-                    vtable_rva: u32_i64(vtable_rva, "vtable RVA")?,
-                    source_engine: engine,
-                    class_name: class,
-                    name_source: NameSource::parse(&source)?,
-                    slot_count,
-                    slots,
-                });
+        let mut rows = statement.query(params![self.fingerprint.sha256, engine.as_str()])?;
+        while let Some(row) = rows.next()? {
+            let (vtable_rva, class_name, name_source): (i64, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+            let (slot_count, slots) = Self::decode_vtable_slots(&row.get::<_, String>(3)?)?;
+            let mut wanted = false;
+            for slot in &slots {
+                if let Some(of) = by_function.get_mut(&slot.fn_rva)
+                    && of.last() != Some(&tables.len())
+                {
+                    of.push(tables.len());
+                    wanted = true;
+                }
+            }
+            if wanted {
+                tables.push(StoredVtable { vtable_rva, class_name, name_source, slot_count, slots });
             }
         }
-        Ok(out)
+        Ok(VtablesByFunction { sha256: self.fingerprint.sha256.clone(), engine, tables, by_function })
     }
 
     pub fn upsert_decompile(&mut self, fact: &DecompileFact) -> Result<()> {
