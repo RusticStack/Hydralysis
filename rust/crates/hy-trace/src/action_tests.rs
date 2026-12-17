@@ -383,6 +383,29 @@ fn test_a_dead_runtime_session_is_part_of_the_status() {
 }
 
 #[test]
+fn an_import_appends_every_event_once_in_order_at_any_number_of_batches() {
+    let folder = std::env::temp_dir().join(format!("hy-trace-import-batches-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    for count in [1, BATCH_EVENTS - 1, BATCH_EVENTS, BATCH_EVENTS + 1, 2 * BATCH_EVENTS] {
+        let events: Vec<Value> = (0..count)
+            .map(|n| json!({"kind": "app.tick", "source_id": "s", "source_seq": n, "producer_gen": 1, "clock_domain": "m", "t_mono_ns": n, "confidence": "exact"}))
+            .collect();
+        let path = folder.join("events.jsonl");
+        std::fs::write(&path, events.iter().map(|event| format!("{event}\n")).collect::<String>()).unwrap();
+        let rig = plain();
+        let reply = rig.ok("import", Some("s1"), json!({"input": path.to_str().unwrap()}));
+        assert_eq!((&reply["imported"], &reply["lost_producers"]), (&json!(count), &json!(0)));
+        let calls = rig.engine.calls.borrow();
+        let batches: Vec<&Vec<Value>> =
+            calls.iter().filter(|(command, _)| command == "trace_append").map(|(_, sent)| sent["events"].as_array().unwrap()).collect();
+        assert_eq!(batches.len(), count.div_ceil(BATCH_EVENTS));
+        assert!(batches.iter().all(|batch| batch.len() <= BATCH_EVENTS));
+        assert_eq!(batches.into_iter().flatten().collect::<Vec<_>>(), events.iter().collect::<Vec<_>>());
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn a_missing_or_damaged_import_and_a_report_or_a_pairing_are_answered_here() {
     let rig = plain();
     let Ok(missing) = rig.run("import", Some("s1"), json!({"input": "Z:/no/such.jsonl"})) else {

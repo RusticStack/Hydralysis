@@ -556,12 +556,16 @@ impl Tool<'_> {
         let cap = opened.get("lease").and_then(|lease| lease.get("cap")).cloned().unwrap_or(Value::Null);
         let mut appended: i64 = 0;
         let mut last = Map::new();
-        for batch in read.events.chunks(BATCH_EVENTS) {
-            last = self.client(
-                "trace_append",
-                fields([("session", json!(name)), ("events", Value::Array(batch.to_vec())), ("cap", cap.clone())]),
-            )?;
-            appended += last.get("accepted").and_then(Value::as_i64).unwrap_or(i64::try_from(batch.len()).unwrap_or(i64::MAX));
+        let mut events = read.events.into_iter();
+        loop {
+            let batch: Vec<Value> = events.by_ref().take(BATCH_EVENTS).collect();
+            if batch.is_empty() {
+                break;
+            }
+            let sent = i64::try_from(batch.len()).unwrap_or(i64::MAX);
+            last =
+                self.client("trace_append", fields([("session", json!(name)), ("events", Value::Array(batch)), ("cap", cap.clone())]))?;
+            appended += last.get("accepted").and_then(Value::as_i64).unwrap_or(sent);
         }
         let keep_open = options.get("keep_open").is_some_and(truthy);
         let closed = if keep_open {
@@ -1149,15 +1153,15 @@ fn cloned(value: Option<&Value>) -> Value {
 /// The count of the jumps in `source_seq` that no `core.capture.gap` explains. `None` for a shape it does not model.
 fn lost_producers(events: &[Value]) -> Option<i64> {
     let mut lost = 0;
-    let mut last_seq: HashMap<(String, i64), i64> = HashMap::new();
-    let mut gap_next: HashMap<(String, i64), i64> = HashMap::new();
+    let mut last_seq: HashMap<(&str, i64), i64> = HashMap::new();
+    let mut gap_next: HashMap<(&str, i64), i64> = HashMap::new();
     for event in events {
-        let key = (event.get("source_id")?.as_str()?.to_string(), event.get("producer_gen")?.as_i64()?);
+        let key = (event.get("source_id")?.as_str()?, event.get("producer_gen")?.as_i64()?);
         let seq = event.get("source_seq")?.as_i64()?;
         if event.get("kind").and_then(Value::as_str) == Some("core.capture.gap")
             && let Some(missing) = event.get("payload").and_then(|payload| payload.get("last_missing_source_seq")).and_then(Value::as_i64)
         {
-            gap_next.insert(key.clone(), missing + 1);
+            gap_next.insert(key, missing + 1);
         }
         if last_seq.get(&key).is_some_and(|before| seq != before + 1) && gap_next.get(&key) != Some(&seq) {
             lost += 1;
