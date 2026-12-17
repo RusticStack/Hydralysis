@@ -93,6 +93,41 @@ fn all_eight_tools_carry_sha256_engine_and_citations() {
 }
 
 #[test]
+fn a_reply_whose_facts_fail_midway_keeps_those_before_the_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let sha = "e".repeat(64);
+    let fake = FakeIdaTransport::new(&sha);
+    let pool = Arc::new(IdaPool::new(sample_config(dir.path()), PoolConfig::default(), Arc::new(SharedFakeTransport(Arc::clone(&fake)))));
+    let ctx = IdaContext::new(pool, dir.path(), SandboxPolicy::default(), None);
+    let idb = dir.path().join("partial.i64");
+    ctx.open(
+        "t",
+        &OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha.clone()), reanalyze: false, timeout_s: None },
+        false,
+    )
+    .unwrap();
+
+    let reply = ctx.types(&idb, "get", Some("Broken"), None, None, (None, None, 10)).unwrap();
+    let error = reply["facts_error"].as_str().expect("the failing vtable is reported");
+    assert!(error.contains("outside its slot count"), "{error}");
+    assert_eq!(reply["result"]["types"].as_array().unwrap().len(), 3, "the reply itself is whole");
+
+    let fingerprint = BuildFingerprint { sha256: sha, pe_timestamp: 0x5f5e1000, pe_size: 4096, image_base: 0x0040_0000, bits: 32 };
+    let facts = FactStore::open(&dir.path().join("facts.db"), &fingerprint).unwrap();
+    assert_eq!(facts.type_named("Before", EngineSource::Ida).unwrap().unwrap().definition.size, 8);
+    assert!(facts.type_named("Broken::vtable", EngineSource::Ida).unwrap().is_some(), "the row is stored before its vtable fails");
+    assert!(facts.vtable_at(0x60000, EngineSource::Ida).unwrap().is_none());
+    assert!(facts.type_named("After", EngineSource::Ida).unwrap().is_none(), "ingestion stops at the failure");
+
+    // the store is usable afterwards: no transaction was left open
+    let again = ctx.functions(&idb, None, 10, None).unwrap();
+    assert!(again.get("facts_error").is_none(), "{again}");
+    drop(facts);
+    let facts = FactStore::open(&dir.path().join("facts.db"), &fingerprint).unwrap();
+    assert!(facts.function_at(0x142a0, EngineSource::Ida).unwrap().is_some());
+}
+
+#[test]
 fn decompile_caches_by_sha256_and_rva_and_invalidates_on_types_apply() {
     let dir = tempfile::tempdir().unwrap();
     let sha = "9".repeat(64);

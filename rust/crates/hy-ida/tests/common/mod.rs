@@ -208,6 +208,13 @@ impl IdaWorkerHandle for FakeHandle {
                 "rva": req.params.get("rva").cloned().unwrap_or(Value::Null),
                 "name": req.params.get("name").cloned().unwrap_or(Value::Null),
             })),
+            METHOD_TYPES if req.params.get("name").and_then(Value::as_str) == Some("Broken") => Ok(json!({
+                "types": [
+                    {"name": "Before", "kind": "struct", "size": 8},
+                    {"name": "Broken", "kind": "vtable", "vtable_rva": "0x60000", "slot_count": 1, "slots": [{"slot_index": 5, "fn_rva": "0x142a0"}]},
+                    {"name": "After", "kind": "struct", "size": 16}
+                ]
+            })),
             METHOD_TYPES => Ok(json!({
                 "types": [
                     {"name": "CServerExoApp", "kind": "struct", "size": 64},

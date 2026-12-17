@@ -55,9 +55,21 @@ impl IdaContext {
         Ok(meta)
     }
 
+    /// INGEST's writes go in as one transaction; a failure keeps the writes before it, as separate writes would.
     fn apply_facts<T>(&self, meta: &WorkerMetadata, ingest: impl FnOnce(&mut hy_facts::FactStore) -> Result<T>) -> Option<String> {
         match facts::store_for_meta(&self.facts_db, meta) {
-            Ok(Some(mut store)) => ingest(&mut store).err().map(|error| error.to_string()),
+            Ok(Some(mut store)) => {
+                let mut ingested = None;
+                let ended = store.batch(|store| {
+                    ingested = Some(ingest(store));
+                    Ok(())
+                });
+                match (ingested, ended) {
+                    (Some(Err(error)), _) => Some(error.to_string()),
+                    (_, Err(error)) => Some(facts::facts(error).to_string()),
+                    _ => None,
+                }
+            }
             Ok(None) => Some("shared facts not recorded: PE fingerprint metadata unavailable".into()),
             Err(error) => Some(error.to_string()),
         }

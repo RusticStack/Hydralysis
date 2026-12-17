@@ -9,7 +9,7 @@ use hy_facts::types_ir::{FieldDef, TypeDef, TypeKind, VtableSlot};
 use serde_json::{Map, Value};
 use std::path::Path;
 
-fn facts(error: hy_facts::error::FactError) -> IdaError {
+pub(crate) fn facts(error: hy_facts::error::FactError) -> IdaError {
     IdaError::Facts(error.to_string())
 }
 
