@@ -18,7 +18,12 @@ pub enum NotCanonical {
 
 fn string(text: &str, out: &mut String) {
     out.push('"');
-    for c in text.chars() {
+    let plain = |byte: u8| matches!(byte, b' '..=b'~') && byte != b'"' && byte != b'\\';
+    let run = text.bytes().position(|byte| !plain(byte)).unwrap_or(text.len());
+    // every byte of the run is ASCII, so it ends between two characters
+    let (run, rest) = text.split_at(run);
+    out.push_str(run);
+    for c in rest.chars() {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
@@ -67,16 +72,16 @@ fn write_value(value: &Value, out: &mut String) -> Result<(), NotCanonical> {
             out.push(']');
         }
         Value::Object(map) => {
-            let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort();
+            let mut members: Vec<(&String, &Value)> = map.iter().collect();
+            members.sort_by_key(|(key, _)| *key);
             out.push('{');
-            for (index, key) in keys.into_iter().enumerate() {
+            for (index, (key, item)) in members.into_iter().enumerate() {
                 if index > 0 {
                     out.push(',');
                 }
                 string(key, out);
                 out.push(':');
-                write_value(&map[key.as_str()], out)?;
+                write_value(item, out)?;
             }
             out.push('}');
         }
@@ -121,6 +126,25 @@ mod tests {
     fn strings_escape_everything_outside_printable_ascii_in_lowercase_with_surrogate_pairs() {
         let value = json!("a\"b\\c\n\r\t\u{8}\u{c}\u{1}\u{7f}\u{e9}\u{20ac}\u{1f600}~ ");
         assert_eq!(canonical_text(&value).unwrap(), r#""a\"b\\c\n\r\t\b\f\u0001\u007f\u00e9\u20ac\ud83d\ude00~ ""#);
+    }
+
+    #[test]
+    fn a_text_is_escaped_character_by_character_wherever_the_first_escape_stands() {
+        let of = |text: &str| canonical_text(&json!(text)).unwrap().trim_matches('"').to_owned();
+        for special in ["\n", "\\", "\u{1}", "\u{7f}", "\u{e9}", "\u{1f600}", "~"] {
+            for text in [
+                special.to_owned(),
+                format!("a{special}"),
+                format!("{special}b"),
+                format!("ab{special}cd{special}"),
+                format!("\u{e9}{special}"),
+            ] {
+                let apart: String = text.chars().map(|c| of(&c.to_string())).collect();
+                assert_eq!(of(&text), apart, "{text:?}");
+            }
+        }
+        assert_eq!(canonical_text(&json!("a\"b")).unwrap(), r#""a\"b""#);
+        assert_eq!(canonical_text(&json!("")).unwrap(), r#""""#);
     }
 
     #[test]

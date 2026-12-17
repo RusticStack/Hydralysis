@@ -199,11 +199,9 @@ fn parse_line(line: &[u8]) -> Option<Map<String, Value>> {
     }
 }
 
-/// `None` when the record has no canonical form.
-fn record_hash(record: &Map<String, Value>) -> Option<String> {
-    let rest: Map<String, Value> =
-        record.iter().filter(|(key, _)| key.as_str() != "hash").map(|(key, value)| (key.clone(), value.clone())).collect();
-    canonical_bytes(&Value::Object(rest)).ok().map(|bytes| hex(&Sha256::digest(&bytes)))
+/// The hash of a record without its `hash` member. `None` when the record has no canonical form.
+fn record_hash(record: Map<String, Value>) -> Option<String> {
+    canonical_bytes(&Value::Object(record)).ok().map(|bytes| hex(&Sha256::digest(&bytes)))
 }
 
 /// What [`scan`] says of one segment.
@@ -238,7 +236,7 @@ fn scan(data: &[u8], segment_id: &str) -> Scan {
         };
         let end = cursor + found;
         line_no += 1;
-        let Some(record) = parse_line(&data[cursor..end]) else {
+        let Some(mut record) = parse_line(&data[cursor..end]) else {
             out.damage = Some(if end + 1 >= data.len() {
                 json!({"kind": "torn_tail", "offset": cursor, "bytes": data.len() - cursor})
             } else {
@@ -257,8 +255,9 @@ fn scan(data: &[u8], segment_id: &str) -> Scan {
             out.damage = Some(json!({"kind": "chain_break", "offset": cursor, "n": number, "reason": "prev"}));
             return out;
         }
-        let expected = record_hash(&record);
-        let Some(head) = expected.filter(|hash| record.get("hash").and_then(Value::as_str) == Some(hash.as_str())) else {
+        // the members that stay keep their order: what is in canonical order is written without sorting it again
+        let claimed = record.shift_remove("hash");
+        let Some(head) = record_hash(record).filter(|hash| claimed.as_ref().and_then(Value::as_str) == Some(hash.as_str())) else {
             out.damage = Some(json!({"kind": "chain_break", "offset": cursor, "n": number, "reason": "hash"}));
             return out;
         };
@@ -498,7 +497,7 @@ mod tests {
             let mut record = as_map(event(n));
             record.insert("n".into(), json!(n));
             record.insert("prev".into(), json!(head));
-            head = record_hash(&record).expect("a canonical event");
+            head = record_hash(record.clone()).expect("a canonical event");
             record.insert("hash".into(), json!(head));
             let body = canonical_bytes(&Value::Object(record)).expect("a canonical event");
             out.extend(format!("{:08x} ", crc32fast::hash(&body)).into_bytes());
