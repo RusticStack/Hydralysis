@@ -7,7 +7,7 @@ use crate::jsonl::read_jsonl;
 use crate::profile::{self, Profile};
 use crate::reports::{py_str, truthy};
 use crate::schema::Schema;
-use crate::shape::shape;
+use crate::shape::shape_owned;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -322,7 +322,7 @@ impl Tool<'_> {
             return Ok(self.not_available());
         }
         let session = session.map(|value| checked_session(Some(value), "session")).transpose()?;
-        let reply = |value: Value, session: Option<&str>, command: &str| Ok(shape(&value, session, command, limit, None));
+        let reply = |value: Value, session: Option<&str>, command: &str| Ok(shape_owned(value, session, command, limit, None));
         match action {
             "start" => return self.start(session, options).and_then(|value| reply(value, session, "trace_open")),
             "status" => {
@@ -369,7 +369,7 @@ impl Tool<'_> {
             "query" if options.get("report").is_some_and(truthy) => reply(self.report(name, &options)?, Some(name), "trace_query"),
             "query" => {
                 let found = self.query(name, &options, limit)?;
-                Ok(shape(&Value::Object(found), Some(name), "trace_query", limit, options.get("revision")))
+                Ok(shape_owned(Value::Object(found), Some(name), "trace_query", limit, options.get("revision")))
             }
             "diff" => {
                 let against = present(&options, "against").or_else(|| options.get("session_b"));

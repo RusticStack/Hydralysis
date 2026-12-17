@@ -169,11 +169,16 @@ fn label(nested: Option<&str>, key: &str) -> String {
 
 /// Bound REPLY and add the fields every trace answer carries: revision, coverage, citations and what was cut.
 pub fn shape(reply: &Value, session: Option<&str>, command: &str, limit: usize, requested_revision: Option<&Value>) -> Value {
+    shape_owned(reply.clone(), session, command, limit, requested_revision)
+}
+
+/// [`shape`] of a reply the caller is done with: a report can be hundreds of thousands of rows.
+pub fn shape_owned(reply: Value, session: Option<&str>, command: &str, limit: usize, requested_revision: Option<&Value>) -> Value {
     let mut out: Map<String, Value> = match reply {
-        Value::Object(map) => map.clone(),
+        Value::Object(map) => map,
         other => {
             let mut map = Map::new();
-            map.insert("result".to_owned(), other.clone());
+            map.insert("result".to_owned(), other);
             map
         }
     };
