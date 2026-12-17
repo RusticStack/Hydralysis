@@ -43,7 +43,9 @@ fn have() -> bool {
 
 fn skip() -> bool {
     if exe_path().is_none() || !have() {
-        eprintln!("set HYDRALYSIS_INTEGRATION_ENGINE/CLIENT and JAVA_HOME (HYDRA_TRACE_EXE, if set, must exist), on Windows with MSVC; skipping");
+        eprintln!(
+            "set HYDRALYSIS_INTEGRATION_ENGINE/CLIENT and JAVA_HOME (HYDRA_TRACE_EXE, if set, must exist), on Windows with MSVC; skipping"
+        );
         return true;
     }
     false
@@ -154,11 +156,7 @@ struct Live {
 
 impl Live {
     fn new(arch: &str) -> Option<Self> {
-        let temp = std::env::temp_dir().join(format!(
-            "hydralysis-trace-live-{}-{}",
-            std::process::id(),
-            unique_nanos()
-        ));
+        let temp = std::env::temp_dir().join(format!("hydralysis-trace-live-{}-{}", std::process::id(), unique_nanos()));
         std::fs::create_dir_all(&temp).unwrap();
         let root = temp.join("w");
         let workspace = Workspace::new(root.clone());
@@ -172,33 +170,18 @@ impl Live {
             settings["hydra_allow_unpinned"] = json!(true);
         }
         std::fs::create_dir_all(&data).unwrap();
-        std::fs::write(
-            data.join("backend.json"),
-            serde_json::to_string(&settings).unwrap(),
-        )
-        .unwrap();
+        std::fs::write(data.join("backend.json"), serde_json::to_string(&settings).unwrap()).unwrap();
         let mut engine_settings = settings.clone();
         engine_settings["root"] = json!(data.to_string_lossy());
         // the executable starts the daemon (a trace call joins it or starts it); the engine says what
         // it serves in its hello
         let environment = environment_of(&workspace);
         {
-            let mut server = hy_test_harness::host::Pipe::spawn(
-                &exe_path()?,
-                &["mcp"],
-                Some(&environment),
-                &root,
-            )
-            .ok()?;
+            let mut server = hy_test_harness::host::Pipe::spawn(&exe_path()?, &["mcp"], Some(&environment), &root).ok()?;
             server.ask(INITIALIZE, Duration::from_secs(60)).ok()?;
             server
                 .ask(
-                    &request_line(
-                        2,
-                        "trace",
-                        Some(&json!({"action": "status", "session": "probe", "options": {}})),
-                        false,
-                    ),
+                    &request_line(2, "trace", Some(&json!({"action": "status", "session": "probe", "options": {}})), false),
                     Duration::from_secs(300),
                 )
                 .ok()?;
@@ -208,66 +191,31 @@ impl Live {
             Ok(session) => session.hello.clone(),
             Err(error) => panic!("the executable did not start a daemon: {error}"),
         };
-        let capabilities = hello["capabilities"]
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
+        let capabilities = hello["capabilities"].as_object().cloned().unwrap_or_default();
         if !capabilities.contains_key("trace") || hello["protocol"].as_i64().unwrap_or(0) < 3 {
-            eprintln!(
-                "this engine does not advertise the trace capability; skipping as python does"
-            );
+            eprintln!("this engine does not advertise the trace capability; skipping as python does");
             return None;
         }
-        let mut server = hy_test_harness::host::Pipe::spawn(
-            &exe_path()?,
-            &["mcp"],
-            Some(&environment_of(&workspace)),
-            &root,
-        )
-        .ok()?;
+        let mut server = hy_test_harness::host::Pipe::spawn(&exe_path()?, &["mcp"], Some(&environment_of(&workspace)), &root).ok()?;
         let answer = server.ask(INITIALIZE, Duration::from_secs(60)).ok()??;
         assert!(String::from_utf8_lossy(&answer).contains("\"result\""));
-        Some(Self {
-            arch: arch.to_string(),
-            temp,
-            root,
-            workspace,
-            fx,
-            exe,
-            engine_settings,
-            server,
-            next_id: 10,
-        })
+        Some(Self { arch: arch.to_string(), temp, root, workspace, fx, exe, engine_settings, server, next_id: 10 })
     }
 
     fn ask(&mut self, tool: &str, arguments: &Value) -> Value {
         self.next_id += 1;
         let reply = self
             .server
-            .ask(
-                &request_line(self.next_id, tool, Some(arguments), false),
-                Duration::from_secs(600),
-            )
+            .ask(&request_line(self.next_id, tool, Some(arguments), false), Duration::from_secs(600))
             .expect("an answer")
             .expect("still open");
         let reply: Value = serde_json::from_slice(&reply).unwrap_or(json!({}));
-        let text = reply["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        assert!(
-            !reply["result"]["isError"].as_bool().unwrap_or(false),
-            "{text}"
-        );
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string();
+        assert!(!reply["result"]["isError"].as_bool().unwrap_or(false), "{text}");
         serde_json::from_str(&text).unwrap_or(json!({}))
     }
 
-    fn trace(
-        &mut self,
-        action: &str,
-        session: Option<&str>,
-        options: Value,
-    ) -> Result<Value, String> {
+    fn trace(&mut self, action: &str, session: Option<&str>, options: Value) -> Result<Value, String> {
         let mut arguments = json!({"action": action, "options": options});
         if let Some(session) = session {
             arguments["session"] = json!(session);
@@ -275,17 +223,11 @@ impl Live {
         self.next_id += 1;
         let reply = self
             .server
-            .ask(
-                &request_line(self.next_id, "trace", Some(&arguments), false),
-                Duration::from_secs(600),
-            )
+            .ask(&request_line(self.next_id, "trace", Some(&arguments), false), Duration::from_secs(600))
             .expect("an answer")
             .expect("still open");
         let reply: Value = serde_json::from_slice(&reply).unwrap_or(json!({}));
-        let text = reply["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string();
         if reply["result"]["isError"].as_bool().unwrap_or(false) {
             return Err(text);
         }
@@ -293,25 +235,13 @@ impl Live {
     }
 
     fn assert_no_python(&self) {
-        let below: Vec<String> = children_of(self.server.pid())
-            .iter()
-            .map(|n| n.to_lowercase())
-            .collect();
-        let bad: Vec<&String> = below
-            .iter()
-            .filter(|name| PYTHON_NAMES.contains(&name.as_str()) || name.contains("frida"))
-            .collect();
-        assert!(
-            bad.is_empty(),
-            "no Python and no Frida under the host: {below:?}"
-        );
+        let below: Vec<String> = children_of(self.server.pid()).iter().map(|n| n.to_lowercase()).collect();
+        let bad: Vec<&String> = below.iter().filter(|name| PYTHON_NAMES.contains(&name.as_str()) || name.contains("frida")).collect();
+        assert!(bad.is_empty(), "no Python and no Frida under the host: {below:?}");
     }
 
     fn start(&mut self, session: &str, frames: i64, spin_us: i64) -> Value {
-        let digest = sha2::Sha256::digest(std::fs::read(&self.exe).unwrap())
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let digest = sha2::Sha256::digest(std::fs::read(&self.exe).unwrap()).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
         let profile = self.profile();
         let started = self
             .trace(
@@ -322,19 +252,9 @@ impl Live {
                                   "argv": [format!("--frames={frames}"), format!("--spin-us={spin_us}")], "cwd": self.fx.to_string_lossy()}}),
             )
             .expect("start answers");
-        assert!(
-            started.get("error").is_none(),
-            "{}",
-            serde_json::to_string(&started).unwrap_or_default()
-        );
+        assert!(started.get("error").is_none(), "{}", serde_json::to_string(&started).unwrap_or_default());
         assert_eq!(started["session"], json!(session), "{started}");
-        assert!(
-            started["cap"]
-                .as_str()
-                .unwrap_or_default()
-                .starts_with("cap_"),
-            "{started}"
-        );
+        assert!(started["cap"].as_str().unwrap_or_default().starts_with("cap_"), "{started}");
         started
     }
 
@@ -354,22 +274,10 @@ impl Live {
         self.workspace.stop_workers();
         // python's tearDown: backend stop force, then the daemon kill fallback
         if let Some(exe) = exe_path() {
-            if let Ok(mut server) = hy_test_harness::host::Pipe::spawn(
-                &exe,
-                &["mcp"],
-                Some(&environment_of(&self.workspace)),
-                &self.root,
-            ) {
+            if let Ok(mut server) = hy_test_harness::host::Pipe::spawn(&exe, &["mcp"], Some(&environment_of(&self.workspace)), &self.root) {
                 let _ = server.ask(INITIALIZE, Duration::from_secs(60));
-                let _ = server.ask(
-                    &request_line(
-                        3,
-                        "backend",
-                        Some(&json!({"action": "stop", "force": true})),
-                        false,
-                    ),
-                    Duration::from_secs(120),
-                );
+                let _ = server
+                    .ask(&request_line(3, "backend", Some(&json!({"action": "stop", "force": true})), false), Duration::from_secs(120));
                 server.close();
             }
         }
@@ -381,15 +289,10 @@ impl Live {
 }
 
 fn unique_nanos() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos() as u64
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64
 }
 
-fn environment_of(
-    workspace: &Workspace,
-) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
+fn environment_of(workspace: &Workspace) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
     let mut env = workspace.environment();
     if !tool().is_empty() {
         env.insert("HYDRA_TRACE_EXE".into(), tool().into());
@@ -401,9 +304,7 @@ fn environment_of(
 }
 
 fn alive(pid: u32) -> bool {
-    hy_test_harness::processes::snapshot_processes()
-        .iter()
-        .any(|row| row.0 == pid)
+    hy_test_harness::processes::snapshot_processes().iter().any(|row| row.0 == pid)
 }
 
 fn kill_if_alive(pid: u32) {
@@ -420,10 +321,7 @@ fn live_session(arch: &str) {
         return;
     };
     let started = live.start("live1", 200, 1000);
-    assert!(
-        serde_json::to_string(&started).unwrap_or_default().len() < 2000,
-        "start is compact by default"
-    );
+    assert!(serde_json::to_string(&started).unwrap_or_default().len() < 2000, "start is compact by default");
     let hint = started["next"].clone();
     assert_eq!(hint["tool"], json!("runtime"), "{started}");
     let resumed = live.ask("runtime", &hint["arguments"]);
@@ -435,73 +333,31 @@ fn live_session(arch: &str) {
         std::thread::sleep(Duration::from_millis(100));
     }
     assert!(!alive(pid), "frameloop finished its frames");
-    let stopped = live
-        .trace("stop", Some("live1"), json!({}))
-        .expect("stop answers");
-    assert!(
-        serde_json::to_string(&stopped).unwrap_or_default().len() < 2000,
-        "stop is compact by default"
-    );
-    assert!(
-        stopped["ingested"]["events"].as_i64().unwrap_or(0) > 200,
-        "{stopped}"
-    );
-    assert_eq!(
-        stopped["ingested"]["events"], stopped["ingested"]["accepted"],
-        "{stopped}"
-    );
+    let stopped = live.trace("stop", Some("live1"), json!({})).expect("stop answers");
+    assert!(serde_json::to_string(&stopped).unwrap_or_default().len() < 2000, "stop is compact by default");
+    assert!(stopped["ingested"]["events"].as_i64().unwrap_or(0) > 200, "{stopped}");
+    assert_eq!(stopped["ingested"]["events"], stopped["ingested"]["accepted"], "{stopped}");
     live.assert_no_python();
-    let groups = live
-        .trace("query", Some("live1"), json!({"group_by": "kind"}))
-        .expect("query answers");
+    let groups = live.trace("query", Some("live1"), json!({"group_by": "kind"})).expect("query answers");
     let mut kinds: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
     for group in groups["groups"].as_array().cloned().unwrap_or_default() {
-        kinds.insert(
-            group["key"].as_str().unwrap_or_default().to_string(),
-            group["count"].as_i64().unwrap_or(0),
-        );
+        kinds.insert(group["key"].as_str().unwrap_or_default().to_string(), group["count"].as_i64().unwrap_or(0));
     }
-    let frames = kinds
-        .get("app.frame.begin")
-        .or_else(|| kinds.get("fx.frame.begin"))
-        .copied()
-        .unwrap_or(200);
+    let frames = kinds.get("app.frame.begin").or_else(|| kinds.get("fx.frame.begin")).copied().unwrap_or(200);
     assert_eq!(frames, 200, "{kinds:?}");
-    let rows = live
-        .trace("query", Some("live1"), json!({"limit": 3}))
-        .expect("rows answer");
-    assert_eq!(
-        rows["rows"].as_array().map(|rows| rows.len()),
-        Some(3),
-        "{rows}"
-    );
-    let explained = live
-        .trace(
-            "explain",
-            Some("live1"),
-            json!({"event_id": rows["rows"][0]["event_id"]}),
-        )
-        .expect("explain answers");
-    assert_eq!(
-        explained["nodes"][0]["event_id"], rows["rows"][0]["event_id"],
-        "{explained}"
-    );
+    let rows = live.trace("query", Some("live1"), json!({"limit": 3})).expect("rows answer");
+    assert_eq!(rows["rows"].as_array().map(|rows| rows.len()), Some(3), "{rows}");
+    let explained = live.trace("explain", Some("live1"), json!({"event_id": rows["rows"][0]["event_id"]})).expect("explain answers");
+    assert_eq!(explained["nodes"][0]["event_id"], rows["rows"][0]["event_id"], "{explained}");
     let checked = live
-        .trace("check", Some("live1"), json!({"assertions": [{"type": "cardinality", "name": "some", "kind": rows["rows"][0]["kind"], "min": 1, "max": 1000000}]}))
+        .trace(
+            "check",
+            Some("live1"),
+            json!({"assertions": [{"type": "cardinality", "name": "some", "kind": rows["rows"][0]["kind"], "min": 1, "max": 1000000}]}),
+        )
         .expect("check answers");
-    assert!(
-        checked.get("results").is_some(),
-        "{}",
-        serde_json::to_string(&checked).unwrap_or_default()
-    );
-    assert!(
-        ["pass", "unknown"].contains(
-            &checked["results"][0]["verdict"]
-                .as_str()
-                .unwrap_or_default()
-        ),
-        "{checked}"
-    );
+    assert!(checked.get("results").is_some(), "{}", serde_json::to_string(&checked).unwrap_or_default());
+    assert!(["pass", "unknown"].contains(&checked["results"][0]["verdict"].as_str().unwrap_or_default()), "{checked}");
     live.assert_no_python();
     kill_if_alive(pid);
     live.stop_workers_and_close();
@@ -527,12 +383,8 @@ fn a_bad_start_leaves_no_session_behind_and_no_python() {
     };
     let launch = json!({"action": "spawn", "exe": live.root.join("gone.exe").to_string_lossy(), "sha256": "0".repeat(64)});
     // python: self.assertRaises(AssertionError) — the trace call's isError surfaces as the ask failure
-    assert!(live
-        .trace("start", Some("bad1"), json!({"launch": launch}))
-        .is_err());
-    let status = live
-        .trace("status", Some("bad1"), json!({}))
-        .expect("status answers");
+    assert!(live.trace("start", Some("bad1"), json!({"launch": launch})).is_err());
+    let status = live.trace("status", Some("bad1"), json!({})).expect("status answers");
     assert!(!py_truthy(&status["writer_open"]), "{status}");
     live.assert_no_python();
     live.stop_workers_and_close();
@@ -550,17 +402,10 @@ fn a_stop_while_it_runs() {
     let resumed = live.ask("runtime", &started["next"]["arguments"]);
     let pid = resumed["pid"].as_u64().unwrap_or(0) as u32;
     std::thread::sleep(Duration::from_secs(1));
-    let marked = live
-        .trace("mark", Some("live2"), json!({"label": "mid-run"}))
-        .expect("mark answers");
+    let marked = live.trace("mark", Some("live2"), json!({"label": "mid-run"})).expect("mark answers");
     assert_eq!(marked["accepted"], json!(1), "{marked}");
-    let stopped = live
-        .trace("stop", Some("live2"), json!({"detail": true}))
-        .expect("stop answers");
-    assert!(
-        stopped["ingested"]["events"].as_i64().unwrap_or(0) > 0,
-        "{stopped}"
-    );
+    let stopped = live.trace("stop", Some("live2"), json!({"detail": true})).expect("stop answers");
+    assert!(stopped["ingested"]["events"].as_i64().unwrap_or(0) > 0, "{stopped}");
     assert!(stopped.get("runtime").is_some(), "{stopped}");
     live.assert_no_python();
     kill_if_alive(pid);

@@ -16,13 +16,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 fn flow() -> PathBuf {
-    repository()
-        .join("rust")
-        .join("crates")
-        .join("hy-static")
-        .join("tests")
-        .join("fixtures")
-        .join("flow_fixture.exe")
+    repository().join("rust").join("crates").join("hy-static").join("tests").join("fixtures").join("flow_fixture.exe")
 }
 
 const SHOWN_FLOW: &str = "D:/re/flow_fixture.exe";
@@ -54,24 +48,11 @@ fn skills() -> Vec<PathBuf> {
     found
 }
 
-const FILE_TOOLS: [&str; 10] = [
-    "fingerprint",
-    "imports",
-    "strings",
-    "inspect",
-    "function",
-    "xrefs",
-    "sigscan",
-    "prologue",
-    "disasm",
-    "bytes",
-];
+const FILE_TOOLS: [&str; 10] =
+    ["fingerprint", "imports", "strings", "inspect", "function", "xrefs", "sigscan", "prologue", "disasm", "bytes"];
 
 fn more_re() -> Regex {
-    Regex::new(
-        r"(?m)^\[limit reached; results may be incomplete\] truncated=true next_cursor=(\d+)$",
-    )
-    .unwrap()
+    Regex::new(r"(?m)^\[limit reached; results may be incomplete\] truncated=true next_cursor=(\d+)$").unwrap()
 }
 
 fn form_re() -> Regex {
@@ -87,10 +68,7 @@ fn error_re() -> Regex {
 
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
-    sha2::Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 // ---- the call form of the skills and of `next:` lines ---------------------------------------------------
@@ -104,9 +82,7 @@ fn parse_call(line: &str) -> (String, Value) {
     let bytes = rest.as_bytes();
     let key_re = Regex::new(r"^\s*(\w+)=").unwrap();
     while at < rest.len() {
-        let capture = key_re
-            .captures(&rest[at..])
-            .unwrap_or_else(|| panic!("{line:?} {:?}", &rest[at..]));
+        let capture = key_re.captures(&rest[at..]).unwrap_or_else(|| panic!("{line:?} {:?}", &rest[at..]));
         let key = capture[1].to_owned();
         at += capture[0].len();
         let first = bytes[at];
@@ -116,10 +92,7 @@ fn parse_call(line: &str) -> (String, Value) {
             at += stream.byte_offset();
             arguments[&key] = value;
         } else {
-            let end = rest[at..]
-                .find(' ')
-                .map(|offset| at + offset)
-                .unwrap_or(rest.len());
+            let end = rest[at..].find(' ').map(|offset| at + offset).unwrap_or(rest.len());
             let raw = &rest[at..end];
             at = end;
             let value = match raw {
@@ -190,10 +163,7 @@ fn line_matches(actual: &str, pasted: &str) -> bool {
 
 /// The rows of a PE listing: no `# header`, count line or continuation line.
 fn body(text: &str) -> Vec<String> {
-    text.lines()
-        .filter(|line| line.starts_with("rva:"))
-        .map(str::to_owned)
-        .collect()
+    text.lines().filter(|line| line.starts_with("rva:")).map(str::to_owned).collect()
 }
 
 /// VALUE with each shown path or placeholder replaced by this run's (strings, keys untouched).
@@ -206,10 +176,7 @@ fn substitute(value: &Value, mapping: &HashMap<&str, String>) -> Value {
             }
             json!(out)
         }
-        Value::Array(items) => json!(items
-            .iter()
-            .map(|item| substitute(item, mapping))
-            .collect::<Vec<_>>()),
+        Value::Array(items) => json!(items.iter().map(|item| substitute(item, mapping)).collect::<Vec<_>>()),
         Value::Object(map) => {
             let mut out = json!({});
             for (key, item) in map {
@@ -245,42 +212,18 @@ impl Exe {
         }
         let config = folder.join("config.json");
         // python: json.dumps(self.settings, indent=2) — no trailing newline
-        std::fs::write(
-            &config,
-            hy_test_harness::pyjson::py_dumps_indent(&merged, 2),
-        )
-        .unwrap();
+        std::fs::write(&config, hy_test_harness::pyjson::py_dumps_indent(&merged, 2)).unwrap();
         let host = Host::new(&[
-            (
-                "HYDRALYSIS_ROOT".to_owned(),
-                merged["root"].as_str().unwrap().to_owned(),
-            ),
-            (
-                "HYDRALYSIS_CONFIG".to_owned(),
-                config.to_string_lossy().to_string(),
-            ),
+            ("HYDRALYSIS_ROOT".to_owned(), merged["root"].as_str().unwrap().to_owned()),
+            ("HYDRALYSIS_CONFIG".to_owned(), config.to_string_lossy().to_string()),
         ])?;
-        Some(Self {
-            folder,
-            settings: merged,
-            host,
-            scratch,
-        })
+        Some(Self { folder, settings: merged, host, scratch })
     }
 
     fn call(&mut self, tool: &str, arguments: Value) -> (bool, String) {
         let result = self.host.call(tool, Some(arguments));
-        let text = result["content"][0]["text"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned();
-        (
-            result
-                .get("isError")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            text,
-        )
+        let text = result["content"][0]["text"].as_str().unwrap_or("").to_owned();
+        (result.get("isError").and_then(Value::as_bool).unwrap_or(false), text)
     }
 
     fn text(&mut self, tool: &str, arguments: Value) -> String {
@@ -295,11 +238,7 @@ impl Exe {
 /// The tools of the executable, from its own `tools/list`.
 fn tool_list() -> Option<Vec<Value>> {
     let mut host = Host::new(&[])?;
-    let line = host.request(
-        "tools/list",
-        Some(json!({})),
-        std::time::Duration::from_secs(60),
-    )?;
+    let line = host.request("tools/list", Some(json!({})), std::time::Duration::from_secs(60))?;
     let reply: Value = serde_json::from_slice(&line).unwrap();
     Some(reply["result"]["tools"].as_array().unwrap().clone())
 }
@@ -321,11 +260,7 @@ impl Partition for str {
     /// python's str.partition: (before, sep, after); sep empty when absent.
     fn partition(&self, needle: char) -> (&str, &str, &str) {
         match self.find(needle) {
-            Some(at) => (
-                &self[..at],
-                &self[at..at + needle.len_utf8()],
-                &self[at + needle.len_utf8()..],
-            ),
+            Some(at) => (&self[..at], &self[at..at + needle.len_utf8()], &self[at + needle.len_utf8()..]),
             None => (self, "", ""),
         }
     }
@@ -337,13 +272,7 @@ fn all_calls() -> Vec<(String, String, Value, Vec<String>)> {
     let mut out = Vec::new();
     for path in skills() {
         let text = read_unix(&path);
-        let skill = path
-            .parent()
-            .unwrap()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .to_string();
+        let skill = path.parent().unwrap().file_name().unwrap().to_string_lossy().to_string();
         for (tool, arguments, pasted) in skill_calls(&text) {
             out.push((skill.clone(), tool, arguments, pasted));
         }
@@ -357,26 +286,15 @@ fn calls_use_real_tools_and_real_arguments() {
     let calls = all_calls();
     for (skill, tool, arguments, _) in &calls {
         assert!(tools.contains_key(tool), "{skill} {tool}");
-        let properties = tools[tool]["inputSchema"]["properties"]
-            .as_object()
-            .unwrap();
+        let properties = tools[tool]["inputSchema"]["properties"].as_object().unwrap();
         for key in arguments.as_object().unwrap().keys() {
-            assert!(
-                properties.contains_key(key),
-                "{skill} {tool}: {key} not in schema"
-            );
+            assert!(properties.contains_key(key), "{skill} {tool}: {key} not in schema");
         }
         if let (Some(action), Some(allowed)) = (
             arguments.get("action").and_then(Value::as_str),
-            tools[tool]["inputSchema"]["properties"]
-                .get("action")
-                .and_then(|p| p.get("enum"))
-                .and_then(Value::as_array),
+            tools[tool]["inputSchema"]["properties"].get("action").and_then(|p| p.get("enum")).and_then(Value::as_array),
         ) {
-            assert!(
-                allowed.iter().any(|one| one.as_str() == Some(action)),
-                "{skill} {tool}: action {action}"
-            );
+            assert!(allowed.iter().any(|one| one.as_str() == Some(action)), "{skill} {tool}: action {action}");
         }
     }
     assert!(calls.len() > 25, "{}", calls.len());
@@ -386,20 +304,9 @@ fn calls_use_real_tools_and_real_arguments() {
 fn every_skill_says_when_to_trigger_and_how_to_call() {
     let description_re = Regex::new(r"(?m)^description: (.*)$").unwrap();
     for path in skills() {
-        let skill = path
-            .parent()
-            .unwrap()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .to_string();
+        let skill = path.parent().unwrap().file_name().unwrap().to_string_lossy().to_string();
         let text = read_unix(&path);
-        let description = description_re
-            .captures(&text)
-            .unwrap()
-            .get(1)
-            .unwrap()
-            .as_str();
+        let description = description_re.captures(&text).unwrap().get(1).unwrap().as_str();
         assert!(description.contains("Use "), "{skill}: {description}");
         assert!(text.contains("hydralysis call <tool> --args"), "{skill}");
         assert!(!skill_calls(&text).is_empty(), "{skill}: a worked example");
@@ -421,41 +328,23 @@ fn the_file_tool_examples_reproduce_their_pasted_replies() {
         let mut call = arguments.clone();
         call["exe"] = json!(flow().to_string_lossy());
         let (_, text) = exe.call(&tool, call);
-        let actual: Vec<String> = text
-            .replace(&flow().to_string_lossy().to_string(), SHOWN_FLOW)
-            .lines()
-            .map(str::to_owned)
-            .collect();
+        let actual: Vec<String> = text.replace(&flow().to_string_lossy().to_string(), SHOWN_FLOW).lines().map(str::to_owned).collect();
         assert_eq!(matches_pasted(&actual, &pasted), "", "{skill} {tool}");
     }
     assert!(checked >= 10, "{checked}");
 }
 
 /// The call is taken as written: no refusal of its form, and a pasted refusal is the same refusal.
-fn assert_taken(
-    skill: &str,
-    tool: &str,
-    arguments: &Value,
-    pasted: &[String],
-    refused: bool,
-    text: &str,
-) {
+fn assert_taken(skill: &str, tool: &str, arguments: &Value, pasted: &[String], refused: bool, text: &str) {
     let first = pasted.first().cloned().unwrap_or_default();
     if error_re().is_match(&first) {
-        assert!(
-            refused,
-            "{skill} {tool}: the skill shows a refusal: {first}"
-        );
+        assert!(refused, "{skill} {tool}: the skill shows a refusal: {first}");
         assert_eq!(text.lines().next().unwrap_or(""), first);
         return;
     }
     if refused {
         let line = text.lines().next().unwrap_or("");
-        assert!(
-            !form_re().is_match(line),
-            "{skill} {tool} {arguments} refused for its form: {:.400}",
-            text
-        );
+        assert!(!form_re().is_match(line), "{skill} {tool} {arguments} refused for its form: {:.400}", text);
     }
 }
 
@@ -466,44 +355,26 @@ fn the_evidence_examples_run_in_order() {
     let mut ran = 0;
     for path in skills() {
         let text = read_unix(&path);
-        let calls: Vec<(String, Value, Vec<String>)> = skill_calls(&text)
-            .into_iter()
-            .filter(|(tool, _, _)| tool.starts_with("evidence_"))
-            .collect();
+        let calls: Vec<(String, Value, Vec<String>)> =
+            skill_calls(&text).into_iter().filter(|(tool, _, _)| tool.starts_with("evidence_")).collect();
         if calls.is_empty() {
             continue;
         }
         let Some(mut exe) = Exe::new(json!({})) else {
             return;
         };
-        let skill = path
-            .parent()
-            .unwrap()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .to_string();
+        let skill = path.parent().unwrap().file_name().unwrap().to_string_lossy().to_string();
         for (tool, arguments, pasted) in calls {
             ran += 1;
             let (refused, text) = exe.call(&tool, arguments.clone());
             assert_taken(&skill, &tool, &arguments, &pasted, refused, &text);
             if !refused {
                 // the claims as numbered and worded; the evidence id is a digest that includes the time
-                let actual: Vec<String> = text
-                    .lines()
-                    .map(|line| evidence_id_re.replace(line, "").to_string())
-                    .collect();
+                let actual: Vec<String> = text.lines().map(|line| evidence_id_re.replace(line, "").to_string()).collect();
                 for (index, shown) in pasted.iter().enumerate() {
                     let shown = evidence_id_re.replace(shown, "").to_string();
-                    assert!(
-                        index < actual.len(),
-                        "the pasted reply has more lines: {pasted:?}"
-                    );
-                    assert!(
-                        line_matches(&actual[index], &shown),
-                        "{:?} is not the pasted {shown:?}",
-                        actual[index]
-                    );
+                    assert!(index < actual.len(), "the pasted reply has more lines: {pasted:?}");
+                    assert!(line_matches(&actual[index], &shown), "{:?} is not the pasted {shown:?}", actual[index]);
                 }
             }
         }
@@ -534,10 +405,7 @@ fn the_engine_examples_run_on_an_engine() {
         "hydra_client": "x",
         "targets": {"flow": {"gpr": gpr.to_string_lossy(), "program": "/flow_fixture.exe", "exe": flow_path.to_string_lossy()}},
     });
-    if let (Value::Object(target), Value::Object(runtime)) = (
-        &mut settings,
-        &fakewire::fake_runtime(&root.join("runtime")),
-    ) {
+    if let (Value::Object(target), Value::Object(runtime)) = (&mut settings, &fakewire::fake_runtime(&root.join("runtime"))) {
         for (key, value) in runtime {
             target.insert(key.clone(), value.clone());
         }
@@ -547,9 +415,7 @@ fn the_engine_examples_run_on_an_engine() {
     };
     // the wire daemon on this host's data root, as python wires it after the Exe exists
     let wire = fakehydra::wire_daemon(Path::new(exe.settings["root"].as_str().unwrap()), &install);
-    let mapping: HashMap<&str, String> = [(SHOWN_FLOW, flow_path.to_string_lossy().to_string())]
-        .into_iter()
-        .collect();
+    let mapping: HashMap<&str, String> = [(SHOWN_FLOW, flow_path.to_string_lossy().to_string())].into_iter().collect();
     let mut ran = 0;
     let mut answered = 0;
     for (skill, tool, arguments, pasted) in all_calls() {
@@ -558,23 +424,17 @@ fn the_engine_examples_run_on_an_engine() {
         }
         ran += 1;
         let mut call = substitute(&arguments, &mapping);
-        if tool == "ghidra_query" && call.get("action").and_then(Value::as_str) == Some("type_edit")
-        {
+        if tool == "ghidra_query" && call.get("action").and_then(Value::as_str) == Some("type_edit") {
             // the example shows the edit as the skill tells it: after a status, at that revision
             let agent = call["options"]["as"].clone();
-            let status_text = exe.text(
-                "ghidra_query",
-                json!({"target": "flow", "action": "status", "options": {"as": agent}}),
-            );
+            let status_text = exe.text("ghidra_query", json!({"target": "flow", "action": "status", "options": {"as": agent}}));
             let status: Value = serde_json::from_str(&status_text).unwrap();
-            call["options"]["expect_revision"] =
-                status.get("view_revision").cloned().unwrap_or(json!(0));
+            call["options"]["expect_revision"] = status.get("view_revision").cloned().unwrap_or(json!(0));
         }
         let (refused, text) = exe.call(&tool, call.clone());
         assert_taken(&skill, &tool, &arguments, &pasted, refused, &text);
         if tool == "ghidra_query"
-            && ["status", "type_edit", "functions"]
-                .contains(&call.get("action").and_then(Value::as_str).unwrap_or(""))
+            && ["status", "type_edit", "functions"].contains(&call.get("action").and_then(Value::as_str).unwrap_or(""))
         {
             assert!(!refused, "{:.400}", text);
         }
@@ -582,10 +442,7 @@ fn the_engine_examples_run_on_an_engine() {
     }
     drop(wire);
     assert!(ran >= 15, "{ran}");
-    assert!(
-        answered > 0,
-        "the fake engine answered none of the engine examples"
-    );
+    assert!(answered > 0, "the fake engine answered none of the engine examples");
 }
 
 #[test]
@@ -594,9 +451,7 @@ fn the_runtime_examples_run_on_a_live_session() {
     // an x64 build, so a shown `expect` is not the bytes of this build: an observe is refused for
     // its bytes, never for its form.
     let Some(trace) = trace_app() else {
-        eprintln!(
-            "HY_FIXTURES_X86 names no built trace_app.exe (tests/fixtures/build_fixtures.py)"
-        );
+        eprintln!("HY_FIXTURES_X86 names no built trace_app.exe (tests/fixtures/build_fixtures.py)");
         return;
     };
     let digest = sha256_hex(&std::fs::read(&trace).unwrap());
@@ -622,10 +477,7 @@ fn the_runtime_examples_run_on_a_live_session() {
         let options = call.get("options").cloned().unwrap_or(json!({}));
         let ours = json!(&options).to_string().contains("<session>");
         if call["action"].as_str() == Some("spawn") && session.is_some() {
-            exe.call(
-                "runtime",
-                json!({"action": "detach", "options": {"session": session.clone().unwrap()}}),
-            );
+            exe.call("runtime", json!({"action": "detach", "options": {"session": session.clone().unwrap()}}));
             session = None;
         }
         if ours {
@@ -638,15 +490,8 @@ fn the_runtime_examples_run_on_a_live_session() {
         assert_taken(&skill, &tool, &arguments, &pasted, refused, &text);
         if call["action"].as_str() == Some("spawn") {
             assert!(!refused, "{:.400}", text);
-            session = Some(
-                serde_json::from_str::<Value>(&text).unwrap()["session"]
-                    .as_str()
-                    .unwrap()
-                    .to_owned(),
-            );
-        } else if ours
-            && ["resume", "status", "detach"].contains(&call["action"].as_str().unwrap_or(""))
-        {
+            session = Some(serde_json::from_str::<Value>(&text).unwrap()["session"].as_str().unwrap().to_owned());
+        } else if ours && ["resume", "status", "detach"].contains(&call["action"].as_str().unwrap_or("")) {
             assert!(!refused, "{:.400}", text);
             if call["action"].as_str() == Some("detach") {
                 session = None;
@@ -654,10 +499,7 @@ fn the_runtime_examples_run_on_a_live_session() {
         }
     }
     if let Some(held) = session {
-        exe.call(
-            "runtime",
-            json!({"action": "detach", "options": {"session": held}}),
-        );
+        exe.call("runtime", json!({"action": "detach", "options": {"session": held}}));
     }
     assert!(ran >= 5, "{ran}");
 }
@@ -672,9 +514,7 @@ fn the_shell_form_the_skills_name_works() {
             "call",
             "fingerprint",
             "--args",
-            &hy_test_harness::pyjson::py_dumps(
-                &json!({"exe": flow().to_string_lossy(), "detail": "sections"}),
-            ),
+            &hy_test_harness::pyjson::py_dumps(&json!({"exe": flow().to_string_lossy(), "detail": "sections"})),
         ])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -686,9 +526,7 @@ fn the_shell_form_the_skills_name_works() {
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(50))
-            }
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(50)),
             _ => {
                 let _ = child.kill();
                 panic!("the call ran out of its 60 s");
@@ -696,16 +534,8 @@ fn the_shell_form_the_skills_name_works() {
         }
     }
     let output = child.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(
-        serde_json::from_slice::<Value>(&output.stdout).unwrap()["ok"]
-            .as_bool()
-            .unwrap_or(false)
-    );
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(serde_json::from_slice::<Value>(&output.stdout).unwrap()["ok"].as_bool().unwrap_or(false));
 }
 
 // ---- the surface around the calls: listings -------------------------------------------------------------------------
@@ -719,10 +549,7 @@ struct Listing {
 
 impl Listing {
     fn new() -> Option<Self> {
-        Some(Self {
-            host: Host::new(&[])?,
-            exe: flow().to_string_lossy().to_string(),
-        })
+        Some(Self { host: Host::new(&[])?, exe: flow().to_string_lossy().to_string() })
     }
 
     fn call(&mut self, tool: &str, arguments: Value) -> String {
@@ -733,17 +560,10 @@ impl Listing {
             }
         }
         let result = self.host.call(tool, Some(merged));
-        if result
-            .get("isError")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
+        if result.get("isError").and_then(Value::as_bool).unwrap_or(false) {
             panic!("{}", result["content"][0]["text"].as_str().unwrap_or(""));
         }
-        result["content"][0]["text"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned()
+        result["content"][0]["text"].as_str().unwrap_or("").to_owned()
     }
 
     fn refusal(&mut self, tool: &str, arguments: Value) -> String {
@@ -754,17 +574,8 @@ impl Listing {
             }
         }
         let result = self.host.call(tool, Some(merged));
-        assert!(
-            result
-                .get("isError")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            "{result}"
-        );
-        result["content"][0]["text"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned()
+        assert!(result.get("isError").and_then(Value::as_bool).unwrap_or(false), "{result}");
+        result["content"][0]["text"].as_str().unwrap_or("").to_owned()
     }
 
     fn walk(&mut self, tool: &str, arguments: Value, limit: u64) -> (Vec<String>, usize) {
@@ -803,14 +614,8 @@ fn following_next_cursor_gives_the_whole_listing_once() {
         let mut whole_args = arguments.clone();
         whole_args["limit"] = json!(200);
         let whole = body(&listing.call(tool, whole_args));
-        assert!(
-            whole.len() < 200,
-            "{tool}: the fixture must fit one page for this comparison"
-        );
-        assert!(
-            !whole.is_empty(),
-            "{tool}: the listing is empty on this fixture"
-        );
+        assert!(whole.len() < 200, "{tool}: the fixture must fit one page for this comparison");
+        assert!(!whole.is_empty(), "{tool}: the listing is empty on this fixture");
         let (pages, calls) = listing.walk(tool, arguments, 3);
         assert_eq!(pages, whole, "{tool}");
         assert_eq!(calls, whole.len().div_ceil(3), "{tool}");
@@ -827,10 +632,7 @@ fn a_page_that_holds_everything_is_not_marked_truncated() {
     assert!(!exact.contains("truncated"));
     assert_eq!(body(&exact), whole);
     let short = listing.call("imports", json!({"limit": whole.len() - 1}));
-    assert_eq!(
-        more_re().captures(&short).unwrap().get(1).unwrap().as_str(),
-        (whole.len() - 1).to_string()
-    );
+    assert_eq!(more_re().captures(&short).unwrap().get(1).unwrap().as_str(), (whole.len() - 1).to_string());
 }
 
 #[test]
@@ -838,10 +640,7 @@ fn a_cursor_past_the_end_says_so() {
     let Some(mut listing) = Listing::new() else {
         return;
     };
-    for (tool, arguments) in [
-        ("imports", json!({})),
-        ("sigscan", json!({"pattern": "48 89 5C 24 ??"})),
-    ] {
+    for (tool, arguments) in [("imports", json!({})), ("sigscan", json!({"pattern": "48 89 5C 24 ??"}))] {
         let mut merged = arguments.clone();
         merged["cursor"] = json!(100000);
         let text = listing.call(tool, merged);
@@ -857,11 +656,7 @@ fn the_header_is_two_lines() {
     };
     let text = listing.call("imports", json!({"limit": 1}));
     let lines: Vec<&str> = text.lines().collect();
-    assert!(
-        lines[0].starts_with("# exe flow_fixture.exe"),
-        "{}",
-        lines[0]
-    );
+    assert!(lines[0].starts_with("# exe flow_fixture.exe"), "{}", lines[0]);
     assert!(lines[1].starts_with("# bits 64"), "{}", lines[1]);
     assert!(!lines[2].starts_with('#'), "{}", lines[2]);
 }
@@ -871,9 +666,7 @@ fn imports_with_a_filter_says_nothing_matched() {
     let Some(mut listing) = Listing::new() else {
         return;
     };
-    assert!(listing
-        .call("imports", json!({"pattern": "NoSuchImport"}))
-        .contains("(no imports match NoSuchImport)"));
+    assert!(listing.call("imports", json!({"pattern": "NoSuchImport"})).contains("(no imports match NoSuchImport)"));
 }
 
 #[test]
@@ -891,33 +684,11 @@ fn xrefs_finds_the_calls_through_an_import_slot() {
         .unwrap()
         .to_owned();
     let rows = body(&listing.call("xrefs", json!({"address": slot})));
-    assert!(
-        !rows.is_empty(),
-        "an import slot's callers go through rip-relative FF 15"
-    );
-    let start = u64::from_str_radix(
-        rows[0]
-            .split_whitespace()
-            .next()
-            .unwrap()
-            .split(':')
-            .nth(1)
-            .unwrap()
-            .strip_prefix("0x")
-            .unwrap(),
-        16,
-    )
-    .unwrap();
-    let disasm = listing.call(
-        "disasm",
-        json!({"address": format!("rva:{start:#x}"), "count": 1}),
-    );
-    assert!(
-        Regex::new(r"(call|jmp|mov|lea).*rip")
-            .unwrap()
-            .is_match(&disasm),
-        "{disasm}"
-    );
+    assert!(!rows.is_empty(), "an import slot's callers go through rip-relative FF 15");
+    let start =
+        u64::from_str_radix(rows[0].split_whitespace().next().unwrap().split(':').nth(1).unwrap().strip_prefix("0x").unwrap(), 16).unwrap();
+    let disasm = listing.call("disasm", json!({"address": format!("rva:{start:#x}"), "count": 1}));
+    assert!(Regex::new(r"(call|jmp|mov|lea).*rip").unwrap().is_match(&disasm), "{disasm}");
 }
 
 #[test]
@@ -927,19 +698,8 @@ fn strings_lists_data_sections_before_code() {
     };
     let rows = body(&listing.call("strings", json!({"pattern": ".", "limit": 40})));
     assert_eq!(rows.len(), 40);
-    let first = u64::from_str_radix(
-        rows[0]
-            .split_whitespace()
-            .next()
-            .unwrap()
-            .split(':')
-            .nth(1)
-            .unwrap()
-            .strip_prefix("0x")
-            .unwrap(),
-        16,
-    )
-    .unwrap();
+    let first =
+        u64::from_str_radix(rows[0].split_whitespace().next().unwrap().split(':').nth(1).unwrap().strip_prefix("0x").unwrap(), 16).unwrap();
     assert!(!(0x1000..0x10000).contains(&first), "{first:#x}");
 }
 
@@ -948,29 +708,15 @@ fn strings_min_length_is_the_floor() {
     let Some(mut listing) = Listing::new() else {
         return;
     };
-    let lengths = |text: &str| -> Vec<usize> {
-        body(text)
-            .iter()
-            .map(|line| line.splitn(3, ' ').nth(2).unwrap().len())
-            .collect()
-    };
-    let text = listing.call(
-        "strings",
-        json!({"pattern": "^[a-z]+$", "limit": 200, "min_length": 8}),
-    );
+    let lengths = |text: &str| -> Vec<usize> { body(text).iter().map(|line| line.splitn(3, ' ').nth(2).unwrap().len()).collect() };
+    let text = listing.call("strings", json!({"pattern": "^[a-z]+$", "limit": 200, "min_length": 8}));
     assert!(*lengths(&text).iter().min().unwrap() >= 8);
     let text = listing.call("strings", json!({"pattern": "^[a-z]+$", "limit": 200}));
     assert_eq!(*lengths(&text).iter().min().unwrap(), 4);
-    let text = listing.call(
-        "strings",
-        json!({"pattern": "^[a-z]+$", "limit": 200, "min_length": 2}),
-    );
+    let text = listing.call("strings", json!({"pattern": "^[a-z]+$", "limit": 200, "min_length": 2}));
     assert!(*lengths(&text).iter().min().unwrap() <= 3);
     assert!(listing
-        .refusal(
-            "strings",
-            json!({"pattern": "^[a-z]+$", "limit": 200, "min_length": 0})
-        )
+        .refusal("strings", json!({"pattern": "^[a-z]+$", "limit": 200, "min_length": 0}))
         .contains("min_length must be 1..4096"));
 }
 
@@ -980,26 +726,11 @@ fn functions_enumerates_pdata_without_an_engine() {
         return;
     };
     let text = listing.call("fingerprint", json!({"detail": "functions", "limit": 2}));
-    assert!(
-        text.contains("341 pdata function(s); leaf functions have no row; limit 2"),
-        "{text}"
-    );
+    assert!(text.contains("341 pdata function(s); leaf functions have no row; limit 2"), "{text}");
+    assert_eq!(body(&text), vec!["rva:0x1030-0x1075 size 0x45".to_owned(), "rva:0x10f0-0x1271 size 0x181".to_owned()]);
+    assert_eq!(more_re().captures(&text).unwrap().get(1).unwrap().as_str(), "2");
     assert_eq!(
-        body(&text),
-        vec![
-            "rva:0x1030-0x1075 size 0x45".to_owned(),
-            "rva:0x10f0-0x1271 size 0x181".to_owned()
-        ]
-    );
-    assert_eq!(
-        more_re().captures(&text).unwrap().get(1).unwrap().as_str(),
-        "2"
-    );
-    assert_eq!(
-        body(&listing.call(
-            "fingerprint",
-            json!({"detail": "functions", "limit": 1, "cursor": 2})
-        )),
+        body(&listing.call("fingerprint", json!({"detail": "functions", "limit": 1, "cursor": 2}))),
         vec!["rva:0x1280-0x1336 size 0xb6".to_owned()]
     );
 }
@@ -1021,23 +752,9 @@ fn disasm_says_where_to_continue() {
     };
     let text = listing.call("disasm", json!({"address": "rva:0x1000", "count": 2}));
     let last = text.lines().last().unwrap();
-    assert!(
-        Regex::new(r"^\[count reached; continue at rva:0x[0-9a-f]+\]$")
-            .unwrap()
-            .is_match(last),
-        "{last}"
-    );
-    let follow = Regex::new(r"continue at (rva:0x[0-9a-f]+)")
-        .unwrap()
-        .captures(&text)
-        .unwrap()
-        .get(1)
-        .unwrap()
-        .as_str()
-        .to_owned();
-    assert!(!listing
-        .call("disasm", json!({"address": follow, "count": 1}))
-        .is_empty());
+    assert!(Regex::new(r"^\[count reached; continue at rva:0x[0-9a-f]+\]$").unwrap().is_match(last), "{last}");
+    let follow = Regex::new(r"continue at (rva:0x[0-9a-f]+)").unwrap().captures(&text).unwrap().get(1).unwrap().as_str().to_owned();
+    assert!(!listing.call("disasm", json!({"address": follow, "count": 1})).is_empty());
 }
 
 #[test]
@@ -1046,18 +763,10 @@ fn a_start_that_does_not_decode_says_where_to_start() {
         return;
     };
     // 0x06 is no instruction in 64-bit code; sigscan finds one inside an instruction.
-    let rva = listing
-        .call("sigscan", json!({"pattern": "06"}))
-        .lines()
-        .find(|line| line.starts_with("rva:"))
-        .unwrap()
-        .to_owned();
+    let rva = listing.call("sigscan", json!({"pattern": "06"})).lines().find(|line| line.starts_with("rva:")).unwrap().to_owned();
     let text = listing.call("disasm", json!({"address": rva.clone(), "count": 1}));
     let address = u64::from_str_radix(rva[4..].strip_prefix("0x").unwrap(), 16).unwrap();
-    assert!(
-        text.contains(&format!("(no instructions at {address:#x})\nnext: ")),
-        "{text}"
-    );
+    assert!(text.contains(&format!("(no instructions at {address:#x})\nnext: ")), "{text}");
 }
 
 #[test]
@@ -1065,9 +774,7 @@ fn function_outside_pdata_says_what_reads_it() {
     let Some(mut listing) = Listing::new() else {
         return;
     };
-    assert!(listing
-        .call("function", json!({"address": "rva:0x1000"}))
-        .contains("disasm reads it"));
+    assert!(listing.call("function", json!({"address": "rva:0x1000"})).contains("disasm reads it"));
 }
 
 #[test]
@@ -1085,12 +792,8 @@ fn empty_results_say_why_and_what_next() {
     let Some(mut listing) = Listing::new() else {
         return;
     };
-    assert!(listing
-        .call("strings", json!({"pattern": "NoSuchTextAnywhere"}))
-        .contains("next: "));
-    assert!(listing
-        .call("xrefs", json!({"address": "rva:0x1000"}))
-        .contains("next: "));
+    assert!(listing.call("strings", json!({"pattern": "NoSuchTextAnywhere"})).contains("next: "));
+    assert!(listing.call("xrefs", json!({"address": "rva:0x1000"})).contains("next: "));
 }
 
 #[test]
@@ -1098,12 +801,8 @@ fn the_refused_regex_names_the_pattern_problem() {
     let Some(mut listing) = Listing::new() else {
         return;
     };
-    assert!(listing
-        .refusal("strings", json!({"pattern": "["}))
-        .contains("pattern is not a valid regular expression"));
-    assert!(listing
-        .refusal("imports", json!({"pattern": "("}))
-        .contains("pattern is not a valid regular expression"));
+    assert!(listing.refusal("strings", json!({"pattern": "["})).contains("pattern is not a valid regular expression"));
+    assert!(listing.refusal("imports", json!({"pattern": "("})).contains("pattern is not a valid regular expression"));
 }
 
 #[test]
@@ -1113,17 +812,9 @@ fn not_a_pe_is_a_plain_refusal() {
     };
     let own = std::fs::canonicalize("tests/skill_calls.rs")
         .unwrap_or_else(|_| repository().join("rust/crates/hydralysis-mcp/tests/skill_calls.rs"));
-    let result = listing
-        .host
-        .call("fingerprint", Some(json!({"exe": own.to_string_lossy()})));
-    assert!(result
-        .get("isError")
-        .and_then(Value::as_bool)
-        .unwrap_or(false));
-    assert!(result["content"][0]["text"]
-        .as_str()
-        .unwrap_or("")
-        .contains("is not a PE file"));
+    let result = listing.host.call("fingerprint", Some(json!({"exe": own.to_string_lossy()})));
+    assert!(result.get("isError").and_then(Value::as_bool).unwrap_or(false));
+    assert!(result["content"][0]["text"].as_str().unwrap_or("").contains("is not a PE file"));
 }
 
 // ---- exports --------------------------------------------------------------------------------------------------------
@@ -1137,10 +828,9 @@ fn exports_world() -> Option<Exe> {
     let install_scratch = scratch();
     let install = hy_test_harness::fakewire::fake_install(&install_scratch.path().join("install"));
     let mut settings = json!({"hydra_dir": install.to_string_lossy()});
-    if let (Value::Object(target), Value::Object(runtime)) = (
-        &mut settings,
-        &hy_test_harness::fakewire::fake_runtime(&install_scratch.path().join("runtime")),
-    ) {
+    if let (Value::Object(target), Value::Object(runtime)) =
+        (&mut settings, &hy_test_harness::fakewire::fake_runtime(&install_scratch.path().join("runtime")))
+    {
         for (key, value) in runtime {
             target.insert(key.clone(), value.clone());
         }
@@ -1158,41 +848,16 @@ fn exports_page_past_any_cap_and_filter() {
         return;
     };
     let k32 = kernel32().to_string_lossy().to_string();
-    let first = exe.text(
-        "fingerprint",
-        json!({"exe": k32, "detail": "exports", "limit": 2}),
-    );
-    let second = exe.text(
-        "fingerprint",
-        json!({"exe": k32, "detail": "exports", "limit": 2, "cursor": 2}),
-    );
-    assert_eq!(
-        more_re().captures(&first).unwrap().get(1).unwrap().as_str(),
-        "2"
-    );
-    assert_eq!(
-        more_re()
-            .captures(&second)
-            .unwrap()
-            .get(1)
-            .unwrap()
-            .as_str(),
-        "4"
-    );
+    let first = exe.text("fingerprint", json!({"exe": k32, "detail": "exports", "limit": 2}));
+    let second = exe.text("fingerprint", json!({"exe": k32, "detail": "exports", "limit": 2, "cursor": 2}));
+    assert_eq!(more_re().captures(&first).unwrap().get(1).unwrap().as_str(), "2");
+    assert_eq!(more_re().captures(&second).unwrap().get(1).unwrap().as_str(), "4");
     let first_rows: std::collections::HashSet<String> = body(&first).into_iter().collect();
     let second_rows: std::collections::HashSet<String> = body(&second).into_iter().collect();
     assert!(first_rows.intersection(&second_rows).next().is_none());
-    let filtered = exe.text(
-        "fingerprint",
-        json!({"exe": k32, "detail": "exports", "pattern": "^CreateFileW$"}),
-    );
+    let filtered = exe.text("fingerprint", json!({"exe": k32, "detail": "exports", "pattern": "^CreateFileW$"}));
     assert_eq!(body(&filtered).len(), 1);
-    assert!(exe
-        .text(
-            "fingerprint",
-            json!({"exe": k32, "detail": "exports", "pattern": "zzzqq"})
-        )
-        .contains("(no exports match zzzqq)"));
+    assert!(exe.text("fingerprint", json!({"exe": k32, "detail": "exports", "pattern": "zzzqq"})).contains("(no exports match zzzqq)"));
 }
 
 #[test]
@@ -1201,27 +866,11 @@ fn name_resolves_an_export_of_the_file() {
         return;
     };
     let k32 = kernel32().to_string_lossy().to_string();
-    let row = body(&exe.text(
-        "fingerprint",
-        json!({"exe": k32, "detail": "exports", "pattern": "^CreateFileW$"}),
-    ))[0]
-        .clone();
-    let by_name = exe.text(
-        "bytes",
-        json!({"exe": k32, "address": "name:CreateFileW", "size": 8}),
-    );
-    let by_rva = exe.text(
-        "bytes",
-        json!({"exe": k32, "address": row.split_whitespace().next().unwrap(), "size": 8}),
-    );
-    assert_eq!(
-        by_name.lines().last().unwrap(),
-        by_rva.lines().last().unwrap()
-    );
-    assert!(
-        by_name.contains("\"source\": \"PE export table\""),
-        "the reply says where the address came from: {by_name}"
-    );
+    let row = body(&exe.text("fingerprint", json!({"exe": k32, "detail": "exports", "pattern": "^CreateFileW$"})))[0].clone();
+    let by_name = exe.text("bytes", json!({"exe": k32, "address": "name:CreateFileW", "size": 8}));
+    let by_rva = exe.text("bytes", json!({"exe": k32, "address": row.split_whitespace().next().unwrap(), "size": 8}));
+    assert_eq!(by_name.lines().last().unwrap(), by_rva.lines().last().unwrap());
+    assert!(by_name.contains("\"source\": \"PE export table\""), "the reply says where the address came from: {by_name}");
 }
 
 #[test]
@@ -1246,10 +895,7 @@ fn expect_refusal(exe: &mut Exe, tool: &str, arguments: Value, needle: &str) {
     assert!(text.contains("\nnext: "), "{text}");
     let hint = text.split("\nnext: ").nth(1).unwrap();
     assert!(hint.contains(needle), "{hint} lacks {needle}");
-    assert!(
-        Regex::new(r"^[A-Z]\w*: ").unwrap().is_match(&text),
-        "{text}"
-    );
+    assert!(Regex::new(r"^[A-Z]\w*: ").unwrap().is_match(&text), "{text}");
 }
 
 #[test]
@@ -1262,73 +908,20 @@ fn every_common_mistake_names_the_next_call() {
         return;
     };
     let flow_text = flow().to_string_lossy().to_string();
-    let own = repository()
-        .join("rust/crates/hydralysis-mcp/tests/skill_calls.rs")
-        .to_string_lossy()
-        .to_string();
+    let own = repository().join("rust/crates/hydralysis-mcp/tests/skill_calls.rs").to_string_lossy().to_string();
     expect_refusal(&mut exe, "fingerprint", json!({}), "fingerprint exe=");
-    expect_refusal(
-        &mut exe,
-        "fingerprint",
-        json!({"exe": "D:/nope/absent.exe"}),
-        "check the path",
-    );
+    expect_refusal(&mut exe, "fingerprint", json!({"exe": "D:/nope/absent.exe"}), "check the path");
     expect_refusal(&mut exe, "fingerprint", json!({"exe": own}), "PE");
-    expect_refusal(
-        &mut exe,
-        "job",
-        json!({"id": "bad id"}),
-        "job with no arguments",
-    );
-    expect_refusal(
-        &mut exe,
-        "prepare",
-        json!({"action": "nonsense"}),
-        "prepare action=plan",
-    );
-    expect_refusal(
-        &mut exe,
-        "backend",
-        json!({"action": "nonsense"}),
-        "backend action=",
-    );
-    expect_refusal(
-        &mut exe,
-        "disasm",
-        json!({"exe": flow_text, "address": "main"}),
-        "name:<export>",
-    );
+    expect_refusal(&mut exe, "job", json!({"id": "bad id"}), "job with no arguments");
+    expect_refusal(&mut exe, "prepare", json!({"action": "nonsense"}), "prepare action=plan");
+    expect_refusal(&mut exe, "backend", json!({"action": "nonsense"}), "backend action=");
+    expect_refusal(&mut exe, "disasm", json!({"exe": flow_text, "address": "main"}), "name:<export>");
     expect_refusal(&mut exe, "disasm", json!({"exe": flow_text}), "rva:0x1000");
-    expect_refusal(
-        &mut exe,
-        "disasm",
-        json!({"exe": flow_text, "address": "rva:0x900000"}),
-        "fingerprint",
-    );
-    expect_refusal(
-        &mut exe,
-        "sigscan",
-        json!({"exe": flow_text, "pattern": "zz"}),
-        "pattern=\"48 8B ?? 24 10\"",
-    );
-    expect_refusal(
-        &mut exe,
-        "strings",
-        json!({"exe": flow_text, "pattern": "[", "limit": 3}),
-        "Python",
-    );
-    expect_refusal(
-        &mut exe,
-        "prologue",
-        json!({"exe": flow_text, "address": "rva:0x1000"}),
-        "function exe=",
-    );
-    expect_refusal(
-        &mut exe,
-        "prologue",
-        json!({"exe": flow_text, "address": "rva:0x1000", "expect": "90 90"}),
-        "do not hook",
-    );
+    expect_refusal(&mut exe, "disasm", json!({"exe": flow_text, "address": "rva:0x900000"}), "fingerprint");
+    expect_refusal(&mut exe, "sigscan", json!({"exe": flow_text, "pattern": "zz"}), "pattern=\"48 8B ?? 24 10\"");
+    expect_refusal(&mut exe, "strings", json!({"exe": flow_text, "pattern": "[", "limit": 3}), "Python");
+    expect_refusal(&mut exe, "prologue", json!({"exe": flow_text, "address": "rva:0x1000"}), "function exe=");
+    expect_refusal(&mut exe, "prologue", json!({"exe": flow_text, "address": "rva:0x1000", "expect": "90 90"}), "do not hook");
 }
 
 #[test]
@@ -1339,18 +932,12 @@ fn a_hint_quotes_the_callers_arguments_and_never_a_placeholder_it_has() {
     let Some(mut exe) = Exe::new(json!({})) else {
         return;
     };
-    let (refused, text) = exe.call(
-        "sigscan",
-        json!({"exe": flow().to_string_lossy(), "pattern": "zz"}),
-    );
+    let (refused, text) = exe.call("sigscan", json!({"exe": flow().to_string_lossy(), "pattern": "zz"}));
     assert!(refused);
     let hint = text.split("\nnext: ").nth(1).unwrap();
     assert!(!hint.contains("{exe}"), "{hint}");
     let without_empty = hint.replace("{}", "");
-    assert!(
-        !Regex::new(r"\{\w+\}").unwrap().is_match(&without_empty),
-        "{hint}"
-    );
+    assert!(!Regex::new(r"\{\w+\}").unwrap().is_match(&without_empty), "{hint}");
 }
 
 #[test]
@@ -1358,10 +945,7 @@ fn an_unknown_message_has_no_next_line() {
     let Some(mut exe) = Exe::new(json!({})) else {
         return;
     };
-    let (refused, text) = exe.call(
-        "evidence_list",
-        json!({"include_superseded": true, "subsystem": "nothing-here"}),
-    );
+    let (refused, text) = exe.call("evidence_list", json!({"include_superseded": true, "subsystem": "nothing-here"}));
     assert!(!refused, "{text}");
     assert!(!text.contains("\nnext: "));
 }
@@ -1373,37 +957,21 @@ fn the_server_sends_the_next_line() {
     };
     let (refused, text) = exe.call("fingerprint", json!({}));
     assert!(refused);
-    assert_eq!(
-        text,
-        "ValueError: exe is required\nnext: fingerprint exe=<absolute path of a PE>"
-    );
+    assert_eq!(text, "ValueError: exe is required\nnext: fingerprint exe=<absolute path of a PE>");
 }
 
 #[test]
 fn hints_are_well_formed() {
-    let catalog: Value = serde_json::from_str(
-        &std::fs::read_to_string(repository().join("rust/crates/hydralysis-mcp/catalog.json")).unwrap(),
-    )
-    .unwrap();
-    let names: std::collections::HashSet<&str> = catalog["tool_names"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
+    let catalog: Value =
+        serde_json::from_str(&std::fs::read_to_string(repository().join("rust/crates/hydralysis-mcp/catalog.json")).unwrap()).unwrap();
+    let names: std::collections::HashSet<&str> = catalog["tool_names"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     // a hint fills its `{field}`s from the caller's arguments: each is an argument of some tool,
     // or the tool's name
     let mut fields: std::collections::HashSet<String> = catalog["tools"]
         .as_array()
         .unwrap()
         .iter()
-        .flat_map(|tool| {
-            tool["inputSchema"]["properties"]
-                .as_object()
-                .unwrap()
-                .keys()
-                .cloned()
-        })
+        .flat_map(|tool| tool["inputSchema"]["properties"].as_object().unwrap().keys().cloned())
         .collect();
     fields.insert("tool".to_owned());
     let field_re = Regex::new(r"\{(\w+)\}").unwrap();
@@ -1412,13 +980,7 @@ fn hints_are_well_formed() {
         let needle = hint_row[1].as_str().unwrap();
         let hint = hint_row[2].as_str().unwrap();
         assert!(!needle.is_empty() && !hint.is_empty());
-        assert!(
-            scope == "*"
-                || names.contains(scope)
-                || scope == "evidence-add"
-                || scope == "evidence-list",
-            "{scope}"
-        );
+        assert!(scope == "*" || names.contains(scope) || scope == "evidence-add" || scope == "evidence-list", "{scope}");
         for capture in field_re.captures_iter(hint) {
             assert!(fields.contains(&capture[1]), "{hint}");
         }
@@ -1431,16 +993,11 @@ fn hints_are_well_formed() {
 fn each_description_says_when_to_use_and_promotes_nothing() {
     let Some(tools) = tool_table() else { return };
     assert_eq!(tools.len(), 22);
-    let promotion = Regex::new(
-        r"(?i)\b(best|always use|prefer this|powerful|must use|never use another|superior)\b",
-    )
-    .unwrap();
+    let promotion = Regex::new(r"(?i)\b(best|always use|prefer this|powerful|must use|never use another|superior)\b").unwrap();
     for (name, tool) in &tools {
         let description = tool["description"].as_str().unwrap();
         assert!(
-            description.starts_with("Use ")
-                || description.starts_with("Use to ")
-                || description.starts_with("Use for "),
+            description.starts_with("Use ") || description.starts_with("Use to ") || description.starts_with("Use for "),
             "{name}: {:.40}",
             description
         );
@@ -1451,10 +1008,8 @@ fn each_description_says_when_to_use_and_promotes_nothing() {
 #[test]
 fn the_listed_tools_are_the_catalog_file() {
     let Some(listed) = tool_list() else { return };
-    let catalog: Value = serde_json::from_str(
-        &std::fs::read_to_string(repository().join("rust/crates/hydralysis-mcp/catalog.json")).unwrap(),
-    )
-    .unwrap();
+    let catalog: Value =
+        serde_json::from_str(&std::fs::read_to_string(repository().join("rust/crates/hydralysis-mcp/catalog.json")).unwrap()).unwrap();
     // python: list(tool_table().values()) == catalog["tools"] — the same objects in list order
     assert_eq!(json!(listed), catalog["tools"]);
 }
@@ -1467,17 +1022,10 @@ fn help(host: &mut Host, topic: Option<&str>) -> String {
         arguments["options"] = json!({"topic": topic});
     }
     let result = host.call("backend", Some(arguments));
-    if result
-        .get("isError")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
+    if result.get("isError").and_then(Value::as_bool).unwrap_or(false) {
         panic!("{}", result["content"][0]["text"].as_str().unwrap_or(""));
     }
-    result["content"][0]["text"]
-        .as_str()
-        .unwrap_or("")
-        .to_owned()
+    result["content"][0]["text"].as_str().unwrap_or("").to_owned()
 }
 
 #[test]
@@ -1498,17 +1046,11 @@ fn a_topic_answers_to_each_name_of_its_section() {
     let Some(mut host) = Host::new(&[]) else {
         return;
     };
-    let helped = |host: &mut Host, topic: &str| -> Value {
-        serde_json::from_str::<Value>(&help(host, Some(topic))).unwrap()["help"].clone()
-    };
+    let helped =
+        |host: &mut Host, topic: &str| -> Value { serde_json::from_str::<Value>(&help(host, Some(topic))).unwrap()["help"].clone() };
     assert_eq!(helped(&mut host, "decompile"), helped(&mut host, "xrefs"));
-    assert!(
-        helped(&mut host, "spawn").to_string().contains("exe"),
-        "a runtime action needs no component=runtime"
-    );
-    assert!(helped(&mut host, "runtime")
-        .to_string()
-        .contains("runtime_actions"));
+    assert!(helped(&mut host, "spawn").to_string().contains("exe"), "a runtime action needs no component=runtime");
+    assert!(helped(&mut host, "runtime").to_string().contains("runtime_actions"));
 }
 
 #[test]
@@ -1516,14 +1058,9 @@ fn the_trace_topic_covers_the_tool_and_the_query_action() {
     let Some(mut host) = Host::new(&[]) else {
         return;
     };
-    let helped: Value =
-        serde_json::from_str::<Value>(&help(&mut host, Some("trace"))).unwrap()["help"].clone();
-    assert!(helped["trace tool"]["explain"]
-        .to_string()
-        .contains("event_id"));
-    assert!(helped["ghidra_query action=trace"]
-        .to_string()
-        .contains("seed"));
+    let helped: Value = serde_json::from_str::<Value>(&help(&mut host, Some("trace"))).unwrap()["help"].clone();
+    assert!(helped["trace tool"]["explain"].to_string().contains("event_id"));
+    assert!(helped["ghidra_query action=trace"].to_string().contains("seed"));
 }
 
 #[test]
@@ -1532,15 +1069,9 @@ fn every_action_of_the_trace_tool_is_documented() {
         return;
     };
     let Some(tools) = tool_table() else { return };
-    let listed: Vec<&str> = tools["trace"]["inputSchema"]["properties"]["action"]["enum"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    let text = serde_json::from_str::<Value>(&help(&mut host, Some("trace"))).unwrap()["help"]
-        ["trace tool"]
-        .to_string();
+    let listed: Vec<&str> =
+        tools["trace"]["inputSchema"]["properties"]["action"]["enum"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    let text = serde_json::from_str::<Value>(&help(&mut host, Some("trace"))).unwrap()["help"]["trace tool"].to_string();
     for action in listed {
         assert!(text.contains(action), "{action}");
     }
@@ -1551,14 +1082,8 @@ fn an_unknown_topic_lists_the_topics() {
     let Some(mut host) = Host::new(&[]) else {
         return;
     };
-    let result = host.call(
-        "backend",
-        Some(json!({"action": "help", "options": {"topic": "nope"}})),
-    );
-    assert!(result
-        .get("isError")
-        .and_then(Value::as_bool)
-        .unwrap_or(false));
+    let result = host.call("backend", Some(json!({"action": "help", "options": {"topic": "nope"}})));
+    assert!(result.get("isError").and_then(Value::as_bool).unwrap_or(false));
     let text = result["content"][0]["text"].as_str().unwrap_or("");
     for topic in ["actions", "trace", "type_edit"] {
         assert!(text.contains(topic), "{topic}");
@@ -1571,15 +1096,8 @@ fn run_cli(args: &[String]) -> (bool, String) {
     let Some(binary) = hy_test_harness::host::exe_path() else {
         return (false, String::new());
     };
-    let output = std::process::Command::new(binary)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap();
-    (
-        output.status.success(),
-        String::from_utf8_lossy(&output.stdout).to_string(),
-    )
+    let output = std::process::Command::new(binary).args(args).stdin(std::process::Stdio::null()).output().unwrap();
+    (output.status.success(), String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 #[test]
@@ -1601,10 +1119,7 @@ fn paging_flags() {
     ]);
     assert!(code);
     let mut host = Host::new(&[]).unwrap();
-    let mcp = host.call(
-        "imports",
-        Some(json!({"exe": exe, "limit": 1, "cursor": 1, "pattern": "KERNEL32"})),
-    );
+    let mcp = host.call("imports", Some(json!({"exe": exe, "limit": 1, "cursor": 1, "pattern": "KERNEL32"})));
     let mcp_text = mcp["content"][0]["text"].as_str().unwrap_or("");
     assert_eq!(body(&text), body(mcp_text));
     let (_, text) = run_cli(&[

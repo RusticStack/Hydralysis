@@ -32,18 +32,10 @@ fn read_unix(path: &Path) -> String {
 /// The numbers read from their sources right now: the tool table is the one the executable
 /// advertises (its catalog.json).
 fn live_values(root: &Path) -> (u64, u64) {
-    let catalog: Value = serde_json::from_str(
-        &std::fs::read_to_string(
-            root.join("rust/crates/hydralysis-mcp/catalog.json"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    let catalog: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("rust/crates/hydralysis-mcp/catalog.json")).unwrap()).unwrap();
     let table = &catalog["tools"];
-    (
-        table.as_array().unwrap().len() as u64,
-        hy_test_harness::pyjson::py_dumps(table).len() as u64,
-    )
+    (table.as_array().unwrap().len() as u64, hy_test_harness::pyjson::py_dumps(table).len() as u64)
 }
 
 // catalog counts/bytes are the only live values; keyed access keeps the python shape
@@ -76,10 +68,7 @@ fn source_value(entry: &Value, root: &Path, live: &(u64, u64)) -> Result<Option<
             Ok(Some(found[1].replace(',', "").parse().unwrap()))
         }
         "pending" => Ok(None),
-        _ => Err(format!(
-            "{}: unknown source kind {kind:?}",
-            entry["id"].as_str().unwrap_or("")
-        )),
+        _ => Err(format!("{}: unknown source kind {kind:?}", entry["id"].as_str().unwrap_or(""))),
     }
 }
 
@@ -108,12 +97,8 @@ fn check_numbers(ledger: &Value, root: &Path, live: &(u64, u64)) -> Vec<String> 
             if value != actual {
                 problems.push(format!(
                     "{id}: the ledger says {}, the source says {}",
-                    value
-                        .map(|v| v.to_string())
-                        .unwrap_or_else(|| "null".to_owned()),
-                    actual
-                        .map(|v| v.to_string())
-                        .unwrap_or_else(|| "null".to_owned())
+                    value.map(|v| v.to_string()).unwrap_or_else(|| "null".to_owned()),
+                    actual.map(|v| v.to_string()).unwrap_or_else(|| "null".to_owned())
                 ));
             }
         }
@@ -122,12 +107,7 @@ fn check_numbers(ledger: &Value, root: &Path, live: &(u64, u64)) -> Vec<String> 
 }
 
 /// Fill {id} and {id:,} placeholders from the live source values, never from the ledger's copy.
-fn render(
-    template: &str,
-    ledger: &Value,
-    live: &(u64, u64),
-    root: &Path,
-) -> Result<String, String> {
+fn render(template: &str, ledger: &Value, live: &(u64, u64), root: &Path) -> Result<String, String> {
     // Fill {id} and {id:,} placeholders from the live source values, never the ledger's copy:
     // python's template.format(**values), where only the non-pending numbers are keys.
     let mut values: HashMap<String, Option<u64>> = HashMap::new();
@@ -146,16 +126,9 @@ fn render(
             rest = &rest[at + 2..];
             continue;
         }
-        let close = rest[at..]
-            .find('}')
-            .ok_or_else(|| format!("unbalanced brace in {template:?}"))?
-            + at;
+        let close = rest[at..].find('}').ok_or_else(|| format!("unbalanced brace in {template:?}"))? + at;
         let spec = &rest[at + 1..close];
-        let (id, comma) = if let Some(id) = spec.strip_suffix(":,") {
-            (id, true)
-        } else {
-            (spec, false)
-        };
+        let (id, comma) = if let Some(id) = spec.strip_suffix(":,") { (id, true) } else { (spec, false) };
         let Some(value) = values.get(id) else {
             return Err(format!("no live number {id}"));
         };
@@ -185,18 +158,11 @@ fn format_commas(value: u64) -> String {
 }
 
 fn check_shape(ledger: &Value, root: &Path) -> Vec<String> {
-    let classes: HashSet<&str> = ["supported", "true_today", "gated", "future"]
-        .into_iter()
-        .collect();
+    let classes: HashSet<&str> = ["supported", "true_today", "gated", "future"].into_iter().collect();
     let surfaces: HashSet<&str> = ["hydralysis", "engine", "site"].into_iter().collect();
     let mut problems = Vec::new();
     let mut seen = HashSet::new();
-    let number_ids: HashSet<&str> = ledger["numbers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|n| n["id"].as_str())
-        .collect();
+    let number_ids: HashSet<&str> = ledger["numbers"].as_array().unwrap().iter().filter_map(|n| n["id"].as_str()).collect();
     for row in ledger["claims"].as_array().unwrap() {
         let cid = row.get("id").and_then(Value::as_str).unwrap_or("?");
         if !seen.insert(cid.to_owned()) {
@@ -208,57 +174,33 @@ fn check_shape(ledger: &Value, root: &Path) -> Vec<String> {
             }
         }
         if !classes.contains(row.get("class").and_then(Value::as_str).unwrap_or("")) {
-            problems.push(format!(
-                "{cid}: class {:?} is not one of {:?}",
-                row.get("class"),
-                {
-                    let mut v: Vec<&&str> = classes.iter().collect();
-                    v.sort();
-                    v
-                }
-            ));
+            problems.push(format!("{cid}: class {:?} is not one of {:?}", row.get("class"), {
+                let mut v: Vec<&&str> = classes.iter().collect();
+                v.sort();
+                v
+            }));
         }
         if !surfaces.contains(row.get("surface").and_then(Value::as_str).unwrap_or("")) {
-            problems.push(format!(
-                "{cid}: surface {:?} is not one of {:?}",
-                row.get("surface"),
-                {
-                    let mut v: Vec<&&str> = surfaces.iter().collect();
-                    v.sort();
-                    v
-                }
-            ));
+            problems.push(format!("{cid}: surface {:?} is not one of {:?}", row.get("surface"), {
+                let mut v: Vec<&&str> = surfaces.iter().collect();
+                v.sort();
+                v
+            }));
         }
-        if row.get("class").and_then(Value::as_str) == Some("future")
-            && row.get("flips").and_then(Value::as_str) == Some("")
-        {
-            problems.push(format!(
-                "{cid}: a future claim must name the package that makes it true"
-            ));
+        if row.get("class").and_then(Value::as_str) == Some("future") && row.get("flips").and_then(Value::as_str) == Some("") {
+            problems.push(format!("{cid}: a future claim must name the package that makes it true"));
         }
         let evidence = row.get("evidence").and_then(Value::as_str).unwrap_or("");
         if evidence.starts_with("external:") {
             if row.get("surface").and_then(Value::as_str) == Some("hydralysis") {
-                problems.push(format!(
-                    "{cid}: a Hydralysis claim needs evidence inside this repository"
-                ));
+                problems.push(format!("{cid}: a Hydralysis claim needs evidence inside this repository"));
             }
         } else if !root.join(evidence).exists() {
-            problems.push(format!(
-                "{cid}: the evidence path {evidence} does not exist"
-            ));
+            problems.push(format!("{cid}: the evidence path {evidence} does not exist"));
         }
-        for number in row
-            .get("numbers")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-        {
+        for number in row.get("numbers").and_then(Value::as_array).cloned().unwrap_or_default() {
             if !number_ids.contains(number.as_str().unwrap_or("")) {
-                problems.push(format!(
-                    "{cid}: unknown number id {}",
-                    number.as_str().unwrap_or("")
-                ));
+                problems.push(format!("{cid}: unknown number id {}", number.as_str().unwrap_or("")));
             }
         }
         if row.get("class").and_then(Value::as_str) == Some("gated") && row.get("test").is_none() {
@@ -274,10 +216,7 @@ fn check_shape(ledger: &Value, root: &Path) -> Vec<String> {
 }
 
 fn audit_ids() -> Vec<String> {
-    (1..12)
-        .map(|n| format!("C{n}"))
-        .chain((1..15).map(|n| format!("U{n}")))
-        .collect()
+    (1..12).map(|n| format!("C{n}")).chain((1..15).map(|n| format!("U{n}"))).collect()
 }
 
 fn future_ids() -> Vec<String> {
@@ -287,23 +226,13 @@ fn future_ids() -> Vec<String> {
 fn check_documents(ledger: &Value, root: &Path, live: &(u64, u64)) -> Vec<String> {
     let mut problems = Vec::new();
     for row in ledger["claims"].as_array().unwrap() {
-        for place in row
-            .get("appears_in")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-        {
+        for place in row.get("appears_in").and_then(Value::as_array).cloned().unwrap_or_default() {
             let path = root.join(place["path"].as_str().unwrap_or(""));
             if !path.is_file() {
-                problems.push(format!(
-                    "{}: {} does not exist",
-                    row["id"].as_str().unwrap_or(""),
-                    place["path"].as_str().unwrap_or("")
-                ));
+                problems.push(format!("{}: {} does not exist", row["id"].as_str().unwrap_or(""), place["path"].as_str().unwrap_or("")));
                 continue;
             }
-            let wanted = match render(place["contains"].as_str().unwrap_or(""), ledger, live, root)
-            {
+            let wanted = match render(place["contains"].as_str().unwrap_or(""), ledger, live, root) {
                 Ok(text) => text,
                 Err(error) => {
                     problems.push(format!(
@@ -314,10 +243,7 @@ fn check_documents(ledger: &Value, root: &Path, live: &(u64, u64)) -> Vec<String
                     continue;
                 }
             };
-            let text = read_unix(&path)
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
+            let text = read_unix(&path).split_whitespace().collect::<Vec<_>>().join(" ");
             if !text.contains(&wanted.split_whitespace().collect::<Vec<_>>().join(" ")) {
                 problems.push(format!(
                     "{}: {} no longer carries {wanted:?}",
@@ -342,11 +268,7 @@ trait Partition2 {
 impl Partition2 for str {
     fn partition(&self, needle: &str) -> (&str, &str, &str) {
         match self.find(needle) {
-            Some(at) => (
-                &self[..at],
-                &self[at..at + needle.len()],
-                &self[at + needle.len()..],
-            ),
+            Some(at) => (&self[..at], &self[at..at + needle.len()], &self[at + needle.len()..]),
             None => (self, "", ""),
         }
     }
@@ -354,19 +276,11 @@ impl Partition2 for str {
 
 /// python's rust_gated_result: run the one rust test the reference names and require exactly one
 /// pass.
-fn rust_gated_result(
-    claim_id: &str,
-    reference: &str,
-    path: &str,
-    name: &str,
-    root: &Path,
-) -> Vec<String> {
+fn rust_gated_result(claim_id: &str, reference: &str, path: &str, name: &str, root: &Path) -> Vec<String> {
     let relative = Path::new(path);
     let test_dir = Path::new("rust/crates/hydralysis-mcp/tests");
     if relative.parent() != Some(test_dir) {
-        return vec![format!(
-            "{claim_id}: {reference} is not a supported Rust integration test"
-        )];
+        return vec![format!("{claim_id}: {reference} is not a supported Rust integration test")];
     }
     let output = std::process::Command::new("cargo")
         .args([
@@ -385,21 +299,12 @@ fn rust_gated_result(
     let Ok(output) = output else {
         return vec![format!("{claim_id}: {reference} does not pass")];
     };
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
     if !output.status.success() {
         return vec![format!("{claim_id}: {reference} does not pass")];
     }
-    if !Regex::new(r"test result: ok\. 1 passed; 0 failed;")
-        .unwrap()
-        .is_match(&text)
-    {
-        return vec![format!(
-            "{claim_id}: {reference} did not resolve to exactly one passing test"
-        )];
+    if !Regex::new(r"test result: ok\. 1 passed; 0 failed;").unwrap().is_match(&text) {
+        return vec![format!("{claim_id}: {reference} did not resolve to exactly one passing test")];
     }
     Vec::new()
 }
@@ -419,9 +324,7 @@ fn check_gated(ledger: &Value, root: &Path) -> Vec<String> {
         }
         let (path, name) = split_ref(reference);
         if path == "tests/test_claims.py" {
-            problems.push(format!(
-                "{id}: a gated claim may not be gated by the ledger test itself"
-            ));
+            problems.push(format!("{id}: a gated claim may not be gated by the ledger test itself"));
             continue;
         }
         if !root.join(&path).is_file() {
@@ -434,9 +337,7 @@ fn check_gated(ledger: &Value, root: &Path) -> Vec<String> {
         }
         // python references name a python test suite the rust world no longer runs: as long as any
         // remain, they are findings of the port program, not of the ledger
-        problems.push(format!(
-            "{id}: {reference} is a python test reference in a rust-only ledger check"
-        ));
+        problems.push(format!("{id}: {reference} is a python test reference in a rust-only ledger check"));
     }
     problems
 }
@@ -446,9 +347,15 @@ const FORBIDDEN_WORDING: [(&str, &str); 15] = [
     (r"any number of", "'any number of' (U1): say 'several' and what was tested"),
     (r"never block", "'never blocks' (C3, C4): lanes and locks can delay other clients"),
     (r"cleaned up at once|clean release", "'cleaned up at once' (C5): cleanup happens when the running request ends"),
-    (r"deaf script|a script that ignores cancel is killed|killed when it ignores", "'a deaf script is killed' (C5): not before the gate of E7"),
+    (
+        r"deaf script|a script that ignores cancel is killed|killed when it ignores",
+        "'a deaf script is killed' (C5): not before the gate of E7",
+    ),
     (r"never corrupt", "'never corrupt' (U3): say what was tested ('no corruption was seen in the tests listed')"),
-    (r"cannot change what (another|other|others)", "'cannot change what others see' (C2): other clients can see a contained script's changes while it runs"),
+    (
+        r"cannot change what (another|other|others)",
+        "'cannot change what others see' (C2): other clients can see a contained script's changes while it runs",
+    ),
     (r"so it cannot change the project", "'cannot change the project' (C2): the changes are rolled back and never saved"),
     (r"never lost", "'never lost' (U4): no power-loss test has been run"),
     (r"analysis never slows", "'analysis never slows questions' (C3)"),
@@ -497,10 +404,7 @@ fn scan_wording(root: &Path, files: &[&str]) -> Vec<String> {
             let number = number + 1;
             let where_ = format!("{relative}:{number}");
             for (pattern, why) in FORBIDDEN_WORDING {
-                if Regex::new(&format!("(?i){pattern}"))
-                    .unwrap()
-                    .is_match(line)
-                {
+                if Regex::new(&format!("(?i){pattern}")).unwrap().is_match(line) {
                     found.push(format!("{where_}: {why}"));
                 }
             }
@@ -511,9 +415,7 @@ fn scan_wording(root: &Path, files: &[&str]) -> Vec<String> {
                 found.push(format!("{where_}: a GUI mention; there is no GUI (U14)"));
             }
             if ghidra_window.is_match(line) {
-                found.push(format!(
-                    "{where_}: a Ghidra window mention; there is no GUI (U14)"
-                ));
+                found.push(format!("{where_}: a Ghidra window mention; there is no GUI (U14)"));
             }
         }
     }
@@ -526,12 +428,7 @@ fn scan_wording(root: &Path, files: &[&str]) -> Vec<String> {
 fn every_audit_claim_has_one_well_formed_row() {
     let ledger = load();
     assert_eq!(check_shape(&ledger, &repository()), Vec::<String>::new());
-    let ids: Vec<&str> = ledger["claims"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|row| row["id"].as_str())
-        .collect();
+    let ids: Vec<&str> = ledger["claims"].as_array().unwrap().iter().filter_map(|row| row["id"].as_str()).collect();
     assert_eq!(ids.len(), ids.iter().collect::<HashSet<_>>().len());
     let audit: HashSet<String> = audit_ids().into_iter().collect();
     assert_eq!(ids.iter().filter(|id| audit.contains(**id)).count(), 25);
@@ -541,33 +438,13 @@ fn every_audit_claim_has_one_well_formed_row() {
 fn numbers_equal_their_sources() {
     let ledger = load();
     let live = live_values(&repository());
-    assert_eq!(
-        check_numbers(&ledger, &repository(), &live),
-        Vec::<String>::new()
-    );
+    assert_eq!(check_numbers(&ledger, &repository(), &live), Vec::<String>::new());
     let by_id = |wanted: &str| -> Value {
-        ledger["numbers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| entry["id"].as_str() == Some(wanted))
-            .unwrap()["value"]
-            .clone()
+        ledger["numbers"].as_array().unwrap().iter().find(|entry| entry["id"].as_str() == Some(wanted)).unwrap()["value"].clone()
     };
+    assert_eq!((by_id("catalog_tools"), by_id("catalog_bytes"), by_id("catalog_limit")), (json!(22), json!(13307), json!(13312)));
     assert_eq!(
-        (
-            by_id("catalog_tools"),
-            by_id("catalog_bytes"),
-            by_id("catalog_limit")
-        ),
-        (json!(22), json!(13307), json!(13312))
-    );
-    assert_eq!(
-        (
-            by_id("kotor_functions_total"),
-            by_id("kotor_functions_internal"),
-            by_id("kotor_functions_thunks")
-        ),
+        (by_id("kotor_functions_total"), by_id("kotor_functions_internal"), by_id("kotor_functions_thunks")),
         (json!(8966), json!(8616), json!(60))
     );
     assert!(by_id("x0_baselines").is_null());
@@ -577,12 +454,7 @@ fn numbers_equal_their_sources() {
 fn the_catalog_has_room_under_the_limit() {
     let ledger = load();
     let live = live_values(&repository());
-    let limit = ledger["numbers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|entry| entry["id"].as_str() == Some("catalog_limit"))
-        .unwrap()["value"]
+    let limit = ledger["numbers"].as_array().unwrap().iter().find(|entry| entry["id"].as_str() == Some("catalog_limit")).unwrap()["value"]
         .as_u64()
         .unwrap();
     assert!(live.1 < limit, "{} < {limit}", live.1);
@@ -592,21 +464,13 @@ fn the_catalog_has_room_under_the_limit() {
 fn documents_carry_the_wording_their_rows_name() {
     let ledger = load();
     let live = live_values(&repository());
-    assert_eq!(
-        check_documents(&ledger, &repository(), &live),
-        Vec::<String>::new()
-    );
+    assert_eq!(check_documents(&ledger, &repository(), &live), Vec::<String>::new());
 }
 
 #[test]
 fn gated_claims_have_a_test_that_passes() {
     let ledger = load();
-    let gated = ledger["claims"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["class"].as_str() == Some("gated"))
-        .count();
+    let gated = ledger["claims"].as_array().unwrap().iter().filter(|row| row["class"].as_str() == Some("gated")).count();
     assert!(gated >= 2, "{gated}");
     assert_eq!(check_gated(&ledger, &repository()), Vec::<String>::new());
 }
@@ -641,55 +505,31 @@ fn a_document_number_is_checked_against_the_live_catalog() {
     // the catalog grew; the reference did not follow
     let grown = (live.0, live.1 + 104);
     let problems = check_documents(&ledger, &repository(), &grown);
-    assert!(
-        problems.iter().any(|problem| problem.starts_with("C10")),
-        "{problems:?}"
-    );
+    assert!(problems.iter().any(|problem| problem.starts_with("C10")), "{problems:?}");
 }
 
 #[test]
 fn a_missing_sentence_and_a_missing_row_are_reported() {
     let mut ledger = load();
-    ledger["claims"][0]["appears_in"] =
-        json!([{"path": "README.md", "contains": "this sentence is not in the readme"}]);
+    ledger["claims"][0]["appears_in"] = json!([{"path": "README.md", "contains": "this sentence is not in the readme"}]);
     assert!(!check_documents(&ledger, &repository(), &live_values(&repository())).is_empty());
     let mut ledger = load();
-    let kept: Vec<Value> = ledger["claims"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["id"].as_str() != Some("C5"))
-        .cloned()
-        .collect();
+    let kept: Vec<Value> = ledger["claims"].as_array().unwrap().iter().filter(|row| row["id"].as_str() != Some("C5")).cloned().collect();
     ledger["claims"] = json!(kept);
-    assert!(
-        check_shape(&ledger, &repository()).contains(&"C5: the audit claim has no row".to_owned())
-    );
+    assert!(check_shape(&ledger, &repository()).contains(&"C5: the audit claim has no row".to_owned()));
 }
 
 #[test]
 fn a_gated_claim_without_a_passing_test_is_reported() {
     let mut base = load();
-    let gated: Vec<Value> = base["claims"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["class"].as_str() == Some("gated"))
-        .take(1)
-        .cloned()
-        .collect();
+    let gated: Vec<Value> =
+        base["claims"].as_array().unwrap().iter().filter(|row| row["class"].as_str() == Some("gated")).take(1).cloned().collect();
     base["claims"] = json!(gated);
     let cases: Vec<(&str, Option<&str>)> = vec![
         ("no test", None),
         ("missing file", Some("tests/test_nothing_here.py::X::y")),
-        (
-            "missing method",
-            Some("tests/test_contracts.py::AgentContracts::test_there_is_no_such_test"),
-        ),
-        (
-            "itself",
-            Some("tests/test_claims.py::LedgerFile::test_numbers_equal_their_sources"),
-        ),
+        ("missing method", Some("tests/test_contracts.py::AgentContracts::test_there_is_no_such_test")),
+        ("itself", Some("tests/test_claims.py::LedgerFile::test_numbers_equal_their_sources")),
     ];
     for (label, reference) in cases {
         let mut ledger = base.clone();
@@ -711,21 +551,10 @@ fn a_gated_claim_without_a_passing_test_is_reported() {
 #[test]
 fn a_failing_and_an_unresolved_test_do_not_count_as_passing() {
     let root = repository();
-    let unresolved = rust_gated_result(
-        "G",
-        "ref",
-        "rust/crates/hydralysis-mcp/tests/no_stock_ghidra.rs",
-        "there_is_no_such_test",
-        &root,
-    );
+    let unresolved = rust_gated_result("G", "ref", "rust/crates/hydralysis-mcp/tests/no_stock_ghidra.rs", "there_is_no_such_test", &root);
     assert_eq!(unresolved.len(), 1, "{unresolved:?}");
-    let passing = rust_gated_result(
-        "G",
-        "ref",
-        "rust/crates/hydralysis-mcp/tests/no_stock_ghidra.rs",
-        "the_allow_list_has_no_stale_entries",
-        &root,
-    );
+    let passing =
+        rust_gated_result("G", "ref", "rust/crates/hydralysis-mcp/tests/no_stock_ghidra.rs", "the_allow_list_has_no_stale_entries", &root);
     assert_eq!(passing, Vec::<String>::new(), "{passing:?}");
 }
 
@@ -750,21 +579,15 @@ fn the_wording_scan_reports_each_forbidden_form() {
         "Open it in the GUI.",
         "as the Ghidra window does",
     ];
-    let clean = [
-        "There is no GUI. Hydra Engine is headless only.",
-        "about 1 to 45 ms by function size (7 ms in the benchmark function)",
-    ];
+    let clean = ["There is no GUI. Hydra Engine is headless only.", "about 1 to 45 ms by function size (7 ms in the benchmark function)"];
     let scratch = hy_test_harness::testlib::scratch();
     let document = scratch.path().join("doc.md");
     let mut lines: Vec<&str> = planted.to_vec();
     lines.extend(clean);
     std::fs::write(&document, lines.join("\n")).unwrap();
     let found = scan_wording(scratch.path(), &["doc.md"]);
-    let flagged: HashSet<usize> = found
-        .iter()
-        .filter(|item| item.starts_with("doc.md:"))
-        .map(|item| item.split(':').nth(1).unwrap().parse().unwrap())
-        .collect();
+    let flagged: HashSet<usize> =
+        found.iter().filter(|item| item.starts_with("doc.md:")).map(|item| item.split(':').nth(1).unwrap().parse().unwrap()).collect();
     let expected: HashSet<usize> = (1..=planted.len()).collect();
     assert_eq!(flagged, expected, "{found:?}");
 }

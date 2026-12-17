@@ -14,33 +14,20 @@ pub struct EnvSlot {
 
 impl EnvSlot {
     pub fn new() -> Arc<EnvSlot> {
-        Arc::new(EnvSlot {
-            value: Mutex::new(None),
-            ready: Condvar::new(),
-        })
+        Arc::new(EnvSlot { value: Mutex::new(None), ready: Condvar::new() })
     }
 
     fn set(&self, value: Value) {
-        *self
-            .value
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(value);
+        *self.value.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(value);
         self.ready.notify_all();
     }
 
     /// The report once it is known (it always is within `timeout`).
     pub fn get(&self, timeout: Duration, version: &str) -> Value {
-        let guard = self
-            .value
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let (guard, _) = self
-            .ready
-            .wait_timeout_while(guard, timeout, |value| value.is_none())
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard
-            .clone()
-            .unwrap_or_else(|| unavailable(version, "the environment report was not ready in time"))
+        let guard = self.value.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (guard, _) =
+            self.ready.wait_timeout_while(guard, timeout, |value| value.is_none()).unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.clone().unwrap_or_else(|| unavailable(version, "the environment report was not ready in time"))
     }
 }
 
@@ -54,18 +41,16 @@ fn unavailable(version: &str, why: &str) -> Value {
 
 /// Resolve the report in the background; the banner goes to stderr as soon as it is known.
 pub fn resolve(slot: Arc<EnvSlot>, version: String) {
-    let _ = std::thread::Builder::new()
-        .name("environment".into())
-        .spawn(move || {
-            let native = std::panic::catch_unwind(|| hy_engine::environment::describe(&version));
-            if let Ok(Some(report)) = native {
-                eprint!("{}", hy_engine::environment::announcement(&report));
-                slot.set(report);
-                return;
-            }
-            // There is no Python worker to describe what the native report does not.
-            let why = "the native environment report does not describe this configuration";
-            eprintln!("hydralysis: the environment report is unavailable: {why}");
-            slot.set(unavailable(&version, why));
-        });
+    let _ = std::thread::Builder::new().name("environment".into()).spawn(move || {
+        let native = std::panic::catch_unwind(|| hy_engine::environment::describe(&version));
+        if let Ok(Some(report)) = native {
+            eprint!("{}", hy_engine::environment::announcement(&report));
+            slot.set(report);
+            return;
+        }
+        // There is no Python worker to describe what the native report does not.
+        let why = "the native environment report does not describe this configuration";
+        eprintln!("hydralysis: the environment report is unavailable: {why}");
+        slot.set(unavailable(&version, why));
+    });
 }

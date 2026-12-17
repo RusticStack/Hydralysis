@@ -61,10 +61,7 @@ impl Pool {
         let (jobs, receiver) = mpsc::channel::<Job>();
         jobs.send(job).expect("the receiver is held here");
         let pool = self.clone();
-        std::thread::Builder::new()
-            .name(name.to_string())
-            .spawn(move || pool.work(&jobs, &receiver))
-            .map(drop)
+        std::thread::Builder::new().name(name.to_string()).spawn(move || pool.work(&jobs, &receiver)).map(drop)
     }
 
     /// A thread's life: run what it is given, then wait for more, until it has waited [`IDLE_FOR`] or the pool is full.
@@ -79,10 +76,7 @@ impl Pool {
                 }
                 waiting.next_id += 1;
                 let id = waiting.next_id;
-                waiting.idle.push(Idle {
-                    id,
-                    jobs: jobs.clone(),
-                });
+                waiting.idle.push(Idle { id, jobs: jobs.clone() });
                 id
             };
             next = match receiver.recv_timeout(IDLE_FOR) {
@@ -134,14 +128,10 @@ mod tests {
         let pool = Pool::default();
         let (sent, seen) = mpsc::channel();
         let first = sent.clone();
-        pool.run("t", move || {
-            first.send(std::thread::current().id()).unwrap()
-        })
-        .unwrap();
+        pool.run("t", move || first.send(std::thread::current().id()).unwrap()).unwrap();
         let one = seen.recv().unwrap();
         settle(&pool, 1);
-        pool.run("t", move || sent.send(std::thread::current().id()).unwrap())
-            .unwrap();
+        pool.run("t", move || sent.send(std::thread::current().id()).unwrap()).unwrap();
         assert_eq!(seen.recv().unwrap(), one);
     }
 

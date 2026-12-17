@@ -27,11 +27,7 @@ pub fn read_envelope<R: BufRead>(input: &mut R) -> Result<Option<(Value, bool)>,
     let fail = |detail: String| ParseError { detail, framed };
     let body: Vec<u8> = if framed {
         let value = String::from_utf8_lossy(&first[15..]).trim().to_string();
-        let length: i64 = value.parse().map_err(|_| {
-            fail(format!(
-                "invalid literal for int() with base 10: b'{value}'"
-            ))
-        })?;
+        let length: i64 = value.parse().map_err(|_| fail(format!("invalid literal for int() with base 10: b'{value}'")))?;
         if length < 0 {
             return Err(fail("negative Content-Length".to_string()));
         }
@@ -72,11 +68,7 @@ pub fn read_envelope<R: BufRead>(input: &mut R) -> Result<Option<(Value, bool)>,
                 text.split(" at line").next().unwrap_or(&text).to_string()
             };
             let column = error.column().max(1);
-            Err(fail(format!(
-                "{what}: line {} column {column} (char {})",
-                error.line(),
-                column - 1
-            )))
+            Err(fail(format!("{what}: line {} column {column} (char {})", error.line(), column - 1)))
         }
     }
 }

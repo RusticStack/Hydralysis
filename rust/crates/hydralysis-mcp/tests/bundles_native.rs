@@ -37,11 +37,8 @@ macro_rules! world {
 #[test]
 fn the_bundle_kinds_are_refused_as_python_refused_them() {
     let mut world = world!();
-    let mut recording = Recording::new(
-        "test_bundles_native",
-        "BundleKinds.test_the_bundle_kinds_are_refused_as_python_refused_them",
-    )
-    .expect("recording");
+    let mut recording =
+        Recording::new("test_bundles_native", "BundleKinds.test_the_bundle_kinds_are_refused_as_python_refused_them").expect("recording");
     for kind in KINDS {
         for extra in extras() {
             let mut options = json!({"kind": kind, "source": "cited test evidence"});
@@ -50,25 +47,10 @@ fn the_bundle_kinds_are_refused_as_python_refused_them() {
                     target.insert(key.clone(), value.clone());
                 }
             }
-            let reply = world.host.call(
-                "ghidra_query",
-                Some(json!({"target": "owned", "action": "type_edit", "options": options})),
-            );
-            let expected = recording
-                .reference(&py_dumps_sorted(&options), false)
-                .unwrap_or_else(|error| panic!("reference: {error}"));
-            assert!(
-                reply
-                    .get("isError")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-                "{reply}"
-            );
-            assert_eq!(
-                expected.as_str().expect("a refusal is text"),
-                reply["content"][0]["text"].as_str().unwrap_or(""),
-                "{options}"
-            );
+            let reply = world.host.call("ghidra_query", Some(json!({"target": "owned", "action": "type_edit", "options": options})));
+            let expected = recording.reference(&py_dumps_sorted(&options), false).unwrap_or_else(|error| panic!("reference: {error}"));
+            assert!(reply.get("isError").and_then(Value::as_bool).unwrap_or(false), "{reply}");
+            assert_eq!(expected.as_str().expect("a refusal is text"), reply["content"][0]["text"].as_str().unwrap_or(""), "{options}");
         }
     }
 }
@@ -84,17 +66,8 @@ fn a_refused_bundle_kind_changes_nothing() {
             Some(json!({"target": "owned", "action": "type_edit",
                         "options": {"kind": kind, "source": "s", "view": "one"}})),
         );
-        assert!(
-            reply
-                .get("isError")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            "{reply}"
-        );
+        assert!(reply.get("isError").and_then(Value::as_bool).unwrap_or(false), "{reply}");
     }
-    assert_eq!(
-        before["overlays"]["revision"],
-        world.status("one")["overlays"]["revision"]
-    );
+    assert_eq!(before["overlays"]["revision"], world.status("one")["overlays"]["revision"]);
     assert_eq!("Kept", world.name_of("0x140001000", "one"));
 }

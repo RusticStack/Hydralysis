@@ -42,38 +42,23 @@ impl StopWorld {
             "root": root.join("data").to_string_lossy(),
             "hydra_dir": install.to_string_lossy(),
         });
-        if let (Value::Object(target), Value::Object(runtime)) =
-            (&mut settings, &fake_runtime(&root.join("runtime")))
-        {
+        if let (Value::Object(target), Value::Object(runtime)) = (&mut settings, &fake_runtime(&root.join("runtime"))) {
             for (key, value) in runtime {
                 target.insert(key.clone(), value.clone());
             }
         }
-        let wire = fakehydra::wire_daemon(
-            std::path::Path::new(settings["root"].as_str().unwrap()),
-            &install,
-        );
+        let wire = fakehydra::wire_daemon(std::path::Path::new(settings["root"].as_str().unwrap()), &install);
         let config = root.join("config.json");
         // python writes json.dumps(settings): spaced, one line, no trailing newline
         std::fs::write(&config, py_dumps(&settings)).unwrap();
-        let marker = std::path::Path::new(settings["root"].as_str().unwrap())
-            .join("hydra")
-            .join("state")
-            .join("rusticre.stopped");
+        let marker = std::path::Path::new(settings["root"].as_str().unwrap()).join("hydra").join("state").join("rusticre.stopped");
         // the launcher's own connection is never one of the reported clients
         wire.rewrite("status", |_fields, reply| {
             let mut reply = reply;
             reply["clients"] = json!([other(), {"id": 8, "name": "cli", "launcher": true}]);
             Ok(reply)
         });
-        Some(Self {
-            settings,
-            config,
-            wire,
-            marker,
-            shutdowns: Arc::new(Mutex::new(0)),
-            scratch,
-        })
+        Some(Self { settings, config, wire, marker, shutdowns: Arc::new(Mutex::new(0)), scratch })
     }
 
     /// `shutdown` refused TIMES times for one other client, then accepted: the daemon goes
@@ -85,10 +70,7 @@ impl StopWorld {
             let mut count = shutdowns.lock().unwrap();
             *count += 1;
             if *count <= times {
-                let mut error = EngineError::new(
-                    "conflict",
-                    r#"1 other client(s) are connected; pass "force":true to stop anyway"#,
-                );
+                let mut error = EngineError::new("conflict", r#"1 other client(s) are connected; pass "force":true to stop anyway"#);
                 error.details = json!({"clients": 1});
                 return Err(Box::new(error));
             }
@@ -103,14 +85,8 @@ impl StopWorld {
 
     fn stop(&self, force: Option<bool>) -> (Value, f64) {
         let env = vec![
-            (
-                "HYDRALYSIS_ROOT".to_owned(),
-                self.settings["root"].as_str().unwrap().to_owned(),
-            ),
-            (
-                "HYDRALYSIS_CONFIG".to_owned(),
-                self.config.to_string_lossy().to_string(),
-            ),
+            ("HYDRALYSIS_ROOT".to_owned(), self.settings["root"].as_str().unwrap().to_owned()),
+            ("HYDRALYSIS_CONFIG".to_owned(), self.config.to_string_lossy().to_string()),
         ];
         let Some(mut host) = Host::new(&env) else {
             return (json!({"unavailable": true}), 0.0);
@@ -141,28 +117,16 @@ fn a_client_that_stays_is_reported_and_the_daemon_still_runs() {
     world.refuse(10_000);
     let (reply, took) = world.stop(None);
     let text = reply["content"][0]["text"].as_str().unwrap_or("");
-    assert!(
-        reply
-            .get("isError")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        "{reply}"
-    );
+    assert!(reply.get("isError").and_then(Value::as_bool).unwrap_or(false), "{reply}");
     assert!(
         text.contains("EngineError: conflict: the daemon was not stopped and is still running: 1 other client(s) are connected"),
         "{text}"
     );
     assert!(text.contains("hydralysis:4242"), "{text}"); // who keeps it
     assert!(!text.contains(r#""launcher": true"#), "{text}"); // the launcher's own connection is not one of them
-    assert!(
-        took >= 9.5,
-        "a refusal is asked again for the grace before it is reported: {took}"
-    );
+    assert!(took >= 9.5, "a refusal is asked again for the grace before it is reported: {took}");
     assert!(*world.shutdowns.lock().unwrap() > 5);
-    assert!(
-        !world.marker.exists(),
-        "nothing was stopped: the stop record is taken back"
-    );
+    assert!(!world.marker.exists(), "nothing was stopped: the stop record is taken back");
     assert!(!world.wire.closing(), "the daemon still runs");
 }
 
@@ -173,17 +137,8 @@ fn an_earlier_stop_record_is_put_back() {
     std::fs::write(&world.marker, r#"{"at_ms": 1, "pid": 1}"#).unwrap();
     world.refuse(10_000);
     let (reply, _took) = world.stop(None);
-    assert!(
-        reply
-            .get("isError")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        "{reply}"
-    );
-    assert_eq!(
-        r#"{"at_ms": 1, "pid": 1}"#,
-        std::fs::read_to_string(&world.marker).unwrap()
-    );
+    assert!(reply.get("isError").and_then(Value::as_bool).unwrap_or(false), "{reply}");
+    assert_eq!(r#"{"at_ms": 1, "pid": 1}"#, std::fs::read_to_string(&world.marker).unwrap());
 }
 
 #[test]
@@ -191,26 +146,11 @@ fn a_client_that_is_leaving_does_not_fail_the_stop() {
     let world = world!();
     world.refuse(3);
     let (reply, took) = world.stop(None);
-    assert!(
-        !reply
-            .get("isError")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        "{reply}"
-    );
-    assert!(
-        reply["content"][0]["text"]
-            .as_str()
-            .unwrap_or("")
-            .contains(r#""stopped": true"#),
-        "{reply}"
-    );
+    assert!(!reply.get("isError").and_then(Value::as_bool).unwrap_or(false), "{reply}");
+    assert!(reply["content"][0]["text"].as_str().unwrap_or("").contains(r#""stopped": true"#), "{reply}");
     assert_eq!(4, *world.shutdowns.lock().unwrap());
     assert!(took < 9.0, "{took}");
-    assert!(
-        world.marker.exists(),
-        "a stop that stopped the daemon is recorded"
-    );
+    assert!(world.marker.exists(), "a stop that stopped the daemon is recorded");
 }
 
 #[test]
@@ -218,13 +158,7 @@ fn force_is_not_asked_again() {
     let world = world!();
     world.refuse(10_000);
     let (reply, took) = world.stop(Some(true));
-    assert!(
-        reply
-            .get("isError")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        "{reply}"
-    );
+    assert!(reply.get("isError").and_then(Value::as_bool).unwrap_or(false), "{reply}");
     assert_eq!(1, *world.shutdowns.lock().unwrap());
     assert!(took < 5.0, "{took}");
 }

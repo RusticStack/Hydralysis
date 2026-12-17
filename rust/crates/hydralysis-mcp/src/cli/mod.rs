@@ -78,11 +78,7 @@ impl Dispatcher {
 }
 
 /// `_await_decompile_job`: a decompile that became an engine job is followed, with progress on stderr, and its result is the answer.
-fn await_decompile_job(
-    dispatcher: &Dispatcher,
-    output: String,
-    wait_s: i64,
-) -> Result<String, String> {
+fn await_decompile_job(dispatcher: &Dispatcher, output: String, wait_s: i64) -> Result<String, String> {
     let Ok(Value::Object(mut reply)) = serde_json::from_str::<Value>(&output) else {
         return Ok(output);
     };
@@ -93,16 +89,9 @@ fn await_decompile_job(
     let pretty = |value: &Value| pytext::dumps_with(value, Layout::Pretty(2), false, false);
     let deadline = Instant::now() + Duration::from_secs(u64::try_from(wait_s.max(0)).unwrap_or(0));
     let mut shown = String::new();
-    while matches!(
-        reply.get("state").and_then(Value::as_str),
-        Some("queued" | "running")
-    ) {
+    while matches!(reply.get("state").and_then(Value::as_str), Some("queued" | "running")) {
         let id = plain(reply.get("id"));
-        let line = format!(
-            "{id} {}: {}",
-            plain(reply.get("state")),
-            plain(reply.get("stage"))
-        );
+        let line = format!("{id} {}: {}", plain(reply.get("state")), plain(reply.get("stage")));
         if line != shown {
             print_err(&format!("{line}\n"));
             shown = line;
@@ -110,9 +99,7 @@ fn await_decompile_job(
         if Instant::now() >= deadline {
             reply.insert(
                 "waiting_stopped".to_string(),
-                Value::String(format!(
-                    "still running after {wait_s} s; `job` with this id reports it"
-                )),
+                Value::String(format!("still running after {wait_s} s; `job` with this id reports it")),
             );
             return Ok(pretty(&Value::Object(reply)));
         }
@@ -120,11 +107,7 @@ fn await_decompile_job(
         let next = dispatcher.call("job", &json!({"id": id}))?;
         reply = match serde_json::from_str::<Value>(&next) {
             Ok(Value::Object(map)) => map,
-            _ => {
-                return Err(format!(
-                    "RuntimeError: decompile job {id}: unreadable status"
-                ))
-            }
+            _ => return Err(format!("RuntimeError: decompile job {id}: unreadable status")),
         };
     }
     if reply.get("state").and_then(Value::as_str) != Some("done") {
@@ -132,9 +115,7 @@ fn await_decompile_job(
             "RuntimeError: decompile job {} {}: {}",
             plain(reply.get("id")),
             plain(reply.get("state")),
-            reply
-                .get("error")
-                .map_or_else(String::new, hy_store::config::py_str)
+            reply.get("error").map_or_else(String::new, hy_store::config::py_str)
         ));
     }
     match reply.get("result") {
@@ -165,21 +146,14 @@ fn call_json(dispatcher: &Dispatcher, args: &Namespace) -> i32 {
         Some(Val::Text(tool)) => tool.as_str(),
         _ => "",
     };
-    let answer = payload::options_of(args, "args_file", "args")
-        .and_then(|payload| dispatcher.call(tool, &Value::Object(payload)));
+    let answer = payload::options_of(args, "args_file", "args").and_then(|payload| dispatcher.call(tool, &Value::Object(payload)));
     match answer {
         Ok(text) => {
-            print_out(&format!(
-                "{}\n",
-                dumps_ascii(&json!({"ok": true, "result": parsed(&text)}))
-            ));
+            print_out(&format!("{}\n", dumps_ascii(&json!({"ok": true, "result": parsed(&text)}))));
             0
         }
         Err(detail) => {
-            print_out(&format!(
-                "{}\n",
-                dumps_ascii(&json!({"ok": false, "error": detail}))
-            ));
+            print_out(&format!("{}\n", dumps_ascii(&json!({"ok": false, "error": detail}))));
             1
         }
     }
@@ -205,13 +179,10 @@ pub fn main(args: &[String], serve: &dyn Fn() -> i32) -> i32 {
         return match extra::environment_main(&args[1..], &texts) {
             Some(code) => code,
             None => {
-                let why = hy_store::config::load().err().map_or_else(
-                    || "it names an engine or root this executable cannot read".to_string(),
-                    |error| error.to_string(),
-                );
-                print_err(&format!(
-                    "hydralysis environment: the configuration cannot be read: {why}\n"
-                ));
+                let why = hy_store::config::load()
+                    .err()
+                    .map_or_else(|| "it names an engine or root this executable cannot read".to_string(), |error| error.to_string());
+                print_err(&format!("hydralysis environment: the configuration cannot be read: {why}\n"));
                 2
             }
         };
@@ -260,11 +231,7 @@ pub fn main(args: &[String], serve: &dyn Fn() -> i32) -> i32 {
     code
 }
 
-fn run_tool(
-    dispatcher: &Dispatcher,
-    command: &str,
-    namespace: &Namespace,
-) -> Result<String, String> {
+fn run_tool(dispatcher: &Dispatcher, command: &str, namespace: &Namespace) -> Result<String, String> {
     let (tool, arguments) = payload::pair(command, namespace)?;
     let output = dispatcher.call(&tool, &arguments)?;
     if command == "ghidra-query" {
@@ -307,14 +274,8 @@ mod tests {
         assert_eq!(py_int(" 12 "), Some(json!(12)));
         assert_eq!(py_int("+1_000"), Some(json!(1000)));
         assert_eq!(py_int("-5"), Some(json!(-5)));
-        assert_eq!(
-            py_int("99999999999999999999"),
-            Some(json!("99999999999999999999"))
-        );
-        assert_eq!(
-            py_int("-000099999999999999999999"),
-            Some(json!("-99999999999999999999"))
-        );
+        assert_eq!(py_int("99999999999999999999"), Some(json!("99999999999999999999")));
+        assert_eq!(py_int("-000099999999999999999999"), Some(json!("-99999999999999999999")));
         for bad in ["", "1__0", "_1", "1_", "0x10", "1.5", "a"] {
             assert_eq!(py_int(bad), None, "{bad}");
         }
@@ -322,26 +283,14 @@ mod tests {
 
     #[test]
     fn refusals_of_the_parser_use_its_words() {
-        assert_eq!(
-            message(&["fingerprint"]),
-            "hydralysis fingerprint: error: the following arguments are required: --exe"
-        );
-        assert_eq!(
-            message(&["disasm"]),
-            "hydralysis disasm: error: the following arguments are required: --exe, address"
-        );
+        assert_eq!(message(&["fingerprint"]), "hydralysis fingerprint: error: the following arguments are required: --exe");
+        assert_eq!(message(&["disasm"]), "hydralysis disasm: error: the following arguments are required: --exe, address");
         assert_eq!(
             message(&["bytes", "--exe", "a", "b", "--size", "x"]),
             "hydralysis bytes: error: argument --size: invalid int value: 'x'"
         );
-        assert_eq!(
-            message(&["xrefs", "--c=1"]),
-            "hydralysis xrefs: error: the following arguments are required: --exe, address"
-        );
-        assert_eq!(
-            message(&["tools", "x"]),
-            "hydralysis: error: unrecognized arguments: x"
-        );
+        assert_eq!(message(&["xrefs", "--c=1"]), "hydralysis xrefs: error: the following arguments are required: --exe, address");
+        assert_eq!(message(&["tools", "x"]), "hydralysis: error: unrecognized arguments: x");
         assert!(message(&["fingerprnt"]).contains("maybe you meant 'fingerprint'?"));
         assert_eq!(
             message(&["backend", "--options", "{}", "--options-file", "x"]),
@@ -351,36 +300,29 @@ mod tests {
             message(&["backend", "--options", "[1]"]),
             "hydralysis backend: error: argument --options: options must be a JSON object"
         );
-        assert_eq!(message(&["evidence-list", "--include-superseded=1"]), "hydralysis evidence-list: error: argument --include-superseded: ignored explicit argument '1'");
+        assert_eq!(
+            message(&["evidence-list", "--include-superseded=1"]),
+            "hydralysis evidence-list: error: argument --include-superseded: ignored explicit argument '1'"
+        );
     }
 
     #[test]
     fn help_prints_before_a_later_bad_value_and_after_an_earlier_one() {
         let exit = parse(&["bytes", "-h", "--size", "x"]).err().unwrap();
-        assert_eq!(
-            (exit.code, exit.out.starts_with("usage: hydralysis bytes")),
-            (0, true)
-        );
-        assert_eq!(
-            parse(&["bytes", "--size", "x", "-h"]).err().unwrap().code,
-            2
-        );
+        assert_eq!((exit.code, exit.out.starts_with("usage: hydralysis bytes")), (0, true));
+        assert_eq!(parse(&["bytes", "--size", "x", "-h"]).err().unwrap().code, 2);
     }
 
     #[test]
     fn abbreviations_and_interleaving_read_as_argparse_does() {
-        let parsed = parse(&["ghidra-run", "--tar", "t", "S", "a", "b", "--time", "5"])
-            .ok()
-            .unwrap();
+        let parsed = parse(&["ghidra-run", "--tar", "t", "S", "a", "b", "--time", "5"]).ok().unwrap();
         assert_eq!(parsed["target"], Val::Text("t".to_string()));
         assert_eq!(parsed["script"], Val::Text("S".to_string()));
         assert_eq!(parsed["script_args"], Val::List(strings(&["a", "b"])));
         assert_eq!(parsed["timeout"], Val::Int(json!(5)));
         let negative = parse(&["bytes", "--exe", "x", "-5"]).ok().unwrap();
         assert_eq!(negative["address"], Val::Text("-5".to_string()));
-        let spaced = parse(&["strings", "--exe", "x", "--", "-a b"])
-            .ok()
-            .unwrap();
+        let spaced = parse(&["strings", "--exe", "x", "--", "-a b"]).ok().unwrap();
         assert_eq!(spaced["pattern"], Val::Text("-a b".to_string()));
     }
 

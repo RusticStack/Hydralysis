@@ -14,10 +14,7 @@ use std::time::Duration;
 /// harness crate because the no-stock-Ghidra source guard scans every rust crate's src for the name.
 fn witness_process_environment() {
     if std::env::var_os("GHIDRA_INSTALL_DIR").is_none_or(|value| value.is_empty()) {
-        std::env::set_var(
-            "GHIDRA_INSTALL_DIR",
-            r"C:\stock-ghidra-the-recordings-saw-set",
-        );
+        std::env::set_var("GHIDRA_INSTALL_DIR", r"C:\stock-ghidra-the-recordings-saw-set");
     }
 }
 use hy_test_harness::host::{request_line, Pipe, INITIALIZE};
@@ -28,33 +25,23 @@ use serde_json::{json, Value};
 use sha2::Digest;
 
 fn binary() -> PathBuf {
-    hy_test_harness::host::exe_path()
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hydralysis")))
+    hy_test_harness::host::exe_path().unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hydralysis")))
 }
 
 // The server's process id in a claim's author, and the creation time of a claim. Python's bytes
 // regexes are ASCII-only, so these use [0-9] rather than \d.
 fn normalise(raw: &[u8]) -> Vec<u8> {
     let pid = regex::bytes::Regex::new(r"rusticre:[0-9]+").unwrap();
-    let time = regex::bytes::Regex::new(r"[0-9]{4}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9](?:\.[0-9]+)?(?:Z|\+00:00)").unwrap();
+    let time =
+        regex::bytes::Regex::new(r"[0-9]{4}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9](?:\.[0-9]+)?(?:Z|\+00:00)").unwrap();
     let raw = pid.replace_all(raw, b"rusticre:<PID>".as_slice());
     time.replace_all(&raw, b"<TIME>".as_slice()).into_owned()
 }
 
-const SYSTEM_IMAGES: [&str; 7] = [
-    "kernel32.dll",
-    "ntdll.dll",
-    "user32.dll",
-    "notepad.exe",
-    "cmd.exe",
-    "shell32.dll",
-    "d3d11.dll",
-];
+const SYSTEM_IMAGES: [&str; 7] = ["kernel32.dll", "ntdll.dll", "user32.dll", "notepad.exe", "cmd.exe", "shell32.dll", "d3d11.dll"];
 
 fn system_dir() -> PathBuf {
-    std::env::var("SystemRoot")
-        .map_or_else(|_| PathBuf::from(r"C:\Windows"), PathBuf::from)
-        .join("System32")
+    std::env::var("SystemRoot").map_or_else(|_| PathBuf::from(r"C:\Windows"), PathBuf::from).join("System32")
 }
 
 fn hex_lower(bytes: &[u8]) -> String {
@@ -76,28 +63,19 @@ fn system_images() -> BTreeMap<String, String> {
 
 fn changed_images(recorded: &BTreeMap<String, String>) -> Vec<String> {
     let now = system_images();
-    recorded
-        .iter()
-        .filter(|(name, digest)| now.get(*name) != Some(*digest))
-        .map(|(name, _)| name.clone())
-        .collect()
+    recorded.iter().filter(|(name, digest)| now.get(*name) != Some(*digest)).map(|(name, _)| name.clone()).collect()
 }
 
 /// (label, tool, arguments) rows of a case table, with the sentinel root substituted. Python's
 /// `None` arguments — which `requests_of` sends as an omitted key — are null in the table.
 fn cases(table: &str, root: &Path) -> Vec<(String, String, Option<Value>)> {
-    let mut data: Value =
-        serde_json::from_str(include_str!("mcp_cases.json")).expect("case tables parse");
+    let mut data: Value = serde_json::from_str(include_str!("mcp_cases.json")).expect("case tables parse");
     substitute_value(&mut data, root);
     let mut rows = Vec::new();
     for row in data[table].as_array().expect("table is a list") {
         let label = row[0].as_str().expect("label").to_owned();
         let tool = row[1].as_str().expect("tool").to_owned();
-        let arguments = if row[2].is_null() {
-            None
-        } else {
-            Some(row[2].clone())
-        };
+        let arguments = if row[2].is_null() { None } else { Some(row[2].clone()) };
         rows.push((label, tool, arguments));
     }
     if table == "native_cases" {
@@ -108,37 +86,39 @@ fn cases(table: &str, root: &Path) -> Vec<(String, String, Option<Value>)> {
         if system.is_file() {
             let exe = system.to_string_lossy().to_string();
             let mut extra: Vec<(String, String, Option<Value>)> = Vec::new();
-            for tool in [
-                "disasm", "inspect", "xrefs", "callers", "callees", "function", "bytes",
-            ] {
+            for tool in ["disasm", "inspect", "xrefs", "callers", "callees", "function", "bytes"] {
                 let mut arguments = json!({"exe": exe, "address": "name:Sleep"});
                 if tool == "disasm" {
                     arguments["count"] = json!(3);
                 }
-                extra.push((
-                    format!("{tool} name:Sleep"),
-                    tool.to_owned(),
-                    Some(arguments),
-                ));
+                extra.push((format!("{tool} name:Sleep"), tool.to_owned(), Some(arguments)));
             }
-            extra.push((
-                "spaced name".to_owned(),
-                "bytes".to_owned(),
-                Some(json!({"exe": exe, "address": "  name:Sleep  ", "size": 4})),
-            ));
+            extra.push(("spaced name".to_owned(), "bytes".to_owned(), Some(json!({"exe": exe, "address": "  name:Sleep  ", "size": 4}))));
             extra.push((
                 "prologue name, single".to_owned(),
                 "prologue".to_owned(),
                 Some(json!({"exe": exe, "address": "name:Sleep", "expect": "48"})),
             ));
-            extra.push(("prologue name, checks".to_owned(), "prologue".to_owned(), Some(json!({"exe": exe, "checks": [{"name": "a", "address": "name:Sleep", "expect": "48"}]}))));
-            extra.push(("kernel32 exports page".to_owned(), "fingerprint".to_owned(), Some(json!({"exe": exe, "detail": "exports", "limit": 5, "cursor": 5, "pattern": "^create"}))));
+            extra.push((
+                "prologue name, checks".to_owned(),
+                "prologue".to_owned(),
+                Some(json!({"exe": exe, "checks": [{"name": "a", "address": "name:Sleep", "expect": "48"}]})),
+            ));
+            extra.push((
+                "kernel32 exports page".to_owned(),
+                "fingerprint".to_owned(),
+                Some(json!({"exe": exe, "detail": "exports", "limit": 5, "cursor": 5, "pattern": "^create"})),
+            ));
             extra.push((
                 "kernel32 functions page".to_owned(),
                 "fingerprint".to_owned(),
                 Some(json!({"exe": exe, "detail": "functions", "limit": 5, "cursor": 5})),
             ));
-            extra.push(("kernel32 strings".to_owned(), "strings".to_owned(), Some(json!({"exe": exe, "pattern": "Kernel", "limit": 3, "cursor": 1, "min_length": 8}))));
+            extra.push((
+                "kernel32 strings".to_owned(),
+                "strings".to_owned(),
+                Some(json!({"exe": exe, "pattern": "Kernel", "limit": 3, "cursor": 1, "min_length": 8})),
+            ));
             let at = rows
                 .iter()
                 .position(|(label, _, _)| label == "fingerprint exports re-only pattern")
@@ -208,30 +188,16 @@ fn requests_of(cases: &[(String, String, Option<Value>)], start: i64) -> Vec<Vec
     cases
         .iter()
         .enumerate()
-        .map(|(index, (_, tool, arguments))| {
-            request_line(
-                start + index as i64,
-                tool,
-                arguments.as_ref(),
-                arguments.is_none(),
-            )
-        })
+        .map(|(index, (_, tool, arguments))| request_line(start + index as i64, tool, arguments.as_ref(), arguments.is_none()))
         .collect()
 }
 
 fn as_bytes_list(value: &RecordedValue) -> Vec<Vec<u8>> {
-    value
-        .as_list()
-        .expect("replies is a list")
-        .iter()
-        .map(|item| item.as_bytes().expect("a reply is bytes").to_vec())
-        .collect()
+    value.as_list().expect("replies is a list").iter().map(|item| item.as_bytes().expect("a reply is bytes").to_vec()).collect()
 }
 
 fn dict_get<'a>(value: &'a RecordedValue, key: &str) -> &'a RecordedValue {
-    value
-        .get(key)
-        .unwrap_or_else(|| panic!("the replies record holds {key}"))
+    value.get(key).unwrap_or_else(|| panic!("the replies record holds {key}"))
 }
 
 struct Differential {
@@ -242,24 +208,17 @@ struct Differential {
 
 impl Differential {
     fn new(tag: &str) -> Self {
-        let temp =
-            std::env::temp_dir().join(format!("hydralysis-mcp-diff-{tag}-{}", std::process::id()));
+        let temp = std::env::temp_dir().join(format!("hydralysis-mcp-diff-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp);
         std::fs::create_dir_all(&temp).unwrap();
         let root = temp.join("w");
         let workspace = Workspace::new(root.clone());
-        Self {
-            temp,
-            root,
-            workspace,
-        }
+        Self { temp, root, workspace }
     }
 
     fn recording(&self, case: &str) -> Recording {
         let mut recording = Recording::new("test_mcp_differential", case).expect("recording");
-        recording
-            .relocate("FOLDER", self.temp.to_string_lossy().into_owned())
-            .expect("relocate");
+        recording.relocate("FOLDER", self.temp.to_string_lossy().into_owned()).expect("relocate");
         recording
     }
 
@@ -270,19 +229,12 @@ impl Differential {
         let recorded = recording.reference("replies", false).expect("replies");
         let expected = as_bytes_list(dict_get(&recorded, "replies"));
         let mut images = BTreeMap::new();
-        for (key, value) in dict_get(&recorded, "system_images")
-            .as_dict()
-            .expect("system images")
-        {
-            images.insert(
-                key.as_str().expect("image name").to_owned(),
-                value.as_str().expect("image digest").to_owned(),
-            );
+        for (key, value) in dict_get(&recorded, "system_images").as_dict().expect("system images") {
+            images.insert(key.as_str().expect("image name").to_owned(), value.as_str().expect("image digest").to_owned());
         }
         self.workspace.rebuild();
         let env = self.workspace.environment();
-        let mut server =
-            Pipe::spawn(&binary(), &["mcp"], Some(&env), &self.root).expect("the server starts");
+        let mut server = Pipe::spawn(&binary(), &["mcp"], Some(&env), &self.root).expect("the server starts");
         let actual = run(&mut server, requests);
         server.close();
         let changed = changed_images(&images);
@@ -292,30 +244,15 @@ impl Differential {
         let left_out: Vec<usize> = requests
             .iter()
             .enumerate()
-            .filter(|(_, raw)| {
-                changed.iter().any(|name| {
-                    raw.windows(name.len())
-                        .any(|window| window == name.as_bytes())
-                })
-            })
+            .filter(|(_, raw)| changed.iter().any(|name| raw.windows(name.len()).any(|window| window == name.as_bytes())))
             .map(|(index, _)| index)
             .collect();
-        eprintln!(
-            "{} requests on changed system images {:?} are not compared",
-            left_out.len(),
-            changed
-        );
+        eprintln!("{} requests on changed system images {:?} are not compared", left_out.len(), changed);
         let mask = |replies: &[Vec<u8>]| {
             replies
                 .iter()
                 .enumerate()
-                .map(|(index, reply)| {
-                    if left_out.contains(&index) {
-                        b"<changed system image>".to_vec()
-                    } else {
-                        reply.clone()
-                    }
-                })
+                .map(|(index, reply)| if left_out.contains(&index) { b"<changed system image>".to_vec() } else { reply.clone() })
                 .collect()
         };
         (mask(&expected), mask(&actual))
@@ -345,20 +282,11 @@ fn compare(labels: &[String], expected: &[Vec<u8>], actual: &[Vec<u8>]) {
                     let end = bytes.len().min(1200);
                     String::from_utf8_lossy(&bytes[..end]).into_owned()
                 };
-                format!(
-                    "{label}\n  python: {}\n  native: {}",
-                    clip(left),
-                    clip(right)
-                )
+                format!("{label}\n  python: {}\n  native: {}", clip(left), clip(right))
             })
             .collect::<Vec<_>>()
             .join("\n");
-        panic!(
-            "{} of {} differ\n{}",
-            mismatches.len(),
-            labels.len(),
-            report
-        );
+        panic!("{} of {} differ\n{}", mismatches.len(), labels.len(), report);
     }
 }
 
@@ -397,10 +325,7 @@ fn native_tools_with_no_python_at_all_byte_identical() {
     requests.extend(requests_of(&table, 100));
     let mut labels = vec!["initialize".to_owned()];
     labels.extend(table.iter().map(|(label, _, _)| label.clone()));
-    let (expected, actual) = fixture.both(
-        "Differential.test_native_tools_with_no_python_at_all",
-        &requests,
-    );
+    let (expected, actual) = fixture.both("Differential.test_native_tools_with_no_python_at_all", &requests);
     compare(&labels, &expected, &actual);
 }
 
@@ -411,11 +336,7 @@ fn address_maps_with_no_engine_byte_identical() {
         return;
     }
     let fixture = Differential::new("maps");
-    let plain = fixture
-        .root
-        .join("plain.exe")
-        .to_string_lossy()
-        .into_owned();
+    let plain = fixture.root.join("plain.exe").to_string_lossy().into_owned();
     let address = |selector: &str, size: Option<i64>| {
         let mut arguments = json!({"exe": plain, "address": selector});
         if let Some(size) = size {
@@ -442,12 +363,7 @@ fn address_maps_with_no_engine_byte_identical() {
     let all: Vec<_> = unmapped.into_iter().chain(mapped).collect();
     let mut requests = vec![INITIALIZE.to_vec()];
     for (n, (_, arguments)) in all.iter().enumerate() {
-        requests.push(request_line(
-            100 + n as i64,
-            "bytes",
-            Some(arguments),
-            false,
-        ));
+        requests.push(request_line(100 + n as i64, "bytes", Some(arguments), false));
     }
     let mut labels = vec!["initialize".to_owned()];
     labels.extend(all.iter().map(|(label, _)| label.to_string()));
@@ -456,16 +372,9 @@ fn address_maps_with_no_engine_byte_identical() {
     let expected = as_bytes_list(&reference);
     fixture.workspace.rebuild();
     // the two maps Python's address_maps.import_map wrote, with their recorded bytes
-    recording
-        .tree(
-            "maps",
-            &fixture.root.join("data").join("address-maps"),
-            true,
-        )
-        .expect("the maps are written");
+    recording.tree("maps", &fixture.root.join("data").join("address-maps"), true).expect("the maps are written");
     let env = fixture.workspace.environment();
-    let mut server =
-        Pipe::spawn(&binary(), &["mcp"], Some(&env), &fixture.root).expect("the server starts");
+    let mut server = Pipe::spawn(&binary(), &["mcp"], Some(&env), &fixture.root).expect("the server starts");
     let actual = run(&mut server, &requests);
     server.close();
     compare(&labels, &expected, &actual);
@@ -494,57 +403,32 @@ fn the_former_worker_corners_with_no_python_byte_identical() {
     requests.extend(requests_of(&table, 100));
     let mut labels = vec!["initialize".to_owned()];
     labels.extend(table.iter().map(|(label, _, _)| label.clone()));
-    let (expected, actual) = fixture.both(
-        "Differential.test_the_former_worker_corners_with_no_python",
-        &requests,
-    );
+    let (expected, actual) = fixture.both("Differential.test_the_former_worker_corners_with_no_python", &requests);
     let differs = differs_here();
-    let kept: Vec<usize> = labels
-        .iter()
-        .enumerate()
-        .filter(|(_, label)| !differs.contains_key(label.as_str()))
-        .map(|(index, _)| index)
-        .collect();
+    let kept: Vec<usize> =
+        labels.iter().enumerate().filter(|(_, label)| !differs.contains_key(label.as_str())).map(|(index, _)| index).collect();
     compare(
-        &kept
-            .iter()
-            .map(|index| labels[*index].clone())
-            .collect::<Vec<_>>(),
-        &kept
-            .iter()
-            .map(|index| expected[*index].clone())
-            .collect::<Vec<_>>(),
-        &kept
-            .iter()
-            .map(|index| actual[*index].clone())
-            .collect::<Vec<_>>(),
+        &kept.iter().map(|index| labels[*index].clone()).collect::<Vec<_>>(),
+        &kept.iter().map(|index| expected[*index].clone()).collect::<Vec<_>>(),
+        &kept.iter().map(|index| actual[*index].clone()).collect::<Vec<_>>(),
     );
     for (label, reply) in labels.iter().zip(actual.iter()) {
         if let Some((error, start)) = differs.get(label.as_str()) {
             let parsed: Value = serde_json::from_slice(reply).expect("the corner answer parses");
             let result = &parsed["result"];
-            assert_eq!(
-                &result["isError"].as_bool().expect("isError"),
-                error,
-                "{result}"
-            );
+            assert_eq!(&result["isError"].as_bool().expect("isError"), error, "{result}");
             let text = result["content"][0]["text"].as_str().expect("text");
             assert!(text.starts_with(start), "{}", &text[..text.len().min(400)]);
         }
     }
     let label_set: std::collections::BTreeSet<&str> = labels.iter().map(String::as_str).collect();
-    assert!(
-        differs.keys().all(|label| label_set.contains(label)),
-        "a differing corner no longer in the list"
-    );
+    assert!(differs.keys().all(|label| label_set.contains(label)), "a differing corner no longer in the list");
 }
 
 fn all_tools() -> Vec<String> {
-    let catalog: Value = serde_json::from_str(
-        &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/catalog.json"))
-            .expect("catalog.json"),
-    )
-    .expect("catalog parses");
+    let catalog: Value =
+        serde_json::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/catalog.json")).expect("catalog.json"))
+            .expect("catalog parses");
     let mut names: Vec<String> = catalog["tool_names"]
         .as_array()
         .expect("tool_names")
@@ -578,18 +462,11 @@ fn every_tool_refuses_arguments_that_are_not_an_object_and_bad_bounds() {
             ("limit null", json!({"limit": Value::Null})),
         ] {
             labels.push(format!("{tool} {label}"));
-            requests.push(request_line(
-                requests.len() as i64 + 100,
-                &tool,
-                Some(&arguments),
-                false,
-            ));
+            requests.push(request_line(requests.len() as i64 + 100, &tool, Some(&arguments), false));
         }
     }
-    let (expected, actual) = fixture.both(
-        "Differential.test_every_tool_refuses_arguments_that_are_not_an_object_and_bad_bounds",
-        &requests,
-    );
+    let (expected, actual) =
+        fixture.both("Differential.test_every_tool_refuses_arguments_that_are_not_an_object_and_bad_bounds", &requests);
     compare(&labels, &expected, &actual);
 }
 
@@ -627,12 +504,7 @@ fn system_images_byte_identical() {
                     target.insert(key.clone(), value.clone());
                 }
             }
-            requests.push(request_line(
-                requests.len() as i64 + 100,
-                tool,
-                Some(&full),
-                false,
-            ));
+            requests.push(request_line(requests.len() as i64 + 100, tool, Some(&full), false));
         }
     }
     let (expected, actual) = fixture.both("Differential.test_system_images", &requests);
@@ -652,8 +524,7 @@ fn no_call_starts_a_process() {
     let root = temp.join("w");
     let workspace = Workspace::new(root.clone());
     let env = workspace.environment();
-    let mut server =
-        Pipe::spawn(&binary(), &["mcp"], Some(&env), &root).expect("the server starts");
+    let mut server = Pipe::spawn(&binary(), &["mcp"], Some(&env), &root).expect("the server starts");
     let ask = |server: &mut Pipe, raw: &[u8]| -> Vec<u8> {
         match server.ask(raw, Duration::from_secs(120)) {
             Ok(Some(reply)) => reply,
@@ -662,47 +533,23 @@ fn no_call_starts_a_process() {
         }
     };
     let first = ask(&mut server, INITIALIZE);
-    assert!(
-        first.windows(8).any(|window| window == b"\"result\""),
-        "{}",
-        String::from_utf8_lossy(&first)
-    );
-    let second = ask(
-        &mut server,
-        b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n",
-    );
-    assert!(
-        second.windows(7).any(|window| window == b"\"tools\""),
-        "{}",
-        String::from_utf8_lossy(&second)
-    );
+    assert!(first.windows(8).any(|window| window == b"\"result\""), "{}", String::from_utf8_lossy(&first));
+    let second = ask(&mut server, b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n");
+    assert!(second.windows(7).any(|window| window == b"\"tools\""), "{}", String::from_utf8_lossy(&second));
     assert!(hy_test_harness::processes::children_of(server.pid()).is_empty());
     let mut table = cases("native_cases", &root);
     let cut = table.len() - 120;
     let mut tail: Vec<(String, String, Option<Value>)> = table.split_off(cut);
     tail.extend(cases("corner_cases", &root));
     for (index, (_, tool, arguments)) in tail.iter().enumerate() {
-        let line = request_line(
-            index as i64 + 10,
-            tool,
-            arguments.as_ref(),
-            arguments.is_none(),
-        );
+        let line = request_line(index as i64 + 10, tool, arguments.as_ref(), arguments.is_none());
         ask(&mut server, &line);
-        assert!(
-            hy_test_harness::processes::children_of(server.pid()).is_empty(),
-            "{tool} started a child process"
-        );
+        assert!(hy_test_harness::processes::children_of(server.pid()).is_empty(), "{tool} started a child process");
     }
     // A regular expression only Python's `re` read is native too (`hy_query::pyre`).
     let answered = ask(
         &mut server,
-        &request_line(
-            9000,
-            "strings",
-            Some(&json!({"exe": root.join("plain.exe").to_string_lossy(), "pattern": "(?i)hello"})),
-            false,
-        ),
+        &request_line(9000, "strings", Some(&json!({"exe": root.join("plain.exe").to_string_lossy(), "pattern": "(?i)hello"})), false),
     );
     assert!(answered.windows(8).any(|window| window == b"\"result\""));
     assert!(hy_test_harness::processes::children_of(server.pid()).is_empty());

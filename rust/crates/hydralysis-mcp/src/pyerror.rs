@@ -35,10 +35,7 @@ impl Walk {
     }
 
     fn literal(&self, index: usize, word: &str) -> Option<usize> {
-        let found = word
-            .chars()
-            .enumerate()
-            .all(|(offset, c)| self.at(index + offset) == Some(c));
+        let found = word.chars().enumerate().all(|(offset, c)| self.at(index + offset) == Some(c));
         found.then_some(index + word.chars().count())
     }
 
@@ -65,11 +62,7 @@ impl Walk {
             }
         }
         if matches!(self.at(end), Some('e' | 'E')) {
-            let exponent = if matches!(self.at(end + 1), Some('+' | '-')) {
-                end + 2
-            } else {
-                end + 1
-            };
+            let exponent = if matches!(self.at(end + 1), Some('+' | '-')) { end + 2 } else { end + 1 };
             if digit(exponent) {
                 end = exponent;
                 while digit(end) {
@@ -123,9 +116,7 @@ impl Walk {
                 match self.at(next) {
                     None => return Err(unterminated),
                     Some(c @ ('"' | '\\')) => break c,
-                    Some(c) if c <= '\u{1f}' => {
-                        return Err(Fault("Invalid control character at", next))
-                    }
+                    Some(c) if c <= '\u{1f}' => return Err(Fault("Invalid control character at", next)),
                     Some(_) => next += 1,
                 }
             };
@@ -188,9 +179,7 @@ impl Walk {
             end = self.skip(end + 1);
             match self.at(end) {
                 Some('"') => {}
-                Some('}') => {
-                    return Err(Fault("Illegal trailing comma before end of object", comma))
-                }
+                Some('}') => return Err(Fault("Illegal trailing comma before end of object", comma)),
                 _ => return Err(Fault(NAME, end)),
             }
         }
@@ -244,10 +233,7 @@ fn decode_error(body: &[u8], failure: std::str::Utf8Error) -> String {
     if length <= 1 {
         format!("'utf-8' codec can't decode byte {lead:#04x} in position {start}: {reason}")
     } else {
-        format!(
-            "'utf-8' codec can't decode bytes in position {start}-{}: {reason}",
-            start + length - 1
-        )
+        format!("'utf-8' codec can't decode bytes in position {start}-{}: {reason}", start + length - 1)
     }
 }
 
@@ -257,10 +243,7 @@ pub fn message(body: &[u8]) -> Option<String> {
         Ok(text) => text,
         Err(failure) => return Some(decode_error(body, failure)),
     };
-    let walk = Walk {
-        text: text.chars().collect(),
-        depth: std::cell::Cell::new(0),
-    };
+    let walk = Walk { text: text.chars().collect(), depth: std::cell::Cell::new(0) };
     let Fault(what, position) = walk.document().err()?;
     if what == TOO_DEEP {
         return None;
@@ -271,9 +254,7 @@ pub fn message(body: &[u8]) -> Option<String> {
         Some(newline) => position - newline,
         None => position + 1,
     };
-    Some(format!(
-        "{what}: line {line} column {column} (char {position})"
-    ))
+    Some(format!("{what}: line {line} column {column} (char {position})"))
 }
 
 #[cfg(test)]
@@ -284,31 +265,13 @@ mod tests {
     fn the_texts_of_python_json() {
         for (body, text) in [
             ("", "Expecting value: line 1 column 1 (char 0)"),
-            (
-                "{nope",
-                "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
-            ),
-            (
-                "{\"a\" 1}",
-                "Expecting ':' delimiter: line 1 column 6 (char 5)",
-            ),
-            (
-                "{\"a\":1 2}",
-                "Expecting ',' delimiter: line 1 column 8 (char 7)",
-            ),
-            (
-                "{\"a\":1,}",
-                "Illegal trailing comma before end of object: line 1 column 7 (char 6)",
-            ),
-            (
-                "[1,]",
-                "Illegal trailing comma before end of array: line 1 column 3 (char 2)",
-            ),
+            ("{nope", "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"),
+            ("{\"a\" 1}", "Expecting ':' delimiter: line 1 column 6 (char 5)"),
+            ("{\"a\":1 2}", "Expecting ',' delimiter: line 1 column 8 (char 7)"),
+            ("{\"a\":1,}", "Illegal trailing comma before end of object: line 1 column 7 (char 6)"),
+            ("[1,]", "Illegal trailing comma before end of array: line 1 column 3 (char 2)"),
             ("{} x", "Extra data: line 1 column 4 (char 3)"),
-            (
-                "\"abc",
-                "Unterminated string starting at: line 1 column 1 (char 0)",
-            ),
+            ("\"abc", "Unterminated string starting at: line 1 column 1 (char 0)"),
             ("\"\\q\"", "Invalid \\escape: line 1 column 2 (char 1)"),
         ] {
             assert_eq!(message(body.as_bytes()).as_deref(), Some(text), "{body}");
@@ -333,21 +296,12 @@ mod tests {
         assert_eq!(worded, (None, None));
         // Within the limit the walk still words the fault.
         let shallow = format!("{}x", "[".repeat(200));
-        assert_eq!(
-            message(shallow.as_bytes()).as_deref(),
-            Some("Expecting value: line 1 column 201 (char 200)")
-        );
+        assert_eq!(message(shallow.as_bytes()).as_deref(), Some("Expecting value: line 1 column 201 (char 200)"));
     }
 
     #[test]
     fn invalid_utf8_is_worded_like_the_codec() {
-        assert_eq!(
-            message(b"\xff").as_deref(),
-            Some("'utf-8' codec can't decode byte 0xff in position 0: invalid start byte")
-        );
-        assert_eq!(
-            message(b"a\xe2\x82").as_deref(),
-            Some("'utf-8' codec can't decode bytes in position 1-2: unexpected end of data")
-        );
+        assert_eq!(message(b"\xff").as_deref(), Some("'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"));
+        assert_eq!(message(b"a\xe2\x82").as_deref(), Some("'utf-8' codec can't decode bytes in position 1-2: unexpected end of data"));
     }
 }

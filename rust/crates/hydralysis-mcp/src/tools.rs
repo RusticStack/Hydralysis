@@ -66,9 +66,7 @@ fn value_error(message: impl std::fmt::Display) -> Stop {
 impl From<Failure> for Stop {
     fn from(failure: Failure) -> Stop {
         match failure {
-            Failure::Raise(raise) => {
-                Stop::Refused(format!("{}: {}", raise.kind.name(), raise.message))
-            }
+            Failure::Raise(raise) => Stop::Refused(format!("{}: {}", raise.kind.name(), raise.message)),
             Failure::Fallback(why) => Stop::Refused(unmodelled(&why)),
         }
     }
@@ -78,9 +76,7 @@ impl From<Failure> for Stop {
 impl From<hy_orch::fail::Fail> for Stop {
     fn from(failure: hy_orch::fail::Fail) -> Stop {
         match failure {
-            hy_orch::fail::Fail::Raise { class, message } => {
-                Stop::Refused(format!("{class}: {message}"))
-            }
+            hy_orch::fail::Fail::Raise { class, message } => Stop::Refused(format!("{class}: {message}")),
             hy_orch::fail::Fail::Delegate(why) => Stop::Refused(unmodelled(&why)),
         }
     }
@@ -103,9 +99,7 @@ impl From<PeError> for Stop {
         match failure {
             PeError::Value(message) => value_error(message),
             PeError::Overflow(message) => Stop::Refused(format!("OverflowError: {message}")),
-            PeError::Format(message) => {
-                Stop::Refused(unmodelled(&format!("this image: {message}")))
-            }
+            PeError::Format(message) => Stop::Refused(unmodelled(&format!("this image: {message}"))),
             PeError::Io(failure) => Stop::Refused(hy_store::pyos::os_error(&failure)),
         }
     }
@@ -115,15 +109,11 @@ impl From<EvidenceError> for Stop {
     fn from(failure: EvidenceError) -> Stop {
         match failure {
             EvidenceError::Value(message) => value_error(message),
-            EvidenceError::Integrity(error) => {
-                Stop::Refused(format!("EvidenceIntegrityError: {error}"))
-            }
+            EvidenceError::Integrity(error) => Stop::Refused(format!("EvidenceIntegrityError: {error}")),
             EvidenceError::Sqlite(failure) => Stop::Refused(format!("OperationalError: {failure}")),
             EvidenceError::Io(failure) => Stop::Refused(hy_store::pyos::os_error(&failure)),
             EvidenceError::Core(failure) => Stop::from(failure),
-            EvidenceError::Bundle(failure) => {
-                Stop::Refused(unmodelled(&format!("this bundle: {failure}")))
-            }
+            EvidenceError::Bundle(failure) => Stop::Refused(unmodelled(&format!("this bundle: {failure}"))),
         }
     }
 }
@@ -177,9 +167,7 @@ pub fn refusal_text(tool: &str, detail: &str, arguments: Option<&Value>) -> Stri
     if PLAIN_REFUSALS.load(Ordering::SeqCst) {
         return detail.to_string();
     }
-    let message = detail
-        .split_once(": ")
-        .map_or(detail, |(_, message)| message);
+    let message = detail.split_once(": ").map_or(detail, |(_, message)| message);
     let hint = api::refusal_next(tool, message, arguments.and_then(Value::as_object));
     if hint.is_empty() {
         detail.to_string()
@@ -196,26 +184,14 @@ pub fn shown(name: Option<&Value>) -> String {
 /// `hydra.set_harness(str(name))`: the label the client's name gives its claims.
 pub fn harness_label(name: &Value) -> Option<String> {
     let text = py_str(name);
-    let label: String = text
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ' ' | '-') {
-                c
-            } else {
-                '-'
-            }
-        })
-        .take(64)
-        .collect();
+    let label: String =
+        text.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ' ' | '-') { c } else { '-' }).take(64).collect();
     (!label.is_empty()).then_some(label)
 }
 
 /// `str(args.get(key) or "")`.
 fn text(args: &Map<String, Value>, key: &str) -> String {
-    args.get(key)
-        .filter(|value| py_truthy(value))
-        .map(py_str)
-        .unwrap_or_default()
+    args.get(key).filter(|value| py_truthy(value)).map(py_str).unwrap_or_default()
 }
 
 /// `int(args.get(key) or default)`, for a key `_check_call` has bounded.
@@ -243,22 +219,17 @@ fn image_of(args: &Map<String, Value>) -> Step<Image> {
     }
     match Image::open_checked(path) {
         Ok(image) => Ok(image),
-        Err(OpenError::Format(message)) => {
-            Err(value_error(format!("{shown} is not a PE file: {message}")))
-        }
+        Err(OpenError::Format(message)) => Err(value_error(format!("{shown} is not a PE file: {message}"))),
         Err(OpenError::Value(message)) => Err(value_error(message)),
         // pefile reads this image in its own way; the host answers from its own reading.
         Err(OpenError::Unsure(_)) => Ok(Image::open(path)?),
-        Err(OpenError::Io(failure)) => {
-            Err(Stop::Refused(hy_store::pyos::open_error(&failure, &shown)))
-        }
+        Err(OpenError::Io(failure)) => Err(Stop::Refused(hy_store::pyos::open_error(&failure, &shown))),
     }
 }
 
 /// `api._cursor`: how many rows to skip. An integer past half of `i64` is Python's, the paging arithmetic must not wrap.
 fn cursor_of(args: &Map<String, Value>) -> Step<i64> {
-    let refused =
-        || value_error("cursor must be the next_cursor of the page before, a non-negative integer");
+    let refused = || value_error("cursor must be the next_cursor of the page before, a non-negative integer");
     let shown = match args.get("cursor") {
         None | Some(Value::Null) => return Ok(0),
         Some(Value::String(value)) if value.is_empty() => return Ok(0),
@@ -279,10 +250,7 @@ fn cursor_of(args: &Map<String, Value>) -> Step<i64> {
 fn min_length_of(args: &Map<String, Value>) -> Step<i64> {
     match args.get("min_length") {
         None => Ok(4),
-        Some(value) => value
-            .as_i64()
-            .filter(|number| (1..=4096).contains(number))
-            .ok_or_else(|| value_error("min_length must be 1..4096")),
+        Some(value) => value.as_i64().filter(|number| (1..=4096).contains(number)).ok_or_else(|| value_error("min_length must be 1..4096")),
     }
 }
 
@@ -291,15 +259,10 @@ fn min_length_of(args: &Map<String, Value>) -> Step<i64> {
 #[cfg(windows)]
 fn mapped_address(digest: &str, text: &str) -> Step<(i64, String)> {
     let resolved = hy_orch::backends::resolved(&settings()?)?;
-    let folder = config::root_path(&resolved)?
-        .join("address-maps")
-        .join(digest);
+    let folder = config::root_path(&resolved)?.join("address-maps").join(digest);
     let found = hy_engine::address_map::resolve(&folder, digest, text)?.ok_or(Stop::Delegate)?;
     let rva = found["rva"].as_str().ok_or(Stop::Delegate)?;
-    let number = rva
-        .strip_prefix("0x")
-        .and_then(|digits| i64::from_str_radix(digits, 16).ok())
-        .ok_or(Stop::Delegate)?;
+    let number = rva.strip_prefix("0x").and_then(|digits| i64::from_str_radix(digits, 16).ok()).ok_or(Stop::Delegate)?;
     Ok((number, mapped_evidence(&found)))
 }
 
@@ -338,10 +301,7 @@ fn mapped_evidence(found: &Value) -> String {
 /// `api._exported_name` for `name:<export>`: the RVA and the evidence for the header, or `None` when the file does not export it.
 fn exported_name(image: &Image, text: &str) -> Option<(i64, String)> {
     let name = text.strip_prefix("name:").filter(|name| !name.is_empty())?;
-    let found = image
-        .exports()
-        .into_iter()
-        .find(|item| item.name.as_deref() == Some(name))?;
+    let found = image.exports().into_iter().find(|item| item.name.as_deref() == Some(name))?;
     let selector = pytext::dumps(&Value::String(text.to_string()), Dumps::Spaced);
     let digest = &image.fingerprint().sha256;
     let rva = hy_query::tools::hex(i128::from(found.address));
@@ -354,9 +314,7 @@ fn exported_name(image: &Image, text: &str) -> Option<(i64, String)> {
 /// `api._addr` for `name:` and `hash:`: the maps, then on a `ValueError` the file's export table, then that `ValueError`.
 fn exported_address(image: &Image, text: &str) -> Step<(i64, String)> {
     match mapped_address(&image.fingerprint().sha256, text) {
-        Err(Stop::Refused(detail)) if detail.starts_with("ValueError: ") => {
-            exported_name(image, text).ok_or(Stop::Refused(detail))
-        }
+        Err(Stop::Refused(detail)) if detail.starts_with("ValueError: ") => exported_name(image, text).ok_or(Stop::Refused(detail)),
         answer => answer,
     }
 }
@@ -379,11 +337,7 @@ fn resolve_address(image: &Image, address: Option<&Value>) -> Step<(i64, Option<
             let value = i64::try_from(value).map_err(|_| Stop::Delegate)?;
             let raw_mapped = image.rva_to_offset(value).is_some();
             if raw_mapped && image.rva_to_offset(rva).is_some() {
-                return Err(value_error(api::ambiguous_address(
-                    &text,
-                    i128::from(value),
-                    rva,
-                )));
+                return Err(value_error(api::ambiguous_address(&text, i128::from(value), rva)));
             }
             Ok((if raw_mapped { value } else { rva }, None))
         }
@@ -402,9 +356,7 @@ fn pattern_of(args: &Map<String, Value>) -> Step<String> {
     let pattern = text(args, "pattern");
     match PyRegex::compile(&pattern, pyre::Case::Sensitive) {
         Ok(_) => Ok(pattern),
-        Err(ReError::Pattern(message)) => Err(value_error(format!(
-            "pattern is not a valid regular expression: {message}"
-        ))),
+        Err(ReError::Pattern(message)) => Err(value_error(format!("pattern is not a valid regular expression: {message}"))),
         Err(ReError::Overflow(message)) => Err(Stop::Refused(format!("OverflowError: {message}"))),
     }
 }
@@ -417,12 +369,7 @@ fn fingerprint(args: &Map<String, Value>) -> Step<String> {
         Some("exports") => {
             let limit = count(args, "limit", 200)?;
             let cursor = cursor_of(args)?;
-            Ok(tools::exports_text(
-                &image,
-                limit,
-                cursor,
-                &pattern_of(args)?,
-            )?)
+            Ok(tools::exports_text(&image, limit, cursor, &pattern_of(args)?)?)
         }
         Some("functions") => {
             let limit = count(args, "limit", 80)?;
@@ -432,9 +379,7 @@ fn fingerprint(args: &Map<String, Value>) -> Step<String> {
             let json = pytext::dumps(&prologue::fingerprint_json(&image), Dumps::Indent2);
             Ok(format!("{}\n{json}", image.header()))
         }
-        _ => Err(value_error(
-            "fingerprint detail must be header, sections, exports or functions",
-        )),
+        _ => Err(value_error("fingerprint detail must be header, sections, exports or functions")),
     }
 }
 
@@ -442,12 +387,7 @@ fn fingerprint(args: &Map<String, Value>) -> Step<String> {
 pub type LivePatches<'a> = &'a dyn Fn(&Map<String, Value>) -> Result<Value, Option<String>>;
 
 /// `api._live`: each row's live bytes, and who patched them if they differ.
-fn with_live_bytes(
-    result: &mut Value,
-    args: &Map<String, Value>,
-    image: &Image,
-    live: LivePatches<'_>,
-) -> Step<()> {
+fn with_live_bytes(result: &mut Value, args: &Map<String, Value>, image: &Image, live: LivePatches<'_>) -> Step<()> {
     let exe = args.get("exe").ok_or(Stop::Delegate)?;
     let exe = py_str(exe);
     let module = exe.rsplit(['/', '\\']).next().unwrap_or(&exe).to_string();
@@ -497,11 +437,7 @@ pub fn prologue_call(arguments: Option<&Value>, live: LivePatches<'_>) -> Outcom
     match prologue_tool(args, Some(live)) {
         Ok(text) => Outcome::Reply(text),
         Err(Stop::Refused(text)) => Outcome::Refused(refusal_text("prologue", &text, arguments)),
-        Err(Stop::Delegate) => Outcome::Refused(refusal_text(
-            "prologue",
-            &unmodelled("this prologue call"),
-            arguments,
-        )),
+        Err(Stop::Delegate) => Outcome::Refused(refusal_text("prologue", &unmodelled("this prologue call"), arguments)),
     }
 }
 
@@ -510,16 +446,12 @@ fn prologue_tool(args: &Map<String, Value>, live: Option<LivePatches<'_>>) -> St
     let mut image = image_of(args)?;
     if let Some(wanted) = args.get("sha256") {
         if api::prologue_sha256(wanted)? != image.fingerprint().sha256 {
-            return Err(value_error(
-                "prologue table build SHA-256 mismatch; no rows verified",
-            ));
+            return Err(value_error("prologue table build SHA-256 mismatch; no rows verified"));
         }
     }
     if let Some(wanted) = args.get("image_base") {
         if api::prologue_image_base(wanted)? != i128::from(image.base) {
-            return Err(value_error(
-                "prologue table image base mismatch; no rows verified",
-            ));
+            return Err(value_error("prologue table image base mismatch; no rows verified"));
         }
     }
     if let Some(checks) = args.get("checks") {
@@ -529,17 +461,13 @@ fn prologue_tool(args: &Map<String, Value>, live: Option<LivePatches<'_>>) -> St
         let mut delegate = false;
         let mut resolve = |row: &str| {
             let address = Value::String(row.to_string());
-            resolve_address(&image, Some(&address))
-                .map(|(rva, _)| rva)
-                .map_err(|stop| match stop {
-                    Stop::Refused(text) if text.starts_with("ValueError: ") => {
-                        text["ValueError: ".len()..].to_string()
-                    }
-                    _ => {
-                        delegate = true;
-                        String::new()
-                    }
-                })
+            resolve_address(&image, Some(&address)).map(|(rva, _)| rva).map_err(|stop| match stop {
+                Stop::Refused(text) if text.starts_with("ValueError: ") => text["ValueError: ".len()..].to_string(),
+                _ => {
+                    delegate = true;
+                    String::new()
+                }
+            })
         };
         let table = prologue::compare_table(&image, checks, &mut resolve);
         if delegate {
@@ -600,16 +528,10 @@ fn evidence_add(args: &Map<String, Value>, harness: Option<&str>) -> Step<String
         Some(value) => Some(pytext::py_int_value(value)?),
         None => None,
     };
-    claim.from_trace = args
-        .get("from_trace")
-        .filter(|value| py_truthy(value))
-        .cloned();
+    claim.from_trace = args.get("from_trace").filter(|value| py_truthy(value)).cloned();
     let (client, default_harness) = evidence::default_who();
     let who = (client, harness.map_or(default_harness, ToString::to_string));
-    let ctx = Ctx {
-        who: Some(who),
-        now: None,
-    };
+    let ctx = Ctx { who: Some(who), now: None };
     Ok(evidence::add_claim(&path, &claim, &ctx)?)
 }
 
@@ -633,12 +555,7 @@ fn evidence_list(args: &Map<String, Value>) -> Step<String> {
         include_superseded: args.get("include_superseded").is_some_and(py_truthy),
         ..Filter::default()
     };
-    Ok(evidence::list_claims(
-        &path,
-        &target,
-        count(args, "limit", 50)?,
-        &filter,
-    )?)
+    Ok(evidence::list_claims(&path, &target, count(args, "limit", 50)?, &filter)?)
 }
 
 /// `api._workflow`'s first line: every workflow branch needs a readable configuration.
@@ -648,14 +565,8 @@ fn settings() -> Step<Value> {
 
 /// The reply of `backend action=help`, generated from `workflow_help.py` by tools/gen_mcp_help.py. `options.topic` is one section.
 fn backend_help(component: &str, options: &Map<String, Value>) -> Step<String> {
-    let help: Value =
-        serde_json::from_str(include_str!("../help.json")).map_err(|_| Stop::Delegate)?;
-    let shown = |value: &Value| {
-        value
-            .as_str()
-            .map(ToString::to_string)
-            .ok_or(Stop::Delegate)
-    };
+    let help: Value = serde_json::from_str(include_str!("../help.json")).map_err(|_| Stop::Delegate)?;
+    let shown = |value: &Value| value.as_str().map(ToString::to_string).ok_or(Stop::Delegate);
     let Some(topic) = options.get("topic") else {
         return shown(&help[component]);
     };
@@ -669,11 +580,7 @@ fn backend_help(component: &str, options: &Map<String, Value>) -> Step<String> {
             return shown(reply);
         }
     }
-    Err(value_error(format!(
-        "no help topic {}; topics: {}",
-        config::py_repr(topic),
-        shown(&help["topic_names"][component])?
-    )))
+    Err(value_error(format!("no help topic {}; topics: {}", config::py_repr(topic), shown(&help["topic_names"][component])?)))
 }
 
 fn backend(args: &Map<String, Value>, harness: Option<&str>) -> Step<String> {
@@ -698,22 +605,15 @@ fn backend(args: &Map<String, Value>, harness: Option<&str>) -> Step<String> {
             answer()
         }
         Some("help") => backend_help(component, &options),
-        Some("status" | "stop") if component != "analysis" => Err(value_error(
-            "status/stop apply to the shared analysis engine",
-        )),
+        Some("status" | "stop") if component != "analysis" => Err(value_error("status/stop apply to the shared analysis engine")),
         Some(action @ ("inspect" | "install")) if component == "runtime" => {
             let Some(path) = crate::trace_tool::native_recorder() else {
                 return Err(Stop::Delegate);
             };
-            Ok(pytext::dumps(
-                &runtime_backend(action, &path),
-                Dumps::Indent2,
-            ))
+            Ok(pytext::dumps(&runtime_backend(action, &path), Dumps::Indent2))
         }
         Some("doctor" | "install" | "status" | "stop" | "inspect") => answer(),
-        _ => Err(value_error(
-            "backend action must be inspect, install, status, stop, help, doctor or backups",
-        )),
+        _ => Err(value_error("backend action must be inspect, install, status, stop, help, doctor or backups")),
     }
 }
 
@@ -796,12 +696,7 @@ fn job(args: &Map<String, Value>) -> Step<String> {
     }
 }
 
-fn body(
-    name: &str,
-    args: &Map<String, Value>,
-    harness: Option<&str>,
-    cancelled: Option<hy_host::link::Cancel>,
-) -> Step<String> {
+fn body(name: &str, args: &Map<String, Value>, harness: Option<&str>, cancelled: Option<hy_host::link::Cancel>) -> Step<String> {
     use hy_query::tools;
     match name {
         "fingerprint" => fingerprint(args),
@@ -811,29 +706,18 @@ fn body(
             let image = image_of(args)?;
             let limit = count(args, "limit", 80)?;
             let cursor = cursor_of(args)?;
-            Ok(tools::exports_text(
-                &image,
-                limit,
-                cursor,
-                &pattern_of(args)?,
-            )?)
+            Ok(tools::exports_text(&image, limit, cursor, &pattern_of(args)?)?)
         }
         "ghidra_scripts" => {
             let settings = settings()?;
             let settings = settings.as_object().ok_or(Stop::Delegate)?;
-            hy_host::run::list_scripts(settings, &target_of(args), &text(args, "filter"))
-                .map_err(Stop::Refused)
+            hy_host::run::list_scripts(settings, &target_of(args), &text(args, "filter")).map_err(Stop::Refused)
         }
         "imports" => {
             let image = image_of(args)?;
             let limit = count(args, "limit", 80)?;
             let pattern = pattern_of(args)?;
-            Ok(tools::imports_text(
-                &image,
-                limit,
-                &pattern,
-                cursor_of(args)?,
-            )?)
+            Ok(tools::imports_text(&image, limit, &pattern, cursor_of(args)?)?)
         }
         "disasm" => {
             let mut image = image_of(args)?;
@@ -872,24 +756,14 @@ fn body(
             let mut image = image_of(args)?;
             let rva = address_of(&mut image, args.get("address"))?;
             let data = image.read_rva(rva, count(args, "size", 32)?)?;
-            Ok(format!(
-                "{}\n{}",
-                image.header(),
-                api::hex_bytes_upper_spaced(data)
-            ))
+            Ok(format!("{}\n{}", image.header(), api::hex_bytes_upper_spaced(data)))
         }
         "strings" => {
             let minimum = min_length_of(args)?;
             let image = image_of(args)?;
             let limit = count(args, "limit", 30)?;
             let pattern = pattern_of(args)?;
-            Ok(tools::find_strings(
-                &image,
-                &pattern,
-                limit,
-                cursor_of(args)?,
-                minimum,
-            )?)
+            Ok(tools::find_strings(&image, &pattern, limit, cursor_of(args)?, minimum)?)
         }
         "sigscan" => {
             let image = image_of(args)?;
@@ -910,9 +784,7 @@ fn body(
         }
         "ghidra_run" => ghidra_run(args, harness, cancelled),
         "ghidra_query" => ghidra_query(args, harness, cancelled),
-        "ida" => Ok(crate::ida_tool::reply_text(&crate::ida_tool::call(
-            args, cancelled,
-        )?)),
+        "ida" => Ok(crate::ida_tool::reply_text(&crate::ida_tool::call(args, cancelled)?)),
         _ => Err(Stop::Delegate),
     }
 }
@@ -938,9 +810,7 @@ impl From<hy_host::query::Stop> for Stop {
     fn from(stop: hy_host::query::Stop) -> Stop {
         use hy_host::query::Stop as Query;
         match stop {
-            Query::Error(error) => {
-                Stop::Refused(format!("{}: {error}", hy_host::jobs::error_class(&error)))
-            }
+            Query::Error(error) => Stop::Refused(format!("{}: {error}", hy_host::jobs::error_class(&error))),
             Query::Refused(detail) => Stop::Refused(detail),
             Query::Defer(reason) => Stop::Refused(format!("DeferDecompile: {reason}")),
             Query::Capacity(capacity) => Stop::Refused(format!("Capacity: {capacity}")),
@@ -960,13 +830,8 @@ fn with_limit(args: &Map<String, Value>) -> Step<Option<Value>> {
         Some(Value::Object(map)) => map.clone(),
         Some(_) => return Err(value_error("options must be an object")),
     };
-    if merged
-        .get("max_result_mb")
-        .is_some_and(|given| given != limit)
-    {
-        return Err(value_error(
-            "max_result_mb is given twice with different values",
-        ));
+    if merged.get("max_result_mb").is_some_and(|given| given != limit) {
+        return Err(value_error("max_result_mb is given twice with different values"));
     }
     merged.insert("max_result_mb".into(), limit.clone());
     Ok(Some(Value::Object(merged)))
@@ -982,11 +847,7 @@ fn int_or(args: &Map<String, Value>, key: &str, default: i64) -> Step<i64> {
 
 /// `api`'s `ghidra_query` branch over `hy_host::query`, with no worker: `export`, `diff` and the options only Python's readers
 /// decide are the exceptions, and they are handed over before anything changes.
-fn ghidra_query(
-    args: &Map<String, Value>,
-    harness: Option<&str>,
-    cancelled: Option<hy_host::link::Cancel>,
-) -> Step<String> {
+fn ghidra_query(args: &Map<String, Value>, harness: Option<&str>, cancelled: Option<hy_host::link::Cancel>) -> Step<String> {
     let settings = engine_settings()?;
     if let Some(harness) = harness {
         hy_views::records::set_harness(harness);
@@ -994,20 +855,15 @@ fn ghidra_query(
     // `api.call`: an export reads its options as they are and answers the job record.
     #[cfg(windows)]
     if args.get("action").and_then(Value::as_str) == Some("export") {
-        let started = crate::export_job::start(&settings, &target_of(args), args.get("options"))
-            .map_err(|failure| match failure {
-                hy_orch::fail::Fail::Delegate(words) => Stop::Refused(format!("OSError: {words}")),
-                other => Stop::from(other),
-            })?;
+        let started = crate::export_job::start(&settings, &target_of(args), args.get("options")).map_err(|failure| match failure {
+            hy_orch::fail::Fail::Delegate(words) => Stop::Refused(format!("OSError: {words}")),
+            other => Stop::from(other),
+        })?;
         return Ok(crate::export_job::reply_text(&started));
     }
     let call = hy_host::query::Call {
         target: target_of(args),
-        action: if args.get("action").is_some_and(py_truthy) {
-            text(args, "action")
-        } else {
-            "decompile".to_string()
-        },
+        action: if args.get("action").is_some_and(py_truthy) { text(args, "action") } else { "decompile".to_string() },
         address: text(args, "address"),
         limit: int_or(args, "limit", 40)?,
         cursor: text(args, "cursor"),
@@ -1023,11 +879,7 @@ fn ghidra_query(
 }
 
 /// `api`'s `ghidra_run` branch: who the caller is, the script options, then `userscripts.run` (`hy_host::run`).
-fn ghidra_run(
-    args: &Map<String, Value>,
-    harness: Option<&str>,
-    cancelled: Option<hy_host::link::Cancel>,
-) -> Step<String> {
+fn ghidra_run(args: &Map<String, Value>, harness: Option<&str>, cancelled: Option<hy_host::link::Cancel>) -> Step<String> {
     let mut options = match args.get("options") {
         None | Some(Value::Null) => Map::new(),
         Some(Value::Object(map)) => map.clone(),
@@ -1035,17 +887,10 @@ fn ghidra_run(
     };
     if !options.is_empty() {
         let isolation = options.get("isolation").filter(|value| !value.is_null());
-        if isolation.is_some_and(|value| {
-            !matches!(value.as_str(), Some("private" | "shared" | "exclusive"))
-        }) {
-            return Err(value_error(
-                "ghidra_run options.isolation must be private, shared or exclusive",
-            ));
+        if isolation.is_some_and(|value| !matches!(value.as_str(), Some("private" | "shared" | "exclusive"))) {
+            return Err(value_error("ghidra_run options.isolation must be private, shared or exclusive"));
         }
-        if options
-            .get("readonly")
-            .is_some_and(|value| !value.is_boolean())
-        {
+        if options.get("readonly").is_some_and(|value| !value.is_boolean()) {
             return Err(value_error("ghidra_run options.readonly must be a boolean"));
         }
     }
@@ -1055,10 +900,7 @@ fn ghidra_run(
     let who = hy_views::records::identify(&mut options).map_err(value_error)?;
     let settings = engine_settings()?;
     // `[str(item) for item in _list(args.get("args"))]`: None, a line split at whitespace, a list, an object's keys
-    let listed: Vec<String> = api::list_of(args.get("args").unwrap_or(&Value::Null))?
-        .iter()
-        .map(py_str)
-        .collect();
+    let listed: Vec<String> = api::list_of(args.get("args").unwrap_or(&Value::Null))?.iter().map(py_str).collect();
     let view = match args.get("view") {
         None => String::new(),
         Some(Value::String(view)) => view.clone(),
@@ -1073,13 +915,7 @@ fn ghidra_run(
         options,
     };
     let catalog = hy_engine::api::catalog();
-    match hy_host::run::ghidra_run(
-        &settings,
-        &call,
-        &who,
-        (catalog.epoch, catalog.hash.as_str()),
-        cancelled,
-    ) {
+    match hy_host::run::ghidra_run(&settings, &call, &who, (catalog.epoch, catalog.hash.as_str()), cancelled) {
         hy_host::run::RunOutcome::Reply(text) => Ok(text),
         hy_host::run::RunOutcome::Refused(detail) => Err(Stop::Refused(detail)),
     }
@@ -1087,29 +923,15 @@ fn ghidra_run(
 
 /// What `api._check_call` answers for arguments that do not fit the tool's schema, if it does not let the call through.
 pub fn argument_check(name: &str, arguments: Option<&Value>) -> Option<Outcome> {
-    let failure = api::validate_call(
-        &Value::String(name.to_string()),
-        arguments.unwrap_or(&Value::Null),
-        &[name.to_string()],
-    )
-    .err()?;
+    let failure = api::validate_call(&Value::String(name.to_string()), arguments.unwrap_or(&Value::Null), &[name.to_string()]).err()?;
     Some(match Stop::from(failure) {
         Stop::Refused(text) => Outcome::Refused(refusal_text(name, &text, arguments)),
-        Stop::Delegate => Outcome::Refused(refusal_text(
-            name,
-            &unmodelled(&format!("this {name} call")),
-            arguments,
-        )),
+        Stop::Delegate => Outcome::Refused(refusal_text(name, &unmodelled(&format!("this {name} call")), arguments)),
     })
 }
 
 /// One `tools/call` of a tool in the catalog. HARNESS is the client's label from `initialize`, when it set one.
-pub fn native_call(
-    name: &str,
-    arguments: Option<&Value>,
-    harness: Option<&str>,
-    cancelled: Option<hy_host::link::Cancel>,
-) -> Outcome {
+pub fn native_call(name: &str, arguments: Option<&Value>, harness: Option<&str>, cancelled: Option<hy_host::link::Cancel>) -> Outcome {
     let refused = |detail: String| Outcome::Refused(refusal_text(name, &detail, arguments));
     if let Some(early) = argument_check(name, arguments) {
         return early;
@@ -1138,10 +960,7 @@ mod tests {
 
     #[test]
     fn the_checks_before_a_tool_are_refused_without_python() {
-        assert_eq!(
-            refused("imports", json!([])),
-            "ValueError: tool arguments must be an object"
-        );
+        assert_eq!(refused("imports", json!([])), "ValueError: tool arguments must be an object");
         assert_eq!(
             refused("imports", json!({"limit": true})),
             "ValueError: limit must be 1..200\nnext: use limit=200 at most and continue with cursor=<next_cursor> from the reply"
@@ -1166,18 +985,12 @@ mod tests {
             refusal_text("fingerprint", "ValueError: exe is required", None),
             "ValueError: exe is required\nnext: fingerprint exe=<absolute path of a PE>"
         );
-        assert_eq!(
-            refusal_text("x", "TypeError: nothing known", None),
-            "TypeError: nothing known"
-        );
+        assert_eq!(refusal_text("x", "TypeError: nothing known", None), "TypeError: nothing known");
     }
 
     #[test]
     fn the_harness_label_is_sanitised_like_set_harness() {
-        assert_eq!(
-            harness_label(&json!("Claude Code/1.0")),
-            Some("Claude Code-1.0".to_string())
-        );
+        assert_eq!(harness_label(&json!("Claude Code/1.0")), Some("Claude Code-1.0".to_string()));
         assert_eq!(harness_label(&json!("")), None);
         assert_eq!(harness_label(&json!("x".repeat(80))), Some("x".repeat(64)));
     }
@@ -1190,16 +1003,8 @@ mod tests {
         for tool in ["trace", "runtime"] {
             assert!(!NATIVE_TOOLS.contains(&tool));
             let text = refused(tool, json!({}));
-            assert!(
-                text.starts_with(
-                    "NotImplementedError: the native host has no exact answer for this "
-                ),
-                "{text}"
-            );
+            assert!(text.starts_with("NotImplementedError: the native host has no exact answer for this "), "{text}");
         }
-        assert_eq!(
-            unmodelled("this image"),
-            "NotImplementedError: the native host has no exact answer for this image"
-        );
+        assert_eq!(unmodelled("this image"), "NotImplementedError: the native host has no exact answer for this image");
     }
 }

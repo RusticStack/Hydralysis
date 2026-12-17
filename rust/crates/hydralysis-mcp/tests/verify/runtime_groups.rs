@@ -2,14 +2,7 @@
 //! the live-process checks and the diff/vftable/static analysis groups, transcribed 1:1 from the
 //! python original. Dormant exactly like it: needs prepared MSVC fixtures, never runs in CI.
 #![allow(dead_code)]
-#![allow(
-    unused_assignments,
-    unused_variables,
-    unused_mut,
-    unused_imports,
-    dead_code,
-    clippy::all
-)]
+#![allow(unused_assignments, unused_variables, unused_mut, unused_imports, dead_code, clippy::all)]
 use serde_json::{json, Value};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -24,26 +17,11 @@ pub fn check_value_flow(client: &Client, manifest: &Value) -> Vec<String> {
         let name = target(arch, "flow_fixture.exe", manifest);
         let mut options = json!({"timeout_s": 120, "seed": last_load(client, &name, functions["fx_read"].as_str().unwrap_or_default()),
                                  "direction": "backward", "depth": 12, "functions": 4, "callers": 2, "brief": true});
-        let trace = client
-            .query(
-                &name,
-                "trace",
-                functions["fx_read"].as_str().unwrap_or_default(),
-                options.clone(),
-            )
-            .unwrap_or(json!({}));
+        let trace = client.query(&name, "trace", functions["fx_read"].as_str().unwrap_or_default(), options.clone()).unwrap_or(json!({}));
         options = json!(null);
-        let values: Vec<Value> = trace["constants"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|c| c["role"] == json!("value"))
-            .collect();
-        let found: Vec<String> = values
-            .iter()
-            .map(|c| c["value"].as_str().unwrap_or_default().to_string())
-            .collect();
+        let values: Vec<Value> =
+            trace["constants"].as_array().cloned().unwrap_or_default().into_iter().filter(|c| c["role"] == json!("value")).collect();
+        let found: Vec<String> = values.iter().map(|c| c["value"].as_str().unwrap_or_default().to_string()).collect();
         let via: Vec<String> = if values.is_empty() {
             Vec::new()
         } else {
@@ -56,13 +34,7 @@ pub fn check_value_flow(client: &Client, manifest: &Value) -> Vec<String> {
                 .collect()
         };
         let ok = found == ["0x2a"] && via.iter().any(|v| v == "field_store");
-        println!(
-            "{} value_flow {}: value constants {:?} via {:?}",
-            if ok { "PASS" } else { "FAIL" },
-            arch,
-            found,
-            via
-        );
+        println!("{} value_flow {}: value constants {:?} via {:?}", if ok { "PASS" } else { "FAIL" }, arch, found, via);
         if !ok {
             failures.push(format!("value_flow {arch}"));
         }
@@ -86,27 +58,16 @@ pub fn check_writers(client: &Client, manifest: &Value) -> Vec<String> {
         let build = &manifest[format!("{arch}/flow_fixture.exe")];
         let name = target(arch, "flow_fixture.exe", manifest);
         let functions = &build["functions"];
-        let mut names: std::collections::HashMap<u64, Vec<String>> =
-            std::collections::HashMap::new();
+        let mut names: std::collections::HashMap<u64, Vec<String>> = std::collections::HashMap::new();
         if let Value::Object(map) = functions {
             for (function, address) in map {
-                names
-                    .entry(int16(address.as_str().unwrap_or_default()))
-                    .or_default()
-                    .push(function.clone());
+                names.entry(int16(address.as_str().unwrap_or_default())).or_default().push(function.clone());
             }
         }
-        let rows = client
-            .query(
-                &name,
-                "writes",
-                "",
-                json!({"limit": 32, "timeout_s": 120, "offset": "0x4"}),
-            )
-            .unwrap_or(json!({}))["writes"]
+        let rows = client.query(&name, "writes", "", json!({"limit": 32, "timeout_s": 120, "offset": "0x4"})).unwrap_or(json!({}))
+            ["writes"]
             .clone();
-        let expected: std::collections::HashSet<&str> =
-            ["fx_store", "fx_reset", "fx_clamp"].into_iter().collect();
+        let expected: std::collections::HashSet<&str> = ["fx_store", "fx_reset", "fx_clamp"].into_iter().collect();
         let answer;
         {
             let running = Running::new(client.clone(), arch, "flow_fixture.exe", &[], manifest);
@@ -124,34 +85,18 @@ pub fn check_writers(client: &Client, manifest: &Value) -> Vec<String> {
             let mut found_names = names.get(&at).cloned().unwrap_or_default();
             if found_names.is_empty() {
                 found_names = names
-                    .get(&entry(
-                        client,
-                        &name,
-                        site["site"].as_str().unwrap_or_default(),
-                    ))
+                    .get(&entry(client, &name, site["site"].as_str().unwrap_or_default()))
                     .cloned()
                     .unwrap_or_else(|| vec![site["site"].as_str().unwrap_or_default().to_string()]);
             }
             writers.extend(found_names);
         }
-        let refused: Vec<Value> = answer["sites"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|s| !py_truthy(&s["probed"]))
-            .collect();
-        let shared: Vec<Value> = answer["writers"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|s| py_truthy(&s["other_objects"]))
-            .collect();
-        let extras: std::collections::HashSet<String> = writers
-            .difference(&expected.iter().map(|s| s.to_string()).collect())
-            .cloned()
-            .collect();
+        let refused: Vec<Value> =
+            answer["sites"].as_array().cloned().unwrap_or_default().into_iter().filter(|s| !py_truthy(&s["probed"])).collect();
+        let shared: Vec<Value> =
+            answer["writers"].as_array().cloned().unwrap_or_default().into_iter().filter(|s| py_truthy(&s["other_objects"])).collect();
+        let extras: std::collections::HashSet<String> =
+            writers.difference(&expected.iter().map(|s| s.to_string()).collect()).cloned().collect();
         let extras: Vec<String> = extras.into_iter().filter(|w| w != "fx_pair").collect();
         let mut sorted_writers: Vec<String> = writers.iter().cloned().collect();
         sorted_writers.sort();
@@ -163,17 +108,13 @@ pub fn check_writers(client: &Client, manifest: &Value) -> Vec<String> {
             sorted_writers,
             answer["sites"].as_array().map(|s| s.len()).unwrap_or(0) - refused.len(),
             answer["sites"].as_array().map(|s| s.len()).unwrap_or(0),
-            shared
-                .iter()
-                .map(|s| (s["site"].clone(), s["other_objects"].clone()))
-                .collect::<Vec<_>>()
+            shared.iter().map(|s| (s["site"].clone(), s["other_objects"].clone())).collect::<Vec<_>>()
         );
         for site in refused.iter().take(3) {
             println!(
                 "   not probed {} {}",
                 site["site"].as_str().unwrap_or_default(),
-                &site["reason"].as_str().unwrap_or_default()
-                    [..120.min(site["reason"].as_str().unwrap_or_default().len())]
+                &site["reason"].as_str().unwrap_or_default()[..120.min(site["reason"].as_str().unwrap_or_default().len())]
             );
         }
         if !ok {
@@ -192,9 +133,7 @@ pub fn check_hooked(client: &Client, manifest: &Value) -> Vec<String> {
         let functions = &build["functions"];
         let base = int16(build["image_base"].as_str().unwrap_or_default());
         let rva = |n: &str| int16(functions[n].as_str().unwrap_or_default()) - base;
-        let original = client
-            .read(exe, &format!("rva:{:#x}", rva("fx_hooked")), 16)
-            .unwrap_or_default();
+        let original = client.read(exe, &format!("rva:{:#x}", rva("fx_hooked")), 16).unwrap_or_default();
         let static_answer = client
             .check_prologues(
                 exe,
@@ -202,9 +141,7 @@ pub fn check_hooked(client: &Client, manifest: &Value) -> Vec<String> {
                 Some(build["sha256"].as_str().unwrap_or_default()),
             )
             .unwrap_or(json!({}));
-        let scanned = client
-            .sigscan(exe, &hex_space_upper(&original[..12]))
-            .unwrap_or_default();
+        let scanned = client.sigscan(exe, &hex_space_upper(&original[..12])).unwrap_or_default();
         let mut live = json!({});
         let mut probe = json!({});
         let mut entered: Vec<Value> = Vec::new();
@@ -212,18 +149,12 @@ pub fn check_hooked(client: &Client, manifest: &Value) -> Vec<String> {
         {
             let running = Running::new(client.clone(), arch, "flow_fixture.exe", &[], manifest);
             delta = running.delta;
-            let module = Path::new(exe)
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned();
+            let module = Path::new(exe).file_name().unwrap().to_string_lossy().into_owned();
             let rows: Vec<Value> = ["fx_hooked", "fx_detour", "fx_flow", "fx_tick"]
                 .iter()
                 .map(|name| json!({"module": module, "rva": format!("{:#x}", rva(name)), "name": name, "size": 16}))
                 .collect();
-            live = running
-                .call("patches", json!({"rows": rows, "sha256": build["sha256"]}))
-                .unwrap_or(json!({}));
+            live = running.call("patches", json!({"rows": rows, "sha256": build["sha256"]})).unwrap_or(json!({}));
             probe = running
                 .call(
                     "observe",
@@ -233,9 +164,7 @@ pub fn check_hooked(client: &Client, manifest: &Value) -> Vec<String> {
                 )
                 .unwrap_or(json!({}));
             std::thread::sleep(Duration::from_secs(1));
-            entered = running
-                .call("status", json!({"limit": 20}))
-                .unwrap_or(json!({}))["events"]
+            entered = running.call("status", json!({"limit": 20})).unwrap_or(json!({}))["events"]
                 .as_array()
                 .cloned()
                 .unwrap_or_default()
@@ -251,25 +180,13 @@ pub fn check_hooked(client: &Client, manifest: &Value) -> Vec<String> {
             .into_iter()
             .map(|row| (row["name"].as_str().unwrap_or_default().to_string(), row))
             .collect();
-        let detour = flagged["fx_hooked"]["patch"]["detour"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let detour_at = if detour.is_empty() {
-            0
-        } else {
-            int16(&detour) as i64 - delta
-        };
-        let clean: Vec<&&str> = ["fx_detour", "fx_flow", "fx_tick"]
-            .iter()
-            .filter(|name| !py_truthy(&flagged[**name]["patched"]))
-            .collect();
+        let detour = flagged["fx_hooked"]["patch"]["detour"].as_str().unwrap_or_default().to_string();
+        let detour_at = if detour.is_empty() { 0 } else { int16(&detour) as i64 - delta };
+        let clean: Vec<&&str> = ["fx_detour", "fx_flow", "fx_tick"].iter().filter(|name| !py_truthy(&flagged[**name]["patched"])).collect();
         let scanned_hit = scanned.contains(&format!("rva:{:#x}", rva("fx_hooked")));
         let ok = py_truthy(&flagged["fx_hooked"]["patched"])
             && detour_at == int16(functions["fx_detour"].as_str().unwrap_or_default()) as i64
-            && !["fx_detour", "fx_flow", "fx_tick"]
-                .iter()
-                .any(|name| py_truthy(&flagged[*name]["patched"]))
+            && !["fx_detour", "fx_flow", "fx_tick"].iter().any(|name| py_truthy(&flagged[*name]["patched"]))
             && py_truthy(&static_answer["matched"])
             && scanned_hit
             && py_truthy(&probe["past_patch"])
@@ -301,10 +218,8 @@ pub fn check_diff(client: &Client, manifest: &Value) -> Vec<String> {
         let one = &manifest[format!("{arch}/diff1.exe")];
         let two = &manifest[format!("{arch}/diff2.exe")];
         let base = int16(one["image_base"].as_str().unwrap_or_default());
-        let mut names_one: std::collections::HashMap<u64, String> =
-            std::collections::HashMap::new();
-        let mut names_two: std::collections::HashMap<u64, String> =
-            std::collections::HashMap::new();
+        let mut names_one: std::collections::HashMap<u64, String> = std::collections::HashMap::new();
+        let mut names_two: std::collections::HashMap<u64, String> = std::collections::HashMap::new();
         if let Value::Object(map) = &one["functions"] {
             for (n, a) in map {
                 names_one.insert(int16(a.as_str().unwrap_or_default()) - base, n.clone());
@@ -315,75 +230,51 @@ pub fn check_diff(client: &Client, manifest: &Value) -> Vec<String> {
                 names_two.insert(int16(a.as_str().unwrap_or_default()) - base, n.clone());
             }
         }
-        let table =
-            Path::new(one["path"].as_str().unwrap_or_default()).with_extension("checks.json");
+        let table = Path::new(one["path"].as_str().unwrap_or_default()).with_extension("checks.json");
         let mut checks = Vec::new();
         if let Value::Object(map) = &one["functions"] {
-            let mut pairs: Vec<(&String, &str)> = map
-                .iter()
-                .map(|(n, a)| (n, a.as_str().unwrap_or_default()))
-                .collect();
+            let mut pairs: Vec<(&String, &str)> = map.iter().map(|(n, a)| (n, a.as_str().unwrap_or_default())).collect();
             pairs.sort();
             for (name, address) in pairs {
                 let at = int16(address) - base;
                 checks.push(json!({"name": name, "address": format!("rva:{at:#x}"), "expect": hex_space_upper(&client.read(one["path"].as_str().unwrap_or_default(), &format!("rva:{at:#x}"), 12).unwrap_or_default())}));
             }
         }
-        std::fs::write(
-            &table,
-            serde_json::to_string(&json!({"checks": checks})).unwrap(),
-        )
-        .unwrap();
-        let job = client.query(&target(arch, "diff2.exe", manifest), "diff", "", json!({"timeout_s": 120, "against": target(arch, "diff1.exe", manifest), "checks": table.to_string_lossy()})).unwrap_or(json!({}));
+        std::fs::write(&table, serde_json::to_string(&json!({"checks": checks})).unwrap()).unwrap();
+        let job = client
+            .query(
+                &target(arch, "diff2.exe", manifest),
+                "diff",
+                "",
+                json!({"timeout_s": 120, "against": target(arch, "diff1.exe", manifest), "checks": table.to_string_lossy()}),
+            )
+            .unwrap_or(json!({}));
         let mut status = json!({});
         loop {
-            status = client
-                .call("job", json!({"id": job["id"]}))
-                .unwrap_or(json!({}));
+            status = client.call("job", json!({"id": job["id"]})).unwrap_or(json!({}));
             if !["queued", "running"].contains(&status["state"].as_str().unwrap_or_default()) {
                 break;
             }
             std::thread::sleep(Duration::from_secs(1));
         }
-        let summary = if status.get("result").is_some() && !status["result"].is_null() {
-            status["result"].clone()
-        } else {
-            status.clone()
-        };
-        let mut found: std::collections::HashMap<String, (String, Option<String>)> =
-            std::collections::HashMap::new();
+        let summary = if status.get("result").is_some() && !status["result"].is_null() { status["result"].clone() } else { status.clone() };
+        let mut found: std::collections::HashMap<String, (String, Option<String>)> = std::collections::HashMap::new();
         let mut wrong: Vec<String> = Vec::new();
-        if let Ok(text) =
-            std::fs::read_to_string(summary["files"]["diff"].as_str().unwrap_or_default())
-        {
+        if let Ok(text) = std::fs::read_to_string(summary["files"]["diff"].as_str().unwrap_or_default()) {
             for line in text.lines() {
                 let row: Value = serde_json::from_str(line).unwrap_or(json!({}));
-                let source = row["source"]
-                    .as_str()
-                    .map(|s| int16(s.trim_start_matches("rva:")));
-                let destination = row["destination"]
-                    .as_str()
-                    .map(|s| int16(s.trim_start_matches("rva:")));
-                let name = source
-                    .and_then(|s| names_one.get(&s))
-                    .or(destination.and_then(|d| names_two.get(&d)))
-                    .cloned();
+                let source = row["source"].as_str().map(|s| int16(s.trim_start_matches("rva:")));
+                let destination = row["destination"].as_str().map(|s| int16(s.trim_start_matches("rva:")));
+                let name = source.and_then(|s| names_one.get(&s)).or(destination.and_then(|d| names_two.get(&d))).cloned();
                 if let Some(n) = name {
                     found.insert(
                         n.clone(),
-                        (
-                            row["status"].as_str().unwrap_or_default().to_string(),
-                            destination.and_then(|d| names_two.get(&d).cloned()),
-                        ),
+                        (row["status"].as_str().unwrap_or_default().to_string(), destination.and_then(|d| names_two.get(&d).cloned())),
                     );
                 }
             }
         }
-        for name in IDENTICAL
-            .iter()
-            .chain(CHANGED.iter())
-            .chain(["df_removed", "df_added"].iter())
-        {
+        for name in IDENTICAL.iter().chain(CHANGED.iter()).chain(["df_removed", "df_added"].iter()) {
             let want: Vec<&str> = if IDENTICAL.contains(name) {
                 vec!["same", "moved"]
             } else if CHANGED.contains(name) {
@@ -394,36 +285,22 @@ pub fn check_diff(client: &Client, manifest: &Value) -> Vec<String> {
                 vec!["new"]
             };
             let got = found.get(*name);
-            let partner_ok = ["df_removed", "df_added"].contains(name)
-                || got
-                    .map(|(_, partner)| partner.as_deref() == Some(*name))
-                    .unwrap_or(false);
-            if got
-                .map(|(status, _)| !want.contains(&status.as_str()))
-                .unwrap_or(true)
-                || !partner_ok
-            {
+            let partner_ok =
+                ["df_removed", "df_added"].contains(name) || got.map(|(_, partner)| partner.as_deref() == Some(*name)).unwrap_or(false);
+            if got.map(|(status, _)| !want.contains(&status.as_str())).unwrap_or(true) || !partner_ok {
                 wrong.push(format!("{}: {:?}", name, got));
             }
         }
         let moved_table: Value = serde_json::from_str(
-            &std::fs::read_to_string(summary["checks"]["file"].as_str().unwrap_or_default())
-                .unwrap_or_else(|_| "{}".to_string()),
+            &std::fs::read_to_string(summary["checks"]["file"].as_str().unwrap_or_default()).unwrap_or_else(|_| "{}".to_string()),
         )
         .unwrap_or(json!({}));
-        let transferred = moved_table["candidates"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
+        let transferred = moved_table["candidates"].as_array().cloned().unwrap_or_default();
         let misplaced: Vec<String> = transferred
             .iter()
             .filter(|row| {
-                names_two.get(&int16(
-                    row["address"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .trim_start_matches("rva:"),
-                )) != Some(&row["name"].as_str().unwrap_or_default().to_string())
+                names_two.get(&int16(row["address"].as_str().unwrap_or_default().trim_start_matches("rva:")))
+                    != Some(&row["name"].as_str().unwrap_or_default().to_string())
             })
             .map(|row| row["name"].as_str().unwrap_or_default().to_string())
             .collect();
@@ -445,9 +322,7 @@ pub fn check_diff(client: &Client, manifest: &Value) -> Vec<String> {
             && misplaced.is_empty()
             && unplaced == ["df_removed"]
             && py_truthy(&moved_table["review_required"])
-            && transferred
-                .iter()
-                .all(|row| py_truthy(&row["review_required"]) && row.get("expect").is_none());
+            && transferred.iter().all(|row| py_truthy(&row["review_required"]) && row.get("expect").is_none());
         println!(
             "{} diff {}: {} matched, same {} moved {} changed {} new {} gone {}; wrong {:?}; table: {} placed, misplaced {:?}, unplaced {:?}",
             if ok { "PASS" } else { "FAIL" },
@@ -482,30 +357,25 @@ pub fn check_vcalls(client: &Client, manifest: &Value) -> Vec<String> {
         let mut owner: std::collections::HashMap<u64, String> = std::collections::HashMap::new();
         if let Value::Object(map) = functions {
             for (function, address) in map {
-                owner
-                    .entry(int16(address.as_str().unwrap_or_default()))
-                    .or_insert_with(|| function.clone());
+                owner.entry(int16(address.as_str().unwrap_or_default())).or_insert_with(|| function.clone());
             }
         }
         let tables = client
-            .query(
-                &name,
-                "vtables",
-                functions["Square::sides"].as_str().unwrap_or_default(),
-                json!({}),
-            )
+            .query(&name, "vtables", functions["Square::sides"].as_str().unwrap_or_default(), json!({}))
             .unwrap_or(json!({}))["vtables"]
             .as_array()
             .cloned()
             .unwrap_or_default();
         let in_square = tables.iter().any(|t| {
-            int16(t["table"].as_str().unwrap_or_default())
-                == int16(data["Square::vftable"].as_str().unwrap_or_default())
+            int16(t["table"].as_str().unwrap_or_default()) == int16(data["Square::vftable"].as_str().unwrap_or_default())
                 && t["offset"] == json!(slot)
         });
-        let implementation = client.query(&name, "vcalls", "", json!({"limit": 50, "timeout_s": 300, "offset": slot, "vtable": data["Square::vftable"]})).unwrap_or(json!({}))["implementation"].clone();
-        let target_ok = int16(implementation["target"].as_str().unwrap_or("0"))
-            == int16(functions["Square::sides"].as_str().unwrap_or_default());
+        let implementation = client
+            .query(&name, "vcalls", "", json!({"limit": 50, "timeout_s": 300, "offset": slot, "vtable": data["Square::vftable"]}))
+            .unwrap_or(json!({}))["implementation"]
+            .clone();
+        let target_ok =
+            int16(implementation["target"].as_str().unwrap_or("0")) == int16(functions["Square::sides"].as_str().unwrap_or_default());
         // python passes receiver_global= / receiver_from= as flat options, not nested under "verify"
         let sites_flat = |extra: Value| -> Vec<Value> {
             let mut options = json!({"limit": 50, "timeout_s": 300, "offset": slot});
@@ -514,9 +384,7 @@ pub fn check_vcalls(client: &Client, manifest: &Value) -> Vec<String> {
                     options[k] = v;
                 }
             }
-            client
-                .query(&name, "vcalls", "", options)
-                .unwrap_or(json!({}))["callers"]
+            client.query(&name, "vcalls", "", options).unwrap_or(json!({}))["callers"]
                 .as_array()
                 .cloned()
                 .unwrap_or_default()
@@ -528,25 +396,20 @@ pub fn check_vcalls(client: &Client, manifest: &Value) -> Vec<String> {
                 })
                 .collect()
         };
-        let by_global: std::collections::HashSet<String> =
-            sites_flat(json!({"receiver_global": data["g_square"]}))
-                .iter()
-                .filter(|r| py_truthy(&r["verified"]))
-                .map(|r| owner[&int16(r["function"].as_str().unwrap_or_default())].clone())
-                .collect();
-        let by_maker: std::collections::HashSet<String> =
-            sites_flat(json!({"receiver_from": functions["fx_make_shape"]}))
-                .iter()
-                .filter(|r| py_truthy(&r["verified"]))
-                .map(|r| owner[&int16(r["function"].as_str().unwrap_or_default())].clone())
-                .collect();
+        let by_global: std::collections::HashSet<String> = sites_flat(json!({"receiver_global": data["g_square"]}))
+            .iter()
+            .filter(|r| py_truthy(&r["verified"]))
+            .map(|r| owner[&int16(r["function"].as_str().unwrap_or_default())].clone())
+            .collect();
+        let by_maker: std::collections::HashSet<String> = sites_flat(json!({"receiver_from": functions["fx_make_shape"]}))
+            .iter()
+            .filter(|r| py_truthy(&r["verified"]))
+            .map(|r| owner[&int16(r["function"].as_str().unwrap_or_default())].clone())
+            .collect();
         let listed = sites_flat(json!({}));
         let folded: Vec<&Value> = listed
             .iter()
-            .filter(|r| {
-                ["fx_sides_of", "fx_gadget_run"]
-                    .contains(&owner[&int16(r["function"].as_str().unwrap_or_default())].as_str())
-            })
+            .filter(|r| ["fx_sides_of", "fx_gadget_run"].contains(&owner[&int16(r["function"].as_str().unwrap_or_default())].as_str()))
             .collect();
         let tail = !folded.is_empty() && folded.iter().all(|r| r["receiver_parameter"] == json!(0));
         let ok = in_square
@@ -593,9 +456,7 @@ pub fn check_vcalls(client: &Client, manifest: &Value) -> Vec<String> {
 
 /// The probe payloads in the session's event ring, optionally of one event kind.
 pub fn payloads(running: &Running, kind: Option<&str>, after: i64) -> Vec<Value> {
-    let events = running
-        .call("status", json!({"limit": 200, "after": after}))
-        .unwrap_or(json!({}))["events"]
+    let events = running.call("status", json!({"limit": 200, "after": after})).unwrap_or(json!({}))["events"]
         .as_array()
         .cloned()
         .unwrap_or_default();
@@ -619,15 +480,7 @@ pub fn wait_for(mut condition: impl FnMut() -> Option<Value>, seconds: f64) -> O
 }
 
 pub fn file_head(client: &Client, build: &Value, rva: u64, size: usize) -> String {
-    hex_space_upper(
-        &client
-            .read(
-                build["path"].as_str().unwrap_or_default(),
-                &format!("rva:{rva:#x}"),
-                size,
-            )
-            .unwrap_or_default(),
-    )
+    hex_space_upper(&client.read(build["path"].as_str().unwrap_or_default(), &format!("rva:{rva:#x}"), size).unwrap_or_default())
 }
 
 /// Item 12: fx_tick runs once per ~50 ms frame; a sampled probe reports rate and range.
@@ -637,19 +490,12 @@ pub fn check_sample(client: &Client, manifest: &Value) -> Vec<String> {
         let build = &manifest[format!("{arch}/flow_fixture.exe")];
         let base = int16(build["image_base"].as_str().unwrap_or_default());
         let rva = int16(build["functions"]["fx_tick"].as_str().unwrap_or_default()) - base;
-        let capture = if arch == "x64" {
-            json!({"reg": "xmm1", "as": "f32", "label": "dt"})
-        } else {
-            json!({"arg": 1, "as": "f32", "label": "dt"})
-        };
+        let capture =
+            if arch == "x64" { json!({"reg": "xmm1", "as": "f32", "label": "dt"}) } else { json!({"arg": 1, "as": "f32", "label": "dt"}) };
         let mut events: Vec<Value> = Vec::new();
         {
             let running = Running::new(client.clone(), arch, "flow_fixture.exe", &[], manifest);
-            let module = Path::new(build["path"].as_str().unwrap_or_default())
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned();
+            let module = Path::new(build["path"].as_str().unwrap_or_default()).file_name().unwrap().to_string_lossy().into_owned();
             let probe = running
                 .call(
                     "observe",
@@ -659,9 +505,7 @@ pub fn check_sample(client: &Client, manifest: &Value) -> Vec<String> {
                 )
                 .unwrap_or(json!({}));
             std::thread::sleep(Duration::from_secs(10));
-            events = running
-                .call("status", json!({"limit": 200}))
-                .unwrap_or(json!({}))["events"]
+            events = running.call("status", json!({"limit": 200})).unwrap_or(json!({}))["events"]
                 .as_array()
                 .cloned()
                 .unwrap_or_default()
@@ -671,25 +515,15 @@ pub fn check_sample(client: &Client, manifest: &Value) -> Vec<String> {
             let _ = running.call("unload", json!({"hook_id": probe["hook_id"]}));
             running.close();
         }
-        let samples: Vec<&Value> = events
-            .iter()
-            .filter(|e| e["event"] == json!("sample"))
-            .collect();
-        let calls: Vec<&Value> = events
-            .iter()
-            .filter(|e| e["event"] == json!("enter"))
-            .collect();
+        let samples: Vec<&Value> = events.iter().filter(|e| e["event"] == json!("sample")).collect();
+        let calls: Vec<&Value> = events.iter().filter(|e| e["event"] == json!("enter")).collect();
         let full: Vec<&&Value> = samples.iter().filter(|x| py_truthy(&x["count"])).collect();
         let ok = samples.len() >= 2
             && calls.is_empty()
-            && full.iter().all(|x| {
-                x["rate"].as_f64().unwrap_or(0.0) >= 12.0
-                    && x["rate"].as_f64().unwrap_or(0.0) <= 21.0
-            })
-            && full.iter().all(|x| {
-                (x["min"].as_f64().unwrap_or(0.0) - 0.25).abs() < 1e-6
-                    && (x["max"].as_f64().unwrap_or(0.0) - 0.625).abs() < 1e-6
-            });
+            && full.iter().all(|x| x["rate"].as_f64().unwrap_or(0.0) >= 12.0 && x["rate"].as_f64().unwrap_or(0.0) <= 21.0)
+            && full
+                .iter()
+                .all(|x| (x["min"].as_f64().unwrap_or(0.0) - 0.25).abs() < 1e-6 && (x["max"].as_f64().unwrap_or(0.0) - 0.625).abs() < 1e-6);
         println!(
             "{} sample {}: {} summaries, {} per-call events; {:?}",
             if ok { "PASS" } else { "FAIL" },
@@ -698,11 +532,7 @@ pub fn check_sample(client: &Client, manifest: &Value) -> Vec<String> {
             calls.len(),
             samples
                 .iter()
-                .map(|x| (
-                    (x["rate"].as_f64().unwrap_or(0.0) * 10.0).round() / 10.0,
-                    x["min"].clone(),
-                    x["max"].clone()
-                ))
+                .map(|x| ((x["rate"].as_f64().unwrap_or(0.0) * 10.0).round() / 10.0, x["min"].clone(), x["max"].clone()))
                 .collect::<Vec<_>>()
         );
         if !ok {
@@ -717,51 +547,26 @@ pub fn check_break_continue(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     for arch in ARCHES {
         let build = &manifest[format!("{arch}/runtime_fixture.exe")];
-        let name = Path::new(build["path"].as_str().unwrap_or_default())
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let name = Path::new(build["path"].as_str().unwrap_or_default()).file_name().unwrap().to_string_lossy().into_owned();
         let base = int16(build["image_base"].as_str().unwrap_or_default());
-        let rva = int16(
-            build["functions"]["rustic_transform"]
-                .as_str()
-                .unwrap_or_default(),
-        ) - base;
+        let rva = int16(build["functions"]["rustic_transform"].as_str().unwrap_or_default()) - base;
         let log = Path::new(build["path"].as_str().unwrap_or_default()).with_extension("log");
         let _ = std::fs::remove_file(&log);
         let steps = || -> usize {
             if log.exists() {
-                std::fs::read_to_string(&log)
-                    .unwrap_or_default()
-                    .lines()
-                    .count()
+                std::fs::read_to_string(&log).unwrap_or_default().lines().count()
             } else {
                 0
             }
         };
         let mut hit = json!({});
         let mut probe = json!({});
-        let (
-            mut stopped_at,
-            mut stalled,
-            mut paused,
-            mut resumed,
-            mut released,
-            mut breaks,
-            mut row_patched,
-            mut alive,
-        ) = (0usize, false, false, false, false, 0usize, true, false);
+        let (mut stopped_at, mut stalled, mut paused, mut resumed, mut released, mut breaks, mut row_patched, mut alive) =
+            (0usize, false, false, false, false, 0usize, true, false);
         let (mut health, mut armor) = (0i32, 0i32);
         let mut absolute_matches = false;
         {
-            let running = Running::new(
-                client.clone(),
-                arch,
-                "runtime_fixture.exe",
-                &[log.to_string_lossy().into_owned()],
-                manifest,
-            );
+            let running = Running::new(client.clone(), arch, "runtime_fixture.exe", &[log.to_string_lossy().into_owned()], manifest);
             let _ = wait_for(
                 || {
                     if steps() >= 3 {
@@ -779,24 +584,15 @@ pub fn check_break_continue(client: &Client, manifest: &Value) -> Vec<String> {
                            "limit": 1, "capture": [{"arg": 0, "as": "hex", "size": 8, "label": "sample"}, {"arg": 1, "as": "i32", "label": "delta"}]}),
                 )
                 .unwrap_or(json!({}));
-            hit = wait_for(
-                || payloads(&running, Some("break"), 0).into_iter().next(),
-                10.0,
-            )
-            .unwrap_or(json!({}));
-            let decoded = hit["decoded"]
-                .as_array()
-                .cloned()
-                .unwrap_or_else(|| vec![json!({}), json!({})]);
+            hit = wait_for(|| payloads(&running, Some("break"), 0).into_iter().next(), 10.0).unwrap_or(json!({}));
+            let decoded = hit["decoded"].as_array().cloned().unwrap_or_else(|| vec![json!({}), json!({})]);
             let decoded0 = decoded.first().cloned().unwrap_or(json!({}));
             let decoded1 = decoded.get(1).cloned().unwrap_or(json!({}));
             std::thread::sleep(Duration::from_millis(500));
             stopped_at = steps();
             std::thread::sleep(Duration::from_millis(1000));
             stalled = steps() == stopped_at;
-            paused = running
-                .call("status", json!({"limit": 1}))
-                .unwrap_or(json!({}))["paused_hooks"]
+            paused = running.call("status", json!({"limit": 1})).unwrap_or(json!({}))["paused_hooks"]
                 .as_array()
                 .cloned()
                 .unwrap_or_default()
@@ -806,7 +602,13 @@ pub fn check_break_continue(client: &Client, manifest: &Value) -> Vec<String> {
                 health = i32::from_le_bytes(raw[0..4].try_into().unwrap());
                 armor = i32::from_le_bytes(raw[4..8].try_into().unwrap());
             }
-            let absolute = hex_decode(&running.call("read", json!({"address": decoded0["pointer"].as_str().unwrap_or("0x1"), "size": 8})).unwrap_or(json!({}))["bytes"].as_str().unwrap_or_default().replace(' ', ""));
+            let absolute = hex_decode(
+                &running.call("read", json!({"address": decoded0["pointer"].as_str().unwrap_or("0x1"), "size": 8})).unwrap_or(json!({}))
+                    ["bytes"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .replace(' ', ""),
+            );
             absolute_matches = absolute == raw;
             let _ = running.call("continue", json!({"hook_id": probe["hook_id"]}));
             resumed = wait_for(
@@ -820,9 +622,7 @@ pub fn check_break_continue(client: &Client, manifest: &Value) -> Vec<String> {
                 5.0,
             )
             .is_some();
-            released = running
-                .call("status", json!({"limit": 1}))
-                .unwrap_or(json!({}))["paused_hooks"]
+            released = running.call("status", json!({"limit": 1})).unwrap_or(json!({}))["paused_hooks"]
                 .as_array()
                 .map(|rows| rows.is_empty())
                 .unwrap_or(true);
@@ -892,31 +692,19 @@ pub fn check_export_hook(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     for arch in ARCHES {
         let build = &manifest[format!("{arch}/flow_fixture.exe")];
-        let name = Path::new(build["path"].as_str().unwrap_or_default())
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let name = Path::new(build["path"].as_str().unwrap_or_default()).file_name().unwrap().to_string_lossy().into_owned();
         let base = int16(build["image_base"].as_str().unwrap_or_default());
-        let rva = int16(
-            build["functions"]["fx_exported"]
-                .as_str()
-                .unwrap_or_default(),
-        ) - base;
+        let rva = int16(build["functions"]["fx_exported"].as_str().unwrap_or_default()) - base;
         let mut probe = json!({});
         let mut enters: Vec<Value> = Vec::new();
-        let mut refusals: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new();
+        let mut refusals: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         let mut delta = 0i64;
         {
             let running = Running::new(client.clone(), arch, "flow_fixture.exe", &[], manifest);
             delta = running.delta;
             for (label, options) in [
                 ("not exported", json!({"export": "fx_hooked"})),
-                (
-                    "wrong rva",
-                    json!({"export": "fx_exported", "rva": format!("{:#x}", rva + 16)}),
-                ),
+                ("wrong rva", json!({"export": "fx_exported", "rva": format!("{:#x}", rva + 16)})),
             ] {
                 let mut call = json!({"module": name, "sha256": build["sha256"]});
                 if let Value::Object(map) = options {
@@ -954,40 +742,20 @@ pub fn check_export_hook(client: &Client, manifest: &Value) -> Vec<String> {
             let _ = running.call("unload", json!({"hook_id": probe["hook_id"]}));
             running.close();
         }
-        let frames: Vec<i64> = enters
-            .iter()
-            .filter(|e| e.get("decoded").is_some())
-            .map(|e| e["decoded"][0]["value"].as_i64().unwrap_or(0))
-            .collect();
-        let addresses: std::collections::HashSet<String> = enters
-            .iter()
-            .map(|e| e["address"].as_str().unwrap_or_default().to_string())
-            .collect();
-        let wanted_address = format!(
-            "{:#x}",
-            int16(
-                build["functions"]["fx_exported"]
-                    .as_str()
-                    .unwrap_or_default()
-            ) as i64
-                + delta
-        );
+        let frames: Vec<i64> =
+            enters.iter().filter(|e| e.get("decoded").is_some()).map(|e| e["decoded"][0]["value"].as_i64().unwrap_or(0)).collect();
+        let addresses: std::collections::HashSet<String> =
+            enters.iter().map(|e| e["address"].as_str().unwrap_or_default().to_string()).collect();
+        let wanted_address = format!("{:#x}", int16(build["functions"]["fx_exported"].as_str().unwrap_or_default()) as i64 + delta);
         let consecutive = frames.len() >= 3 && frames.windows(2).all(|pair| pair[1] > pair[0]);
         let ok = probe["rva"] == json!(format!("{rva:#x}"))
             && probe["export"]["name"] == json!("fx_exported")
             && probe["expect_source"] == json!("file")
             && addresses == [wanted_address].into_iter().collect()
             && consecutive
-            && refusals
-                .get("not exported")
-                .map(|r| r.contains("no export fx_hooked"))
-                .unwrap_or(false)
-            && refusals
-                .get("wrong rva")
-                .map(|r| r.contains("is at rva"))
-                .unwrap_or(false);
-        let mut refusal_faces: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new();
+            && refusals.get("not exported").map(|r| r.contains("no export fx_hooked")).unwrap_or(false)
+            && refusals.get("wrong rva").map(|r| r.contains("is at rva")).unwrap_or(false);
+        let mut refusal_faces: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         for (k, v) in &refusals {
             refusal_faces.insert(k.clone(), v[..70.min(v.len())].to_string());
         }
@@ -1013,11 +781,7 @@ pub fn check_capture(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     for arch in ARCHES {
         let build = &manifest[format!("{arch}/flow_fixture.exe")];
-        let name = Path::new(build["path"].as_str().unwrap_or_default())
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let name = Path::new(build["path"].as_str().unwrap_or_default()).file_name().unwrap().to_string_lossy().into_owned();
         let frame = json!([{"arg": 0, "as": "i32", "label": "frame"}]);
         let mut windows: Vec<(Value, Value)> = Vec::new();
         let mut verified: Vec<Value> = Vec::new();
@@ -1025,30 +789,22 @@ pub fn check_capture(client: &Client, manifest: &Value) -> Vec<String> {
         {
             let running = Running::new(client.clone(), arch, "flow_fixture.exe", &[], manifest);
             for (label, limit, seconds) in [("limited", 8, 3.0), ("roomy", 200, 1.5)] {
-                let started = running
-                    .call("capture", json!({"op": "start", "name": label}))
+                let started = running.call("capture", json!({"op": "start", "name": label})).unwrap_or(json!({}));
+                let probe = running
+                    .call(
+                        "observe",
+                        json!({"module": name, "export": "fx_exported", "sha256": build["sha256"], "limit": limit, "capture": frame}),
+                    )
                     .unwrap_or(json!({}));
-                let probe = running.call("observe", json!({"module": name, "export": "fx_exported", "sha256": build["sha256"], "limit": limit, "capture": frame})).unwrap_or(json!({}));
                 std::thread::sleep(Duration::from_secs_f64(seconds));
-                let closed = running
-                    .call("capture", json!({"op": "stop"}))
-                    .unwrap_or(json!({}));
+                let closed = running.call("capture", json!({"op": "stop"})).unwrap_or(json!({}));
                 let _ = running.call("unload", json!({"hook_id": probe["hook_id"]}));
                 windows.push((started, closed));
             }
             for (_, c) in &windows {
-                verified.push(
-                    running
-                        .call("capture", json!({"op": "verify", "capture": c["capture"]}))
-                        .unwrap_or(json!({})),
-                );
+                verified.push(running.call("capture", json!({"op": "verify", "capture": c["capture"]})).unwrap_or(json!({})));
             }
-            page = running
-                .call(
-                    "capture",
-                    json!({"op": "read", "capture": windows[0].1["capture"], "limit": 200}),
-                )
-                .unwrap_or(json!({}));
+            page = running.call("capture", json!({"op": "read", "capture": windows[0].1["capture"], "limit": 200})).unwrap_or(json!({}));
             running.close();
         }
         let limited = windows[0].1.clone();
@@ -1062,8 +818,7 @@ pub fn check_capture(client: &Client, manifest: &Value) -> Vec<String> {
             .into_iter()
             .filter(|e| e["message"]["payload"]["event"] == json!("enter"))
             .collect();
-        let ok = limited["coverage"]
-            == json!({"status": "partial", "limitations": ["hit_limit_reached"]})
+        let ok = limited["coverage"] == json!({"status": "partial", "limitations": ["hit_limit_reached"]})
             && a["recorded"] == json!(8)
             && a["seen"].as_i64().unwrap_or(0) > 20
             && a["lost"].as_i64().unwrap_or(-1) == a["seen"].as_i64().unwrap_or(0) - 8
@@ -1101,11 +856,7 @@ pub fn check_snapshot(client: &Client, manifest: &Value) -> Vec<String> {
     let layout = json!([{"name": "mode", "offset": 0, "type": "i32"}, {"name": "limit", "offset": 4, "type": "i32"}, {"name": "speed", "offset": 8, "type": "f32"}]);
     for arch in ARCHES {
         let build = &manifest[format!("{arch}/flow_fixture.exe")];
-        let name = Path::new(build["path"].as_str().unwrap_or_default())
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let name = Path::new(build["path"].as_str().unwrap_or_default()).file_name().unwrap().to_string_lossy().into_owned();
         let take = |running: &Running| -> Value {
             running
                 .call("snapshot", json!({"name": "g_config", "regions": [{"name": "config", "address": format!("{:#x}", running.live("g_config")), "size": 12, "layout": layout}]}))
@@ -1135,7 +886,12 @@ pub fn check_snapshot(client: &Client, manifest: &Value) -> Vec<String> {
             let second = Running::new(client.clone(), arch, "flow_fixture.exe", &[], manifest);
             std::thread::sleep(Duration::from_millis(500));
             three = take(&second);
-            across = second.call("compare", json!({"other_session": first.session, "a": three["snapshot"], "b": one["snapshot"], "mask": ["regions/*"]})).unwrap_or(json!({}));
+            across = second
+                .call(
+                    "compare",
+                    json!({"other_session": first.session, "a": three["snapshot"], "b": one["snapshot"], "mask": ["regions/*"]}),
+                )
+                .unwrap_or(json!({}));
             second.close();
             first.close();
         }
@@ -1158,11 +914,17 @@ pub fn check_snapshot(client: &Client, manifest: &Value) -> Vec<String> {
             "{} snapshot {}: predicates {:?}; across two runs equal {} ({} differences, {} masked, first {:?})",
             if ok { "PASS" } else { "FAIL" },
             arch,
-            within["predicates"].as_array().cloned().unwrap_or_default().iter().map(|p| {
-                let path = p["path"].as_str().unwrap_or_default();
-                let parts: Vec<&str> = path.rsplitn(3, '/').collect();
-                (parts.get(1).copied().unwrap_or_default().to_string(), py_truthy(&p["ok"]))
-            }).collect::<Vec<_>>(),
+            within["predicates"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .map(|p| {
+                    let path = p["path"].as_str().unwrap_or_default();
+                    let parts: Vec<&str> = path.rsplitn(3, '/').collect();
+                    (parts.get(1).copied().unwrap_or_default().to_string(), py_truthy(&p["ok"]))
+                })
+                .collect::<Vec<_>>(),
             py_truthy(&across["equal"]),
             across["difference_count"].as_i64().unwrap_or(0),
             across["masked_differences"].as_i64().unwrap_or(0),
@@ -1194,15 +956,13 @@ impl McpClient {
             .spawn()
             .expect("the MCP server binary must spawn");
         let stdout = child.stdout.take().expect("stdout");
-        let mut mcp = Self {
-            child,
-            next: 0,
-            out: std::io::BufReader::new(stdout),
-        };
-        mcp.request("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "verify_fixtures", "version": "1"}}));
+        let mut mcp = Self { child, next: 0, out: std::io::BufReader::new(stdout) };
+        mcp.request(
+            "initialize",
+            json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "verify_fixtures", "version": "1"}}),
+        );
         if let Some(stdin) = mcp.child.stdin.as_mut() {
-            let _ = stdin
-                .write_all(b"{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}\n");
+            let _ = stdin.write_all(b"{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}\n");
             let _ = stdin.flush();
         }
         mcp
@@ -1211,11 +971,7 @@ impl McpClient {
     pub fn request(&mut self, method: &str, params: Value) -> Value {
         use std::io::{BufRead, Write};
         self.next += 1;
-        let line = serde_json::to_string(
-            &json!({"jsonrpc": "2.0", "id": self.next, "method": method, "params": params}),
-        )
-        .unwrap()
-            + "\n";
+        let line = serde_json::to_string(&json!({"jsonrpc": "2.0", "id": self.next, "method": method, "params": params})).unwrap() + "\n";
         let id = self.next;
         {
             let stdin = self.child.stdin.as_mut().expect("stdin");
@@ -1245,17 +1001,11 @@ impl McpClient {
             .iter()
             .map(|part| part["text"].as_str().unwrap_or_default().to_string())
             .collect();
-        if py_truthy(&result["isError"])
-            || answer.get("error").is_some() && !answer["error"].is_null()
-        {
+        if py_truthy(&result["isError"]) || answer.get("error").is_some() && !answer["error"].is_null() {
             panic!(
                 "{} failed over MCP: {}",
                 name,
-                if text.is_empty() {
-                    serde_json::to_string(&answer["error"]).unwrap_or_default()
-                } else {
-                    text
-                }
+                if text.is_empty() { serde_json::to_string(&answer["error"]).unwrap_or_default() } else { text }
             );
         }
         let trimmed = text.trim_start();
@@ -1277,16 +1027,12 @@ impl McpClient {
 /// Items 5 and 14 over the MCP transport.
 pub fn check_mcp_typed_read(client: &Client, manifest: &Value, exe: &str) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
-    let corpus = Path::new(
-        manifest["x64/flow_fixture.exe"]["path"]
-            .as_str()
-            .unwrap_or_default(),
-    )
-    .parent()
-    .unwrap()
-    .parent()
-    .unwrap()
-    .join("config-corpus.jsonl");
+    let corpus = Path::new(manifest["x64/flow_fixture.exe"]["path"].as_str().unwrap_or_default())
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("config-corpus.jsonl");
     std::fs::write(
         &corpus,
         serde_json::to_string(&json!({"kind": "struct", "name": "Config", "size": 12, "fields": [
@@ -1316,8 +1062,7 @@ pub fn check_mcp_typed_read(client: &Client, manifest: &Value, exe: &str) -> Vec
                     std::thread::sleep(Duration::from_secs(1));
                     job = mcp.tool("job", json!({"id": job["id"]}));
                 }
-                let stop =
-                    Path::new(build["path"].as_str().unwrap_or_default()).with_extension("stop");
+                let stop = Path::new(build["path"].as_str().unwrap_or_default()).with_extension("stop");
                 let _ = std::fs::remove_file(&stop);
                 let started = mcp.tool(
                     "runtime",
@@ -1326,29 +1071,18 @@ pub fn check_mcp_typed_read(client: &Client, manifest: &Value, exe: &str) -> Vec
                 );
                 let session = started["session"].as_str().unwrap_or_default().to_string();
                 let owner = started["owner"].clone();
-                mcp.tool(
-                    "runtime",
-                    json!({"action": "resume", "options": {"session": session, "owner": owner}}),
-                );
-                let modules = mcp.tool(
-                    "runtime",
-                    json!({"action": "modules", "options": {"session": session, "limit": 50}}),
-                )["modules"]
+                mcp.tool("runtime", json!({"action": "resume", "options": {"session": session, "owner": owner}}));
+                let modules = mcp.tool("runtime", json!({"action": "modules", "options": {"session": session, "limit": 50}}))["modules"]
                     .as_array()
                     .cloned()
                     .unwrap_or_default();
-                let exe_name = Path::new(build["path"].as_str().unwrap_or_default())
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .to_lowercase();
+                let exe_name = Path::new(build["path"].as_str().unwrap_or_default()).file_name().unwrap().to_string_lossy().to_lowercase();
                 let main_module = modules
                     .iter()
                     .find(|m| m["name"].as_str().unwrap_or_default().to_lowercase() == exe_name)
                     .cloned()
                     .unwrap_or(json!({}));
-                let address = int16(build["globals"]["g_config"].as_str().unwrap_or_default())
-                    as i64
+                let address = int16(build["globals"]["g_config"].as_str().unwrap_or_default()) as i64
                     - int16(build["image_base"].as_str().unwrap_or_default()) as i64
                     + int16(main_module["base"].as_str().unwrap_or_default()) as i64;
                 for _ in 0..2 {
@@ -1356,19 +1090,13 @@ pub fn check_mcp_typed_read(client: &Client, manifest: &Value, exe: &str) -> Vec
                     let answer = mcp.tool("runtime", json!({"action": "read", "options": {"session": session, "address": format!("{address:#x}"), "type": "Config", "target": name}}));
                     let mut fields = std::collections::HashMap::new();
                     for f in answer["fields"].as_array().cloned().unwrap_or_default() {
-                        fields.insert(
-                            f["name"].as_str().unwrap_or_default().to_string(),
-                            f["value"].clone(),
-                        );
+                        fields.insert(f["name"].as_str().unwrap_or_default().to_string(), f["value"].clone());
                     }
                     reads.push(fields);
                     sources.push(answer["layout_source"].clone());
                 }
                 status = mcp.tool("ghidra_query", json!({"target": name, "action": "status"}));
-                mcp.tool(
-                    "runtime",
-                    json!({"action": "detach", "options": {"session": session, "owner": owner}}),
-                );
+                mcp.tool("runtime", json!({"action": "detach", "options": {"session": session, "owner": owner}}));
                 let _ = std::fs::write(&stop, "stop");
             }
             mcp.close();
@@ -1382,14 +1110,11 @@ pub fn check_mcp_typed_read(client: &Client, manifest: &Value, exe: &str) -> Vec
                     && s["target"] == json!(name)
             });
         let ok = job["state"] == json!("done")
-            && reads.iter().all(|r| {
-                r["mode"] == json!(2)
-                    && r["limit"].as_i64().unwrap_or(-1) >= 0
-                    && r["limit"].as_i64().unwrap_or(1000) <= 100
-            })
+            && reads
+                .iter()
+                .all(|r| r["mode"] == json!(2) && r["limit"].as_i64().unwrap_or(-1) >= 0 && r["limit"].as_i64().unwrap_or(1000) <= 100)
             && reads.len() == 2
-            && reads[1]["speed"].as_f64().unwrap_or(0.0)
-                > reads[0]["speed"].as_f64().unwrap_or(0.0)
+            && reads[1]["speed"].as_f64().unwrap_or(0.0) > reads[0]["speed"].as_f64().unwrap_or(0.0)
             && reads[0]["speed"].as_f64().unwrap_or(0.0) > 0.0
             && sourced;
         println!(
@@ -1414,32 +1139,15 @@ pub fn check_ledger(client: &Client, manifest: &Value) -> Vec<String> {
     let arch = "x64";
     let one = &manifest[format!("{arch}/diff1.exe")];
     let two = &manifest[format!("{arch}/diff2.exe")];
-    let database = Path::new(one["path"].as_str().unwrap_or_default())
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("ledger-check.db");
+    let database = Path::new(one["path"].as_str().unwrap_or_default()).parent().unwrap().parent().unwrap().join("ledger-check.db");
     let _ = std::fs::remove_file(&database);
     let out = database.with_extension("md");
     let threshold = |name: &str, address: &str| -> (i64, String) {
-        let code = client
-            .query(name, "decompile", address, json!({}))
-            .unwrap_or(json!({}))["c"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let line = code
-            .lines()
-            .map(|text| text.trim().to_string())
-            .find(|text| text.contains("if (") && text.contains('<'))
-            .unwrap_or_default();
+        let code = client.query(name, "decompile", address, json!({})).unwrap_or(json!({}))["c"].as_str().unwrap_or_default().to_string();
+        let line =
+            code.lines().map(|text| text.trim().to_string()).find(|text| text.contains("if (") && text.contains('<')).unwrap_or_default();
         let numbers = regex::Regex::new(r"0x[0-9a-f]+|\b\d+\b").unwrap();
-        let first = numbers
-            .find_iter(&line)
-            .next()
-            .map(|m| m.as_str().to_string())
-            .unwrap_or_default();
+        let first = numbers.find_iter(&line).next().map(|m| m.as_str().to_string()).unwrap_or_default();
         (int0(&first), line)
     };
     let first = one["functions"]["df_limit"].as_str().unwrap_or_default();
@@ -1453,38 +1161,21 @@ pub fn check_ledger(client: &Client, manifest: &Value) -> Vec<String> {
         )
         .unwrap_or(json!(""));
     let claim_re = regex::Regex::new(r"claim (\d+)").unwrap();
-    let old_id: i64 = claim_re
-        .captures(stored.as_str().unwrap_or_default())
-        .map(|c| c[1].parse().unwrap_or(0))
-        .unwrap_or(0);
+    let old_id: i64 = claim_re.captures(stored.as_str().unwrap_or_default()).map(|c| c[1].parse().unwrap_or(0)).unwrap_or(0);
     let job = client
-        .query(
-            &target(arch, "diff2.exe", manifest),
-            "diff",
-            "",
-            json!({"timeout_s": 120, "against": target(arch, "diff1.exe", manifest)}),
-        )
+        .query(&target(arch, "diff2.exe", manifest), "diff", "", json!({"timeout_s": 120, "against": target(arch, "diff1.exe", manifest)}))
         .unwrap_or(json!({}));
     let mut status = json!({});
     loop {
-        status = client
-            .call("job", json!({"id": job["id"]}))
-            .unwrap_or(json!({}));
+        status = client.call("job", json!({"id": job["id"]})).unwrap_or(json!({}));
         if !["queued", "running"].contains(&status["state"].as_str().unwrap_or_default()) {
             break;
         }
         std::thread::sleep(Duration::from_secs(1));
     }
-    let source_rva = format!(
-        "{:#x}",
-        int16(first) - int16(one["image_base"].as_str().unwrap_or_default())
-    );
+    let source_rva = format!("{:#x}", int16(first) - int16(one["image_base"].as_str().unwrap_or_default()));
     let mut moved = json!({});
-    if let Ok(text) = std::fs::read_to_string(
-        status["result"]["files"]["diff"]
-            .as_str()
-            .unwrap_or_default(),
-    ) {
+    if let Ok(text) = std::fs::read_to_string(status["result"]["files"]["diff"].as_str().unwrap_or_default()) {
         for line in text.lines() {
             let row: Value = serde_json::from_str(line).unwrap_or(json!({}));
             if row["source"].as_str().unwrap_or_default() == source_rva {
@@ -1493,11 +1184,8 @@ pub fn check_ledger(client: &Client, manifest: &Value) -> Vec<String> {
             }
         }
     }
-    let second = format!(
-        "{:#x}",
-        int16(moved["destination"].as_str().unwrap_or_default())
-            + int16(two["image_base"].as_str().unwrap_or_default())
-    );
+    let second =
+        format!("{:#x}", int16(moved["destination"].as_str().unwrap_or_default()) + int16(two["image_base"].as_str().unwrap_or_default()));
     let (new_value, new_line) = threshold(&target(arch, "diff2.exe", manifest), &second);
     let _ = client.call(
         "evidence_add",
@@ -1506,7 +1194,12 @@ pub fn check_ledger(client: &Client, manifest: &Value) -> Vec<String> {
                "source": format!("decompile {second}: {new_line} (diff {}, {})", moved["status"].as_str().unwrap_or_default(), moved["method"].as_str().unwrap_or_default()),
                "subsystem": "limits", "supersedes": old_id}),
     );
-    let exported = client.call("evidence_list", json!({"db": database.to_string_lossy(), "target": "diff-fixture", "subsystem": "limits", "export": out.to_string_lossy()})).unwrap_or(json!({}));
+    let exported = client
+        .call(
+            "evidence_list",
+            json!({"db": database.to_string_lossy(), "target": "diff-fixture", "subsystem": "limits", "export": out.to_string_lossy()}),
+        )
+        .unwrap_or(json!({}));
     let text = std::fs::read_to_string(&out).unwrap_or_default();
     let mut parts = text.splitn(2, "## Superseded");
     let current = parts.next().unwrap_or_default().to_string();

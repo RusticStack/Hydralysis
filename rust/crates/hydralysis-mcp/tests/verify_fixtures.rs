@@ -4,14 +4,7 @@
 //! transcribed 1:1. The binary form: `cargo run --test verify_fixtures_bin` is not wired; the
 //! python's __main__ entry becomes the single ignored test driving the selected checks.
 
-#![allow(
-    unused_assignments,
-    unused_variables,
-    unused_mut,
-    unused_imports,
-    dead_code,
-    clippy::all
-)]
+#![allow(unused_assignments, unused_variables, unused_mut, unused_imports, dead_code, clippy::all)]
 #[path = "verify/parity_groups.rs"]
 mod parity_groups;
 #[path = "verify/runtime_groups.rs"]
@@ -27,8 +20,7 @@ use runtime_groups::*;
 use verify_common::*;
 
 fn load(out_dir: &str) -> Value {
-    let text = std::fs::read_to_string(Path::new(out_dir).join("manifest.json"))
-        .unwrap_or_else(|_| "{}".to_string());
+    let text = std::fs::read_to_string(Path::new(out_dir).join("manifest.json")).unwrap_or_else(|_| "{}".to_string());
     serde_json::from_str(&text).unwrap_or(json!({}))
 }
 
@@ -86,24 +78,14 @@ const ALL: [&str; 15] = [
 #[test]
 #[ignore = "needs HYDRALYSIS_FIXTURES prepared MSVC fixtures (prepare_fixtures); dormant in CI exactly like the python original"]
 fn verify_fixtures() {
-    let out_dir = std::env::var("HYDRALYSIS_FIXTURES")
-        .expect("HYDRALYSIS_FIXTURES selects the prepared fixture tree");
+    let out_dir = std::env::var("HYDRALYSIS_FIXTURES").expect("HYDRALYSIS_FIXTURES selects the prepared fixture tree");
     let manifest = load(&out_dir);
     let selected: Vec<&str> = match std::env::var("HYDRALYSIS_FIXTURE_CHECKS") {
-        Ok(text) => Box::leak(text.into_boxed_str())
-            .split(',')
-            .map(|c| c.trim())
-            .filter(|c| !c.is_empty())
-            .collect(),
+        Ok(text) => Box::leak(text.into_boxed_str()).split(',').map(|c| c.trim()).filter(|c| !c.is_empty()).collect(),
         Err(_) => ALL.to_vec(),
     };
     let failures = run_checks(&manifest, &out_dir, &selected);
-    assert!(
-        failures.is_empty(),
-        "{} check(s) failed: {:?}",
-        failures.len(),
-        failures
-    );
+    assert!(failures.is_empty(), "{} check(s) failed: {:?}", failures.len(), failures);
 }
 
 /// Compile-time presence probe for the parity introspection test: every CHECKS group's source
@@ -131,10 +113,7 @@ fn every_check_group_is_transcribed() {
         "check_capture",
         "check_snapshot",
     ] {
-        assert!(
-            all.contains(&format!("pub fn {name}")),
-            "{name} is not transcribed"
-        );
+        assert!(all.contains(&format!("pub fn {name}")), "{name} is not transcribed");
     }
 }
 
@@ -153,16 +132,9 @@ fn prepare_fixtures() {
         // python iterates the manifest in insertion order
         for (key, build) in map.iter() {
             let target = target_name(key, build);
-            let started = client
-                .call("prepare", json!({"exe": build["path"], "target": target}))
-                .unwrap_or(json!({}));
+            let started = client.call("prepare", json!({"exe": build["path"], "target": target})).unwrap_or(json!({}));
             let job = started["job_id"].as_str().map(str::to_string);
-            println!(
-                "{} {} {}",
-                target,
-                started["state"].as_str().unwrap_or_default(),
-                job.clone().unwrap_or_default()
-            );
+            println!("{} {} {}", target, started["state"].as_str().unwrap_or_default(), job.clone().unwrap_or_default());
             jobs.push((target, job));
         }
     }
@@ -182,10 +154,7 @@ fn prepare_fixtures() {
             "{} {} {} {}",
             target,
             status["state"].as_str().unwrap_or_default(),
-            verification["functions"]
-                .as_i64()
-                .map(|n| n.to_string())
-                .unwrap_or_default(),
+            verification["functions"].as_i64().map(|n| n.to_string()).unwrap_or_default(),
             status["error"].as_str().unwrap_or_default()
         );
         failed += (status["state"] != json!("done")) as i64;

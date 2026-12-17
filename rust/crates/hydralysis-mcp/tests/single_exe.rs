@@ -10,17 +10,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 fn exe() -> Option<PathBuf> {
-    std::env::var("HYDRALYSIS_SINGLE_EXE")
-        .ok()
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
+    std::env::var("HYDRALYSIS_SINGLE_EXE").ok().filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
 fn fixtures() -> Option<PathBuf> {
-    std::env::var("HYDRALYSIS_SINGLE_EXE_FIXTURES")
-        .ok()
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
+    std::env::var("HYDRALYSIS_SINGLE_EXE_FIXTURES").ok().filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
 fn work() -> PathBuf {
@@ -35,11 +29,7 @@ fn version() -> String {
     let text = std::fs::read_to_string(manifest).unwrap_or_default();
     // the first `version = "..."` of the [package] section — the file's own crate version
     let section = text.split("[package]").nth(1).unwrap_or_default();
-    regex::Regex::new(r#"(?m)^version = "([^"]+)""#)
-        .unwrap()
-        .captures(section)
-        .map(|found| found[1].to_string())
-        .unwrap_or_default()
+    regex::Regex::new(r#"(?m)^version = "([^"]+)""#).unwrap().captures(section).map(|found| found[1].to_string()).unwrap_or_default()
 }
 
 fn skip_unless_single() -> bool {
@@ -54,25 +44,16 @@ fn skip_unless_single() -> bool {
 fn forbidden_import(name: &str) -> bool {
     let lower = name.to_lowercase();
     let stem = lower.strip_suffix(".dll").unwrap_or(&lower);
-    regex::Regex::new(r"^(python\d*|vcruntime\d*|msvcp\d*|ucrtbase|concrt\d*|api-ms-win-crt-.*)$")
-        .unwrap()
-        .is_match(stem)
+    regex::Regex::new(r"^(python\d*|vcruntime\d*|msvcp\d*|ucrtbase|concrt\d*|api-ms-win-crt-.*)$").unwrap().is_match(stem)
 }
 
 /// The DLL names of a PE's import directory (dumpbin /dependents without dumpbin), delay-loaded ones included.
 pub fn pe_imports(path: &Path) -> Vec<String> {
     let data = std::fs::read(path).unwrap();
     let header = u32::from_le_bytes(data[0x3C..0x40].try_into().unwrap()) as usize;
-    assert_eq!(
-        &data[header..header + 4],
-        b"PE\0\0",
-        "{} is not a PE file",
-        path.display()
-    );
-    let sections_count =
-        u16::from_le_bytes(data[header + 6..header + 8].try_into().unwrap()) as usize;
-    let optional_size =
-        u16::from_le_bytes(data[header + 20..header + 22].try_into().unwrap()) as usize;
+    assert_eq!(&data[header..header + 4], b"PE\0\0", "{} is not a PE file", path.display());
+    let sections_count = u16::from_le_bytes(data[header + 6..header + 8].try_into().unwrap()) as usize;
+    let optional_size = u16::from_le_bytes(data[header + 20..header + 22].try_into().unwrap()) as usize;
     let optional = header + 24;
     let magic = u16::from_le_bytes(data[optional..optional + 2].try_into().unwrap());
     let directories = optional + if magic == 0x20B { 112 } else { 96 };
@@ -95,20 +76,12 @@ pub fn pe_imports(path: &Path) -> Vec<String> {
     };
     let text = |rva: u32| -> String {
         let start = offset(rva);
-        let end = data[start..]
-            .iter()
-            .position(|byte| *byte == 0)
-            .map(|position| start + position)
-            .unwrap_or(start);
+        let end = data[start..].iter().position(|byte| *byte == 0).map(|position| start + position).unwrap_or(start);
         String::from_utf8_lossy(&data[start..end]).into_owned()
     };
     let mut names = Vec::new();
     for (directory, entry_size, name_at) in [(1usize, 20usize, 12usize), (13, 32, 4)] {
-        let rva = u32::from_le_bytes(
-            data[directories + 8 * directory..directories + 8 * directory + 4]
-                .try_into()
-                .unwrap(),
-        );
+        let rva = u32::from_le_bytes(data[directories + 8 * directory..directories + 8 * directory + 4].try_into().unwrap());
         if rva == 0 {
             continue;
         }
@@ -118,9 +91,7 @@ pub fn pe_imports(path: &Path) -> Vec<String> {
             if entry.iter().all(|byte| *byte == 0) {
                 break;
             }
-            names.push(text(u32::from_le_bytes(
-                entry[name_at..name_at + 4].try_into().unwrap(),
-            )));
+            names.push(text(u32::from_le_bytes(entry[name_at..name_at + 4].try_into().unwrap())));
             at += entry_size;
         }
     }
@@ -160,16 +131,10 @@ pub fn descendants(pid: u32) -> Vec<(u32, String)> {
 /// py.exe launcher), checked.
 fn no_python_path() -> String {
     let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
-    let kept = [
-        format!("{system}\\System32"),
-        format!("{system}\\System32\\Wbem"),
-    ];
+    let kept = [format!("{system}\\System32"), format!("{system}\\System32\\Wbem")];
     for folder in &kept {
         for name in ["python.exe", "python3.exe", "py.exe", "pythonw.exe"] {
-            assert!(
-                !Path::new(folder).join(name).exists(),
-                "{folder} holds {name}"
-            );
+            assert!(!Path::new(folder).join(name).exists(), "{folder} holds {name}");
         }
     }
     kept.join(";")
@@ -205,27 +170,11 @@ impl EmptyFolder {
             ("HOME".to_string(), home.clone()),
             ("APPDATA".to_string(), home.clone()),
             ("LOCALAPPDATA".to_string(), home),
-            (
-                "HYDRALYSIS_ROOT".to_string(),
-                root.to_string_lossy().into_owned(),
-            ),
-            (
-                "HYDRALYSIS_CONFIG".to_string(),
-                folder
-                    .join("home")
-                    .join("hydralysis.local.json")
-                    .to_string_lossy()
-                    .into_owned(),
-            ),
+            ("HYDRALYSIS_ROOT".to_string(), root.to_string_lossy().into_owned()),
+            ("HYDRALYSIS_CONFIG".to_string(), folder.join("home").join("hydralysis.local.json").to_string_lossy().into_owned()),
             ("NO_COLOR".to_string(), "1".to_string()),
         ];
-        Self {
-            folder,
-            exe,
-            root,
-            env,
-            started: Vec::new(),
-        }
+        Self { folder, exe, root, env, started: Vec::new() }
     }
 
     fn run_exe(&self, args: &[&str], timeout_s: u64) -> std::process::Output {
@@ -256,11 +205,7 @@ impl EmptyFolder {
     /// `runtime setup`: the agent library this executable injects, unpacked under the root on first use.
     fn agent(&self) -> PathBuf {
         let done = self.run_exe(&["runtime", "setup"], 120);
-        assert!(
-            done.status.success(),
-            "{}",
-            String::from_utf8_lossy(&done.stderr)
-        );
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
         let report: Value = serde_json::from_slice(&done.stdout).unwrap_or(json!({}));
         assert_eq!(report["state"], json!("ready"), "{report}");
         PathBuf::from(report["path"].as_str().unwrap_or_default())
@@ -284,26 +229,18 @@ impl EmptyFolder {
 
     fn close(self) {
         for pid in &self.started {
-            let _ = Command::new("taskkill")
-                .args(["/F", "/T", "/PID", &pid.to_string()])
-                .output();
+            let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).output();
         }
         let _ = std::fs::remove_dir_all(&self.folder);
     }
 }
 
 fn unique() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos() as u64
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64
 }
 
 fn sha256_of(path: &Path) -> String {
-    sha2::Sha256::digest(std::fs::read(path).unwrap())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    sha2::Sha256::digest(std::fs::read(path).unwrap()).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[test]
@@ -345,16 +282,8 @@ fn the_import_table_names_no_c_runtime_and_no_python() {
     }
     let empty = EmptyFolder::new();
     let imports = pe_imports(&empty.exe);
-    assert!(
-        imports
-            .iter()
-            .any(|name| name.to_lowercase() == "kernel32.dll"),
-        "{imports:?}"
-    );
-    let forbidden: Vec<&String> = imports
-        .iter()
-        .filter(|name| forbidden_import(name))
-        .collect();
+    assert!(imports.iter().any(|name| name.to_lowercase() == "kernel32.dll"), "{imports:?}");
+    let forbidden: Vec<&String> = imports.iter().filter(|name| forbidden_import(name)).collect();
     assert!(forbidden.is_empty(), "{imports:?}");
     empty.close();
 }
@@ -367,10 +296,7 @@ fn version_answers() {
     let empty = EmptyFolder::new();
     let done = empty.run_exe(&["--version"], 120);
     assert_eq!(done.status.code(), Some(0));
-    assert_eq!(
-        done.stdout,
-        format!("hydralysis {}\n", version()).into_bytes()
-    );
+    assert_eq!(done.stdout, format!("hydralysis {}\n", version()).into_bytes());
     assert!(done.stderr.is_empty());
     empty.close();
 }
@@ -383,11 +309,7 @@ fn there_is_no_mode_command() {
     let empty = EmptyFolder::new();
     let done = empty.run_exe(&["mode"], 120);
     assert_eq!(done.status.code(), Some(2), "{done:?}");
-    assert!(
-        String::from_utf8_lossy(&done.stderr).contains("invalid choice: 'mode'"),
-        "{}",
-        String::from_utf8_lossy(&done.stderr)
-    );
+    assert!(String::from_utf8_lossy(&done.stderr).contains("invalid choice: 'mode'"), "{}", String::from_utf8_lossy(&done.stderr));
     empty.close();
 }
 
@@ -398,20 +320,9 @@ fn runtime_setup_unpacks_the_agent_into_the_root_by_its_hash() {
     }
     let empty = EmptyFolder::new();
     let agent = empty.agent();
-    assert_eq!(
-        agent.parent().unwrap().parent().unwrap(),
-        empty.root.join("unpacked")
-    );
+    assert_eq!(agent.parent().unwrap().parent().unwrap(), empty.root.join("unpacked"));
     assert_eq!(agent.file_name().unwrap(), "hy_agent_dll.dll");
-    assert_eq!(
-        sha256_of(&agent),
-        agent
-            .parent()
-            .unwrap()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-    );
+    assert_eq!(sha256_of(&agent), agent.parent().unwrap().file_name().unwrap().to_string_lossy());
     empty.close();
 }
 
@@ -439,11 +350,7 @@ fn sixteen_processes_at_once_unpack_one_whole_file() {
     let mut agents = std::collections::HashSet::new();
     for child in children {
         let output = child.wait_with_output().expect("output");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let report: Value = serde_json::from_slice(&output.stdout).unwrap_or(json!({}));
         agents.insert(report["path"].as_str().unwrap_or_default().to_string());
     }
@@ -455,15 +362,7 @@ fn sixteen_processes_at_once_unpack_one_whole_file() {
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     assert_eq!(names, ["hy_agent_dll.dll"], "no temporary file is left");
-    assert_eq!(
-        sha256_of(&agent),
-        agent
-            .parent()
-            .unwrap()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-    );
+    assert_eq!(sha256_of(&agent), agent.parent().unwrap().file_name().unwrap().to_string_lossy());
     empty.close();
 }
 
@@ -479,19 +378,8 @@ fn a_damaged_unpacked_agent_is_found_by_its_hash_and_written_again() {
     let fixture = empty.folder.join("hy-fixture.exe");
     std::fs::copy(fixtures().unwrap().join("hy-fixture.exe"), &fixture).unwrap();
     let replies = runtime_session(&mut empty, &fixture);
-    assert!(serde_json::to_string(&replies["modules"])
-        .unwrap_or_default()
-        .to_lowercase()
-        .contains("hy_agent_dll.dll"));
-    assert_eq!(
-        sha256_of(&agent),
-        agent
-            .parent()
-            .unwrap()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-    );
+    assert!(serde_json::to_string(&replies["modules"]).unwrap_or_default().to_lowercase().contains("hy_agent_dll.dll"));
+    assert_eq!(sha256_of(&agent), agent.parent().unwrap().file_name().unwrap().to_string_lossy());
     empty.close();
 }
 
@@ -502,20 +390,10 @@ fn environment_doctor_answers_without_an_engine() {
     }
     let empty = EmptyFolder::new();
     let done = empty.run_exe(&["environment", "doctor"], 120);
-    assert!(
-        matches!(done.status.code(), Some(0) | Some(1)),
-        "{}",
-        String::from_utf8_lossy(&done.stderr)
-    );
+    assert!(matches!(done.status.code(), Some(0) | Some(1)), "{}", String::from_utf8_lossy(&done.stderr));
     let report: Value = serde_json::from_slice(&done.stdout).unwrap_or(json!({}));
     assert!(report.get("findings").is_some());
-    assert!(
-        report["banner"]
-            .as_str()
-            .unwrap_or_default()
-            .contains(&empty.root.to_string_lossy().into_owned()),
-        "{report}"
-    );
+    assert!(report["banner"].as_str().unwrap_or_default().contains(&empty.root.to_string_lossy().into_owned()), "{report}");
     empty.close();
 }
 
@@ -526,10 +404,7 @@ fn a_static_command_on_a_fixture() {
     }
     let empty = EmptyFolder::new();
     let fixture = empty.folder.join("fixture.exe");
-    let source = fixtures()
-        .map(|folder| folder.join("hy-fixture.exe"))
-        .filter(|path| path.is_file())
-        .unwrap_or_else(|| empty.exe.clone());
+    let source = fixtures().map(|folder| folder.join("hy-fixture.exe")).filter(|path| path.is_file()).unwrap_or_else(|| empty.exe.clone());
     std::fs::copy(&source, &fixture).unwrap();
     let digest = sha256_of(&fixture);
     let process = Command::new(&empty.exe)
@@ -544,27 +419,15 @@ fn a_static_command_on_a_fixture() {
         .expect("spawn");
     let seen = descendants(process.id());
     let output = process.wait_with_output().expect("output");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(String::from_utf8_lossy(&output.stdout).contains(&digest));
     assert!(seen.is_empty(), "{seen:?}");
     empty.close();
 }
 
-fn ask(
-    server_stdin: &mut ChildStdin,
-    server_stdout: &mut BufReader<ChildStdout>,
-    number: i64,
-    method: &str,
-    params: Value,
-) -> Value {
+fn ask(server_stdin: &mut ChildStdin, server_stdout: &mut BufReader<ChildStdout>, number: i64, method: &str, params: Value) -> Value {
     let request = json!({"jsonrpc": "2.0", "id": number, "method": method, "params": params});
-    server_stdin
-        .write_all(serde_json::to_string(&request).unwrap().as_bytes())
-        .unwrap();
+    server_stdin.write_all(serde_json::to_string(&request).unwrap().as_bytes()).unwrap();
     server_stdin.write_all(b"\n").unwrap();
     server_stdin.flush().unwrap();
     let mut line = String::new();
@@ -590,51 +453,20 @@ fn the_mcp_server_initializes_lists_and_answers_a_native_tool_with_no_child() {
         "initialize",
         json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "single-exe", "version": "1"}}),
     );
-    assert_eq!(
-        initialized["result"]["serverInfo"]["name"],
-        json!("hydralysis")
-    );
-    stdin
-        .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
-        .unwrap();
+    assert_eq!(initialized["result"]["serverInfo"]["name"], json!("hydralysis"));
+    stdin.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").unwrap();
     stdin.flush().unwrap();
     let listed = ask(&mut stdin, &mut stdout, 2, "tools/list", json!({}));
-    let tools = listed["result"]["tools"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let names: Vec<&str> = tools
-        .iter()
-        .filter_map(|tool| tool["name"].as_str())
-        .collect();
+    let tools = listed["result"]["tools"].as_array().cloned().unwrap_or_default();
+    let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
     assert_eq!(names.len(), 21, "{names:?}");
-    let called = ask(
-        &mut stdin,
-        &mut stdout,
-        3,
-        "tools/call",
-        json!({"name": "fingerprint", "arguments": {"exe": fixture.to_string_lossy()}}),
-    );
+    let called =
+        ask(&mut stdin, &mut stdout, 3, "tools/call", json!({"name": "fingerprint", "arguments": {"exe": fixture.to_string_lossy()}}));
+    assert!(!called["result"]["isError"].as_bool().unwrap_or(false), "{called}");
+    assert!(called["result"]["content"][0]["text"].as_str().unwrap_or_default().contains(&sha256_of(&fixture)));
+    let refused = ask(&mut stdin, &mut stdout, 4, "tools/call", json!({"name": "nope", "arguments": {}}));
     assert!(
-        !called["result"]["isError"].as_bool().unwrap_or(false),
-        "{called}"
-    );
-    assert!(called["result"]["content"][0]["text"]
-        .as_str()
-        .unwrap_or_default()
-        .contains(&sha256_of(&fixture)));
-    let refused = ask(
-        &mut stdin,
-        &mut stdout,
-        4,
-        "tools/call",
-        json!({"name": "nope", "arguments": {}}),
-    );
-    assert!(
-        refused["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("\nnext: "),
+        refused["result"]["content"][0]["text"].as_str().unwrap_or_default().contains("\nnext: "),
         "the server's refusals carry the call to make"
     );
     assert!(descendants(server.id()).is_empty());
@@ -679,22 +511,11 @@ fn runtime_session(empty: &mut EmptyFolder, fixture: &Path) -> Value {
             serde_json::from_str(&text).unwrap_or(json!({}))
         }};
     }
-    let spawned = call!(
-        "spawn",
-        json!({"exe": fixture.to_string_lossy(), "sha256": digest})
-    );
+    let spawned = call!("spawn", json!({"exe": fixture.to_string_lossy(), "sha256": digest}));
     replies["spawn"] = spawned.clone();
-    empty
-        .started
-        .push(spawned["pid"].as_u64().unwrap_or(0) as u32);
-    replies["tree"] = json!(descendants(server.id())
-        .iter()
-        .map(|(pid, name)| json!([pid, name]))
-        .collect::<Vec<_>>());
-    replies["modules"] = call!(
-        "modules",
-        json!({"session": spawned["session"], "limit": 200})
-    );
+    empty.started.push(spawned["pid"].as_u64().unwrap_or(0) as u32);
+    replies["tree"] = json!(descendants(server.id()).iter().map(|(pid, name)| json!([pid, name])).collect::<Vec<_>>());
+    replies["modules"] = call!("modules", json!({"session": spawned["session"], "limit": 200}));
     replies["detach"] = call!("detach", json!({"session": spawned["session"]}));
     drop(stdin);
     let _ = server.wait();
@@ -705,22 +526,11 @@ fn runtime_session(empty: &mut EmptyFolder, fixture: &Path) -> Value {
         .iter()
         .map(|row| row[1].as_str().unwrap_or_default().to_lowercase())
         .collect();
-    assert!(
-        !images.iter().any(|name| name.starts_with("python")),
-        "{:?}",
-        replies["tree"]
-    );
-    let allowed: std::collections::HashSet<String> = [
-        "hydralysis.exe".to_string(),
-        fixture
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .to_lowercase(),
-        "conhost.exe".to_string(),
-    ]
-    .into_iter()
-    .collect();
+    assert!(!images.iter().any(|name| name.starts_with("python")), "{:?}", replies["tree"]);
+    let allowed: std::collections::HashSet<String> =
+        ["hydralysis.exe".to_string(), fixture.file_name().unwrap().to_string_lossy().to_lowercase(), "conhost.exe".to_string()]
+            .into_iter()
+            .collect();
     assert!(images.is_subset(&allowed), "{:?}", replies["tree"]);
     replies
 }
@@ -732,31 +542,16 @@ fn runtime_sessions_inject_the_embedded_agents_x64_and_x86() {
         return;
     }
     let mut empty = EmptyFolder::new();
-    for (name, library) in [
-        ("hy-fixture.exe", "hy_agent_dll.dll"),
-        ("hy-fixture32.exe", "hy_agent_dll32.dll"),
-    ] {
+    for (name, library) in [("hy-fixture.exe", "hy_agent_dll.dll"), ("hy-fixture32.exe", "hy_agent_dll32.dll")] {
         let fixture = empty.folder.join(name);
         std::fs::copy(fixtures().unwrap().join(name), &fixture).unwrap();
         let replies = runtime_session(&mut empty, &fixture);
-        let shown = serde_json::to_string(&replies["modules"])
-            .unwrap_or_default()
-            .to_lowercase();
+        let shown = serde_json::to_string(&replies["modules"]).unwrap_or_default().to_lowercase();
         assert!(shown.contains(library), "{}", replies["modules"]);
-        let unpacked: Vec<PathBuf> = walk(&empty.root.join("unpacked"))
-            .into_iter()
-            .filter(|path| path.file_name().unwrap().to_string_lossy() == library)
-            .collect();
+        let unpacked: Vec<PathBuf> =
+            walk(&empty.root.join("unpacked")).into_iter().filter(|path| path.file_name().unwrap().to_string_lossy() == library).collect();
         assert_eq!(unpacked.len(), 1, "{unpacked:?}");
-        assert_eq!(
-            sha256_of(&unpacked[0]),
-            unpacked[0]
-                .parent()
-                .unwrap()
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-        );
+        assert_eq!(sha256_of(&unpacked[0]), unpacked[0].parent().unwrap().file_name().unwrap().to_string_lossy());
     }
     empty.close();
 }

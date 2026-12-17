@@ -62,12 +62,7 @@ fn thirty_ghidramcp_tools_each_have_a_verdict() {
 
 #[test]
 fn the_mapping_document_names_every_row() {
-    let text = std::fs::read_to_string(
-        hy_test_harness::testlib::repository()
-            .join("docs")
-            .join("tool-mapping.md"),
-    )
-    .unwrap();
+    let text = std::fs::read_to_string(hy_test_harness::testlib::repository().join("docs").join("tool-mapping.md")).unwrap();
     for tool in parity().keys() {
         assert!(text.contains(&format!("`{tool}`")), "{tool}");
     }
@@ -83,19 +78,12 @@ fn every_check_a_row_cites_exists_in_the_harness() {
         assert!(driver.contains(&format!("check_{group}")), "{group}");
     }
     let pattern = regex::Regex::new(r#"print_check\(\s*&format!\("([a-z_]+)"#).unwrap();
-    let labels: HashSet<String> = pattern
-        .captures_iter(source)
-        .map(|c| c[1].to_string())
-        .collect();
+    let labels: HashSet<String> = pattern.captures_iter(source).map(|c| c[1].to_string()).collect();
     let cite = regex::Regex::new(r"\b(listing|callgraph|namemap)/([a-z_]+)").unwrap();
     for (tool, (_, evidence)) in &parity() {
         for found in cite.captures_iter(evidence) {
             let label = &found[2];
-            assert!(
-                labels.contains(label),
-                "{tool} cites {}/{label}, which that group never prints",
-                &found[1]
-            );
+            assert!(labels.contains(label), "{tool} cites {}/{label}, which that group never prints", &found[1]);
         }
         if evidence.contains("documented_gaps:") {
             assert!(labels.contains("documented_gaps"), "{tool}");
@@ -106,11 +94,7 @@ fn every_check_a_row_cites_exists_in_the_harness() {
 #[test]
 fn documented_gaps_are_the_rows_the_mapping_calls_gaps() {
     let table = parity();
-    let gaps: HashSet<&str> = table
-        .iter()
-        .filter(|(_, (verdict, _))| *verdict == "gap")
-        .map(|(tool, _)| *tool)
-        .collect();
+    let gaps: HashSet<&str> = table.iter().filter(|(_, (verdict, _))| *verdict == "gap").map(|(tool, _)| *tool).collect();
     let wanted: HashSet<&str> = ["list_classes", "list_namespaces"].into_iter().collect();
     assert_eq!(gaps, wanted);
 }
@@ -126,19 +110,13 @@ fn section_table_and_file_bytes_of_a_system_executable() {
         return;
     }
     let rows = sections(path.to_str().unwrap_or_default());
-    let names: Vec<String> = rows
-        .iter()
-        .map(|s| s["name"].as_str().unwrap_or_default().to_string())
-        .collect();
+    let names: Vec<String> = rows.iter().map(|s| s["name"].as_str().unwrap_or_default().to_string()).collect();
     assert!(names.contains(&".text".to_string()));
     let data = std::fs::read(&path).unwrap();
     let text = rows.iter().find(|s| s["name"] == ".text").unwrap();
     let rva = text["rva"].as_u64().unwrap_or(0);
     let raw_ptr = text["raw_ptr"].as_u64().unwrap_or(0) as usize;
-    assert_eq!(
-        file_bytes(path.to_str().unwrap_or_default(), rva, 8),
-        data[raw_ptr..raw_ptr + 8]
-    );
+    assert_eq!(file_bytes(path.to_str().unwrap_or_default(), rva, 8), data[raw_ptr..raw_ptr + 8]);
     let vsize = text["vsize"].as_u64().unwrap_or(0);
     let raw_size = text["raw_size"].as_u64().unwrap_or(0);
     if vsize > raw_size {
@@ -149,9 +127,7 @@ fn section_table_and_file_bytes_of_a_system_executable() {
 
 #[test]
 fn ground_truth_tables_agree_with_the_fixture_sources() {
-    let fixtures = hy_test_harness::testlib::repository()
-        .join("tests")
-        .join("fixtures");
+    let fixtures = hy_test_harness::testlib::repository().join("tests").join("fixtures");
     let flow = std::fs::read_to_string(fixtures.join("flow_fixture.c")).unwrap();
     let diff = std::fs::read_to_string(fixtures.join("diff_fixture.c")).unwrap();
     let _vcall = std::fs::read_to_string(fixtures.join("vcall_fixture.cpp")).unwrap();
@@ -167,10 +143,7 @@ fn ground_truth_tables_agree_with_the_fixture_sources() {
             assert!(pattern.is_match(&diff), "{callee}");
         }
     }
-    for literal in literals("diff1.exe")
-        .iter()
-        .chain(literals("diff2.exe").iter())
-    {
+    for literal in literals("diff1.exe").iter().chain(literals("diff2.exe").iter()) {
         assert!(diff.contains(literal), "{literal}");
     }
 }
@@ -178,9 +151,7 @@ fn ground_truth_tables_agree_with_the_fixture_sources() {
 // ---- the fixture groups themselves: dormant exactly like the python FixtureParity -----------------
 
 fn fixtures_ready() -> bool {
-    std::env::var("HYDRALYSIS_FIXTURES")
-        .map(|dir| Path::new(&dir).join("manifest.json").is_file())
-        .unwrap_or(false)
+    std::env::var("HYDRALYSIS_FIXTURES").map(|dir| Path::new(&dir).join("manifest.json").is_file()).unwrap_or(false)
 }
 
 /// python's run_group checks: exit with zero failures and at least 8 PASS lines per group.

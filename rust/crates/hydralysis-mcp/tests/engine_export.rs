@@ -22,13 +22,7 @@ impl Export {
         let mut enumerated = Vec::new();
         let mut cursor = String::new();
         loop {
-            let page = world.ask(
-                "functions",
-                "",
-                None,
-                300,
-                json!({"limit": 100, "cursor": cursor}),
-            );
+            let page = world.ask("functions", "", None, 300, json!({"limit": 100, "cursor": cursor}));
             for item in page["functions"].as_array().cloned().unwrap_or_default() {
                 enumerated.push(item["address"].as_str().unwrap_or_default().to_string());
             }
@@ -41,32 +35,18 @@ impl Export {
     }
 
     fn start(&mut self, options: Value) -> Value {
-        self.world
-            .ask("export", "", None, 300, json!({"options": options}))
+        self.world.ask("export", "", None, 300, json!({"options": options}))
     }
 
     /// The job's own record, as the worker keeps it.
     fn full(&self, job_id: &str) -> Value {
-        let path = self
-            .world
-            .data
-            .join("exports")
-            .join(job_id)
-            .join("job.json");
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default())
-            .unwrap_or(json!({}))
+        let path = self.world.data.join("exports").join(job_id).join("job.json");
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or(json!({}))
     }
 
     fn rows_of(&self, job_id: &str) -> Vec<Value> {
-        let output = self.full(job_id)["output_path"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        std::fs::read_to_string(output)
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| serde_json::from_str(line).ok())
-            .collect()
+        let output = self.full(job_id)["output_path"].as_str().unwrap_or_default().to_string();
+        std::fs::read_to_string(output).unwrap_or_default().lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
     }
 
     /// The rows of a job without what names the job (its id, the header copy) or times it.
@@ -104,51 +84,21 @@ fn the_expected_count_is_the_engines_internal_function_count() {
     };
     let started = export.start(json!({"mode": "functions"}));
     let job = export.ended(started["id"].as_str().unwrap_or(""), 600.0);
-    assert_eq!(
-        job["state"],
-        json!("done"),
-        "{}",
-        serde_json::to_string(&job).unwrap_or_default()
-    );
+    assert_eq!(job["state"], json!("done"), "{}", serde_json::to_string(&job).unwrap_or_default());
     let parity = &job["parity"];
     assert!(!export.enumerated.is_empty());
-    assert_eq!(
-        parity["expected"].as_u64().unwrap_or(0) as usize,
-        export.enumerated.len()
-    );
-    assert_eq!(
-        parity["written"].as_u64().unwrap_or(0) + parity["failed"].as_u64().unwrap_or(0),
-        parity["expected"].as_u64().unwrap_or(0)
-    );
-    assert!(
-        py_truthy(&parity["ok"]) && py_truthy(&job["all_succeeded"]) && py_truthy(&job["complete"])
-    );
-    let snapshot_path = export
-        .world
-        .data
-        .join("exports")
-        .join(job["id"].as_str().unwrap_or(""))
-        .join("snapshot.json");
-    let snapshot: Value =
-        serde_json::from_str(&std::fs::read_to_string(snapshot_path).unwrap_or_default())
-            .unwrap_or(json!({}));
-    let keys: Vec<String> = snapshot["keys"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|k| k.as_str().map(String::from))
-        .collect();
+    assert_eq!(parity["expected"].as_u64().unwrap_or(0) as usize, export.enumerated.len());
+    assert_eq!(parity["written"].as_u64().unwrap_or(0) + parity["failed"].as_u64().unwrap_or(0), parity["expected"].as_u64().unwrap_or(0));
+    assert!(py_truthy(&parity["ok"]) && py_truthy(&job["all_succeeded"]) && py_truthy(&job["complete"]));
+    let snapshot_path = export.world.data.join("exports").join(job["id"].as_str().unwrap_or("")).join("snapshot.json");
+    let snapshot: Value = serde_json::from_str(&std::fs::read_to_string(snapshot_path).unwrap_or_default()).unwrap_or(json!({}));
+    let keys: Vec<String> =
+        snapshot["keys"].as_array().cloned().unwrap_or_default().iter().filter_map(|k| k.as_str().map(String::from)).collect();
     assert_eq!(keys, export.enumerated);
     // The engine's total counts functions the enumeration does not: it can only be at least the internal count.
-    let total = parity["engine_function_total"]
-        .as_u64()
-        .expect("an integer");
+    let total = parity["engine_function_total"].as_u64().expect("an integer");
     assert!(total >= parity["expected"].as_u64().unwrap_or(0));
-    assert_eq!(
-        parity["non_internal"].as_u64().unwrap_or(0),
-        total - parity["expected"].as_u64().unwrap_or(0)
-    );
+    assert_eq!(parity["non_internal"].as_u64().unwrap_or(0), total - parity["expected"].as_u64().unwrap_or(0));
     export.world.close();
 }
 
@@ -163,36 +113,15 @@ fn a_kill_at_half_and_a_resume_equal_an_uninterrupted_decompile_export() {
     let count = export.enumerated.len().min(60);
     let started = export.start(json!({"mode": "decompile", "limit": count}));
     let whole = export.ended(started["id"].as_str().unwrap_or(""), 900.0);
-    assert_eq!(
-        whole["state"],
-        json!("done"),
-        "{}",
-        serde_json::to_string(&whole).unwrap_or_default()
-    );
-    assert_eq!(
-        whole["parity"]["expected"].as_u64().unwrap_or(0) as usize,
-        count
-    );
+    assert_eq!(whole["state"], json!("done"), "{}", serde_json::to_string(&whole).unwrap_or_default());
+    assert_eq!(whole["parity"]["expected"].as_u64().unwrap_or(0) as usize, count);
     // The second job differs only by its timeout, so it is not deduplicated onto the first.
     let job = export.start(json!({"mode": "decompile", "limit": count, "timeout_s": 31}));
     let job_id = job["id"].as_str().unwrap_or("").to_string();
-    let output = Path::new(
-        &export.full(&job_id)["output_path"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string(),
-    )
-    .to_path_buf();
+    let output = Path::new(&export.full(&job_id)["output_path"].as_str().unwrap_or_default().to_string()).to_path_buf();
     let deadline = Instant::now() + Duration::from_secs(600);
     while Instant::now() < deadline {
-        let lines = if output.exists() {
-            std::fs::read_to_string(&output)
-                .unwrap_or_default()
-                .lines()
-                .count()
-        } else {
-            0
-        };
+        let lines = if output.exists() { std::fs::read_to_string(&output).unwrap_or_default().lines().count() } else { 0 };
         if lines >= count / 2 {
             break;
         }
@@ -208,56 +137,29 @@ fn a_kill_at_half_and_a_resume_equal_an_uninterrupted_decompile_export() {
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut status = json!({});
     while Instant::now() < deadline {
-        status = export
-            .world
-            .main
-            .record("job", &json!({"id": job_id}), Duration::from_secs(600))
-            .unwrap_or(json!({}));
+        status = export.world.main.record("job", &json!({"id": job_id}), Duration::from_secs(600)).unwrap_or(json!({}));
         if !ACTIVE.contains(&status["state"].as_str().unwrap_or("")) {
             break;
         }
         std::thread::sleep(Duration::from_millis(500));
     }
-    assert!(
-        ["interrupted", "failed", "paused"].contains(&status["state"].as_str().unwrap_or("")),
-        "{status}"
-    );
-    let partial = std::fs::read_to_string(&output)
-        .unwrap_or_default()
-        .lines()
-        .count();
+    assert!(["interrupted", "failed", "paused"].contains(&status["state"].as_str().unwrap_or("")), "{status}");
+    let partial = std::fs::read_to_string(&output).unwrap_or_default().lines().count();
     assert!(partial < count);
     assert!(partial > 0);
     let started = export.start(json!({"resume": job_id}));
     let resumed = export.ended(started["id"].as_str().unwrap_or(""), 900.0);
-    assert_eq!(
-        resumed["state"],
-        json!("done"),
-        "{}",
-        serde_json::to_string(&resumed).unwrap_or_default()
-    );
+    assert_eq!(resumed["state"], json!("done"), "{}", serde_json::to_string(&resumed).unwrap_or_default());
     // The run is limited to count rows, so it is not "complete" (exhausted); parity is against the limit.
     assert!(py_truthy(&resumed["parity"]["ok"]) && py_truthy(&resumed["limited"]));
-    assert_eq!(
-        (resumed["all_succeeded"].clone(), resumed["failed"].clone()),
-        (whole["all_succeeded"].clone(), whole["failed"].clone())
-    );
+    assert_eq!((resumed["all_succeeded"].clone(), resumed["failed"].clone()), (whole["all_succeeded"].clone(), whole["failed"].clone()));
     let first = export.comparable(whole["id"].as_str().unwrap_or(""));
     let second = export.comparable(resumed["id"].as_str().unwrap_or(""));
     let keys1: Vec<&Value> = first.iter().map(|row| &row["key"]).collect();
     let keys2: Vec<&Value> = second.iter().map(|row| &row["key"]).collect();
     assert_eq!(keys1, keys2);
     let tuple = |rows: &[Value]| -> Vec<(Value, Value, Value, Value)> {
-        rows.iter()
-            .map(|row| {
-                (
-                    row["key"].clone(),
-                    row["state"].clone(),
-                    row["c_sha256"].clone(),
-                    row["body_sha256"].clone(),
-                )
-            })
-            .collect()
+        rows.iter().map(|row| (row["key"].clone(), row["state"].clone(), row["c_sha256"].clone(), row["body_sha256"].clone())).collect()
     };
     assert_eq!(tuple(&first), tuple(&second));
     export.world.close();
@@ -274,34 +176,23 @@ fn cancel_latency_on_the_engine() {
     let count = export.enumerated.len().min(80);
     let job = export.start(json!({"mode": "decompile", "limit": count, "timeout_s": 32}));
     let job_id = job["id"].as_str().unwrap_or("").to_string();
-    let output = Path::new(
-        &export.full(&job_id)["output_path"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string(),
-    )
-    .to_path_buf();
+    let output = Path::new(&export.full(&job_id)["output_path"].as_str().unwrap_or_default().to_string()).to_path_buf();
     let deadline = Instant::now() + Duration::from_secs(600);
     while Instant::now() < deadline {
-        if output.exists()
-            && std::fs::read_to_string(&output)
-                .unwrap_or_default()
-                .lines()
-                .count()
-                >= 2
-        {
+        if output.exists() && std::fs::read_to_string(&output).unwrap_or_default().lines().count() >= 2 {
             break;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     let started = Instant::now();
-    let _ = export.world.main.record("job", &json!({"action": "cancel", "id": job_id, "owner": job["owner_token"].as_str().unwrap_or("")}), Duration::from_secs(600));
+    let _ = export.world.main.record(
+        "job",
+        &json!({"action": "cancel", "id": job_id, "owner": job["owner_token"].as_str().unwrap_or("")}),
+        Duration::from_secs(600),
+    );
     let final_state = export.ended(&job_id, 120.0);
     let latency = started.elapsed().as_secs_f64();
-    assert!(
-        ["cancelled", "done"].contains(&final_state["state"].as_str().unwrap_or("")),
-        "{final_state}"
-    );
+    assert!(["cancelled", "done"].contains(&final_state["state"].as_str().unwrap_or("")), "{final_state}");
     assert!(latency < 30.0, "latency {latency}");
     export.world.close();
 }

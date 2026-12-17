@@ -4,19 +4,10 @@
 use super::argparse::{Arg, Kind, Nargs, Parser, Val};
 use serde_json::{Map, Value};
 
-const HELP: Arg = Arg {
-    dest: "help",
-    flags: &["-h", "--help"],
-    nargs: Nargs::Zero,
-    kind: Kind::Help,
-    required: false,
-    choices: &[],
-    default: Val::None,
-};
+const HELP: Arg =
+    Arg { dest: "help", flags: &["-h", "--help"], nargs: Nargs::Zero, kind: Kind::Help, required: false, choices: &[], default: Val::None };
 
-const BACKEND_ACTIONS: &[&str] = &[
-    "inspect", "install", "status", "stop", "help", "doctor", "backups",
-];
+const BACKEND_ACTIONS: &[&str] = &["inspect", "install", "status", "stop", "help", "doctor", "backups"];
 /// `sorted({...} | ADVANCED_ACTIONS)`.
 const QUERY_ACTIONS: &[&str] = &[
     "address_map",
@@ -78,22 +69,11 @@ fn number(value: i64) -> Val {
 }
 
 fn flag(dest: &'static str, flags: &'static [&'static str], kind: Kind, default: Val) -> Arg {
-    Arg {
-        dest,
-        flags,
-        nargs: Nargs::One,
-        kind,
-        required: false,
-        choices: &[],
-        default,
-    }
+    Arg { dest, flags, nargs: Nargs::One, kind, required: false, choices: &[], default }
 }
 
 fn required(dest: &'static str, flags: &'static [&'static str]) -> Arg {
-    Arg {
-        required: true,
-        ..flag(dest, flags, Kind::Text, Val::None)
-    }
+    Arg { required: true, ..flag(dest, flags, Kind::Text, Val::None) }
 }
 
 fn string(dest: &'static str, flags: &'static [&'static str], default: &str) -> Arg {
@@ -112,37 +92,20 @@ fn optional_int(dest: &'static str, flags: &'static [&'static str]) -> Arg {
     flag(dest, flags, Kind::Int, Val::None)
 }
 
-fn choice(
-    dest: &'static str,
-    flags: &'static [&'static str],
-    choices: &'static [&'static str],
-    default: Val,
-) -> Arg {
-    Arg {
-        choices,
-        ..flag(dest, flags, Kind::Text, default)
-    }
+fn choice(dest: &'static str, flags: &'static [&'static str], choices: &'static [&'static str], default: Val) -> Arg {
+    Arg { choices, ..flag(dest, flags, Kind::Text, default) }
 }
 
 fn switch(dest: &'static str, flags: &'static [&'static str]) -> Arg {
-    Arg {
-        nargs: Nargs::Zero,
-        ..flag(dest, flags, Kind::True, Val::Flag(false))
-    }
+    Arg { nargs: Nargs::Zero, ..flag(dest, flags, Kind::True, Val::Flag(false)) }
 }
 
 fn positional(dest: &'static str) -> Arg {
-    Arg {
-        required: true,
-        ..flag(dest, &[], Kind::Text, Val::None)
-    }
+    Arg { required: true, ..flag(dest, &[], Kind::Text, Val::None) }
 }
 
 fn optional_positional(dest: &'static str, default: Val) -> Arg {
-    Arg {
-        nargs: Nargs::Optional,
-        ..flag(dest, &[], Kind::Text, default)
-    }
+    Arg { nargs: Nargs::Optional, ..flag(dest, &[], Kind::Text, default) }
 }
 
 const EXE: &[&str] = &["--exe"];
@@ -160,15 +123,8 @@ const BUILD: &[&str] = &["--build"];
 /// `_options_arguments`: `--options` and `--options-file`, exclusive.
 fn with_options(mut parser: Parser) -> Parser {
     let first = parser.args.len();
-    parser.args.push(flag(
-        "options",
-        &["--options"],
-        Kind::Options,
-        Val::Options(Map::new()),
-    ));
-    parser
-        .args
-        .push(optional_string("options_file", &["--options-file"]));
+    parser.args.push(flag("options", &["--options"], Kind::Options, Val::Options(Map::new())));
+    parser.args.push(optional_string("options_file", &["--options-file"]));
     parser.exclusive.push((first, first + 1));
     parser
 }
@@ -176,12 +132,7 @@ fn with_options(mut parser: Parser) -> Parser {
 fn parser(prog: &'static str, args: Vec<Arg>) -> Parser {
     let mut all = vec![HELP];
     all.extend(args);
-    Parser {
-        prog,
-        args: all,
-        exclusive: Vec::new(),
-        commands: Vec::new(),
-    }
+    Parser { prog, args: all, exclusive: Vec::new(), commands: Vec::new() }
 }
 
 /// The whole parser.
@@ -200,98 +151,28 @@ pub fn build() -> Parser {
                     optional_int("limit", LIMIT),
                     cursor(),
                     pattern(),
-                    choice(
-                        "detail",
-                        &["--detail"],
-                        &["header", "sections", "exports", "functions"],
-                        text("header"),
-                    ),
+                    choice("detail", &["--detail"], &["header", "sections", "exports", "functions"], text("header")),
                 ],
             ),
         ),
         ("sections", parser("hydralysis sections", vec![exe()])),
-        (
-            "imports",
-            parser(
-                "hydralysis imports",
-                vec![exe(), int("limit", LIMIT, 80), cursor(), pattern()],
-            ),
-        ),
-        (
-            "exports",
-            parser(
-                "hydralysis exports",
-                vec![exe(), int("limit", LIMIT, 80), cursor(), pattern()],
-            ),
-        ),
-        (
-            "disasm",
-            parser(
-                "hydralysis disasm",
-                vec![exe(), address(), int("count", &["--count"], 40)],
-            ),
-        ),
-        (
-            "inspect",
-            parser("hydralysis inspect", vec![exe(), address()]),
-        ),
-        (
-            "xrefs",
-            parser(
-                "hydralysis xrefs",
-                vec![exe(), address(), int("limit", LIMIT, 40), cursor()],
-            ),
-        ),
-        (
-            "callers",
-            parser(
-                "hydralysis callers",
-                vec![exe(), address(), int("limit", LIMIT, 40), cursor()],
-            ),
-        ),
-        (
-            "callees",
-            parser(
-                "hydralysis callees",
-                vec![exe(), address(), int("limit", LIMIT, 40), cursor()],
-            ),
-        ),
-        (
-            "function",
-            parser("hydralysis function", vec![exe(), address()]),
-        ),
-        (
-            "bytes",
-            parser(
-                "hydralysis bytes",
-                vec![exe(), address(), int("size", &["--size"], 32)],
-            ),
-        ),
+        ("imports", parser("hydralysis imports", vec![exe(), int("limit", LIMIT, 80), cursor(), pattern()])),
+        ("exports", parser("hydralysis exports", vec![exe(), int("limit", LIMIT, 80), cursor(), pattern()])),
+        ("disasm", parser("hydralysis disasm", vec![exe(), address(), int("count", &["--count"], 40)])),
+        ("inspect", parser("hydralysis inspect", vec![exe(), address()])),
+        ("xrefs", parser("hydralysis xrefs", vec![exe(), address(), int("limit", LIMIT, 40), cursor()])),
+        ("callers", parser("hydralysis callers", vec![exe(), address(), int("limit", LIMIT, 40), cursor()])),
+        ("callees", parser("hydralysis callees", vec![exe(), address(), int("limit", LIMIT, 40), cursor()])),
+        ("function", parser("hydralysis function", vec![exe(), address()])),
+        ("bytes", parser("hydralysis bytes", vec![exe(), address(), int("size", &["--size"], 32)])),
         (
             "strings",
             parser(
                 "hydralysis strings",
-                vec![
-                    exe(),
-                    positional("pattern"),
-                    int("limit", LIMIT, 30),
-                    cursor(),
-                    int("min_length", &["--min-length"], 4),
-                ],
+                vec![exe(), positional("pattern"), int("limit", LIMIT, 30), cursor(), int("min_length", &["--min-length"], 4)],
             ),
         ),
-        (
-            "sigscan",
-            parser(
-                "hydralysis sigscan",
-                vec![
-                    exe(),
-                    positional("pattern"),
-                    int("limit", LIMIT, 30),
-                    cursor(),
-                ],
-            ),
-        ),
+        ("sigscan", parser("hydralysis sigscan", vec![exe(), positional("pattern"), int("limit", LIMIT, 30), cursor()])),
         (
             "prologue",
             parser(
@@ -348,24 +229,12 @@ pub fn build() -> Parser {
                     required("target", TARGET),
                     string("view", &["--view"], ""),
                     positional("script"),
-                    Arg {
-                        nargs: Nargs::Star,
-                        ..flag("script_args", &[], Kind::Text, Val::List(Vec::new()))
-                    },
+                    Arg { nargs: Nargs::Star, ..flag("script_args", &[], Kind::Text, Val::List(Vec::new())) },
                     int("timeout", TIMEOUT, 600),
                 ],
             ),
         ),
-        (
-            "ghidra-scripts",
-            parser(
-                "hydralysis ghidra-scripts",
-                vec![
-                    required("target", TARGET),
-                    string("filter", &["--filter"], ""),
-                ],
-            ),
-        ),
+        ("ghidra-scripts", parser("hydralysis ghidra-scripts", vec![required("target", TARGET), string("filter", &["--filter"], "")])),
         (
             "ghidra-query",
             with_options(parser(
@@ -391,17 +260,9 @@ pub fn build() -> Parser {
             with_options(parser(
                 "hydralysis backend",
                 vec![
-                    Arg {
-                        choices: BACKEND_ACTIONS,
-                        ..optional_positional("action", Val::None)
-                    },
+                    Arg { choices: BACKEND_ACTIONS, ..optional_positional("action", Val::None) },
                     choice("action_flag", ACTION, BACKEND_ACTIONS, Val::None),
-                    choice(
-                        "component",
-                        &["--component"],
-                        &["analysis", "runtime"],
-                        text("analysis"),
-                    ),
+                    choice("component", &["--component"], &["analysis", "runtime"], text("analysis")),
                 ],
             )),
         ),
@@ -433,26 +294,17 @@ pub fn build() -> Parser {
                 ],
             ),
         ),
-        (
-            "runtime",
-            with_options(parser("hydralysis runtime", vec![positional("action")])),
-        ),
+        ("runtime", with_options(parser("hydralysis runtime", vec![positional("action")]))),
         ("ghidra-jobs", parser("hydralysis ghidra-jobs", Vec::new())),
         ("tools", parser("hydralysis tools", Vec::new())),
         ("environment", parser("hydralysis environment", Vec::new())),
-        (
-            "evidence-bundle",
-            parser("hydralysis evidence-bundle", Vec::new()),
-        ),
+        ("evidence-bundle", parser("hydralysis evidence-bundle", Vec::new())),
         ("mcp", parser("hydralysis mcp", Vec::new())),
     ];
     let mut called = parser(
         "hydralysis call",
         vec![
-            Arg {
-                choices: TOOL_NAMES,
-                ..positional("tool")
-            },
+            Arg { choices: TOOL_NAMES, ..positional("tool") },
             flag("args", &["--args"], Kind::Options, Val::Options(Map::new())),
             optional_string("args_file", &["--args-file"]),
         ],
@@ -476,22 +328,10 @@ pub fn build() -> Parser {
     top
 }
 
-fn with_commands(
-    prog: &'static str,
-    required: bool,
-    commands: Vec<(&'static str, Parser)>,
-) -> Parser {
+fn with_commands(prog: &'static str, required: bool, commands: Vec<(&'static str, Parser)>) -> Parser {
     let mut top = parser(
         prog,
-        vec![Arg {
-            dest: "command",
-            flags: &[],
-            nargs: Nargs::Parser,
-            kind: Kind::Commands,
-            required,
-            choices: &[],
-            default: Val::None,
-        }],
+        vec![Arg { dest: "command", flags: &[], nargs: Nargs::Parser, kind: Kind::Commands, required, choices: &[], default: Val::None }],
     );
     top.commands = commands;
     top
@@ -503,27 +343,14 @@ pub fn environment() -> Parser {
         "hydralysis environment",
         false,
         vec![
-            (
-                "describe",
-                parser("hydralysis environment describe", Vec::new()),
-            ),
-            (
-                "banner",
-                parser("hydralysis environment banner", Vec::new()),
-            ),
-            (
-                "doctor",
-                parser("hydralysis environment doctor", Vec::new()),
-            ),
+            ("describe", parser("hydralysis environment describe", Vec::new())),
+            ("banner", parser("hydralysis environment banner", Vec::new())),
+            ("doctor", parser("hydralysis environment doctor", Vec::new())),
             (
                 "init",
                 parser(
                     "hydralysis environment init",
-                    vec![
-                        optional_string("root", &["--root"]),
-                        optional_string("config", &["--config"]),
-                        switch("force", &["--force"]),
-                    ],
+                    vec![optional_string("root", &["--root"]), optional_string("config", &["--config"]), switch("force", &["--force"])],
                 ),
             ),
         ],
@@ -552,27 +379,9 @@ pub fn evidence_bundle() -> Parser {
                     ],
                 ),
             ),
-            (
-                "verify",
-                parser(
-                    "hydralysis evidence-bundle verify",
-                    vec![positional("bundle")],
-                ),
-            ),
-            (
-                "compare",
-                parser(
-                    "hydralysis evidence-bundle compare",
-                    vec![positional("left"), positional("right")],
-                ),
-            ),
-            (
-                "import",
-                parser(
-                    "hydralysis evidence-bundle import",
-                    vec![positional("bundle"), string("db", DB, "")],
-                ),
-            ),
+            ("verify", parser("hydralysis evidence-bundle verify", vec![positional("bundle")])),
+            ("compare", parser("hydralysis evidence-bundle compare", vec![positional("left"), positional("right")])),
+            ("import", parser("hydralysis evidence-bundle import", vec![positional("bundle"), string("db", DB, "")])),
         ],
     )
 }
@@ -589,13 +398,7 @@ mod catalog_tests {
     #[test]
     fn cli_tool_names_are_the_catalog_order() {
         let catalog = crate::catalog::Catalog::load();
-        let names: Vec<&str> = catalog
-            .tools
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|tool| tool["name"].as_str())
-            .collect();
+        let names: Vec<&str> = catalog.tools.as_array().unwrap().iter().filter_map(|tool| tool["name"].as_str()).collect();
         assert_eq!(TOOL_NAMES, names.as_slice());
     }
 }

@@ -110,22 +110,9 @@ impl Staging {
         let original_hash = tree_hash(&folder);
         // the daemon is running before any script is staged
         world.ask("functions", "", Some("scripted"), 300, json!({"limit": 3}));
-        let daemon_pid = world
-            .engine()
-            .call("status", json!({}))
-            .unwrap_or(json!({}))["pid"]
-            .as_i64()
-            .unwrap_or(0);
+        let daemon_pid = world.engine().call("status", json!({})).unwrap_or(json!({}))["pid"].as_i64().unwrap_or(0);
         let staged = world.data.join("hydra").join("user-scripts");
-        Some(Self {
-            world,
-            folder,
-            copy,
-            scripts,
-            original_hash,
-            daemon_pid,
-            staged,
-        })
+        Some(Self { world, folder, copy, scripts, original_hash, daemon_pid, staged })
     }
 
     fn write(&self, name: &str, text: &str, folder: Option<&Path>) -> PathBuf {
@@ -149,9 +136,7 @@ impl Staging {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if name.starts_with("job-") && name.ends_with(".json") {
-                    if let Ok(row) = serde_json::from_str::<Value>(
-                        &std::fs::read_to_string(entry.path()).unwrap_or_default(),
-                    ) {
+                    if let Ok(row) = serde_json::from_str::<Value>(&std::fs::read_to_string(entry.path()).unwrap_or_default()) {
                         if row["script"].as_str() == Some(script) {
                             rows.push(row);
                         }
@@ -164,12 +149,7 @@ impl Staging {
     }
 
     fn daemon_pid_now(&self) -> i64 {
-        self.world
-            .engine()
-            .call("status", json!({}))
-            .unwrap_or(json!({}))["pid"]
-            .as_i64()
-            .unwrap_or(0)
+        self.world.engine().call("status", json!({})).unwrap_or(json!({}))["pid"].as_i64().unwrap_or(0)
     }
 }
 
@@ -194,16 +174,10 @@ fn a_java_script_staged_after_the_daemon_started_runs() {
         return;
     };
     staging.write("Late.java", &mark("Late", "late-mark"), None);
-    let output = staging
-        .run_script("Late", &["a", "b", "c"], "scripted")
-        .expect("the script runs");
+    let output = staging.run_script("Late", &["a", "b", "c"], "scripted").expect("the script runs");
     assert!(output.contains("late-mark args=3"), "{output}");
     assert!(output.contains("state=done"), "{output}");
-    assert_eq!(
-        staging.daemon_pid_now(),
-        staging.daemon_pid,
-        "the daemon was restarted for the script"
-    );
+    assert_eq!(staging.daemon_pid_now(), staging.daemon_pid, "the daemon was restarted for the script");
     assert!(staging.staged.join("Late.java").is_file());
     assert_eq!(staging.latest_job("Late.java")["state"], json!("done"));
     staging.world.close();
@@ -218,14 +192,9 @@ fn a_changed_script_of_the_same_name_runs_its_new_text() {
         return;
     };
     staging.write("Edit.java", &mark("Edit", "version-one"), None);
-    assert!(staging
-        .run_script("Edit", &[], "scripted")
-        .unwrap_or_default()
-        .contains("version-one"));
+    assert!(staging.run_script("Edit", &[], "scripted").unwrap_or_default().contains("version-one"));
     staging.write("Edit.java", &mark("Edit", "version-two"), None);
-    let output = staging
-        .run_script("Edit", &[], "scripted")
-        .unwrap_or_default();
+    let output = staging.run_script("Edit", &[], "scripted").unwrap_or_default();
     assert!(output.contains("version-two"), "{output}");
     assert!(!output.contains("version-one"), "{output}");
     staging.world.close();
@@ -247,29 +216,15 @@ fn a_different_script_of_the_same_name_from_another_folder_is_refused() {
     scripted["scripts"] = json!(other.to_string_lossy());
     staging.world.settings["targets"]["scripted-other"] = scripted;
     staging.world.write_config();
-    assert!(staging
-        .run_script("Same", &[], "scripted")
-        .unwrap_or_default()
-        .contains("from-first"));
-    let caught = staging
-        .run_script("Same", &[], "scripted-other")
-        .expect_err("a refusal");
+    assert!(staging.run_script("Same", &[], "scripted").unwrap_or_default().contains("from-first"));
+    let caught = staging.run_script("Same", &[], "scripted-other").expect_err("a refusal");
     assert!(caught.0.contains("ValueError"), "{}", caught.0);
     assert!(caught.0.contains("a different Same.java"), "{}", caught.0);
     let staged = std::fs::read_to_string(staging.staged.join("Same.java")).unwrap_or_default();
-    assert!(
-        staged.contains("from-first"),
-        "the refused script must not replace the staged one"
-    );
-    let owners: Value = serde_json::from_str(
-        &std::fs::read_to_string(staging.staged.join("owners.json")).unwrap_or_default(),
-    )
-    .unwrap_or(json!({}));
-    let resolved = staging
-        .scripts
-        .join("Same.java")
-        .canonicalize()
-        .unwrap_or_else(|_| staging.scripts.join("Same.java"));
+    assert!(staged.contains("from-first"), "the refused script must not replace the staged one");
+    let owners: Value =
+        serde_json::from_str(&std::fs::read_to_string(staging.staged.join("owners.json")).unwrap_or_default()).unwrap_or(json!({}));
+    let resolved = staging.scripts.join("Same.java").canonicalize().unwrap_or_else(|_| staging.scripts.join("Same.java"));
     // canonicalize answers in the verbatim form; the host records the plain path
     let resolved = resolved.to_string_lossy();
     let resolved = resolved.strip_prefix(r"\\?\").unwrap_or(&resolved);
@@ -286,31 +241,14 @@ fn a_compile_error_is_reported_with_the_compiler_text_and_the_daemon_takes_the_n
         return;
     };
     staging.write("Broken.java", BROKEN, None);
-    let caught = staging
-        .run_script("Broken", &[], "scripted")
-        .expect_err("a refusal");
+    let caught = staging.run_script("Broken", &[], "scripted").expect_err("a refusal");
     assert!(caught.0.contains("script did not load"), "{}", caught.0);
-    assert!(
-        caught
-            .0
-            .contains("Broken.java:3: error: incompatible types"),
-        "{}",
-        caught.0
-    );
+    assert!(caught.0.contains("Broken.java:3: error: incompatible types"), "{}", caught.0);
     let record = staging.latest_job("Broken.java");
     assert_eq!(record["state"], json!("failed"));
-    assert!(
-        record["error"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("incompatible types"),
-        "{record}"
-    );
+    assert!(record["error"].as_str().unwrap_or_default().contains("incompatible types"), "{record}");
     staging.write("AfterBroken.java", &mark("AfterBroken", "still-fine"), None);
-    assert!(staging
-        .run_script("AfterBroken", &[], "scripted")
-        .unwrap_or_default()
-        .contains("still-fine"));
+    assert!(staging.run_script("AfterBroken", &[], "scripted").unwrap_or_default().contains("still-fine"));
     assert_eq!(staging.daemon_pid_now(), staging.daemon_pid);
     staging.world.close();
 }
@@ -325,9 +263,7 @@ fn a_py_script_never_runs_and_changes_nothing() {
     };
     staging.write("Snake.py", "print('hello from python')\n", None);
     let before = tree_hash(&staging.folder);
-    let caught = staging
-        .run_script("Snake.py", &[], "scripted")
-        .expect_err("a refusal");
+    let caught = staging.run_script("Snake.py", &[], "scripted").expect_err("a refusal");
     let message = &caught.0;
     assert!(!message.contains("hello from python"), "{message}");
     if message.starts_with("RuntimeError") {
@@ -338,15 +274,8 @@ fn a_py_script_never_runs_and_changes_nothing() {
         assert!(message.contains(".java"), "{message}");
     }
     assert_eq!(tree_hash(&staging.folder), before);
-    staging.write(
-        "AfterSnake.java",
-        &mark("AfterSnake", "java-still-works"),
-        None,
-    );
-    assert!(staging
-        .run_script("AfterSnake", &[], "scripted")
-        .unwrap_or_default()
-        .contains("java-still-works"));
+    staging.write("AfterSnake.java", &mark("AfterSnake", "java-still-works"), None);
+    assert!(staging.run_script("AfterSnake", &[], "scripted").unwrap_or_default().contains("java-still-works"));
     staging.world.close();
 }
 
@@ -361,72 +290,34 @@ fn a_representative_old_style_script_runs_with_arguments_and_is_listed_with_its_
     staging.write("OldCount.java", OLD_STYLE, None);
     let exe = binary().expect("the exe exists");
     let listed = std::process::Command::new(exe)
-        .args([
-            "ghidra-scripts",
-            "--target",
-            "scripted",
-            "--filter",
-            "OldCount",
-        ])
-        .envs(
-            staging
-                .world
-                .environment()
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone())),
-        )
+        .args(["ghidra-scripts", "--target", "scripted", "--filter", "OldCount"])
+        .envs(staging.world.environment().iter().map(|(k, v)| (k.clone(), v.clone())))
         .current_dir(&staging.world.root)
         .output()
         .expect("the command runs");
-    assert!(
-        listed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&listed.stderr)
-    );
+    assert!(listed.status.success(), "{}", String::from_utf8_lossy(&listed.stderr));
     let stdout = String::from_utf8_lossy(&listed.stdout);
     assert!(stdout.contains("OldCount.java"), "{stdout}");
     assert!(stdout.contains("Usage: OldCount <prefix>"), "{stdout}");
-    let output = staging
-        .run_script("OldCount", &["FUN_"], "scripted")
-        .unwrap_or_default();
-    let matching: i64 = output
-        .split("matching=")
-        .nth(1)
-        .and_then(|tail| tail.split_whitespace().next())
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(0);
-    let total: i64 = output
-        .split("total=")
-        .nth(1)
-        .and_then(|tail| tail.split_whitespace().next())
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(0);
+    let output = staging.run_script("OldCount", &["FUN_"], "scripted").unwrap_or_default();
+    let matching: i64 =
+        output.split("matching=").nth(1).and_then(|tail| tail.split_whitespace().next()).and_then(|n| n.parse().ok()).unwrap_or(0);
+    let total: i64 =
+        output.split("total=").nth(1).and_then(|tail| tail.split_whitespace().next()).and_then(|n| n.parse().ok()).unwrap_or(0);
     assert!(matching > 0);
     assert!(total >= matching);
     // FlatProgramAPI walks the program's own functions: the count `ghidra_query functions` enumerates (internal only)
     let mut enumerated = 0usize;
     let mut cursor = String::new();
     loop {
-        let page = staging.world.ask(
-            "functions",
-            "",
-            Some("scripted"),
-            300,
-            json!({"limit": 200, "cursor": cursor}),
-        );
-        enumerated += page["functions"]
-            .as_array()
-            .map(|rows| rows.len())
-            .unwrap_or(0);
+        let page = staging.world.ask("functions", "", Some("scripted"), 300, json!({"limit": 200, "cursor": cursor}));
+        enumerated += page["functions"].as_array().map(|rows| rows.len()).unwrap_or(0);
         cursor = page["next_cursor"].as_str().unwrap_or_default().to_string();
         if cursor.is_empty() {
             break;
         }
     }
-    assert_eq!(
-        total as usize, enumerated,
-        "the script's count is the engine's"
-    );
+    assert_eq!(total as usize, enumerated, "the script's count is the engine's");
     staging.world.close();
 }
 
@@ -439,59 +330,24 @@ fn a_mutating_script_on_a_copy_leaves_the_tree_hash_unchanged() {
         return;
     };
     staging.write("Mutate.java", RENAME_FIRST, None);
-    staging.write(
-        "NameOfFirst.java",
-        &NAME_OF_FIRST.replace("%(cls)s", "NameOfFirst"),
-        None,
-    );
+    staging.write("NameOfFirst.java", &NAME_OF_FIRST.replace("%(cls)s", "NameOfFirst"), None);
     let before_copy = tree_hash(&staging.copy);
-    let output = staging
-        .run_script("NameOfFirst", &[], "scripted-copy")
-        .unwrap_or_default();
-    let original_name = output
-        .split("first=")
-        .nth(1)
-        .and_then(|tail| tail.split_whitespace().next())
-        .unwrap_or_default()
-        .to_string();
+    let output = staging.run_script("NameOfFirst", &[], "scripted-copy").unwrap_or_default();
+    let original_name = output.split("first=").nth(1).and_then(|tail| tail.split_whitespace().next()).unwrap_or_default().to_string();
     assert_ne!(original_name, "zz_mutated_by_script");
-    let output = staging
-        .run_script("Mutate", &[], "scripted-copy")
-        .unwrap_or_default();
+    let output = staging.run_script("Mutate", &[], "scripted-copy").unwrap_or_default();
     assert!(output.contains("renamed=zz_mutated_by_script"), "{output}");
     // hydra.3 runs a script on a program as "contained"; hydra.4 runs it "private". Both roll the change back.
-    assert!(
-        regex::Regex::new(r"mode=(contained|private)\b")
-            .unwrap()
-            .is_match(&output),
-        "{output}"
-    );
-    assert_eq!(
-        tree_hash(&staging.copy),
-        before_copy,
-        "the script changed the copy's tree"
-    );
-    assert_eq!(
-        tree_hash(&staging.folder),
-        staging.original_hash,
-        "the script changed the original's tree"
-    );
+    assert!(regex::Regex::new(r"mode=(contained|private)\b").unwrap().is_match(&output), "{output}");
+    assert_eq!(tree_hash(&staging.copy), before_copy, "the script changed the copy's tree");
+    assert_eq!(tree_hash(&staging.folder), staging.original_hash, "the script changed the original's tree");
     // the rename is rolled back, so the next reader sees the original name
-    let again = staging
-        .run_script("NameOfFirst", &[], "scripted-copy")
-        .unwrap_or_default();
+    let again = staging.run_script("NameOfFirst", &[], "scripted-copy").unwrap_or_default();
     assert!(again.contains(&format!("first={original_name}")), "{again}");
     // the daemon's view: no project is open writable and no program has a writer or unsaved edits
     let engine = staging.world.engine();
-    let programs = engine.call("programs", json!({})).unwrap_or(json!({}))["programs"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    for project in engine.call("status", json!({})).unwrap_or(json!({}))["projects"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-    {
+    let programs = engine.call("programs", json!({})).unwrap_or(json!({}))["programs"].as_array().cloned().unwrap_or_default();
+    for project in engine.call("status", json!({})).unwrap_or(json!({}))["projects"].as_array().cloned().unwrap_or_default() {
         assert!(!py_truthy(&project["writable"]), "{project}");
     }
     for program in programs {

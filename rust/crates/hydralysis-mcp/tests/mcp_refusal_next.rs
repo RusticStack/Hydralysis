@@ -35,26 +35,14 @@ fn isolated(name: &str, renamed: bool) -> (Command, PathBuf) {
             command.env_remove(key.as_ref());
         }
     }
-    command
-        .env("HYDRALYSIS_ROOT", work.join("root"))
-        .env("HYDRALYSIS_CONFIG", &config)
-        .current_dir(&work);
+    command.env("HYDRALYSIS_ROOT", work.join("root")).env("HYDRALYSIS_CONFIG", &config).current_dir(&work);
     (command, work)
 }
 
 /// The text of each `tools/call` reply of an `mcp` server started with ARGS.
 fn refusals(args: &[&str], calls: &[Value]) -> Vec<String> {
-    let (mut command, work) = isolated(
-        if args.is_empty() { "bare" } else { "mcp" },
-        args.is_empty(),
-    );
-    let mut child = command
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("the host starts");
+    let (mut command, work) = isolated(if args.is_empty() { "bare" } else { "mcp" }, args.is_empty());
+    let mut child = command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("the host starts");
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     let mut send = |message: Value| {
@@ -66,10 +54,8 @@ fn refusals(args: &[&str], calls: &[Value]) -> Vec<String> {
         stdout.read_line(&mut line).unwrap();
         serde_json::from_str::<Value>(&line).expect("a JSON-RPC line")
     };
-    send(
-        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-        "protocolVersion": "2025-11-25", "clientInfo": {"name": "refusal-test", "version": "1"}, "capabilities": {}}}),
-    );
+    send(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-11-25", "clientInfo": {"name": "refusal-test", "version": "1"}, "capabilities": {}}}));
     assert!(read().get("result").is_some());
     send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
     let mut texts = Vec::new();
@@ -77,12 +63,7 @@ fn refusals(args: &[&str], calls: &[Value]) -> Vec<String> {
         send(json!({"jsonrpc": "2.0", "id": index + 2, "method": "tools/call", "params": params}));
         let reply = read();
         assert_eq!(reply["result"]["isError"], json!(true), "{reply}");
-        texts.push(
-            reply["result"]["content"][0]["text"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string(),
-        );
+        texts.push(reply["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string());
     }
     drop(send);
     // end of input stops the server
@@ -111,18 +92,8 @@ fn the_mcp_command_keeps_the_next_line_of_a_refusal() {
 #[test]
 fn a_command_line_refusal_stays_the_bare_exception() {
     let (mut command, work) = isolated("cli", false);
-    let output = command
-        .args([
-            "bytes",
-            "--exe",
-            &fixture(),
-            "rva:0x1000",
-            "--size",
-            "65537",
-        ])
-        .stdin(Stdio::null())
-        .output()
-        .expect("the CLI runs");
+    let output =
+        command.args(["bytes", "--exe", &fixture(), "rva:0x1000", "--size", "65537"]).stdin(Stdio::null()).output().expect("the CLI runs");
     let _ = std::fs::remove_dir_all(work);
     let err = String::from_utf8_lossy(&output.stderr);
     assert!(err.contains("size must be 1..65536"), "{err}");

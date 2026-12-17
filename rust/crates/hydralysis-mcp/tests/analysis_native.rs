@@ -46,21 +46,12 @@ impl Engine for AnalysisEngine {
             return Ok(reply);
         }
         let request = fakehydra::query_request(&fields);
-        let mut out: Value =
-            serde_json::from_str(reply["output"].as_str().unwrap_or("{}")).unwrap_or(json!({}));
+        let mut out: Value = serde_json::from_str(reply["output"].as_str().unwrap_or("{}")).unwrap_or(json!({}));
         if let Value::Object(map) = &mut out {
             map.shift_remove("result");
         }
-        let action = request
-            .get("action")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let address = request
-            .get("address")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let action = request.get("action").and_then(Value::as_str).unwrap_or("").to_owned();
+        let address = request.get("address").and_then(Value::as_str).unwrap_or("").to_owned();
         if action == "type" {
             let path = request["options"]["path"].as_str().unwrap_or("").to_owned();
             let table = types();
@@ -73,18 +64,11 @@ impl Engine for AnalysisEngine {
             }
         } else if action == "xrefs" {
             let tail = address.rsplit(':').next().unwrap_or("");
-            let value =
-                i64::from_str_radix(tail.strip_prefix("0x").unwrap_or(tail), 16).unwrap_or(0);
+            let value = i64::from_str_radix(tail.strip_prefix("0x").unwrap_or(tail), 16).unwrap_or(0);
             let rows = if LANDINGS.lock().unwrap().contains(&value) {
                 json!([{"from": "0x1", "type": "UNCONDITIONAL_JUMP"}])
             } else {
-                CALLERS
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .find(|(at, _)| *at == value)
-                    .map(|(_, rows)| rows.clone())
-                    .unwrap_or(json!([]))
+                CALLERS.lock().unwrap().iter().find(|(at, _)| *at == value).map(|(_, rows)| rows.clone()).unwrap_or(json!([]))
             };
             out["references"] = rows;
         } else if action == "function" {
@@ -118,73 +102,64 @@ fn analysis(s: &mut Script, root: &Root) {
     LANDINGS.lock().unwrap().clear();
     CALLERS.lock().unwrap().clear();
     let never = root.root.join("never");
-    let session = s.spawn(
-        "spawn",
-        &root.marked,
-        &root.digest,
-        &[
-            "hits".into(),
-            "1".into(),
-            never.to_string_lossy().into_owned(),
-        ],
-    );
+    let session = s.spawn("spawn", &root.marked, &root.digest, &["hits".into(), "1".into(), never.to_string_lossy().into_owned()]);
     let owner = s.owned.last().unwrap().1.clone();
-    let module_name = root
-        .marked
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
+    let module_name = root.marked.file_name().unwrap().to_string_lossy().into_owned();
     let site_hex = hexu64(root.site_rva);
     let cell_hex = hexu64(root.cell_rva);
     // a typed read: its layout, an enum among the fields, and every refusal
-    s.call("read a type", "read", json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Declared", "target": "fx"}), &[]);
-    s.call("read a type, a size", "read", json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Declared", "target": "fx", "size": 4}), &[]);
-    s.call("read a type on a view", "read", json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Declared", "target": "fx", "view": "alice"}), &[]);
     s.call(
-        "read a type, no target",
+        "read a type",
         "read",
-        json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Declared"}),
+        json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Declared", "target": "fx"}),
         &[],
     );
-    s.call("read a type, unknown target", "read", json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Declared", "target": "nope"}), &[]);
-    s.call("read a type nobody defines", "read", json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Missing", "target": "fx"}), &[]);
-    s.call("read a type with no fields", "read", json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Empty", "target": "fx"}), &[]);
+    s.call(
+        "read a type, a size",
+        "read",
+        json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Declared", "target": "fx", "size": 4}),
+        &[],
+    );
+    s.call(
+        "read a type on a view",
+        "read",
+        json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Declared", "target": "fx", "view": "alice"}),
+        &[],
+    );
+    s.call("read a type, no target", "read", json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Declared"}), &[]);
+    s.call(
+        "read a type, unknown target",
+        "read",
+        json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Declared", "target": "nope"}),
+        &[],
+    );
+    s.call(
+        "read a type nobody defines",
+        "read",
+        json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Missing", "target": "fx"}),
+        &[],
+    );
+    s.call(
+        "read a type with no fields",
+        "read",
+        json!({"session": session, "module": module_name, "rva": site_hex, "type": "/Empty", "target": "fx"}),
+        &[],
+    );
     // a snapshot of regions that name a type
     let region = json!({"name": "cell", "module": module_name, "rva": cell_hex, "type": "/Declared", "target": "fx"});
-    s.call(
-        "snapshot of a typed region",
-        "snapshot",
-        json!({"session": session, "regions": [region.clone()]}),
-        &[],
-    );
+    s.call("snapshot of a typed region", "snapshot", json!({"session": session, "regions": [region.clone()]}), &[]);
     let mut sized = region.clone();
     sized["size"] = json!(4);
-    s.call(
-        "snapshot of a sized typed region",
-        "snapshot",
-        json!({"session": session, "regions": [sized]}),
-        &[],
-    );
+    s.call("snapshot of a sized typed region", "snapshot", json!({"session": session, "regions": [sized]}), &[]);
     let mut untargeted = region.clone();
     if let Value::Object(map) = &mut untargeted {
         map.shift_remove("target");
     }
-    s.call(
-        "snapshot, a region with no target",
-        "snapshot",
-        json!({"session": session, "regions": [untargeted]}),
-        &[],
-    );
+    s.call("snapshot, a region with no target", "snapshot", json!({"session": session, "regions": [untargeted]}), &[]);
     // writers: refusals
     let site = json!({"rva": site_hex, "instruction": "MOV dword ptr [RCX + 0x8],EAX"});
     let good = json!({"session": session, "owner": owner, "target": "fx", "object": "0x1000", "offset": "0x8", "window_s": 1});
-    s.call(
-        "writers, not the owner",
-        "writers",
-        json!({"session": session, "owner": "x"}),
-        &[],
-    );
+    s.call("writers, not the owner", "writers", json!({"session": session, "owner": "x"}), &[]);
     s.call("writers, no rows", "writers", good.clone(), &[]);
     let mut too_many = good.clone();
     too_many["rows"] = json!((0..33).map(|_| site.clone()).collect::<Vec<_>>());
@@ -193,7 +168,12 @@ fn analysis(s: &mut Script, root: &Root) {
     no_target["target"] = json!("");
     no_target["rows"] = json!([site.clone()]);
     s.call("writers, no target", "writers", no_target, &[]);
-    s.call("writers, no object", "writers", json!({"session": session, "owner": owner, "target": "fx", "rows": [site.clone()], "offset": "0x8"}), &[]);
+    s.call(
+        "writers, no object",
+        "writers",
+        json!({"session": session, "owner": owner, "target": "fx", "rows": [site.clone()], "offset": "0x8"}),
+        &[],
+    );
     let mut bad_offset = good.clone();
     bad_offset["rows"] = json!([site.clone()]);
     bad_offset["offset"] = json!("zz");
@@ -209,12 +189,7 @@ fn analysis(s: &mut Script, root: &Root) {
     // writers: the report of each kind of site
     let mut rows = good.clone();
     rows["rows"] = json!([{"rva": site_hex, "instruction": "MOV EAX, EBX"}]);
-    s.call(
-        "writers, an instruction with no such operand",
-        "writers",
-        rows,
-        &[],
-    );
+    s.call("writers, an instruction with no such operand", "writers", rows, &[]);
     let mut rows = good.clone();
     rows["rows"] = json!([{"rva": site_hex, "instruction": "MOV dword ptr [RCX + 0x10],EAX"}]);
     s.call("writers, another offset", "writers", rows, &[]);
@@ -232,12 +207,7 @@ fn analysis(s: &mut Script, root: &Root) {
     s.call("writers, a probed site", "writers", rows, &[]);
     let mut rows = good.clone();
     rows["rows"] = json!([{"rva": cell_hex, "instruction": "MOV dword ptr [RCX + 0x8],EAX"}]);
-    s.call(
-        "writers, a bad expected byte falls back and finds no argument",
-        "writers",
-        rows,
-        &[],
-    );
+    s.call("writers, a bad expected byte falls back and finds no argument", "writers", rows, &[]);
     let (_, status) = s.quiet("status", json!({"session": session}));
     if status.is_object() {
         let hooks = status.get("hooks").cloned().unwrap_or(Value::Null);
@@ -248,12 +218,7 @@ fn analysis(s: &mut Script, root: &Root) {
 }
 
 /// `run_on`: one pass of the scenario on a fresh rebuild, with the analysis daemon on the wire.
-fn run_on(
-    root: &mut Root,
-    temp: &Path,
-    watch: bool,
-    seen: &mut Vec<String>,
-) -> Vec<(String, bool, Value)> {
+fn run_on(root: &mut Root, temp: &Path, watch: bool, seen: &mut Vec<String>) -> Vec<(String, bool, Value)> {
     root.rebuild();
     let shared = fakehydra::reset();
     {
@@ -274,13 +239,13 @@ fn run_on(
     std::fs::create_dir_all(root.root.join("data")).unwrap();
     std::fs::write(
         root.root.join("data").join("targets.json"),
-        py_dumps(&json!({"targets": {"fx": {"gpr": gpr.to_string_lossy(), "program": "/fixture.exe", "exe": root.marked.to_string_lossy()}}})),
+        py_dumps(
+            &json!({"targets": {"fx": {"gpr": gpr.to_string_lossy(), "program": "/fixture.exe", "exe": root.marked.to_string_lossy()}}}),
+        ),
     )
     .unwrap();
     let factory: hy_test_harness::fakewire::EngineFactory = std::sync::Arc::new(|role: &str| {
-        Box::new(AnalysisEngine {
-            inner: FakeEngine::new(json!({}), role, ""),
-        }) as Box<dyn Engine + Send>
+        Box::new(AnalysisEngine { inner: FakeEngine::new(json!({}), role, "") }) as Box<dyn Engine + Send>
     });
     let wire = fakehydra::wire_daemon_with(&root.root.join("data"), &install, factory);
     let env = env_with(&root.workspace, &[]);
@@ -293,10 +258,7 @@ fn run_on(
         let in_hook = seen_in_hook.clone();
         script.after_each = Some(Box::new(move |_action| {
             let names = descendants(pid);
-            in_hook
-                .lock()
-                .unwrap()
-                .extend(names.iter().map(|name| name.to_lowercase()));
+            in_hook.lock().unwrap().extend(names.iter().map(|name| name.to_lowercase()));
         }));
         analysis(&mut script, root);
         script.after_each = None;
@@ -337,27 +299,13 @@ fn plain(rows: &Value) -> Value {
             if let Some(Value::Array(mods)) = modules {
                 let mut mods = mods;
                 for module in mods.iter_mut() {
-                    let path = module
-                        .get("path")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
+                    let path = module.get("path").and_then(Value::as_str).unwrap_or("").to_string();
                     if path.to_lowercase().contains("\\system32\\") {
-                        let name = module
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string();
+                        let name = module.get("name").and_then(Value::as_str).unwrap_or("").to_string();
                         module["path"] = json!(format!("<SYSTEM32>\\{name}"));
                         module["size"] = json!("<SYSTEM-IMAGE-SIZE>");
                     }
-                    if module
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_lowercase()
-                        == "hy_agent_dll.dll"
-                    {
+                    if module.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase() == "hy_agent_dll.dll" {
                         module["size"] = json!("<AGENT-SIZE>");
                     }
                 }
@@ -366,18 +314,9 @@ fn plain(rows: &Value) -> Value {
         }
     }
     let text = py_dumps(&rows);
-    let text = regex::Regex::new(r#"[^ "]*hy_agent_dll[.]dll"#)
-        .unwrap()
-        .replace_all(&text, "<agent>")
-        .into_owned();
-    let text = regex::Regex::new(r"p[0-9]+:/fixture")
-        .unwrap()
-        .replace_all(&text, "p:/fixture")
-        .into_owned();
-    let text = regex::Regex::new(r"query_s[^0-9]{1,8}[0-9.]+")
-        .unwrap()
-        .replace_all(&text, "query_s")
-        .into_owned();
+    let text = regex::Regex::new(r#"[^ "]*hy_agent_dll[.]dll"#).unwrap().replace_all(&text, "<agent>").into_owned();
+    let text = regex::Regex::new(r"p[0-9]+:/fixture").unwrap().replace_all(&text, "p:/fixture").into_owned();
+    let text = regex::Regex::new(r"query_s[^0-9]{1,8}[0-9.]+").unwrap().replace_all(&text, "query_s").into_owned();
     serde_json::from_str(&text).unwrap()
 }
 
@@ -392,48 +331,26 @@ fn test_every_reply_matches_the_python_server_and_the_host_starts_no_python() {
         "AnalysisDifferential.test_every_reply_matches_the_python_server_and_the_host_starts_no_python",
     )
     .expect("recording");
-    recording
-        .relocate("FOLDER", temp.to_string_lossy().into_owned())
-        .expect("relocate FOLDER");
+    recording.relocate("FOLDER", temp.to_string_lossy().into_owned()).expect("relocate FOLDER");
     for (key, value) in built_values() {
-        recording
-            .relocate(key, value)
-            .expect("relocate build value");
+        recording.relocate(key, value).expect("relocate build value");
     }
-    let recorded = recording
-        .reference("rows", false)
-        .expect("the recorded rows");
+    let recorded = recording.reference("rows", false).expect("the recorded rows");
     let python_rows = rows_of(&recorded);
     let mut seen = Vec::new();
     let host_rows_raw = run_on(&mut root, &temp, true, &mut seen);
-    let host_json: Vec<Value> = host_rows_raw
-        .iter()
-        .map(|(l, r, v)| json!([l, r, v]))
-        .collect();
+    let host_json: Vec<Value> = host_rows_raw.iter().map(|(l, r, v)| json!([l, r, v])).collect();
     let (host_stable, _) = stable_apart(&json!(host_json));
     let host_rows: Vec<Value> = host_stable.as_array().unwrap().clone();
     // no interpreter under the server
-    let offenders: Vec<&str> = seen
-        .iter()
-        .map(String::as_str)
-        .filter(|name| INTERPRETERS.contains(name))
-        .collect();
-    assert!(
-        offenders.is_empty(),
-        "the executable started an interpreter: {offenders:?}"
-    );
+    let offenders: Vec<&str> = seen.iter().map(String::as_str).filter(|name| INTERPRETERS.contains(name)).collect();
+    assert!(offenders.is_empty(), "the executable started an interpreter: {offenders:?}");
     // the labels in order
     let python_labels: Vec<String> = python_rows.iter().map(|row| row.0.clone()).collect();
-    let host_labels: Vec<String> = host_rows
-        .iter()
-        .map(|row| row[0].as_str().unwrap().to_string())
-        .collect();
+    let host_labels: Vec<String> = host_rows.iter().map(|row| row[0].as_str().unwrap().to_string()).collect();
     assert_eq!(python_labels, host_labels, "the labels");
     // python rows as json arrays
-    let python_json: Vec<Value> = python_rows
-        .iter()
-        .map(|(l, r, v)| json!([l, r, v]))
-        .collect();
+    let python_json: Vec<Value> = python_rows.iter().map(|(l, r, v)| json!([l, r, v])).collect();
     let mut host_masked = host_rows;
     threads_masked(&mut host_masked);
     let python_plain = plain(&json!(python_json));
@@ -449,13 +366,7 @@ fn test_every_reply_matches_the_python_server_and_the_host_starts_no_python() {
             report.push_str(&format!("{}\n{}\n", p[0], lines.join("\n")));
         }
     }
-    assert!(
-        different.is_empty(),
-        "{} of {} differ\n{:.8000}",
-        different.len(),
-        python_arr.len(),
-        report
-    );
+    assert!(different.is_empty(), "{} of {} differ\n{:.8000}", different.len(), python_arr.len(), report);
     root.workspace.stop_workers();
     let _ = std::fs::remove_dir_all(&temp);
 }

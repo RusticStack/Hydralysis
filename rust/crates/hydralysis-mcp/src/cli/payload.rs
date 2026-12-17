@@ -44,28 +44,19 @@ fn nonzero(value: &Value) -> bool {
 /// `Path(name).read_text(encoding="utf-8-sig")`, after `stat`'s size check: the file's text.
 fn read_limited(name: &str, limit: u64, what: &str) -> Result<String, Raised> {
     let shown = py_path_str(name).unwrap_or_else(|| name.to_string());
-    let size = std::fs::metadata(&shown)
-        .map_err(|failure| pyos::win_error(&failure, &shown))?
-        .len();
+    let size = std::fs::metadata(&shown).map_err(|failure| pyos::win_error(&failure, &shown))?.len();
     if size > limit {
         return Err(value_error(what));
     }
     let bytes = std::fs::read(&shown).map_err(|failure| pyos::open_error(&failure, &shown))?;
     let body = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
-    std::str::from_utf8(body).map(str::to_string).map_err(|_| {
-        format!(
-            "UnicodeDecodeError: {}",
-            crate::pyerror::message(body).unwrap_or_default()
-        )
-    })
+    std::str::from_utf8(body)
+        .map(str::to_string)
+        .map_err(|_| format!("UnicodeDecodeError: {}", crate::pyerror::message(body).unwrap_or_default()))
 }
 
 /// `_options` for a `--options-file`-style flag, else the inline object.
-pub fn options_of(
-    args: &Namespace,
-    file_key: &str,
-    inline_key: &str,
-) -> Result<Map<String, Value>, Raised> {
+pub fn options_of(args: &Namespace, file_key: &str, inline_key: &str) -> Result<Map<String, Value>, Raised> {
     let file = text(args, file_key);
     if file.is_empty() {
         return Ok(match args.get(inline_key) {
@@ -87,9 +78,7 @@ fn with_limits(options: Map<String, Value>, args: &Namespace) -> Result<Value, R
         }
         if let Some(known) = merged.get(name) {
             if !loose_equal(known, &value) {
-                return Err(value_error(format!(
-                    "{name} is given twice with different values"
-                )));
+                return Err(value_error(format!("{name} is given twice with different values")));
             }
         }
         merged.insert(name.to_string(), value);
@@ -111,35 +100,21 @@ fn loose_equal(known: &Value, value: &Value) -> bool {
 }
 
 fn hex_of(value: &Value) -> Option<String> {
-    let number = value
-        .as_i64()
-        .map(i128::from)
-        .or_else(|| value.as_u64().map(i128::from))?;
-    Some(if number < 0 {
-        format!("-{:#x}", number.unsigned_abs())
-    } else {
-        format!("{number:#x}")
-    })
+    let number = value.as_i64().map(i128::from).or_else(|| value.as_u64().map(i128::from))?;
+    Some(if number < 0 { format!("-{:#x}", number.unsigned_abs()) } else { format!("{number:#x}") })
 }
 
 /// `int(text, 0)`, with Python's words when it fails.
 fn int_base0(text: &str) -> Result<i128, Raised> {
-    py_int0(py_strip(text)).ok_or_else(|| {
-        value_error(format!(
-            "invalid literal for int() with base 0: {}",
-            py_repr(&Value::String(text.to_string()))
-        ))
-    })
+    py_int0(py_strip(text))
+        .ok_or_else(|| value_error(format!("invalid literal for int() with base 0: {}", py_repr(&Value::String(text.to_string())))))
 }
 
 /// `_checks_file`.
 pub fn checks_file(name: &str, offset_kind: Option<&str>) -> Result<Map<String, Value>, Raised> {
     let body = read_limited(name, 1024 * 1024, "checks file must be at most 1 MiB")?;
     let parsed: Value = serde_json::from_str(&body).map_err(|failure| {
-        format!(
-            "JSONDecodeError: {}",
-            crate::pyerror::message(body.as_bytes()).unwrap_or_else(|| failure.to_string())
-        )
+        format!("JSONDecodeError: {}", crate::pyerror::message(body.as_bytes()).unwrap_or_else(|| failure.to_string()))
     })?;
     let empty = Map::new();
     let (envelope, rows) = match &parsed {
@@ -147,9 +122,7 @@ pub fn checks_file(name: &str, offset_kind: Option<&str>) -> Result<Map<String, 
         other => (&empty, Some(other)),
     };
     let Some(Value::Array(rows)) = rows else {
-        return Err(value_error(
-            "checks file must contain a JSON array or an object with checks[]/hooks[]",
-        ));
+        return Err(value_error("checks file must contain a JSON array or an object with checks[]/hooks[]"));
     };
     let mut normalized = Vec::with_capacity(rows.len());
     for row in rows {
@@ -168,8 +141,7 @@ pub fn checks_file(name: &str, offset_kind: Option<&str>) -> Result<Map<String, 
         };
         let mut offset = match raw {
             Value::String(text) => text.clone(),
-            Value::Number(_) => hex_of(raw)
-                .ok_or_else(|| value_error("offset must be a number or address string"))?,
+            Value::Number(_) => hex_of(raw).ok_or_else(|| value_error("offset must be a number or address string"))?,
             _ => return Err(value_error("offset must be a number or address string")),
         };
         if !offset.starts_with("rva:") && !offset.starts_with("va:") {
@@ -186,41 +158,24 @@ pub fn checks_file(name: &str, offset_kind: Option<&str>) -> Result<Map<String, 
                             "va"
                         }
                     }
-                    None => return Err(value_error(
-                        "legacy offsets need --offset-kind rva or va (or an envelope image_base)",
-                    )),
+                    None => return Err(value_error("legacy offsets need --offset-kind rva or va (or an envelope image_base)")),
                 },
             };
             offset = format!("{kind}:{offset}");
         }
-        let mut names = row
-            .get("names")
-            .or_else(|| row.get("name"))
-            .cloned()
-            .unwrap_or_else(|| Value::String(String::new()));
+        let mut names = row.get("names").or_else(|| row.get("name")).cloned().unwrap_or_else(|| Value::String(String::new()));
         if let Value::Array(items) = &names {
             if items.iter().all(Value::is_string) {
-                names = Value::String(
-                    items
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<&str>>()
-                        .join(", "),
-                );
+                names = Value::String(items.iter().filter_map(Value::as_str).collect::<Vec<&str>>().join(", "));
             }
         }
-        let expect = ["prologues", "prologue"]
-            .iter()
-            .find_map(|key| row.get(*key).filter(|value| py_truthy(value)))
-            .or_else(|| row.get("expect"));
+        let expect =
+            ["prologues", "prologue"].iter().find_map(|key| row.get(*key).filter(|value| py_truthy(value))).or_else(|| row.get("expect"));
         normalized.push(json!({"address": offset, "expect": expect.cloned().unwrap_or(Value::Null), "name": names}));
     }
     let mut payload = Map::new();
     payload.insert("checks".to_string(), Value::Array(normalized));
-    if let Some(digest) = envelope
-        .get("build_sha256")
-        .or_else(|| envelope.get("sha256"))
-    {
+    if let Some(digest) = envelope.get("build_sha256").or_else(|| envelope.get("sha256")) {
         payload.insert("sha256".to_string(), digest.clone());
     }
     if let Some(base) = envelope.get("image_base") {
@@ -230,10 +185,7 @@ pub fn checks_file(name: &str, offset_kind: Option<&str>) -> Result<Map<String, 
 }
 
 fn object(pairs: Vec<(&str, Value)>) -> Map<String, Value> {
-    pairs
-        .into_iter()
-        .map(|(key, value)| (key.to_string(), value))
-        .collect()
+    pairs.into_iter().map(|(key, value)| (key.to_string(), value)).collect()
 }
 
 /// `_pair`: the tool and its arguments.
@@ -245,18 +197,10 @@ pub fn pair(command: &str, args: &Namespace) -> Result<(String, Value), Raised> 
         "backend" => {
             let (action, action_flag) = (text(args, "action"), text(args, "action_flag"));
             if !action.is_empty() && !action_flag.is_empty() && action != action_flag {
-                return Err(value_error(format!(
-                    "backend got two actions ({action} and --action {action_flag}); give one"
-                )));
+                return Err(value_error(format!("backend got two actions ({action} and --action {action_flag}); give one")));
             }
-            let chosen = [action, action_flag]
-                .into_iter()
-                .find(|item| !item.is_empty())
-                .unwrap_or("inspect");
-            let mut payload = object(vec![
-                ("action", json!(chosen)),
-                ("component", string("component")),
-            ]);
+            let chosen = [action, action_flag].into_iter().find(|item| !item.is_empty()).unwrap_or("inspect");
+            let mut payload = object(vec![("action", json!(chosen)), ("component", string("component"))]);
             let options = options_of(args, "options_file", "options")?;
             if !options.is_empty() {
                 payload.insert("options".to_string(), Value::Object(options));
@@ -275,19 +219,14 @@ pub fn pair(command: &str, args: &Namespace) -> Result<(String, Value), Raised> 
                 ]));
             }
             if text(args, "exe").is_empty() {
-                return Err(value_error(
-                    "prepare needs --exe (a fresh analysis) or --adopt PATH (an analysed project)",
-                ));
+                return Err(value_error("prepare needs --exe (a fresh analysis) or --adopt PATH (an analysed project)"));
             }
             done(object(vec![
                 ("exe", string("exe")),
                 ("target", string("target")),
                 ("timeout_s", number(args, "timeout")),
                 ("install", json!(flag(args, "install"))),
-                (
-                    "action",
-                    json!(if flag(args, "plan") { "plan" } else { "start" }),
-                ),
+                ("action", json!(if flag(args, "plan") { "plan" } else { "start" })),
             ]))
         }
         "job" => done(object(vec![
@@ -298,25 +237,11 @@ pub fn pair(command: &str, args: &Namespace) -> Result<(String, Value), Raised> 
         ])),
         "runtime" => {
             let options = options_of(args, "options_file", "options")?;
-            done(object(vec![
-                ("action", string("action")),
-                ("options", Value::Object(options)),
-            ]))
+            done(object(vec![("action", string("action")), ("options", Value::Object(options))]))
         }
         "evidence_add" => {
             let mut payload = Map::new();
-            for key in [
-                "target",
-                "build",
-                "kind",
-                "name",
-                "note",
-                "source",
-                "address",
-                "prologue",
-                "db",
-                "subsystem",
-            ] {
+            for key in ["target", "build", "kind", "name", "note", "source", "address", "prologue", "db", "subsystem"] {
                 payload.insert(key.to_string(), string(key));
             }
             payload.insert("supersedes".to_string(), number(args, "supersedes"));
@@ -329,10 +254,7 @@ pub fn pair(command: &str, args: &Namespace) -> Result<(String, Value), Raised> 
             ("subsystem", string("subsystem")),
             ("address", string("address")),
             ("build", string("build")),
-            (
-                "include_superseded",
-                json!(flag(args, "include_superseded")),
-            ),
+            ("include_superseded", json!(flag(args, "include_superseded"))),
             ("export", string("export")),
         ])),
         "ghidra_run" => {
@@ -348,10 +270,7 @@ pub fn pair(command: &str, args: &Namespace) -> Result<(String, Value), Raised> 
                 ("view", string("view")),
             ]))
         }
-        "ghidra_scripts" => done(object(vec![
-            ("target", string("target")),
-            ("filter", string("filter")),
-        ])),
+        "ghidra_scripts" => done(object(vec![("target", string("target")), ("filter", string("filter"))])),
         "ghidra_query" => {
             let options = options_of(args, "options_file", "options")?;
             done(object(vec![
@@ -383,11 +302,7 @@ pub fn pair(command: &str, args: &Namespace) -> Result<(String, Value), Raised> 
             done(payload)
         }
         "strings" | "sigscan" => {
-            let mut payload = object(vec![
-                ("exe", string("exe")),
-                ("pattern", string("pattern")),
-                ("limit", number(args, "limit")),
-            ]);
+            let mut payload = object(vec![("exe", string("exe")), ("pattern", string("pattern")), ("limit", number(args, "limit"))]);
             if nonzero(&number(args, "cursor")) {
                 payload.insert("cursor".to_string(), number(args, "cursor"));
             }
@@ -401,9 +316,7 @@ pub fn pair(command: &str, args: &Namespace) -> Result<(String, Value), Raised> 
             let file = text(args, "checks_file");
             if !file.is_empty() {
                 if !address.is_empty() || !expect.is_empty() {
-                    return Err(value_error(
-                        "use --checks-file or a single address/--expect pair",
-                    ));
+                    return Err(value_error("use --checks-file or a single address/--expect pair"));
                 }
                 let kind = text(args, "offset_kind");
                 let mut payload = object(vec![("exe", string("exe"))]);
@@ -411,15 +324,9 @@ pub fn pair(command: &str, args: &Namespace) -> Result<(String, Value), Raised> 
                 return done(payload);
             }
             if address.is_empty() || expect.is_empty() {
-                return Err(value_error(
-                    "prologue needs an address/--expect pair or --checks-file",
-                ));
+                return Err(value_error("prologue needs an address/--expect pair or --checks-file"));
             }
-            done(object(vec![
-                ("exe", string("exe")),
-                ("address", string("address")),
-                ("expect", string("expect")),
-            ]))
+            done(object(vec![("exe", string("exe")), ("address", string("address")), ("expect", string("expect"))]))
         }
         _ => {
             let mut payload = object(vec![("exe", string("exe")), ("address", string("address"))]);

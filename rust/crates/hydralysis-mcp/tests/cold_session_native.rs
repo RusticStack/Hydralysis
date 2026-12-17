@@ -20,8 +20,7 @@ const SCRIPT: &str = "// a fixture of test_cold_session_native\nimport ghidra.ap
 
 /// `read_json`: a sealed record of the executable (`hy_core::sealed`), its seal taken off.
 fn read_json(path: &Path) -> Value {
-    let mut value: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default())
-        .unwrap_or(json!({}));
+    let mut value: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or(json!({}));
     if let Value::Object(map) = &mut value {
         map.remove("seal");
     }
@@ -33,24 +32,15 @@ fn read_json(path: &Path) -> Value {
 fn write_json(path: &Path, value: &Value) {
     use sha2::Digest;
     let canonical = hy_test_harness::pyjson::py_dumps_canonical_utf8(value);
-    let digest = sha2::Sha256::digest(canonical.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let digest = sha2::Sha256::digest(canonical.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let mut sealed = value.clone();
     sealed["seal"] = json!({"algo": "sha256", "value": digest});
     let payload = hy_test_harness::pyjson::py_dumps_indent(&sealed, 2).into_bytes();
-    let backup = path.with_file_name(format!(
-        "{}.bak",
-        path.file_name().unwrap().to_string_lossy()
-    ));
+    let backup = path.with_file_name(format!("{}.bak", path.file_name().unwrap().to_string_lossy()));
     if path.is_file() {
         std::fs::write(&backup, std::fs::read(path).unwrap_or_default()).unwrap();
     }
-    let temp = path.with_file_name(format!(
-        "{}.tmp",
-        path.file_name().unwrap().to_string_lossy()
-    ));
+    let temp = path.with_file_name(format!("{}.tmp", path.file_name().unwrap().to_string_lossy()));
     std::fs::write(&temp, payload).unwrap();
     std::fs::rename(&temp, path).unwrap();
 }
@@ -68,43 +58,22 @@ impl Cold {
     }
 
     fn no_python(&self, label: &str) {
-        let names: std::collections::HashSet<String> = descendants(self.agent.server.pid())
-            .iter()
-            .map(|n| n.to_lowercase())
-            .collect();
-        assert!(
-            !PYTHON_NAMES.iter().any(|p| names.contains(*p)),
-            "{label} started {names:?}"
-        );
+        let names: std::collections::HashSet<String> = descendants(self.agent.server.pid()).iter().map(|n| n.to_lowercase()).collect();
+        assert!(!PYTHON_NAMES.iter().any(|p| names.contains(*p)), "{label} started {names:?}");
     }
 
     fn ask(&mut self, tool: &str, arguments: &Value) -> String {
         let text = self.agent.call(tool, arguments);
-        assert!(
-            !text
-                .to_lowercase()
-                .contains("cannot start the python worker"),
-            "{tool} {arguments}"
-        );
+        assert!(!text.to_lowercase().contains("cannot start the python worker"), "{tool} {arguments}");
         self.no_python(&format!("{tool} {arguments}"));
         text
     }
 
     fn prepared(&mut self, target: &str) {
-        let job: Value = serde_json::from_str(&self.ask(
-            "prepare",
-            &json!({"exe": quick_exe().to_string_lossy(), "target": target}),
-        ))
-        .unwrap_or(json!({}));
-        let ended = self
-            .agent
-            .until_ended(job["job_id"].as_str().unwrap_or(""), 600.0);
-        assert_eq!(
-            ended["state"],
-            json!("done"),
-            "{}",
-            serde_json::to_string(&ended).unwrap_or_default()
-        );
+        let job: Value = serde_json::from_str(&self.ask("prepare", &json!({"exe": quick_exe().to_string_lossy(), "target": target})))
+            .unwrap_or(json!({}));
+        let ended = self.agent.until_ended(job["job_id"].as_str().unwrap_or(""), 600.0);
+        assert_eq!(ended["state"], json!("done"), "{}", serde_json::to_string(&ended).unwrap_or_default());
         self.no_python("the prepare job");
         // the prepared target gets a scripts folder, as a user's configuration gives it
         let scripts = self.world.root().join("scripts");
@@ -117,10 +86,7 @@ impl Cold {
     }
 
     fn stop_daemon(&mut self) {
-        assert!(self
-            .ask("backend", &json!({"action": "stop", "force": true}))
-            .to_lowercase()
-            .contains("true"));
+        assert!(self.ask("backend", &json!({"action": "stop", "force": true})).to_lowercase().contains("true"));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while std::time::Instant::now() < deadline {
             let status = self.ask("backend", &json!({"action": "status"}));
@@ -152,58 +118,29 @@ fn a_whole_session_starts_no_python() {
         return;
     }
     let mut cold = Cold::new();
-    assert!(cold
-        .ask("backend", &json!({"action": "inspect"}))
-        .to_lowercase()
-        .contains("hydra"));
+    assert!(cold.ask("backend", &json!({"action": "inspect"})).to_lowercase().contains("hydra"));
     cold.ask("backend", &json!({"action": "status"}));
     cold.ask("backend", &json!({"action": "doctor"}));
     cold.prepared("quick");
     let listed: Value = serde_json::from_str(&cold.ask("job", &json!({}))).unwrap_or(json!(null));
     assert!(py_truthy(&listed));
     assert_eq!(
-        serde_json::from_str::<Value>(&cold.ask("job", &json!({"options": {"kind": "commit"}})))
-            .unwrap_or(json!({}))["jobs"],
+        serde_json::from_str::<Value>(&cold.ask("job", &json!({"options": {"kind": "commit"}}))).unwrap_or(json!({}))["jobs"],
         json!([])
     );
-    let status: Value = serde_json::from_str(&cold.ask(
-        "ghidra_query",
-        &json!({"target": "quick", "action": "status"}),
-    ))
-    .unwrap_or(json!({}));
+    let status: Value =
+        serde_json::from_str(&cold.ask("ghidra_query", &json!({"target": "quick", "action": "status"}))).unwrap_or(json!({}));
     assert_eq!(status["target"]["name"], json!("quick"));
-    let found: Value = serde_json::from_str(&cold.ask(
-        "ghidra_query",
-        &json!({"target": "quick", "action": "functions", "limit": 3}),
-    ))
-    .unwrap_or(json!({}));
-    let first = found["functions"][0]["address"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
+    let found: Value = serde_json::from_str(&cold.ask("ghidra_query", &json!({"target": "quick", "action": "functions", "limit": 3})))
+        .unwrap_or(json!({}));
+    let first = found["functions"][0]["address"].as_str().unwrap_or_default().to_string();
     let error_face = regex::Regex::new(r"^[A-Za-z]*Error: ").unwrap();
-    for action in [
-        "function",
-        "xrefs",
-        "blocks",
-        "pcode",
-        "variables",
-        "dossier",
-    ] {
-        let reply = cold.ask(
-            "ghidra_query",
-            &json!({"target": "quick", "action": action, "address": first, "limit": 3}),
-        );
+    for action in ["function", "xrefs", "blocks", "pcode", "variables", "dossier"] {
+        let reply = cold.ask("ghidra_query", &json!({"target": "quick", "action": action, "address": first, "limit": 3}));
         assert!(!error_face.is_match(&reply), "{action}: {reply}");
     }
-    cold.ask(
-        "ghidra_query",
-        &json!({"target": "quick", "action": "types", "limit": 3}),
-    );
-    let decompiled = cold.ask(
-        "ghidra_query",
-        &json!({"target": "quick", "address": first}),
-    );
+    cold.ask("ghidra_query", &json!({"target": "quick", "action": "types", "limit": 3}));
+    let decompiled = cold.ask("ghidra_query", &json!({"target": "quick", "address": first}));
     assert!(!decompiled.is_empty());
     let ran = cold.ask("ghidra_run", &json!({"target": "quick", "script": "Hello"}));
     assert!(ran.contains("hello from a script"), "{ran}");
@@ -214,10 +151,7 @@ fn a_whole_session_starts_no_python() {
     fixture_bytes.extend_from_slice(MARKER);
     std::fs::write(&marked, &fixture_bytes).unwrap();
     use sha2::Digest;
-    let digest = sha2::Sha256::digest(&fixture_bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let digest = sha2::Sha256::digest(&fixture_bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let started: Value = serde_json::from_str(&cold.ask(
         "runtime",
         &json!({"action": "spawn", "options": {"exe": marked.to_string_lossy(), "sha256": digest, "argv": ["hits", "1", cold.world.root().join("never").to_string_lossy()]}}),
@@ -225,35 +159,16 @@ fn a_whole_session_starts_no_python() {
     .unwrap_or(json!({}));
     let session = started["session"].as_str().unwrap_or_default().to_string();
     let owner = started["owner"].clone();
-    let state = read_json(
-        &cold
-            .world
-            .data
-            .join("runtime-sessions")
-            .join(&session)
-            .join("state.json"),
-    );
-    let target = (
-        state["pid"].as_u64().unwrap_or(0) as u32,
-        state["target_created_ms"].as_i64().unwrap_or(0),
-    );
-    cold.ask(
-        "runtime",
-        &json!({"action": "status", "options": {"session": session}}),
-    );
+    let state = read_json(&cold.world.data.join("runtime-sessions").join(&session).join("state.json"));
+    let target = (state["pid"].as_u64().unwrap_or(0) as u32, state["target_created_ms"].as_i64().unwrap_or(0));
+    cold.ask("runtime", &json!({"action": "status", "options": {"session": session}}));
     cold.ask("runtime", &json!({"action": "detach", "options": {"session": session, "owner": owner, "force_tainted": true}}));
     // A detach leaves the target running, so the test ends what it spawned. A running image cannot be
     // deleted on Windows, so the unlink also proves no other process was left running from it.
     end_process(target.0, target.1);
-    assert!(
-        !is_process(target.0, target.1),
-        "the fixture outlived the session"
-    );
+    assert!(!is_process(target.0, target.1), "the fixture outlived the session");
     let _ = std::fs::remove_file(&marked);
-    cold.ask(
-        "ghidra_query",
-        &json!({"target": "quick", "action": "stop"}),
-    );
+    cold.ask("ghidra_query", &json!({"target": "quick", "action": "stop"}));
     cold.close();
 }
 
@@ -265,10 +180,7 @@ fn each_engine_path_starts_the_daemon_itself() {
     let mut cold = Cold::new();
     cold.prepared("quick");
     let calls = [
-        (
-            "ghidra_query",
-            json!({"target": "quick", "action": "functions", "limit": 1}),
-        ),
+        ("ghidra_query", json!({"target": "quick", "action": "functions", "limit": 1})),
         ("ghidra_run", json!({"target": "quick", "script": "Hello"})),
         ("trace", json!({"action": "status"})),
     ];
@@ -277,13 +189,8 @@ fn each_engine_path_starts_the_daemon_itself() {
         cold.agent.close();
         cold.agent = cold.world.host();
         cold.ask(tool, &arguments);
-        cold.ask(
-            "ghidra_query",
-            &json!({"target": "quick", "action": "functions", "limit": 1}),
-        );
-        let status: Value =
-            serde_json::from_str(&cold.ask("backend", &json!({"action": "status"})))
-                .unwrap_or(json!({}));
+        cold.ask("ghidra_query", &json!({"target": "quick", "action": "functions", "limit": 1}));
+        let status: Value = serde_json::from_str(&cold.ask("backend", &json!({"action": "status"}))).unwrap_or(json!({}));
         assert!(py_truthy(&status));
     }
     cold.close();

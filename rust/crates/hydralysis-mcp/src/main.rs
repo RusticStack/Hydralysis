@@ -38,14 +38,8 @@ mod embedded {
 fn register_agents() {
     if let Some([(x64, x64_sha256), (x86, x86_sha256)]) = embedded::AGENTS {
         hy_recorder::unpack::embed(
-            hy_recorder::unpack::Embedded {
-                bytes: x64,
-                sha256: x64_sha256,
-            },
-            hy_recorder::unpack::Embedded {
-                bytes: x86,
-                sha256: x86_sha256,
-            },
+            hy_recorder::unpack::Embedded { bytes: x64, sha256: x64_sha256 },
+            hy_recorder::unpack::Embedded { bytes: x86, sha256: x86_sha256 },
         );
     }
 }
@@ -113,10 +107,7 @@ fn main() {
         }
         _ => {}
     }
-    let args: Vec<String> = std::env::args_os()
-        .skip(1)
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect();
+    let args: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
     hy_core::process::exit(cli::main(&args, &|| {
         serve();
         0
@@ -127,10 +118,7 @@ fn main() {
 fn invoked_as() -> String {
     std::env::current_exe()
         .ok()
-        .and_then(|path| {
-            path.file_stem()
-                .map(|stem| stem.to_string_lossy().into_owned())
-        })
+        .and_then(|path| path.file_stem().map(|stem| stem.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "hydralysis".to_string())
 }
 

@@ -126,9 +126,7 @@ pub fn py_int(text: &str) -> Option<Value> {
     let well_formed = !bytes.is_empty()
         && bytes[0].is_ascii_digit()
         && bytes[bytes.len() - 1].is_ascii_digit()
-        && bytes
-            .iter()
-            .all(|byte| byte.is_ascii_digit() || *byte == b'_')
+        && bytes.iter().all(|byte| byte.is_ascii_digit() || *byte == b'_')
         && !digits.contains("__");
     if !well_formed {
         return None;
@@ -143,11 +141,7 @@ pub fn py_int(text: &str) -> Option<Value> {
         Ok(number) => Some(Value::from(number)),
         Err(_) => {
             let bare = signed.trim_start_matches('-').trim_start_matches('0');
-            Some(Value::String(if negative {
-                format!("-{bare}")
-            } else {
-                bare.to_string()
-            }))
+            Some(Value::String(if negative { format!("-{bare}") } else { bare.to_string() }))
         }
     }
 }
@@ -157,9 +151,7 @@ pub fn json_options(text: &str) -> Result<Map<String, Value>, String> {
     match serde_json::from_str::<Value>(text) {
         Ok(Value::Object(map)) => Ok(map),
         Ok(_) => Err("options must be a JSON object".to_string()),
-        Err(failure) => {
-            Err(crate::pyerror::message(text.as_bytes()).unwrap_or_else(|| failure.to_string()))
-        }
+        Err(failure) => Err(crate::pyerror::message(text.as_bytes()).unwrap_or_else(|| failure.to_string())),
     }
 }
 
@@ -185,8 +177,7 @@ fn ratio(a: &[char], b: &[char]) -> f64 {
         if best == 0 {
             return 0;
         }
-        best + matched(&a[..best_a], &b[..best_b])
-            + matched(&a[best_a + best..], &b[best_b + best..])
+        best + matched(&a[..best_a], &b[..best_b]) + matched(&a[best_a + best..], &b[best_b + best..])
     }
     let total = a.len() + b.len();
     if total == 0 {
@@ -201,8 +192,7 @@ fn closest(word: &str, choices: &[&'static str]) -> Option<&'static str> {
     let mut best: Option<(f64, &'static str)> = None;
     for choice in choices {
         let score = ratio(&choice.chars().collect::<Vec<char>>(), &word);
-        let better =
-            best.is_none_or(|(known, name)| score > known || (score == known && *choice > name));
+        let better = best.is_none_or(|(known, name)| score > known || (score == known && *choice > name));
         if score >= 0.6 && better {
             best = Some((score, choice));
         }
@@ -214,23 +204,12 @@ fn check_value(arg: &Arg, value: &str, choices: &[&'static str]) -> Result<(), A
     if choices.is_empty() || choices.contains(&value) {
         return Ok(());
     }
-    let listed = choices
-        .iter()
-        .map(|choice| repr(choice))
-        .collect::<Vec<String>>()
-        .join(", ");
+    let listed = choices.iter().map(|choice| repr(choice)).collect::<Vec<String>>().join(", ");
     let message = match closest(value, choices) {
-        Some(near) => format!(
-            "invalid choice: {}, maybe you meant {}? (choose from {listed})",
-            repr(value),
-            repr(near)
-        ),
+        Some(near) => format!("invalid choice: {}, maybe you meant {}? (choose from {listed})", repr(value), repr(near)),
         None => format!("invalid choice: {} (choose from {listed})", repr(value)),
     };
-    Err(ArgumentError {
-        name: Some(action_name(arg)),
-        message,
-    })
+    Err(ArgumentError { name: Some(action_name(arg)), message })
 }
 
 impl Parser {
@@ -250,28 +229,16 @@ impl Parser {
 
     fn error(&self, texts: Texts, message: &str) -> Exit {
         let (usage, _) = texts(self.prog);
-        Exit {
-            code: 2,
-            out: String::new(),
-            err: format!("{usage}{}: error: {message}\n", self.prog),
-        }
+        Exit { code: 2, out: String::new(), err: format!("{usage}{}: error: {message}\n", self.prog) }
     }
 
     fn converted(&self, arg: &Arg, text: &str) -> Result<Val, ArgumentError> {
         let name = || Some(action_name(arg));
         match arg.kind {
-            Kind::Int => py_int(text).map(Val::Int).ok_or_else(|| ArgumentError {
-                name: name(),
-                message: format!("invalid int value: {}", repr(text)),
-            }),
-            Kind::Options => {
-                json_options(text)
-                    .map(Val::Options)
-                    .map_err(|message| ArgumentError {
-                        name: name(),
-                        message,
-                    })
-            }
+            Kind::Int => py_int(text)
+                .map(Val::Int)
+                .ok_or_else(|| ArgumentError { name: name(), message: format!("invalid int value: {}", repr(text)) }),
+            Kind::Options => json_options(text).map(Val::Options).map_err(|message| ArgumentError { name: name(), message }),
             _ => Ok(Val::Text(text.to_string())),
         }
     }
@@ -283,12 +250,7 @@ impl Parser {
         }
         let table = self.option_table();
         if let Some((_, index)) = table.iter().find(|(flag, _)| *flag == text) {
-            return Some(vec![Reading {
-                arg: Some(*index),
-                option: text.to_string(),
-                sep: None,
-                explicit: None,
-            }]);
+            return Some(vec![Reading { arg: Some(*index), option: text.to_string(), sep: None, explicit: None }]);
         }
         if text.chars().count() == 1 {
             return None;
@@ -307,20 +269,13 @@ impl Parser {
         if !tuples.is_empty() {
             return Some(tuples);
         }
-        if Regex::new(r"^-(?:\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?|\.\d+(?:_\d+)*)$")
-            .is_ok_and(|negative| negative.is_match(text))
-        {
+        if Regex::new(r"^-(?:\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?|\.\d+(?:_\d+)*)$").is_ok_and(|negative| negative.is_match(text)) {
             return None;
         }
         if text.contains(' ') {
             return None;
         }
-        Some(vec![Reading {
-            arg: None,
-            option: text.to_string(),
-            sep: None,
-            explicit: None,
-        }])
+        Some(vec![Reading { arg: None, option: text.to_string(), sep: None, explicit: None }])
     }
 
     /// `_get_option_tuples`.
@@ -333,12 +288,7 @@ impl Parser {
         if text.starts_with("--") {
             for (flag, index) in table {
                 if flag.starts_with(prefix) {
-                    result.push(Reading {
-                        arg: Some(*index),
-                        option: (*flag).to_string(),
-                        sep: sep.clone(),
-                        explicit: explicit.clone(),
-                    });
+                    result.push(Reading { arg: Some(*index), option: (*flag).to_string(), sep: sep.clone(), explicit: explicit.clone() });
                 }
             }
         } else {
@@ -353,12 +303,7 @@ impl Parser {
                         explicit: Some(tail.to_string()),
                     });
                 } else if flag.starts_with(prefix) {
-                    result.push(Reading {
-                        arg: Some(*index),
-                        option: (*flag).to_string(),
-                        sep: sep.clone(),
-                        explicit: explicit.clone(),
-                    });
+                    result.push(Reading { arg: Some(*index), option: (*flag).to_string(), sep: sep.clone(), explicit: explicit.clone() });
                 }
             }
         }
@@ -378,19 +323,14 @@ impl Parser {
     /// `_match_arguments_partial`.
     fn match_partial(&self, positionals: &[usize], pattern: &str) -> Vec<usize> {
         for count in (1..=positionals.len()).rev() {
-            let joined: String = positionals[..count]
-                .iter()
-                .map(|index| Self::positional_pattern(&self.args[*index]))
-                .collect();
+            let joined: String = positionals[..count].iter().map(|index| Self::positional_pattern(&self.args[*index])).collect();
             let Ok(compiled) = Regex::new(&format!("^{joined}")) else {
                 continue;
             };
             let Some(found) = compiled.captures(pattern) else {
                 continue;
             };
-            let mut result: Vec<usize> = (1..found.len())
-                .map(|group| found.get(group).map_or(0, |text| text.len()))
-                .collect();
+            let mut result: Vec<usize> = (1..found.len()).map(|group| found.get(group).map_or(0, |text| text.len())).collect();
             let end = found.get(0).map_or(0, |whole| whole.end());
             if pattern.as_bytes().get(end) == Some(&b'O') {
                 while result.last() == Some(&0) {
@@ -403,17 +343,9 @@ impl Parser {
     }
 
     /// `parse_known_args`.
-    pub fn parse_known(
-        &self,
-        strings: &[String],
-        texts: Texts,
-    ) -> Result<(Namespace, Vec<String>), Exit> {
-        let mut namespace: Namespace = self
-            .args
-            .iter()
-            .filter(|arg| arg.kind != Kind::Help)
-            .map(|arg| (arg.dest, arg.default.clone()))
-            .collect();
+    pub fn parse_known(&self, strings: &[String], texts: Texts) -> Result<(Namespace, Vec<String>), Exit> {
+        let mut namespace: Namespace =
+            self.args.iter().filter(|arg| arg.kind != Kind::Help).map(|arg| (arg.dest, arg.default.clone())).collect();
         let mut unrecognized = Vec::new();
         match self.run(strings, &mut namespace, &mut unrecognized, texts) {
             Ok(mut extras) => {
@@ -437,10 +369,7 @@ impl Parser {
         if extras.is_empty() {
             Ok(namespace)
         } else {
-            Err(self.error(
-                texts,
-                &format!("unrecognized arguments: {}", extras.join(" ")),
-            ))
+            Err(self.error(texts, &format!("unrecognized arguments: {}", extras.join(" "))))
         }
     }
 
@@ -480,17 +409,13 @@ impl Parser {
             seen: HashSet::new(),
             seen_given: HashSet::new(),
             extras: Vec::new(),
-            positionals: (0..self.args.len())
-                .filter(|index| self.args[*index].flags.is_empty())
-                .collect(),
+            positionals: (0..self.args.len()).filter(|index| self.args[*index].flags.is_empty()).collect(),
         };
 
         let mut start = 0;
         let last_option = state.readings.keys().next_back().copied();
         while let Some(last) = last_option.filter(|last| start <= *last) {
-            let next = (start..=last)
-                .find(|index| state.readings.contains_key(index))
-                .unwrap_or(last + 1);
+            let next = (start..=last).find(|index| state.readings.contains_key(index)).unwrap_or(last + 1);
             if start != next {
                 let end = state.consume_positionals(start)?;
                 if end > start {
@@ -518,10 +443,7 @@ impl Parser {
         if !missing.is_empty() {
             return Err(Failure::Argument(ArgumentError {
                 name: None,
-                message: format!(
-                    "the following arguments are required: {}",
-                    missing.join(", ")
-                ),
+                message: format!("the following arguments are required: {}", missing.join(", ")),
             }));
         }
         Ok(state.extras)
@@ -563,10 +485,7 @@ impl Run<'_> {
                 if self.seen_given.contains(&other) {
                     return Err(Failure::Argument(ArgumentError {
                         name: Some(action_name(arg)),
-                        message: format!(
-                            "not allowed with argument {}",
-                            action_name(&parser.args[other])
-                        ),
+                        message: format!("not allowed with argument {}", action_name(&parser.args[other])),
                     }));
                 }
             }
@@ -574,11 +493,7 @@ impl Run<'_> {
         match arg.kind {
             Kind::Help => {
                 let (_, help) = (self.texts)(parser.prog);
-                return Err(Failure::Exit(Exit {
-                    code: 0,
-                    out: help,
-                    err: String::new(),
-                }));
+                return Err(Failure::Exit(Exit { code: 0, out: help, err: String::new() }));
             }
             Kind::True => {
                 self.namespace.insert(arg.dest, Val::Flag(true));
@@ -587,8 +502,7 @@ impl Run<'_> {
                 let Val::List(items) = value else {
                     return Ok(());
                 };
-                let Some(chosen) = parser.commands.iter().find(|(name, _)| *name == items[0])
-                else {
+                let Some(chosen) = parser.commands.iter().find(|(name, _)| *name == items[0]) else {
                     return Ok(());
                 };
                 self.namespace.insert(arg.dest, Val::Text(items[0].clone()));
@@ -630,25 +544,13 @@ impl Run<'_> {
         let parser = self.parser;
         let found = self.readings[&start].clone();
         if found.len() > 1 {
-            let options = found
-                .iter()
-                .map(|reading| reading.option.as_str())
-                .collect::<Vec<&str>>()
-                .join(", ");
+            let options = found.iter().map(|reading| reading.option.as_str()).collect::<Vec<&str>>().join(", ");
             return Err(Failure::Argument(ArgumentError {
                 name: None,
-                message: format!(
-                    "ambiguous option: {} could match {options}",
-                    self.strings[start]
-                ),
+                message: format!("ambiguous option: {} could match {options}", self.strings[start]),
             }));
         }
-        let Reading {
-            arg: mut current,
-            mut option,
-            mut sep,
-            mut explicit,
-        } = found[0].clone();
+        let Reading { arg: mut current, mut option, mut sep, mut explicit } = found[0].clone();
         let mut actions: Vec<(usize, Vec<String>)> = Vec::new();
         let stop;
         loop {

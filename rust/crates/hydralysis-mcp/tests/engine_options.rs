@@ -19,19 +19,11 @@ fn have(parts: &[&str]) -> bool {
 
 /// `_symbol`: the address the linker map gives NAME (a decorated symbol), as 0x....
 fn symbol(stem: &str, name: &str) -> String {
-    let build = Path::new(&fixtures_dir().unwrap_or_default())
-        .join("x86")
-        .join(format!("{stem}.map"));
+    let build = Path::new(&fixtures_dir().unwrap_or_default()).join("x86").join(format!("{stem}.map"));
     let text = std::fs::read_to_string(&build).unwrap_or_default();
     // python: re.compile(r"^\s*\d+:[0-9a-f]+\s+%s\s+([0-9a-f]{8})\s+f" % re.escape(name), re.M)
-    let pattern = regex::Regex::new(&format!(
-        r"(?m)^\s*\d+:[0-9a-f]+\s+{}\s+([0-9a-f]{{8}})\s+f",
-        regex::escape(name)
-    ))
-    .unwrap();
-    let found = pattern
-        .captures(&text)
-        .unwrap_or_else(|| panic!("{name} is not in {stem}.map"));
+    let pattern = regex::Regex::new(&format!(r"(?m)^\s*\d+:[0-9a-f]+\s+{}\s+([0-9a-f]{{8}})\s+f", regex::escape(name))).unwrap();
+    let found = pattern.captures(&text).unwrap_or_else(|| panic!("{name} is not in {stem}.map"));
     format!("0x{}", &found[1])
 }
 
@@ -51,23 +43,12 @@ fn constants_in_read_only_data_are_folded_as_the_ghidra_window_does() {
     // df_scale: `value * 1.5f - 0.25f` with both constants in .rdata. The native defaults keep them as
     // DAT_ names; the program's own options (respect read-only on) print the values.
     let stem = "diff1";
-    let exe = Path::new(&fixtures_dir().unwrap_or_default())
-        .join("x86")
-        .join(format!("{stem}.exe"));
-    let mut world = World::new(
-        &exe,
-        &format!("engine-options-{stem}"),
-        "diffone",
-        json!({}),
-    )
-    .expect("the world builds");
+    let exe = Path::new(&fixtures_dir().unwrap_or_default()).join("x86").join(format!("{stem}.exe"));
+    let mut world = World::new(&exe, &format!("engine-options-{stem}"), "diffone", json!({})).expect("the world builds");
     let c = decompile(&mut world, stem, "_df_scale");
     assert!(c.contains("1.5"), "{c}");
     assert!(c.contains("0.25"), "{c}");
-    assert!(
-        !regex::Regex::new(r"DAT_[0-9a-f]{8}").unwrap().is_match(&c),
-        "{c}"
-    );
+    assert!(!regex::Regex::new(r"DAT_[0-9a-f]{8}").unwrap().is_match(&c), "{c}");
     world.close();
 }
 
@@ -80,24 +61,11 @@ fn a_thiscall_method_keeps_its_convention_and_its_this_parameter() {
     // Square::area reads this->side; MSVC passes `this` in ECX. The signature names the convention and
     // `this` is a parameter, not an `in_ECX` local.
     let stem = "vcall_fixture";
-    let exe = Path::new(&fixtures_dir().unwrap_or_default())
-        .join("x86")
-        .join(format!("{stem}.exe"));
-    let mut world = World::new(
-        &exe,
-        &format!("engine-options-{stem}"),
-        "vcallx86",
-        json!({}),
-    )
-    .expect("the world builds");
+    let exe = Path::new(&fixtures_dir().unwrap_or_default()).join("x86").join(format!("{stem}.exe"));
+    let mut world = World::new(&exe, &format!("engine-options-{stem}"), "vcallx86", json!({})).expect("the world builds");
     let c = decompile(&mut world, stem, "?area@Square@@UAEHXZ");
     let first = c.trim().lines().next().unwrap_or_default();
-    assert!(
-        regex::Regex::new(r"__(thiscall|fastcall)")
-            .unwrap()
-            .is_match(first),
-        "{first}"
-    );
+    assert!(regex::Regex::new(r"__(thiscall|fastcall)").unwrap().is_match(first), "{first}");
     assert!(!c.contains("in_ECX"), "{c}");
     world.close();
 }

@@ -10,8 +10,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use hy_test_harness::fixtures::{
-    build_group, execute, fnv1a64, functions_of, load_expected, msvc_available, read_jsonl,
-    runs_of, BuiltArch,
+    build_group, execute, fnv1a64, functions_of, load_expected, msvc_available, read_jsonl, runs_of, BuiltArch,
 };
 use hy_test_harness::workdir::workdir;
 use serde_json::Value;
@@ -28,11 +27,7 @@ impl GroupBuilt {
         let root = workdir(&format!("trace-fx-{group}")).expect("workdir");
         let arches = build_group(group, root.path(), &["x64", "x86"]);
         let expected = load_expected(group);
-        Self {
-            root,
-            arches,
-            expected,
-        }
+        Self { root, arches, expected }
     }
 }
 
@@ -49,11 +44,8 @@ macro_rules! skip_unless_msvc {
 fn base_programs(group: &str, g: &GroupBuilt) {
     // Every entry of the expected file on each architecture; a sequence shares one work dir.
     for (arch, built) in &g.arches {
-        let shared = if g.expected.get("sequence").is_some() {
-            Some(workdir(&format!("trace-run-{group}")).expect("workdir"))
-        } else {
-            None
-        };
+        let shared =
+            if g.expected.get("sequence").is_some() { Some(workdir(&format!("trace-run-{group}")).expect("workdir")) } else { None };
         for run in runs_of(&g.expected) {
             let problems = if let Some(shared) = &shared {
                 execute(&run, &built.dir, shared.path(), None)
@@ -61,12 +53,7 @@ fn base_programs(group: &str, g: &GroupBuilt) {
                 let scratch = workdir(&format!("trace-run-{group}")).expect("workdir");
                 execute(&run, &built.dir, scratch.path(), None)
             };
-            assert_eq!(
-                problems,
-                Vec::<String>::new(),
-                "arch {arch} run {}",
-                run["id"]
-            );
+            assert_eq!(problems, Vec::<String>::new(), "arch {arch} run {}", run["id"]);
         }
     }
 }
@@ -76,18 +63,12 @@ fn base_named(g: &GroupBuilt) {
         let (functions, data) = functions_of(built);
         if let Some(map) = g.expected.get("functions").and_then(Value::as_object) {
             for (role, name) in map {
-                assert!(
-                    functions.contains(name.as_str().unwrap_or_default()),
-                    "arch {arch} role {role}"
-                );
+                assert!(functions.contains(name.as_str().unwrap_or_default()), "arch {arch} role {role}");
             }
         }
         if let Some(map) = g.expected.get("data").and_then(Value::as_object) {
             for (role, name) in map {
-                assert!(
-                    data.contains(name.as_str().unwrap_or_default()),
-                    "arch {arch} data {role}"
-                );
+                assert!(data.contains(name.as_str().unwrap_or_default()), "arch {arch} data {role}");
             }
         }
     }
@@ -95,21 +76,9 @@ fn base_named(g: &GroupBuilt) {
 
 fn base_well_formed(g: &GroupBuilt, group: &str) {
     assert_eq!(g.expected["fixture"].as_str().unwrap_or_default(), group);
-    assert!(
-        g.expected
-            .get("answers")
-            .is_some_and(|a| !a.is_null() && a != &Value::Object(Default::default())),
-        "answers"
-    );
+    assert!(g.expected.get("answers").is_some_and(|a| !a.is_null() && a != &Value::Object(Default::default())), "answers");
     for run in runs_of(&g.expected) {
-        for key in [
-            "id",
-            "program",
-            "args",
-            "max_seconds",
-            "exit_code",
-            "stdout_lines",
-        ] {
+        for key in ["id", "program", "args", "max_seconds", "exit_code", "stdout_lines"] {
             assert!(run.get(key).is_some(), "run missing {key}");
         }
     }
@@ -120,25 +89,16 @@ fn files_in(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         .expect("read dir")
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .map(|e| {
-            (
-                e.file_name().to_string_lossy().into_owned(),
-                std::fs::read(e.path()).unwrap_or_default(),
-            )
-        })
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), std::fs::read(e.path()).unwrap_or_default()))
         .collect()
 }
 
 fn hex_decode(text: &str) -> Vec<u8> {
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex"))
-        .collect()
+    (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex")).collect()
 }
 
 fn as_i64(v: &Value) -> i64 {
-    v.as_i64()
-        .unwrap_or_else(|| v.as_f64().unwrap_or(0.0) as i64)
+    v.as_i64().unwrap_or_else(|| v.as_f64().unwrap_or(0.0) as i64)
 }
 
 macro_rules! fixture_group {
@@ -184,17 +144,11 @@ fixture_group!(trace_app, "trace_app", |_b| {
                 .expect("config run")
                 .clone();
             let scratch = workdir("trace-app").expect("workdir");
-            assert_eq!(
-                execute(&run, &g.arches["x64"].dir, scratch.path(), None),
-                Vec::<String>::new()
-            );
+            assert_eq!(execute(&run, &g.arches["x64"].dir, scratch.path(), None), Vec::<String>::new());
             outputs.insert(config, files_in(scratch.path()));
         }
         assert_ne!(outputs["A"]["trace_app.cfg"], outputs["B"]["trace_app.cfg"]);
-        assert_eq!(
-            outputs["A"]["trace_app.data"],
-            outputs["B"]["trace_app.data"]
-        );
+        assert_eq!(outputs["A"]["trace_app.data"], outputs["B"]["trace_app.data"]);
         assert!(!outputs["A"].contains_key("trace_app.extra"));
         assert!(outputs["B"].contains_key("trace_app.extra"));
     }
@@ -206,19 +160,8 @@ fixture_group!(interleave, "interleave", |_b| {
         skip_unless_msvc!();
         let g = built();
         let pools = &g.expected["answers"]["pools"];
-        let mut ops: Vec<i64> = pools["P"]["ops"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(as_i64)
-            .collect();
-        ops.extend(
-            pools["Q"]["ops"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(as_i64),
-        );
+        let mut ops: Vec<i64> = pools["P"]["ops"].as_array().into_iter().flatten().map(as_i64).collect();
+        ops.extend(pools["Q"]["ops"].as_array().into_iter().flatten().map(as_i64));
         let unique: std::collections::BTreeSet<i64> = ops.iter().copied().collect();
         assert_eq!(ops.len(), unique.len());
         assert_eq!(as_i64(&g.expected["answers"]["missing_link"]["op"]), 9999);
@@ -246,16 +189,8 @@ fixture_group!(layouts, "layouts", |_b| {
         }
         assert_eq!(offset, stream.len());
         assert_eq!(layout, 2);
-        assert_eq!(
-            seen.iter().map(|(k, _o, _l)| *k).collect::<Vec<_>>(),
-            vec![1, 1, 1, 0xF0, 2, 2, 2]
-        );
-        let wanted: Vec<i64> = answers["messages"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|m| as_i64(&m["offset"]))
-            .collect();
+        assert_eq!(seen.iter().map(|(k, _o, _l)| *k).collect::<Vec<_>>(), vec![1, 1, 1, 0xF0, 2, 2, 2]);
+        let wanted: Vec<i64> = answers["messages"].as_array().into_iter().flatten().map(|m| as_i64(&m["offset"])).collect();
         let got: Vec<i64> = seen.iter().map(|(_k, o, _l)| *o as i64).collect();
         assert_eq!(wanted, got);
     }
@@ -287,10 +222,7 @@ fixture_group!(vcall_fixture, "vcall_fixture", |_b| {
         let g = built();
         for (arch, built_arch) in &g.arches {
             let functions = &built_arch.manifest["vcall_fixture.exe"]["functions"];
-            assert_ne!(
-                functions["Counter::put"], functions["Counter::put!direct"],
-                "{arch}"
-            );
+            assert_ne!(functions["Counter::put"], functions["Counter::put!direct"], "{arch}");
         }
     }
 });
@@ -304,95 +236,43 @@ fixture_group!(replica, "replica", |_b| {
         for (arch, built_arch) in &g.arches {
             let scratch = workdir("trace-replica").expect("workdir");
             let run = g.expected["runs"].as_array().expect("runs")[0].clone();
-            assert_eq!(
-                execute(&run, &built_arch.dir, scratch.path(), None),
-                Vec::<String>::new(),
-                "{arch}"
-            );
+            assert_eq!(execute(&run, &built_arch.dir, scratch.path(), None), Vec::<String>::new(), "{arch}");
             let owner = read_jsonl(&scratch.path().join("owner.jsonl"));
             let replica = read_jsonl(&scratch.path().join("replica.jsonl"));
             // clock calibration from the three sync markers
             let syncs: Vec<&Value> = replica.iter().filter(|r| r["kind"] == "sync").collect();
-            assert_eq!(
-                syncs.len() as i64,
-                as_i64(&answers["clock"]["markers"]),
-                "{arch}"
-            );
-            let mut offsets: Vec<i64> = syncs
-                .iter()
-                .map(|s| as_i64(&s["t_ms"]) - as_i64(&s["owner_sent_ms"]))
-                .collect();
+            assert_eq!(syncs.len() as i64, as_i64(&answers["clock"]["markers"]), "{arch}");
+            let mut offsets: Vec<i64> = syncs.iter().map(|s| as_i64(&s["t_ms"]) - as_i64(&s["owner_sent_ms"])).collect();
             offsets.sort();
             let low = as_i64(&answers["clock"]["offset_range_ms"][0]);
             let high = as_i64(&answers["clock"]["offset_range_ms"][1]);
-            assert!(
-                low <= offsets[offsets.len() / 2] && offsets[offsets.len() / 2] <= high,
-                "{arch} {offsets:?}"
-            );
+            assert!(low <= offsets[offsets.len() / 2] && offsets[offsets.len() / 2] <= high, "{arch} {offsets:?}");
             let offset = offsets[0];
             // mirrors: exactly the sent ticks, each lagging its owner publication by about the injected delay
             let mirrors: Vec<&Value> = replica.iter().filter(|r| r["kind"] == "mirror").collect();
             let mirror_seqs: Vec<i64> = mirrors.iter().map(|m| as_i64(&m["seq"])).collect();
-            let wanted_seqs: Vec<i64> = answers["mirror_seqs_expected"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(as_i64)
-                .collect();
+            let wanted_seqs: Vec<i64> = answers["mirror_seqs_expected"].as_array().into_iter().flatten().map(as_i64).collect();
             assert_eq!(mirror_seqs, wanted_seqs, "{arch}");
-            let truth: BTreeMap<i64, &Value> = owner
-                .iter()
-                .filter(|r| r["kind"] == "truth" && as_i64(&r["obj"]) == 1)
-                .map(|r| (as_i64(&r["seq"]), r))
-                .collect();
+            let truth: BTreeMap<i64, &Value> =
+                owner.iter().filter(|r| r["kind"] == "truth" && as_i64(&r["obj"]) == 1).map(|r| (as_i64(&r["seq"]), r)).collect();
             assert_eq!(truth.len(), 200, "{arch}");
-            let mut lags: Vec<i64> = mirrors
-                .iter()
-                .map(|m| as_i64(&m["t_ms"]) - offset - as_i64(&truth[&as_i64(&m["seq"])]["t_ms"]))
-                .collect();
+            let mut lags: Vec<i64> =
+                mirrors.iter().map(|m| as_i64(&m["t_ms"]) - offset - as_i64(&truth[&as_i64(&m["seq"])]["t_ms"])).collect();
             lags.sort();
             let dlow = as_i64(&answers["delay_tolerance_ms"][0]);
             let dhigh = as_i64(&answers["delay_tolerance_ms"][1]);
-            assert!(
-                dlow - 10 <= lags[lags.len() / 2] && lags[lags.len() / 2] <= dhigh + 40,
-                "{arch} {}",
-                lags[lags.len() / 2]
-            );
+            assert!(dlow - 10 <= lags[lags.len() / 2] && lags[lags.len() / 2] <= dhigh + 40, "{arch} {}", lags[lags.len() / 2]);
             for m in &mirrors {
-                assert_eq!(
-                    as_i64(&m["value"]),
-                    as_i64(&truth[&as_i64(&m["seq"])]["value"]),
-                    "{arch}"
-                );
+                assert_eq!(as_i64(&m["value"]), as_i64(&truth[&as_i64(&m["seq"])]["value"]), "{arch}");
             }
             // outage: no mirror for the outage ticks, extrapolated ticks cover it
-            assert!(
-                !mirrors
-                    .iter()
-                    .any(|m| (60..160).contains(&as_i64(&m["seq"]))),
-                "{arch}"
-            );
-            let extrapolated = replica
-                .iter()
-                .filter(|r| r["kind"] == "extrapolated")
-                .count() as i64;
-            assert!(
-                extrapolated >= as_i64(&answers["extrapolated_ticks_min"]),
-                "{arch}"
-            );
+            assert!(!mirrors.iter().any(|m| (60..160).contains(&as_i64(&m["seq"]))), "{arch}");
+            let extrapolated = replica.iter().filter(|r| r["kind"] == "extrapolated").count() as i64;
+            assert!(extrapolated >= as_i64(&answers["extrapolated_ticks_min"]), "{arch}");
             // owner-only object
-            let creates: Vec<i64> = owner
-                .iter()
-                .filter(|r| r["kind"] == "create")
-                .map(|r| as_i64(&r["obj"]))
-                .collect();
+            let creates: Vec<i64> = owner.iter().filter(|r| r["kind"] == "create").map(|r| as_i64(&r["obj"])).collect();
             assert_eq!(creates, vec![2], "{arch}");
-            assert!(
-                !replica
-                    .iter()
-                    .any(|r| r.get("obj").filter(|o| o.is_number()) == Some(&serde_json::json!(2))),
-                "{arch}"
-            );
+            assert!(!replica.iter().any(|r| r.get("obj").filter(|o| o.is_number()) == Some(&serde_json::json!(2))), "{arch}");
         }
     }
 });
@@ -405,29 +285,19 @@ fixture_group!(fnv_names, "fnv_names", |_b| {
         let answers = &g.expected["answers"];
         if let Some(map) = answers["algorithm"]["test_vector"].as_object() {
             for (text, value) in map {
-                assert_eq!(
-                    format!("0x{:016x}", fnv1a64(text)),
-                    value.as_str().unwrap_or_default()
-                );
+                assert_eq!(format!("0x{:016x}", fnv1a64(text)), value.as_str().unwrap_or_default());
             }
         }
         let mut hashes = std::collections::BTreeSet::new();
         for row in answers["records"].as_array().into_iter().flatten() {
             let hash_text = row["hash"].as_str().unwrap_or_default();
             let stripped = hash_text.strip_prefix("0x").unwrap_or(hash_text);
-            assert_eq!(
-                u64::from_str_radix(stripped, 16).expect("hash"),
-                fnv1a64(row["name"].as_str().unwrap_or_default())
-            );
+            assert_eq!(u64::from_str_radix(stripped, 16).expect("hash"), fnv1a64(row["name"].as_str().unwrap_or_default()));
             hashes.insert(hash_text.to_string());
         }
         assert_eq!(hashes.len(), 64);
-        let a = answers["collision"]["names"][0]
-            .as_str()
-            .unwrap_or_default();
-        let b = answers["collision"]["names"][1]
-            .as_str()
-            .unwrap_or_default();
+        let a = answers["collision"]["names"][0].as_str().unwrap_or_default();
+        let b = answers["collision"]["names"][1].as_str().unwrap_or_default();
         assert_ne!(a, b);
         assert_eq!(fnv1a64(a), fnv1a64(b));
         assert!(!hashes.contains(answers["collision"]["hash"].as_str().unwrap_or_default()));
@@ -440,27 +310,14 @@ fixture_group!(fnv_names, "fnv_names", |_b| {
         for (arch, built_arch) in &g.arches {
             let data = std::fs::read(built_arch.dir.join("fnv_names.exe")).expect("fnv_names.exe");
             let records = &g.expected["answers"]["records"];
-            let mut rows: Vec<Value> = records
-                .as_array()
-                .into_iter()
-                .flatten()
-                .take(5)
-                .cloned()
-                .collect();
+            let mut rows: Vec<Value> = records.as_array().into_iter().flatten().take(5).cloned().collect();
             rows.push(g.expected["answers"]["collision"].clone());
             for row in &rows {
                 let hash_text = row["hash"].as_str().unwrap_or_default();
                 let stripped = hash_text.strip_prefix("0x").unwrap_or(hash_text);
                 let value = u64::from_str_radix(stripped, 16).expect("hash");
-                let needle = if arch == "x64" {
-                    value.to_le_bytes().to_vec()
-                } else {
-                    (value as u32).to_le_bytes().to_vec()
-                };
-                assert!(
-                    data.windows(needle.len()).any(|w| w == needle),
-                    "{arch} {row}"
-                );
+                let needle = if arch == "x64" { value.to_le_bytes().to_vec() } else { (value as u32).to_le_bytes().to_vec() };
+                assert!(data.windows(needle.len()).any(|w| w == needle), "{arch} {row}");
             }
         }
     }
@@ -471,24 +328,13 @@ fixture_group!(minivm, "minivm", |_b| {
     fn twelve_natives_ten_from_the_table() {
         skip_unless_msvc!();
         let g = built();
-        let natives = g.expected["answers"]["natives"]
-            .as_array()
-            .expect("natives");
+        let natives = g.expected["answers"]["natives"].as_array().expect("natives");
         assert_eq!(natives.len(), 12);
-        assert_eq!(
-            natives
-                .iter()
-                .filter(|n| n["registered_by"] == "table")
-                .count(),
-            10
-        );
+        assert_eq!(natives.iter().filter(|n| n["registered_by"] == "table").count(), 10);
         for (arch, built_arch) in &g.arches {
             let (functions, _data) = functions_of(built_arch);
             for native in natives {
-                assert!(
-                    functions.contains(native["native"].as_str().unwrap_or_default()),
-                    "{arch}"
-                );
+                assert!(functions.contains(native["native"].as_str().unwrap_or_default()), "{arch}");
             }
         }
     }
@@ -505,21 +351,10 @@ fixture_group!(persist, "persist", |_b| {
             .flatten()
             .map(|s| (s["id"].as_str().unwrap_or_default().to_string(), s.clone()))
             .collect();
-        let before = hex_decode(
-            steps["save_with_intervention"]["files"]["persist_before.dat"]["hex"]
-                .as_str()
-                .expect("hex"),
-        );
-        let after = hex_decode(
-            steps["save_with_intervention"]["files"]["persist_save.dat"]["hex"]
-                .as_str()
-                .expect("hex"),
-        );
-        let changed: Vec<usize> = (0..before.len())
-            .filter(|&i| before[i] != after[i])
-            .collect();
-        let want = as_i64(&g.expected["answers"]["intervention"]["record"]["byte_offset_of_value"])
-            as usize;
+        let before = hex_decode(steps["save_with_intervention"]["files"]["persist_before.dat"]["hex"].as_str().expect("hex"));
+        let after = hex_decode(steps["save_with_intervention"]["files"]["persist_save.dat"]["hex"].as_str().expect("hex"));
+        let changed: Vec<usize> = (0..before.len()).filter(|&i| before[i] != after[i]).collect();
+        let want = as_i64(&g.expected["answers"]["intervention"]["record"]["byte_offset_of_value"]) as usize;
         assert_eq!(changed, vec![want]);
     }
 });

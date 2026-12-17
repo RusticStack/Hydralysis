@@ -30,15 +30,7 @@ pub struct Catalog {
 }
 
 fn strings(value: &Value, key: &str) -> Vec<String> {
-    value[key]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
+    value[key].as_array().map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
 impl Catalog {
@@ -80,14 +72,8 @@ impl Catalog {
             return Lane::Fast;
         }
         if name == "trace" {
-            let action = arguments
-                .and_then(|value| value.get("action"))
-                .and_then(Value::as_str);
-            return if action.is_some_and(|action| self.long_trace_actions.contains(action)) {
-                Lane::Long
-            } else {
-                Lane::Engine
-            };
+            let action = arguments.and_then(|value| value.get("action")).and_then(Value::as_str);
+            return if action.is_some_and(|action| self.long_trace_actions.contains(action)) { Lane::Long } else { Lane::Engine };
         }
         if self.long_tools.contains(name) {
             Lane::Long
@@ -129,38 +115,21 @@ pub struct LaneSize {
 pub fn lane_sizes(catalog: &Catalog, cpus: usize) -> [LaneSize; 3] {
     let cpus = cpus.max(1);
     let fast = cpus.clamp(4, 16);
-    let engine = catalog
-        .engine_slots_max
-        .min((2 * cpus).max(catalog.engine_slots_min))
-        .min(catalog.engine_parallel_max - catalog.long_slots);
+    let engine =
+        catalog.engine_slots_max.min((2 * cpus).max(catalog.engine_slots_min)).min(catalog.engine_parallel_max - catalog.long_slots);
     [
-        LaneSize {
-            workers: fast,
-            outstanding: (2 * fast).max(8),
-        },
-        LaneSize {
-            workers: engine,
-            outstanding: engine,
-        },
-        LaneSize {
-            workers: catalog.long_slots,
-            outstanding: catalog.long_slots,
-        },
+        LaneSize { workers: fast, outstanding: (2 * fast).max(8) },
+        LaneSize { workers: engine, outstanding: engine },
+        LaneSize { workers: catalog.long_slots, outstanding: catalog.long_slots },
     ]
 }
 
 /// The CPUs this process may use (`PYTHON_CPU_COUNT` wins, like mcp.py `granted_cpus`).
 pub fn granted_cpus() -> usize {
-    if let Some(count) = std::env::var("PYTHON_CPU_COUNT")
-        .ok()
-        .and_then(|text| text.parse::<usize>().ok())
-        .filter(|count| *count > 0)
-    {
+    if let Some(count) = std::env::var("PYTHON_CPU_COUNT").ok().and_then(|text| text.parse::<usize>().ok()).filter(|count| *count > 0) {
         return count;
     }
-    std::thread::available_parallelism()
-        .map(usize::from)
-        .unwrap_or(1)
+    std::thread::available_parallelism().map(usize::from).unwrap_or(1)
 }
 
 #[cfg(test)]

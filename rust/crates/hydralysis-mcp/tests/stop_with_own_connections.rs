@@ -13,9 +13,7 @@ use serde_json::{json, Value};
 
 #[test]
 fn a_stop_is_not_refused_for_the_hosts_own_connections() {
-    let Some(engine) =
-        std::env::var_os("HYDRALYSIS_INTEGRATION_ENGINE").filter(|value| !value.is_empty())
-    else {
+    let Some(engine) = std::env::var_os("HYDRALYSIS_INTEGRATION_ENGINE").filter(|value| !value.is_empty()) else {
         eprintln!("skipped: HYDRALYSIS_INTEGRATION_ENGINE is not set");
         return;
     };
@@ -23,14 +21,10 @@ fn a_stop_is_not_refused_for_the_hosts_own_connections() {
     let root = work.join("root");
     std::fs::create_dir_all(&root).unwrap();
     let mut config = json!({"hydra_dir": engine.to_string_lossy()});
-    if let Some(java) =
-        std::env::var_os("HYDRALYSIS_INTEGRATION_JAVA").filter(|value| !value.is_empty())
-    {
+    if let Some(java) = std::env::var_os("HYDRALYSIS_INTEGRATION_JAVA").filter(|value| !value.is_empty()) {
         config["java_home"] = json!(java.to_string_lossy());
     }
-    if let Some(client) =
-        std::env::var_os("HYDRALYSIS_INTEGRATION_CLIENT").filter(|value| !value.is_empty())
-    {
+    if let Some(client) = std::env::var_os("HYDRALYSIS_INTEGRATION_CLIENT").filter(|value| !value.is_empty()) {
         config["hydra_client"] = json!(client.to_string_lossy());
     }
     let config_path = work.join("config.json");
@@ -65,30 +59,15 @@ fn a_stop_is_not_refused_for_the_hosts_own_connections() {
         stdout.read_line(&mut line).unwrap();
         serde_json::from_str(&line).expect("a JSON-RPC line")
     };
-    call(
-        "initialize",
-        json!({"protocolVersion": "2025-11-25", "clientInfo": {"name": "stop-test", "version": "1"}, "capabilities": {}}),
-    );
+    call("initialize", json!({"protocolVersion": "2025-11-25", "clientInfo": {"name": "stop-test", "version": "1"}, "capabilities": {}}));
     // `trace status` starts the engine and keeps the host's trace connection open.
-    let status = call(
-        "tools/call",
-        json!({"name": "trace", "arguments": {"action": "status"}}),
-    );
+    let status = call("tools/call", json!({"name": "trace", "arguments": {"action": "status"}}));
     assert_ne!(status["result"]["isError"], json!(true), "{status}");
-    let stop = call(
-        "tools/call",
-        json!({"name": "backend", "arguments": {"action": "stop"}}),
-    );
-    let text = stop["result"]["content"][0]["text"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
+    let stop = call("tools/call", json!({"name": "backend", "arguments": {"action": "stop"}}));
+    let text = stop["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string();
     if stop["result"]["isError"] == json!(true) {
         // never leave the JVM of a failed run behind
-        call(
-            "tools/call",
-            json!({"name": "backend", "arguments": {"action": "stop", "force": true}}),
-        );
+        call("tools/call", json!({"name": "backend", "arguments": {"action": "stop", "force": true}}));
     }
     drop(call);
     drop(stdin);
@@ -99,8 +78,7 @@ fn a_stop_is_not_refused_for_the_hosts_own_connections() {
 }
 
 fn tempfile_dir() -> std::path::PathBuf {
-    let work = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("stop-own-{}", std::process::id()));
+    let work = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("stop-own-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).unwrap();
     work

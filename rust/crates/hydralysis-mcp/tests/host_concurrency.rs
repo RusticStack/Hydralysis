@@ -55,10 +55,7 @@ fn a_host_killed_holding_the_views_lock_mid_edit_does_not_block_the_next_edit() 
         let held = held.clone();
         let release = release.clone();
         world.wire.before("query", move |fields| {
-            if hy_test_harness::fakehydra::query_request(fields)["action"]
-                == json!("apply_overlays")
-                && !*release.0.lock().unwrap()
-            {
+            if hy_test_harness::fakehydra::query_request(fields)["action"] == json!("apply_overlays") && !*release.0.lock().unwrap() {
                 set(&held);
                 wait(&release, 120);
             }
@@ -86,20 +83,10 @@ fn a_host_killed_holding_the_views_lock_mid_edit_does_not_block_the_next_edit() 
     set(&release);
     let mut survivor = world.host().expect("host");
     let reply = survivor.call("ghidra_query", Some(arguments("Survivor")));
-    assert!(
-        !reply
-            .get("isError")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        "{reply}"
-    );
+    assert!(!reply.get("isError").and_then(Value::as_bool).unwrap_or(false), "{reply}");
     let text = reply["content"][0]["text"].as_str().unwrap_or("");
     let answer: Value = serde_json::from_str(text).unwrap_or_else(|_| panic!("not json: {text}"));
-    assert_eq!(
-        answer["revision"].as_i64(),
-        Some(1),
-        "the killed edit recorded nothing"
-    );
+    assert_eq!(answer["revision"].as_i64(), Some(1), "the killed edit recorded nothing");
     survivor.close();
 }
 
@@ -148,23 +135,15 @@ fn together<T: Send + 'static>(work: Vec<Box<dyn FnOnce() -> T + Send>>) -> Vec<
             one()
         }));
     }
-    handles
-        .into_iter()
-        .map(|handle| handle.join().expect("a worker panicked"))
-        .collect()
+    handles.into_iter().map(|handle| handle.join().expect("a worker panicked")).collect()
 }
 
 fn no_python(agents: &[Arc<std::sync::Mutex<Agent>>]) {
     for agent in agents {
         let pid = agent.lock().unwrap().server.pid();
-        let names: std::collections::HashSet<String> = hy_test_harness::processes::children_of(pid)
-            .iter()
-            .map(|n| n.to_lowercase())
-            .collect();
-        assert!(
-            !PYTHON_NAMES.iter().any(|p| names.contains(*p)),
-            "{names:?}"
-        );
+        let names: std::collections::HashSet<String> =
+            hy_test_harness::processes::children_of(pid).iter().map(|n| n.to_lowercase()).collect();
+        assert!(!PYTHON_NAMES.iter().any(|p| names.contains(*p)), "{names:?}");
     }
 }
 
@@ -206,31 +185,18 @@ fn agents_on_one_target_neither_corrupt_nor_block() {
         return;
     }
     let world = Root::new(&new_engine());
-    let agents: Vec<Arc<std::sync::Mutex<Agent>>> = (0..6)
-        .map(|_| Arc::new(std::sync::Mutex::new(world.host())))
-        .collect();
+    let agents: Vec<Arc<std::sync::Mutex<Agent>>> = (0..6).map(|_| Arc::new(std::sync::Mutex::new(world.host()))).collect();
     // Cold: no daemon, and three hosts race to start it through their own launchers.
     prepare_race(&agents[..3], "quick", &quick_exe());
     no_python(&agents);
     let daemons: std::collections::HashSet<i64> =
-        [
-            read_json_plain(&world.data.join("hydra").join("state").join("rusticre.json"))["pid"]
-                .as_i64()
-                .unwrap_or(0),
-        ]
-        .into_iter()
-        .collect();
+        [read_json_plain(&world.data.join("hydra").join("state").join("rusticre.json"))["pid"].as_i64().unwrap_or(0)].into_iter().collect();
     assert_eq!(daemons.len(), 1);
     let record = read_json_sealed(&world.data.join("targets.json"));
-    let names: Vec<&str> = record["targets"]
-        .as_object()
-        .map(|map| map.keys().map(String::as_str).collect())
-        .unwrap_or_default();
+    let names: Vec<&str> = record["targets"].as_object().map(|map| map.keys().map(String::as_str).collect()).unwrap_or_default();
     assert_eq!(names, ["quick"]);
-    let first = agents[0].lock().unwrap().record(
-        "ghidra_query",
-        &json!({"target": "quick", "action": "functions", "limit": 3}),
-    )["functions"][0]["address"]
+    let first = agents[0].lock().unwrap().record("ghidra_query", &json!({"target": "quick", "action": "functions", "limit": 3}))
+        ["functions"][0]["address"]
         .as_str()
         .unwrap_or_default()
         .to_string();
@@ -252,10 +218,10 @@ fn agents_on_one_target_neither_corrupt_nor_block() {
                     break;
                 }
                 for action in ["functions", "xrefs", "function"] {
-                    let reply = agent.lock().unwrap().record(
-                        "ghidra_query",
-                        &json!({"target": "quick", "action": action, "address": first, "limit": 3}),
-                    );
+                    let reply = agent
+                        .lock()
+                        .unwrap()
+                        .record("ghidra_query", &json!({"target": "quick", "action": action, "address": first, "limit": 3}));
                     assert_eq!(
                         reply["program"].as_str().unwrap_or_default(),
                         "where.exe",
@@ -284,10 +250,7 @@ fn agents_on_one_target_neither_corrupt_nor_block() {
         }));
     }
     together(work);
-    assert!(
-        !answered_during.lock().unwrap().is_empty(),
-        "no query was answered while another agent prepared"
-    );
+    assert!(!answered_during.lock().unwrap().is_empty(), "no query was answered while another agent prepared");
     no_python(&agents);
     let names: Vec<String> = read_json_sealed(&world.data.join("targets.json"))["targets"]
         .as_object()
@@ -308,29 +271,20 @@ fn agents_on_one_target_neither_corrupt_nor_block() {
                                      "view": format!("own{index}"), "expect_revision": 0});
                 let mut agent = agent.lock().unwrap();
                 agent.record("ghidra_query", &json!({"target": "quick", "action": "type_edit", "address": first, "options": options}));
-                agent.record("ghidra_query", &json!({"target": "quick", "action": "function", "address": first, "options": {"view": format!("own{index}")}}))["function"]["name"]
+                agent.record(
+                    "ghidra_query",
+                    &json!({"target": "quick", "action": "function", "address": first, "options": {"view": format!("own{index}")}}),
+                )["function"]["name"]
                     .as_str()
                     .unwrap_or_default()
                     .to_string()
             }) as Box<dyn FnOnce() -> String + Send>
         })
         .collect();
-    assert_eq!(
-        together(work),
-        vec![
-            "mine_0".to_string(),
-            "mine_1".to_string(),
-            "mine_2".to_string(),
-            "mine_3".to_string()
-        ]
-    );
+    assert_eq!(together(work), vec!["mine_0".to_string(), "mine_1".to_string(), "mine_2".to_string(), "mine_3".to_string()]);
     let bases: Vec<std::path::PathBuf> = walk_dirs(&world.data)
         .into_iter()
-        .filter(|path| {
-            path.file_name()
-                .map(|n| n.to_string_lossy().starts_with("base-"))
-                .unwrap_or(false)
-        })
+        .filter(|path| path.file_name().map(|n| n.to_string_lossy().starts_with("base-")).unwrap_or(false))
         .collect();
     assert_eq!(bases.len(), 1, "{bases:?}");
 
@@ -342,40 +296,42 @@ fn agents_on_one_target_neither_corrupt_nor_block() {
             Box::new(move || {
                 let options = json!({"source": "cited: test_host_concurrency", "kind": "rename", "name": format!("race_{index}"),
                                      "view": "race", "expect_revision": 0});
-                agent.lock().unwrap().call("ghidra_query", &json!({"target": "quick", "action": "type_edit", "address": first, "options": options}))
+                agent
+                    .lock()
+                    .unwrap()
+                    .call("ghidra_query", &json!({"target": "quick", "action": "type_edit", "address": first, "options": options}))
             }) as Box<dyn FnOnce() -> String + Send>
         })
         .collect();
     let replies = together(work);
-    let wins: Vec<&String> = replies
-        .iter()
-        .filter(|reply| !reply.starts_with("RuntimeError") && !reply.starts_with("ValueError"))
-        .collect();
+    let wins: Vec<&String> =
+        replies.iter().filter(|reply| !reply.starts_with("RuntimeError") && !reply.starts_with("ValueError")).collect();
     assert_eq!(wins.len(), 1, "{replies:?}");
-    let store_before = agents[0].lock().unwrap().record("ghidra_query", &json!({"target": "quick", "action": "status", "options": {"show": "changes", "view": "race"}}));
-    assert!(serde_json::to_string(&store_before)
-        .unwrap_or_default()
-        .contains("race_"));
+    let store_before = agents[0]
+        .lock()
+        .unwrap()
+        .record("ghidra_query", &json!({"target": "quick", "action": "status", "options": {"show": "changes", "view": "race"}}));
+    assert!(serde_json::to_string(&store_before).unwrap_or_default().contains("race_"));
     let seen: std::collections::HashSet<String> = agents[..4]
         .iter()
         .map(|agent| {
-            agent.lock().unwrap().record("ghidra_query", &json!({"target": "quick", "action": "function", "address": first, "options": {"view": "race"}}))["function"]["name"]
+            agent
+                .lock()
+                .unwrap()
+                .record("ghidra_query", &json!({"target": "quick", "action": "function", "address": first, "options": {"view": "race"}}))
+                ["function"]["name"]
                 .as_str()
                 .unwrap_or_default()
                 .to_string()
         })
         .collect();
     assert_eq!(seen.len(), 1, "{seen:?}");
-    assert!(regex::Regex::new(r"race_\d")
-        .unwrap()
-        .is_match(seen.iter().next().unwrap()));
+    assert!(regex::Regex::new(r"race_\d").unwrap().is_match(seen.iter().next().unwrap()));
 
     no_python(&agents);
     // The records read back, and the one daemon stayed the one.
     assert_eq!(
-        read_json_plain(&world.data.join("hydra").join("state").join("rusticre.json"))["pid"]
-            .as_i64()
-            .unwrap_or(0),
+        read_json_plain(&world.data.join("hydra").join("state").join("rusticre.json"))["pid"].as_i64().unwrap_or(0),
         *daemons.iter().next().unwrap()
     );
     let names: Vec<String> = read_json_sealed(&world.data.join("targets.json"))["targets"]

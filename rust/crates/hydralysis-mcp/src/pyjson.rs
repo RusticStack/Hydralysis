@@ -75,9 +75,6 @@ mod tests {
     #[test]
     fn wire_form_matches_python() {
         let value = json!({"a": [1, 2], "b": "é\n\u{1}", "c": {}, "d": []});
-        assert_eq!(
-            dumps(&value),
-            "{\"a\": [1, 2], \"b\": \"é\\n\\u0001\", \"c\": {}, \"d\": []}"
-        );
+        assert_eq!(dumps(&value), "{\"a\": [1, 2], \"b\": \"é\\n\\u0001\", \"c\": {}, \"d\": []}");
     }
 }

@@ -21,27 +21,17 @@ fn release_dir() -> PathBuf {
 }
 
 fn hy_fixture() -> PathBuf {
-    std::env::var("HYDRALYSIS_HY_FIXTURE")
-        .map_or_else(|_| release_dir().join("hy-fixture.exe"), PathBuf::from)
+    std::env::var("HYDRALYSIS_HY_FIXTURE").map_or_else(|_| release_dir().join("hy-fixture.exe"), PathBuf::from)
 }
 
 fn agent_dll() -> PathBuf {
-    repository()
-        .join("target")
-        .join("dev-bin")
-        .join("hy_agent_dll.dll")
+    repository().join("target").join("dev-bin").join("hy_agent_dll.dll")
 }
 
 fn exe() -> Option<PathBuf> {
-    [
-        release_dir().join("hydralysis.exe"),
-        repository()
-            .join("target")
-            .join("dev-bin")
-            .join("hydralysis.exe"),
-    ]
-    .into_iter()
-    .find(|candidate| candidate.is_file())
+    [release_dir().join("hydralysis.exe"), repository().join("target").join("dev-bin").join("hydralysis.exe")]
+        .into_iter()
+        .find(|candidate| candidate.is_file())
 }
 
 fn ready() -> bool {
@@ -102,24 +92,15 @@ impl Server {
     fn new(root: &Path, extra: &[(&str, String)]) -> Self {
         let mut command = std::process::Command::new(exe().expect("the exe exists in a ready run"));
         command.arg("mcp").current_dir(root);
-        command
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped());
+        command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
         command.env_remove("HYDRALYSIS_CONFIG");
-        let mut extra: Vec<(String, String)> = extra
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), v.clone()))
-            .collect();
+        let mut extra: Vec<(String, String)> = extra.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect();
         if !extra.iter().any(|(k, _)| k == "HYDRALYSIS_CONFIG") {
             let config = root.join("hydralysis.test-config.json");
             if !config.is_file() {
                 std::fs::write(&config, "{}").unwrap();
             }
-            extra.push((
-                "HYDRALYSIS_CONFIG".into(),
-                config.to_string_lossy().into_owned(),
-            ));
+            extra.push(("HYDRALYSIS_CONFIG".into(), config.to_string_lossy().into_owned()));
         }
         command.env("HYDRALYSIS_ROOT", root);
         for (key, value) in extra {
@@ -137,8 +118,7 @@ impl Server {
                 match reader.read_line(&mut line) {
                     Ok(0) | Err(_) => return,
                     Ok(_) => {
-                        if let Ok(value) = serde_json::from_str(line.trim_end_matches(['\r', '\n']))
-                        {
+                        if let Ok(value) = serde_json::from_str(line.trim_end_matches(['\r', '\n'])) {
                             if sender.send(value).is_err() {
                                 return;
                             }
@@ -152,40 +132,25 @@ impl Server {
             let mut sink = Vec::new();
             let _ = stderr.read_to_end(&mut sink);
         });
-        let mut server = Self {
-            child,
-            replies,
-            ident: 0,
-            stdin: Some(stdin),
-        };
-        server.request(
-            "initialize",
-            json!({"protocolVersion": "2025-06-18", "clientInfo": {"name": "transport-test"}}),
-        );
+        let mut server = Self { child, replies, ident: 0, stdin: Some(stdin) };
+        server.request("initialize", json!({"protocolVersion": "2025-06-18", "clientInfo": {"name": "transport-test"}}));
         server
     }
 
     fn request(&mut self, method: &str, params: Value) -> (Value, f64) {
         self.ident += 1;
-        let message =
-            json!({"jsonrpc": "2.0", "id": self.ident, "method": method, "params": params});
+        let message = json!({"jsonrpc": "2.0", "id": self.ident, "method": method, "params": params});
         let stdin = self.stdin.as_mut().expect("stdin open");
-        stdin
-            .write_all(hy_test_harness::pyjson::py_dumps(&message).as_bytes())
-            .unwrap();
+        stdin.write_all(hy_test_harness::pyjson::py_dumps(&message).as_bytes()).unwrap();
         stdin.write_all(b"\n").unwrap();
         stdin.flush().unwrap();
         let started = Instant::now();
-        let reply = self
-            .replies
-            .recv_timeout(Duration::from_secs_f64(BUDGET_S + 20.0))
-            .expect("the server answers");
+        let reply = self.replies.recv_timeout(Duration::from_secs_f64(BUDGET_S + 20.0)).expect("the server answers");
         (reply, started.elapsed().as_secs_f64())
     }
 
     fn tool(&mut self, name: &str, arguments: Value) -> (Value, f64) {
-        let (reply, elapsed) =
-            self.request("tools/call", json!({"name": name, "arguments": arguments}));
+        let (reply, elapsed) = self.request("tools/call", json!({"name": name, "arguments": arguments}));
         (reply["result"].clone(), elapsed)
     }
 
@@ -204,11 +169,7 @@ impl Drop for Server {
 }
 
 fn spaced(hex_text: &str, count: usize) -> String {
-    (0..count * 2)
-        .step_by(2)
-        .map(|i| hex_text[i..i + 2].to_uppercase())
-        .collect::<Vec<_>>()
-        .join(" ")
+    (0..count * 2).step_by(2).map(|i| hex_text[i..i + 2].to_uppercase()).collect::<Vec<_>>().join(" ")
 }
 
 fn wait_until<T, F: FnMut() -> Option<T>>(what: &str, mut test: F) -> T {
@@ -224,9 +185,7 @@ fn wait_until<T, F: FnMut() -> Option<T>>(what: &str, mut test: F) -> T {
 
 fn kill_pid(pid: u32) {
     if cfg!(windows) {
-        let _ = std::process::Command::new("taskkill")
-            .args(["/F", "/PID", &pid.to_string()])
-            .output();
+        let _ = std::process::Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).output();
     }
 }
 
@@ -236,10 +195,7 @@ fn py_int16(text: &str) -> i64 {
 
 fn hex_sha256(bytes: &[u8]) -> String {
     use sha2::Digest;
-    sha2::Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// A target the test started itself: the child, its pid, and its stdout kept open exactly as the
@@ -279,29 +235,15 @@ impl Fixture {
         let exe = exe_path.to_string_lossy().into_owned();
         let digest = hex_sha256(&std::fs::read(&exe_path).unwrap());
         // The first run of a file the system has not seen maps apphelp.dll into it: this is that run.
-        let out = std::process::Command::new(&exe)
-            .arg("info")
-            .stdin(std::process::Stdio::null())
-            .output()
-            .expect("fixture info")
-            .stdout;
+        let out = std::process::Command::new(&exe).arg("info").stdin(std::process::Stdio::null()).output().expect("fixture info").stdout;
         let stdout = String::from_utf8_lossy(&out).replace("\r\n", "\n");
-        let info: std::collections::HashMap<String, String> = stdout
-            .split_whitespace()
-            .filter_map(|word| {
-                word.split_once('=')
-                    .map(|(k, v)| (k.to_string(), v.to_string()))
-            })
-            .collect();
+        let info: std::collections::HashMap<String, String> =
+            stdout.split_whitespace().filter_map(|word| word.split_once('=').map(|(k, v)| (k.to_string(), v.to_string()))).collect();
         let hit_rva = py_int16(&info["RVA"]);
         let spare_rva = py_int16(&info["SPARE"]);
         let hit_head = spaced(&info["BYTES"], 8);
         let spare_head = spaced(&info["SPAREBYTES"], 5);
-        let file_head = std::fs::read(&exe_path).unwrap()[..5]
-            .iter()
-            .map(|byte| format!("{byte:02X}"))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let file_head = std::fs::read(&exe_path).unwrap()[..5].iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ");
         Self {
             work,
             root,
@@ -344,77 +286,43 @@ impl Fixture {
         // ADDR= or PATCHED: the target is past its start
         let _ = reader.read_line(&mut line);
         let first_line = line.clone();
-        self.targets.push(Target {
-            child,
-            pid,
-            stdout: reader,
-        });
+        self.targets.push(Target { child, pid, stdout: reader });
         let _ = first_line;
         pid
     }
 
     fn tool(&mut self, server: usize, name: &str, arguments: Value) -> (String, bool) {
-        let action = arguments
-            .get("action")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let action = arguments.get("action").and_then(Value::as_str).unwrap_or("").to_owned();
         let (result, elapsed) = self.servers[server].tool(name, arguments);
-        let text = result["content"][0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
+        let text = result["content"][0]["text"].as_str().unwrap_or_default().to_owned();
         let error = result["isError"].as_bool().unwrap_or(false);
-        assert!(
-            elapsed < BUDGET_S,
-            "{name} {action} took {elapsed:.1} s: {:.300}",
-            text
-        );
+        assert!(elapsed < BUDGET_S, "{name} {action} took {elapsed:.1} s: {:.300}", text);
         (text, error)
     }
 
     /// `on`: one runtime call, error expected or not; the parsed object or the refusal text.
     fn on(&mut self, server: usize, action: &str, error: bool, options: Value) -> Value {
-        let (text, is_error) = self.tool(
-            server,
-            "runtime",
-            json!({"action": action, "options": options}),
-        );
+        let (text, is_error) = self.tool(server, "runtime", json!({"action": action, "options": options}));
         assert_eq!(is_error, error, "{:.2000}", text);
         if error {
             json!({"__text": text})
         } else {
-            serde_json::from_str(&text)
-                .unwrap_or_else(|_| panic!("the reply is not json: {text:.2000}"))
+            serde_json::from_str(&text).unwrap_or_else(|_| panic!("the reply is not json: {text:.2000}"))
         }
     }
 
     fn refusal(&mut self, server: usize, action: &str, options: Value) -> String {
-        self.on(server, action, true, options)["__text"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+        self.on(server, action, true, options)["__text"].as_str().unwrap().to_owned()
     }
 
     fn hook_events(&mut self, server: usize, session: &str, hook: &str) -> Vec<Value> {
-        let listed = self.on(
-            server,
-            "status",
-            false,
-            json!({"session": session, "limit": 200}),
-        );
+        let listed = self.on(server, "status", false, json!({"session": session, "limit": 200}));
         listed["events"]
             .as_array()
             .cloned()
             .unwrap_or_default()
             .into_iter()
-            .filter(|e| {
-                e["message"]
-                    .get("payload")
-                    .and_then(|p| p.get("hook_id"))
-                    .and_then(Value::as_str)
-                    == Some(hook)
-            })
+            .filter(|e| e["message"].get("payload").and_then(|p| p.get("hook_id")).and_then(Value::as_str) == Some(hook))
             .map(|e| e["message"]["payload"].clone())
             .collect()
     }
@@ -423,11 +331,7 @@ impl Fixture {
     /// next one.
     fn released(&mut self, server: usize, started: Value) -> Value {
         let session = started["session"].as_str().unwrap_or_default().to_owned();
-        let owner = started
-            .get("owner")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+        let owner = started.get("owner").and_then(Value::as_str).unwrap_or_default().to_owned();
         self.owned.push((server, session, owner));
         started
     }
@@ -435,10 +339,7 @@ impl Fixture {
     fn finish(&mut self) {
         for (server, session, owner) in std::mem::take(&mut self.owned) {
             let index = server;
-            let _ = self.servers[index].tool(
-                "runtime",
-                json!({"action": "detach", "options": {"session": session, "owner": owner}}),
-            );
+            let _ = self.servers[index].tool("runtime", json!({"action": "detach", "options": {"session": session, "owner": owner}}));
         }
         for server in &mut self.servers {
             server.close();
@@ -463,12 +364,7 @@ impl Drop for Fixture {
 // ---- RuntimeOverMCP --------------------------------------------------------------------------------
 
 fn spawned(fixture: &mut Fixture, server: usize, argv: &[String]) -> Value {
-    let started = fixture.on(
-        server,
-        "spawn",
-        false,
-        json!({"exe": fixture.exe, "sha256": fixture.digest, "argv": argv}),
-    );
+    let started = fixture.on(server, "spawn", false, json!({"exe": fixture.exe, "sha256": fixture.digest, "argv": argv}));
     fixture.pids.push(started["pid"].as_i64().unwrap() as u32);
     fixture.released(server, started)
 }
@@ -508,24 +404,12 @@ fn observe_without_hash_names_the_option() {
     let pid = f.running(&[]);
     let exe = f.exe.clone();
     let digest = f.digest.clone();
-    let started = f.on(
-        server,
-        "attach",
-        false,
-        json!({"exe": exe, "sha256": digest, "pid": pid}),
-    );
-    let session = f.released(server, started)["session"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let started = f.on(server, "attach", false, json!({"exe": exe, "sha256": digest, "pid": pid}));
+    let session = f.released(server, started)["session"].as_str().unwrap().to_owned();
     let hit_rva = format!("{:#x}", f.hit_rva);
     let module = f.module.clone();
     let expect = f.hit_head.clone();
-    let text = f.refusal(
-        server,
-        "observe",
-        json!({"session": session, "module": module, "rva": hit_rva, "expect": expect}),
-    );
+    let text = f.refusal(server, "observe", json!({"session": session, "module": module, "rva": hit_rva, "expect": expect}));
     assert!(text.contains("options.sha256"), "{text}");
     let detached = f.on(server, "detach", false, json!({"session": session}));
     assert_eq!(detached["state"], json!("detached"));
@@ -541,24 +425,11 @@ fn spawn_session_lifecycle() {
     let started = spawned(&mut f, server, &["pause".to_owned()]);
     let session = started["session"].as_str().unwrap().to_owned();
     assert_eq!(started["state"], json!("spawn_paused"));
-    assert_eq!(
-        f.on(server, "status", false, json!({"session": session}))["state"],
-        json!("spawn_paused")
-    );
+    assert_eq!(f.on(server, "status", false, json!({"session": session}))["state"], json!("spawn_paused"));
     let modules = f.on(server, "modules", false, json!({"session": session}));
     assert_eq!(modules["modules"][0]["name"], json!(f.module));
-    assert!(
-        f.on(server, "threads", false, json!({"session": session}))["total"]
-            .as_i64()
-            .unwrap()
-            >= 1
-    );
-    let read = f.on(
-        server,
-        "read",
-        false,
-        json!({"session": session, "module": f.module, "rva": "0x0", "size": 5}),
-    );
+    assert!(f.on(server, "threads", false, json!({"session": session}))["total"].as_i64().unwrap() >= 1);
+    let read = f.on(server, "read", false, json!({"session": session, "module": f.module, "rva": "0x0", "size": 5}));
     assert_eq!(read["bytes"], json!(f.file_head));
     let site = json!({"session": session, "module": f.module, "sha256": f.digest});
     let mut observe_opts = site.clone();
@@ -571,14 +442,10 @@ fn spawn_session_lifecycle() {
     break_opts["expect"] = json!(f.hit_head);
     let paused = f.on(server, "break", false, break_opts);
     assert_eq!(paused["verified"], json!(true));
-    assert_eq!(
-        f.on(server, "resume", false, json!({"session": session}))["state"],
-        json!("running")
-    );
+    assert_eq!(f.on(server, "resume", false, json!({"session": session}))["state"], json!("running"));
     let hook_id = paused["hook_id"].as_str().unwrap().to_owned();
     let parked = wait_until("the break parks", || {
-        let hooks =
-            f.on(server, "status", false, json!({"session": session}))["paused_hooks"].clone();
+        let hooks = f.on(server, "status", false, json!({"session": session}))["paused_hooks"].clone();
         if hooks.as_array().is_some_and(|a| !a.is_empty()) {
             Some(hooks)
         } else {
@@ -586,47 +453,22 @@ fn spawn_session_lifecycle() {
         }
     });
     assert_eq!(parked, json!([hook_id]));
-    let events = f.on(
-        server,
-        "status",
-        false,
-        json!({"session": session, "limit": 200}),
-    )["events"]
-        .clone();
+    let events = f.on(server, "status", false, json!({"session": session, "limit": 200}))["events"].clone();
     let hits: Vec<Value> = events
         .as_array()
         .cloned()
         .unwrap_or_default()
         .into_iter()
-        .filter(|e| {
-            e["message"]
-                .get("payload")
-                .and_then(|p| p.get("event"))
-                .and_then(Value::as_str)
-                == Some("break")
-        })
+        .filter(|e| e["message"].get("payload").and_then(|p| p.get("event")).and_then(Value::as_str) == Some("break"))
         .map(|e| e["message"]["payload"].clone())
         .collect();
     assert_eq!(hits.len(), 1, "{events}");
     assert_eq!(py_int16(hits[0]["arguments"][0].as_str().unwrap()), 7);
     let observed_hook = observed["hook_id"].as_str().unwrap().to_owned();
-    let unloaded = f.on(
-        server,
-        "unload",
-        false,
-        json!({"session": session, "hook_id": observed_hook}),
-    );
+    let unloaded = f.on(server, "unload", false, json!({"session": session, "hook_id": observed_hook}));
     assert_eq!(unloaded["unloaded"], json!(observed["hook_id"]));
-    f.on(
-        server,
-        "continue",
-        false,
-        json!({"session": session, "hook_id": paused["hook_id"]}),
-    );
-    assert_eq!(
-        f.on(server, "detach", false, json!({"session": session}))["state"],
-        json!("detached")
-    );
+    f.on(server, "continue", false, json!({"session": session, "hook_id": paused["hook_id"]}));
+    assert_eq!(f.on(server, "detach", false, json!({"session": session}))["state"], json!("detached"));
 }
 
 #[test]
@@ -637,29 +479,20 @@ fn probe_decodes_captured_arguments() {
     let mut f = Fixture::new("mcp-runtime");
     let server = f.serve(None, &[]);
     let go = f.root.join("go-decode");
-    let started = spawned(
-        &mut f,
-        server,
-        &[
-            "hits".to_owned(),
-            "5".to_owned(),
-            go.to_string_lossy().into_owned(),
-        ],
-    );
+    let started = spawned(&mut f, server, &["hits".to_owned(), "5".to_owned(), go.to_string_lossy().into_owned()]);
     let session = started["session"].as_str().unwrap().to_owned();
     let capture = json!([
         {"arg": 0, "as": "u64", "names": {"0x1": "one"}, "label": "index"},
         {"arg": 0, "deref": [0], "size": 8, "as": "utf8", "label": "path"},
         {"reg": "rcx", "as": "pointer", "label": "rcx"}
     ]);
-    let hook = f
-        .on(
-            server,
-            "observe",
-            false,
-            json!({"session": session, "module": f.module, "rva": format!("{:#x}", f.hit_rva), "sha256": f.digest,
+    let hook = f.on(
+        server,
+        "observe",
+        false,
+        json!({"session": session, "module": f.module, "rva": format!("{:#x}", f.hit_rva), "sha256": f.digest,
                    "expect": f.hit_head, "limit": 5, "capture": capture}),
-        )["hook_id"]
+    )["hook_id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -667,10 +500,7 @@ fn probe_decodes_captured_arguments() {
     std::fs::write(&go, "go").unwrap();
     let entered = wait_until("five enters", || {
         let events = f.hook_events(server, &session, &hook);
-        let enters: Vec<Value> = events
-            .into_iter()
-            .filter(|e| e.get("event").and_then(Value::as_str) == Some("enter"))
-            .collect();
+        let enters: Vec<Value> = events.into_iter().filter(|e| e.get("event").and_then(Value::as_str) == Some("enter")).collect();
         (enters.len() >= 5).then_some(enters)
     });
     for (index, event) in entered.iter().enumerate() {
@@ -692,18 +522,12 @@ fn probe_decodes_captured_arguments() {
             "path row of enter {index}"
         );
         assert_eq!(
-            (
-                rows["rcx"]["reg"].as_str().unwrap(),
-                rows["rcx"]["value"].as_str().unwrap()
-            ),
+            (rows["rcx"]["reg"].as_str().unwrap(), rows["rcx"]["value"].as_str().unwrap()),
             ("rcx", format!("{index:#x}").as_str()),
             "rcx row of enter {index}"
         );
     }
-    assert_eq!(
-        f.on(server, "detach", false, json!({"session": session}))["state"],
-        json!("detached")
-    );
+    assert_eq!(f.on(server, "detach", false, json!({"session": session}))["state"], json!("detached"));
 }
 
 #[test]
@@ -714,17 +538,10 @@ fn probe_samples_a_numeric_capture() {
     let mut f = Fixture::new("mcp-runtime");
     let server = f.serve(None, &[]);
     let go = f.root.join("go-sample");
-    let started = spawned(
-        &mut f,
-        server,
-        &[
-            "hits".to_owned(),
-            "5".to_owned(),
-            go.to_string_lossy().into_owned(),
-        ],
-    );
+    let started = spawned(&mut f, server, &["hits".to_owned(), "5".to_owned(), go.to_string_lossy().into_owned()]);
     let session = started["session"].as_str().unwrap().to_owned();
-    let site = json!({"session": session, "module": f.module, "rva": format!("{:#x}", f.hit_rva), "sha256": f.digest, "expect": f.hit_head});
+    let site =
+        json!({"session": session, "module": f.module, "rva": format!("{:#x}", f.hit_rva), "sha256": f.digest, "expect": f.hit_head});
     let mut first = site.clone();
     first["capture"] = json!([{"arg": 0, "as": "hex", "size": 8}]);
     first["sample"] = json!({"window_s": 1, "capture": 0});
@@ -746,37 +563,20 @@ fn probe_samples_a_numeric_capture() {
         let events = f.hook_events(server, &session, &hook);
         let samples: Vec<Value> = events
             .into_iter()
-            .filter(|e| {
-                e.get("event").and_then(Value::as_str) == Some("sample")
-                    && e.get("count").is_some_and(|c| c.as_i64() != Some(0))
-            })
+            .filter(|e| e.get("event").and_then(Value::as_str) == Some("sample") && e.get("count").is_some_and(|c| c.as_i64() != Some(0)))
             .collect();
         (!samples.is_empty()).then_some(samples)
     });
     let first = &windows[0];
     assert_eq!(
-        (
-            first["count"].as_i64().unwrap(),
-            first["min"].as_i64().unwrap(),
-            first["max"].as_i64().unwrap(),
-            first["last"].as_i64().unwrap()
-        ),
+        (first["count"].as_i64().unwrap(), first["min"].as_i64().unwrap(), first["max"].as_i64().unwrap(), first["last"].as_i64().unwrap()),
         (5, 0, 4, 4),
         "{first}"
     );
-    let enters: Vec<Value> = f
-        .hook_events(server, &session, &hook)
-        .into_iter()
-        .filter(|e| e.get("event").and_then(Value::as_str) == Some("enter"))
-        .collect();
-    assert!(
-        enters.is_empty(),
-        "a sampling probe aggregates; it sends no per-hit event"
-    );
-    assert_eq!(
-        f.on(server, "detach", false, json!({"session": session}))["state"],
-        json!("detached")
-    );
+    let enters: Vec<Value> =
+        f.hook_events(server, &session, &hook).into_iter().filter(|e| e.get("event").and_then(Value::as_str) == Some("enter")).collect();
+    assert!(enters.is_empty(), "a sampling probe aggregates; it sends no per-hit event");
+    assert_eq!(f.on(server, "detach", false, json!({"session": session}))["state"], json!("detached"));
 }
 
 // ---- TwoHarnessesOneGame ---------------------------------------------------------------------------
@@ -792,39 +592,22 @@ fn the_second_harness_reads_but_cannot_drive_or_attach() {
     let pid = f.running(&[]);
     let exe = f.exe.clone();
     let digest = f.digest.clone();
-    let started = f.on(
-        first,
-        "attach",
-        false,
-        json!({"exe": exe, "sha256": digest, "pid": pid}),
-    );
+    let started = f.on(first, "attach", false, json!({"exe": exe, "sha256": digest, "pid": pid}));
     let started = f.released(first, started);
     let session = started["session"].as_str().unwrap().to_owned();
     assert!(started["owner"].as_str().is_some_and(|o| !o.is_empty()));
     let exe = f.exe.clone();
     let digest = f.digest.clone();
-    let refused = f.refusal(
-        second,
-        "attach",
-        json!({"exe": exe, "sha256": digest, "pid": pid}),
-    );
+    let refused = f.refusal(second, "attach", json!({"exe": exe, "sha256": digest, "pid": pid}));
     assert!(refused.contains("harness-a"), "{refused}");
     let modules = f.on(second, "modules", false, json!({"session": session}));
     assert_eq!(modules["modules"][0]["name"], json!(f.module));
-    let read = f.on(
-        second,
-        "read",
-        false,
-        json!({"session": session, "module": f.module, "rva": "0x0", "size": 2}),
-    );
+    let read = f.on(second, "read", false, json!({"session": session, "module": f.module, "rva": "0x0", "size": 2}));
     assert_eq!(read["bytes"], json!("4D 5A"));
     for (action, options) in [
         ("detach", json!({})),
         ("resume", json!({})),
-        (
-            "observe",
-            json!({"module": f.module, "rva": format!("{:#x}", f.hit_rva), "sha256": f.digest, "expect": f.hit_head}),
-        ),
+        ("observe", json!({"module": f.module, "rva": format!("{:#x}", f.hit_rva), "sha256": f.digest, "expect": f.hit_head})),
     ] {
         let mut options = options;
         options["session"] = json!(session);
@@ -832,30 +615,12 @@ fn the_second_harness_reads_but_cannot_drive_or_attach() {
         assert!(denied.contains("owned by"), "{action}: {denied}");
         assert!(denied.contains("harness-a"), "{action}: {denied}");
     }
-    let detached = f.on(
-        second,
-        "detach",
-        false,
-        json!({"session": session, "owner": started["owner"]}),
-    );
+    let detached = f.on(second, "detach", false, json!({"session": session, "owner": started["owner"]}));
     assert_eq!(detached["state"], json!("detached"));
     let exe = f.exe.clone();
     let digest = f.digest.clone();
-    let again = f.on(
-        second,
-        "attach",
-        false,
-        json!({"exe": exe, "sha256": digest, "pid": pid}),
-    );
-    assert_eq!(
-        f.on(
-            second,
-            "detach",
-            false,
-            json!({"session": again["session"]})
-        )["state"],
-        json!("detached")
-    );
+    let again = f.on(second, "attach", false, json!({"exe": exe, "sha256": digest, "pid": pid}));
+    assert_eq!(f.on(second, "detach", false, json!({"session": again["session"]}))["state"], json!("detached"));
 }
 
 #[test]
@@ -870,37 +635,26 @@ fn the_projects_own_game_lock_can_refuse() {
     let python = std::env::var("PYTHON").unwrap_or_else(|_| "python".to_owned());
     std::fs::write(
         &refuse,
-        hy_test_harness::pyjson::py_dumps(&json!({"runtime_lock_check": [python, "-c", "import sys; print('held by agent-x'); sys.exit(2)"]})),
+        hy_test_harness::pyjson::py_dumps(
+            &json!({"runtime_lock_check": [python, "-c", "import sys; print('held by agent-x'); sys.exit(2)"]}),
+        ),
     )
     .unwrap();
     let locked = f.serve(
         Some(locked_root.clone()),
-        &[
-            ("HYDRALYSIS_CONFIG", refuse.to_string_lossy().into_owned()),
-            ("HYDRALYSIS_HARNESS", "harness-c".to_owned()),
-        ],
+        &[("HYDRALYSIS_CONFIG", refuse.to_string_lossy().into_owned()), ("HYDRALYSIS_HARNESS", "harness-c".to_owned())],
     );
     let pid = f.running(&[]);
     let exe = f.exe.clone();
     let digest = f.digest.clone();
-    let refused = f.refusal(
-        locked,
-        "attach",
-        json!({"exe": exe, "sha256": digest, "pid": pid}),
-    );
+    let refused = f.refusal(locked, "attach", json!({"exe": exe, "sha256": digest, "pid": pid}));
     assert!(refused.contains("held by agent-x"), "{refused}");
     let exe = f.exe.clone();
     let digest = f.digest.clone();
-    let refused = f.refusal(
-        locked,
-        "spawn",
-        json!({"exe": exe, "sha256": digest, "argv": ["write"]}),
-    );
+    let refused = f.refusal(locked, "spawn", json!({"exe": exe, "sha256": digest, "argv": ["write"]}));
     assert!(refused.contains("held by agent-x"), "{refused}");
     let sessions = locked_root.join("runtime-sessions");
-    let leftover: Vec<_> = std::fs::read_dir(&sessions)
-        .map(|d| d.flatten().collect())
-        .unwrap_or_default();
+    let leftover: Vec<_> = std::fs::read_dir(&sessions).map(|d| d.flatten().collect()).unwrap_or_default();
     assert!(leftover.is_empty(), "a refused call starts no session");
 }
 
@@ -921,19 +675,10 @@ fn attached_live(f: &mut Fixture, server: usize) -> (String, PathBuf, String) {
     let _ = reader.read_line(&mut line);
     assert!(line.contains("PATCHED"), "{line}");
     let live = spaced(line.split("BYTES=").nth(1).unwrap().trim(), 5);
-    f.targets.push(Target {
-        child,
-        pid,
-        stdout: reader,
-    });
+    f.targets.push(Target { child, pid, stdout: reader });
     let exe = f.exe.clone();
     let digest = f.digest.clone();
-    let started = f.on(
-        server,
-        "attach",
-        false,
-        json!({"exe": exe, "sha256": digest, "pid": pid}),
-    );
+    let started = f.on(server, "attach", false, json!({"exe": exe, "sha256": digest, "pid": pid}));
     let started = f.released(server, started);
     let session = started["session"].as_str().unwrap().to_owned();
     (session, go, live)
@@ -959,10 +704,7 @@ fn live_patch_is_reported_with_the_file_bytes_and_its_patcher() {
     assert_eq!(row["live_bytes"], json!(live));
     assert_eq!(row["patch"]["jump"], json!("jmp rel32"));
     assert_eq!(row["patch"]["patcher_module"], json!(f.module));
-    assert_eq!(
-        row["patch"]["hops"][0]["target_rva"],
-        json!(format!("{:#x}", f.hit_rva))
-    );
+    assert_eq!(row["patch"]["hops"][0]["target_rva"], json!(format!("{:#x}", f.hit_rva)));
     let table = {
         let (text, is_error) = f.tool(
             server,
@@ -1009,16 +751,10 @@ fn probe_past_a_detour_only_with_accept_patch_and_the_original_bytes() {
     let hook = probe["hook_id"].as_str().unwrap().to_owned();
     let entered = wait_until("three enters through the detour", || {
         let events = f.hook_events(server, &session, &hook);
-        let enters: Vec<Value> = events
-            .into_iter()
-            .filter(|e| e.get("event").and_then(Value::as_str) == Some("enter"))
-            .collect();
+        let enters: Vec<Value> = events.into_iter().filter(|e| e.get("event").and_then(Value::as_str) == Some("enter")).collect();
         (enters.len() >= 3).then_some(enters)
     });
-    let mut args: Vec<i64> = entered
-        .iter()
-        .map(|e| py_int16(e["arguments"][0].as_str().unwrap()))
-        .collect();
+    let mut args: Vec<i64> = entered.iter().map(|e| py_int16(e["arguments"][0].as_str().unwrap())).collect();
     args.sort_unstable();
     assert_eq!(args, vec![0, 1, 2]);
     f.on(server, "detach", false, json!({"session": session}));

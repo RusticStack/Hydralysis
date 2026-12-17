@@ -31,22 +31,15 @@ pub fn packaged_dll32() -> PathBuf {
 }
 
 pub fn hy_fixture() -> PathBuf {
-    testlib::repository()
-        .join("target")
-        .join("release")
-        .join("hy-fixture.exe")
+    testlib::repository().join("target").join("release").join("hy-fixture.exe")
 }
 
 pub fn packaged_dll() -> PathBuf {
-    testlib::repository()
-        .join("target")
-        .join("dev-bin")
-        .join("hy_agent_dll.dll")
+    testlib::repository().join("target").join("dev-bin").join("hy_agent_dll.dll")
 }
 
 pub fn binary() -> PathBuf {
-    hy_test_harness::host::exe_path()
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hydralysis")))
+    hy_test_harness::host::exe_path().unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hydralysis")))
 }
 
 pub fn ready() -> bool {
@@ -70,14 +63,8 @@ pub const RENAMED_HINTS: [(&str, &str); 3] = [
         "reinstall the package, or rebuild it with python tools/build_native.py",
         "reinstall hydralysis.exe with its libraries, or rebuild them with cargo xtask dev",
     ),
-    (
-        ": run tools/watch_conformance.py --bind-build <exe>; none matches",
-        "; none matches",
-    ),
-    (
-        ": run tools/watch_conformance.py; none matches",
-        "; none matches",
-    ),
+    (": run tools/watch_conformance.py --bind-build <exe>; none matches", "; none matches"),
+    (": run tools/watch_conformance.py; none matches", "; none matches"),
 ];
 
 /// `renamed_hints`: VALUE (a recorded answer) with `RENAMED_HINTS` applied to every text in it.
@@ -93,15 +80,7 @@ pub fn renamed_hints(value: &Value) -> Value {
         Value::Array(items) => Value::Array(items.iter().map(renamed_hints).collect()),
         Value::Object(map) => Value::Object(
             map.iter()
-                .map(|(key, item)| {
-                    (
-                        renamed_hints(&Value::String(key.clone()))
-                            .as_str()
-                            .unwrap()
-                            .to_string(),
-                        renamed_hints(item),
-                    )
-                })
+                .map(|(key, item)| (renamed_hints(&Value::String(key.clone())).as_str().unwrap().to_string(), renamed_hints(item)))
                 .collect(),
         ),
         other => other.clone(),
@@ -188,45 +167,22 @@ pub fn patterns() -> Vec<(regex::Regex, &'static str)> {
         // The fixture is reproducible semantically, but a compiler/linker update can move its entry point while
         // its recorded digest/stamp are already relocated: build metadata, not runtime behavior.
         (entrypoint_regex(), "${1}<ENTRY-RVA>"),
-        (
-            regex::Regex::new(r"rusticre:\d+").unwrap(),
-            "rusticre:<PID>",
-        ),
-        (
-            regex::Regex::new(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d").unwrap(),
-            "<TIME>",
-        ),
+        (regex::Regex::new(r"rusticre:\d+").unwrap(), "rusticre:<PID>"),
+        (regex::Regex::new(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d").unwrap(), "<TIME>"),
         (regex::Regex::new(r"\bpid \d+").unwrap(), "pid <PID>"),
-        (
-            regex::Regex::new(r"\b0x[0-9a-f]{9,16}\b").unwrap(),
-            "<ADDRESS>",
-        ),
-        (
-            regex::Regex::new(r"\b[0-9a-f]{12}\b").unwrap(),
-            "<SHORT-ID>",
-        ),
+        (regex::Regex::new(r"\b0x[0-9a-f]{9,16}\b").unwrap(), "<ADDRESS>"),
+        (regex::Regex::new(r"\b[0-9a-f]{12}\b").unwrap(), "<SHORT-ID>"),
     ]
 }
 
 /// `relocate_entrypoint`: the frozen fixture fingerprint's linker-chosen entry RVA, relocated in the strings it appears in.
 pub fn relocate_entrypoint(value: &Value) -> Value {
     match value {
-        Value::String(text) => Value::String(
-            entrypoint_regex()
-                .replace_all(text, "${1}<ENTRY-RVA>")
-                .into_owned(),
-        ),
+        Value::String(text) => Value::String(entrypoint_regex().replace_all(text, "${1}<ENTRY-RVA>").into_owned()),
         Value::Array(items) => Value::Array(items.iter().map(relocate_entrypoint).collect()),
         Value::Object(map) => Value::Object(
             map.iter()
-                .map(|(key, item)| {
-                    (
-                        entrypoint_regex()
-                            .replace_all(key, "${1}<ENTRY-RVA>")
-                            .into_owned(),
-                        relocate_entrypoint(item),
-                    )
-                })
+                .map(|(key, item)| (entrypoint_regex().replace_all(key, "${1}<ENTRY-RVA>").into_owned(), relocate_entrypoint(item)))
                 .collect(),
         ),
         other => other.clone(),
@@ -240,9 +196,7 @@ pub fn stable_apart(rows: &Value) -> (Value, Vec<String>) {
             Value::Object(map) => Value::Object(
                 map.iter()
                     .map(|(key, item)| {
-                        if key == "stable_sha256"
-                            && item.as_str().is_some_and(|text| text != "<STABLE_SHA256>")
-                        {
+                        if key == "stable_sha256" && item.as_str().is_some_and(|text| text != "<STABLE_SHA256>") {
                             found.push(item.as_str().unwrap().to_string());
                             (key.clone(), Value::String("<STABLE_SHA256>".into()))
                         } else {
@@ -251,9 +205,7 @@ pub fn stable_apart(rows: &Value) -> (Value, Vec<String>) {
                     })
                     .collect(),
             ),
-            Value::Array(items) => {
-                Value::Array(items.iter().map(|item| walk(item, found)).collect())
-            }
+            Value::Array(items) => Value::Array(items.iter().map(|item| walk(item, found)).collect()),
             other => other.clone(),
         }
     }
@@ -273,35 +225,24 @@ pub fn masked(value: &Value, root: &str, extra: &[&str]) -> Value {
                         if key == "arguments" && item.is_array() {
                             // the first is what the fixture passes; the rest is whatever the registers held
                             let first = item.as_array().unwrap();
-                            return (
-                                key.clone(),
-                                Value::Array(first.iter().take(1).cloned().collect()),
-                            );
+                            return (key.clone(), Value::Array(first.iter().take(1).cloned().collect()));
                         }
                         let masked_key = match inner(&Value::String(key.clone()), root, keys, &[]) {
                             Value::String(text) => text,
                             _ => key.clone(),
                         };
-                        let masked_item =
-                            if keys.contains(key.as_str()) || extra.contains(&key.as_str()) {
-                                Value::String("<MASKED>".into())
-                            } else {
-                                inner(item, root, keys, extra)
-                            };
+                        let masked_item = if keys.contains(key.as_str()) || extra.contains(&key.as_str()) {
+                            Value::String("<MASKED>".into())
+                        } else {
+                            inner(item, root, keys, extra)
+                        };
                         (masked_key, masked_item)
                     })
                     .collect(),
             ),
-            Value::Array(items) => Value::Array(
-                items
-                    .iter()
-                    .map(|item| inner(item, root, keys, extra))
-                    .collect(),
-            ),
+            Value::Array(items) => Value::Array(items.iter().map(|item| inner(item, root, keys, extra)).collect()),
             Value::String(text) => {
-                let mut out = text
-                    .replace(root, "<ROOT>")
-                    .replace(&root.replace('\\', "\\\\"), "<ROOT>");
+                let mut out = text.replace(root, "<ROOT>").replace(&root.replace('\\', "\\\\"), "<ROOT>");
                 for (pattern, replacement) in patterns() {
                     out = pattern.replace_all(&out, replacement).into_owned();
                 }
@@ -317,12 +258,7 @@ pub fn masked(value: &Value, root: &str, extra: &[&str]) -> Value {
 pub fn paths_apart(left: &Value, right: &Value, at: &str) -> Vec<String> {
     if let (Value::Array(a), Value::Array(b)) = (left, right) {
         if a.len() == b.len() {
-            return a
-                .iter()
-                .zip(b.iter())
-                .enumerate()
-                .flat_map(|(index, (x, y))| paths_apart(x, y, &format!("{at}/{index}")))
-                .collect();
+            return a.iter().zip(b.iter()).enumerate().flat_map(|(index, (x, y))| paths_apart(x, y, &format!("{at}/{index}"))).collect();
         }
     }
     if let (Value::Object(a), Value::Object(b)) = (left, right) {
@@ -331,33 +267,20 @@ pub fn paths_apart(left: &Value, right: &Value, at: &str) -> Vec<String> {
         if keys_a != keys_b {
             return vec![format!("{at} keys: python {keys_a:?} native {keys_b:?}")];
         }
-        return a
-            .keys()
-            .flat_map(|key| paths_apart(&a[key], &b[key], &format!("{at}/{key}")))
-            .collect();
+        return a.keys().flat_map(|key| paths_apart(&a[key], &b[key], &format!("{at}/{key}"))).collect();
     }
     if left == right {
         return Vec::new();
     }
     vec![format!(
         "{at}: python {} native {}",
-        serde_json::to_string(left)
-            .unwrap_or_default()
-            .chars()
-            .take(400)
-            .collect::<String>(),
-        serde_json::to_string(right)
-            .unwrap_or_default()
-            .chars()
-            .take(400)
-            .collect::<String>()
+        serde_json::to_string(left).unwrap_or_default().chars().take(400).collect::<String>(),
+        serde_json::to_string(right).unwrap_or_default().chars().take(400).collect::<String>()
     )]
 }
 
 pub fn alive(pid: u32) -> bool {
-    processes::snapshot_processes()
-        .iter()
-        .any(|row| row.0 == pid)
+    processes::snapshot_processes().iter().any(|row| row.0 == pid)
 }
 
 /// `descendants`: every process under PID, by name — with the pid-reuse guard.
@@ -376,10 +299,7 @@ pub fn descendants(pid: u32) -> Vec<String> {
             })
             .cloned()
             .collect();
-        frontier = below
-            .iter()
-            .map(|row| (row.0, processes::created_at(row.0)))
-            .collect();
+        frontier = below.iter().map(|row| (row.0, processes::created_at(row.0))).collect();
         found.extend(below.iter().map(|row| row.2.clone()));
     }
     found
@@ -472,13 +392,8 @@ impl Root {
         // The system's application-compatibility check maps apphelp.dll into the first run of a file it has
         // not seen: this run is that one.
         let _ = run_capture(&self.plain, &["info"], 60);
-        let fields: std::collections::HashMap<String, String> = info
-            .split_whitespace()
-            .filter_map(|word| {
-                word.split_once('=')
-                    .map(|(k, v)| (k.to_string(), v.to_string()))
-            })
-            .collect();
+        let fields: std::collections::HashMap<String, String> =
+            info.split_whitespace().filter_map(|word| word.split_once('=').map(|(k, v)| (k.to_string(), v.to_string()))).collect();
         self.site_rva = i64::from_str_radix(fields["RVA"].trim_start_matches("0x"), 16).unwrap();
         self.cell_rva = i64::from_str_radix(fields["CELL"].trim_start_matches("0x"), 16).unwrap();
         self.prologue = fields["BYTES"]
@@ -498,22 +413,15 @@ impl Root {
                 map.insert(key, item);
             }
         }
-        std::fs::write(
-            self.root.join("data").join("backend.json"),
-            hy_test_harness::pyjson::py_dumps(&Value::Object(map)),
-        )
-        .unwrap();
+        std::fs::write(self.root.join("data").join("backend.json"), hy_test_harness::pyjson::py_dumps(&Value::Object(map))).unwrap();
     }
 
     pub fn stamp(&self) {
         let folder = self.root.join("data").join("watch-stamps");
         std::fs::create_dir_all(&folder).unwrap();
-        let stamp = json!({"result": "pass", "arch": self.stamp_arch, "fixture_sha256": self.digest, "frida": "17.24.3", "iterations": 100});
-        std::fs::write(
-            folder.join(format!("{}.json", self.stamp_arch)),
-            serde_json::to_string(&stamp).unwrap(),
-        )
-        .unwrap();
+        let stamp =
+            json!({"result": "pass", "arch": self.stamp_arch, "fixture_sha256": self.digest, "frida": "17.24.3", "iterations": 100});
+        std::fs::write(folder.join(format!("{}.json", self.stamp_arch)), serde_json::to_string(&stamp).unwrap()).unwrap();
     }
 
     pub fn clear_stamp(&self) {
@@ -527,11 +435,7 @@ pub fn hex_sha256(bytes: &[u8]) -> String {
 }
 
 pub fn run_capture(exe: &Path, args: &[&str], _timeout_s: u64) -> String {
-    let output = std::process::Command::new(exe)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap();
+    let output = std::process::Command::new(exe).args(args).stdin(std::process::Stdio::null()).output().unwrap();
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
@@ -566,35 +470,18 @@ impl Script {
     pub fn ask(&mut self, arguments: Value) -> (bool, Value) {
         self.number += 1;
         let line = request_line(self.number, "runtime", Some(&arguments), false);
-        let reply_bytes = self
-            .server
-            .ask(&line, Duration::from_secs(90))
-            .expect("the server answers")
-            .expect("a reply line");
+        let reply_bytes = self.server.ask(&line, Duration::from_secs(90)).expect("the server answers").expect("a reply line");
         let reply: Value = serde_json::from_slice(&reply_bytes).unwrap();
         let Some(result) = reply.get("result") else {
             return (true, reply);
         };
-        let text = result["content"][0]["text"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
+        let text = result["content"][0]["text"].as_str().unwrap_or("").to_string();
         let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
         if let Some(after) = self.after_each.as_mut() {
-            let action = arguments
-                .get("action")
-                .and_then(Value::as_str)
-                .unwrap_or("?")
-                .to_string();
+            let action = arguments.get("action").and_then(Value::as_str).unwrap_or("?").to_string();
             after(&action);
         }
-        (
-            result
-                .get("isError")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            value,
-        )
+        (result.get("isError").and_then(Value::as_bool).unwrap_or(false), value)
     }
 
     pub fn raw(&mut self, label: &str, arguments: Value) -> Value {
@@ -620,18 +507,10 @@ impl Script {
     }
 
     pub fn spawn(&mut self, label: &str, exe: &Path, digest: &str, argv: &[String]) -> String {
-        let started = self.call(
-            label,
-            "spawn",
-            json!({"exe": exe.to_string_lossy(), "sha256": digest, "argv": argv}),
-            &[],
-        );
+        let started = self.call(label, "spawn", json!({"exe": exe.to_string_lossy(), "sha256": digest, "argv": argv}), &[]);
         assert!(started.get("session").is_some(), "{label}: {started:?}");
         self.pids.insert(started["pid"].as_i64().unwrap() as u32);
-        self.owned.push((
-            started["session"].as_str().unwrap().to_string(),
-            started["owner"].as_str().unwrap().to_string(),
-        ));
+        self.owned.push((started["session"].as_str().unwrap().to_string(), started["owner"].as_str().unwrap().to_string()));
         started["session"].as_str().unwrap().to_string()
     }
 
@@ -664,20 +543,14 @@ impl Script {
         let owned = std::mem::take(&mut self.owned);
         for (session, owner) in owned {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.quiet(
-                    "detach",
-                    json!({"session": session, "owner": owner, "force_tainted": true}),
-                );
+                self.quiet("detach", json!({"session": session, "owner": owner, "force_tainted": true}));
                 self.gone(&session);
             }));
             let _ = result;
         }
         for pid in self.pids.clone() {
             if alive(pid) {
-                end_process(
-                    pid,
-                    processes::created_at(pid).map(filetime_ms).unwrap_or(0),
-                );
+                end_process(pid, processes::created_at(pid).map(filetime_ms).unwrap_or(0));
             }
         }
     }
@@ -701,97 +574,33 @@ pub fn refusals_with_no_session(s: &mut Script, root: &Root) {
     s.raw("no action", json!({"options": {}}));
     s.raw("action null", json!({"action": null}));
     s.raw("action a list", json!({"action": ["status"]}));
-    s.raw(
-        "action not text, options not an object",
-        json!({"action": 1, "options": [1]}),
-    );
+    s.raw("action not text, options not an object", json!({"action": 1, "options": [1]}));
     s.raw("action not text", json!({"action": 1, "options": {}}));
     s.call("unknown action", "nope", json!({}), &[]);
-    s.raw(
-        "options not an object",
-        json!({"action": "status", "options": [1]}),
-    );
+    s.raw("options not an object", json!({"action": "status", "options": [1]}));
     s.raw("options text", json!({"action": "status", "options": "x"}));
-    s.raw(
-        "options false",
-        json!({"action": "status", "options": false}),
-    );
+    s.raw("options false", json!({"action": "status", "options": false}));
     s.raw("options null", json!({"action": "status", "options": null}));
     s.call("status needs a session", "status", json!({}), &[]);
+    s.call("status bad session", "status", json!({"session": "ABC"}), &[]);
+    s.call("status of a session nobody knows", "status", json!({"session": bad}), &[]);
+    s.call("detach of a session nobody knows", "detach", json!({"session": bad}), &[]);
+    s.call("modules of a session nobody knows", "modules", json!({"session": bad}), &[]);
+    s.call("compare in a session nobody knows", "compare", json!({"session": bad, "a": "x"}), &[]);
+    s.call("compare bad other session", "compare", json!({"session": bad, "other_session": "x"}), &[]);
     s.call(
-        "status bad session",
-        "status",
-        json!({"session": "ABC"}),
-        &[],
-    );
-    s.call(
-        "status of a session nobody knows",
-        "status",
-        json!({"session": bad}),
-        &[],
-    );
-    s.call(
-        "detach of a session nobody knows",
-        "detach",
-        json!({"session": bad}),
-        &[],
-    );
-    s.call(
-        "modules of a session nobody knows",
-        "modules",
-        json!({"session": bad}),
-        &[],
-    );
-    s.call(
-        "compare in a session nobody knows",
+        "compare snapshot not there",
         "compare",
-        json!({"session": bad, "a": "x"}),
+        json!({"session": bad, "a": format!("snap_{}", "a".repeat(64)), "b": format!("snap_{}", "a".repeat(64))}),
         &[],
     );
-    s.call(
-        "compare bad other session",
-        "compare",
-        json!({"session": bad, "other_session": "x"}),
-        &[],
-    );
-    s.call("compare snapshot not there", "compare", json!({"session": bad, "a": format!("snap_{}", "a".repeat(64)), "b": format!("snap_{}", "a".repeat(64))}), &[]);
-    s.call(
-        "snapshot list of nothing",
-        "snapshot",
-        json!({"session": bad, "op": "list"}),
-        &[],
-    );
-    s.call(
-        "capture list of nothing",
-        "capture",
-        json!({"session": bad, "op": "list"}),
-        &[],
-    );
-    s.call(
-        "capture read of nothing",
-        "capture",
-        json!({"session": bad, "op": "read"}),
-        &[],
-    );
-    s.call(
-        "capture verify of nothing",
-        "capture",
-        json!({"session": bad, "op": "verify"}),
-        &[],
-    );
+    s.call("snapshot list of nothing", "snapshot", json!({"session": bad, "op": "list"}), &[]);
+    s.call("capture list of nothing", "capture", json!({"session": bad, "op": "list"}), &[]);
+    s.call("capture read of nothing", "capture", json!({"session": bad, "op": "read"}), &[]);
+    s.call("capture verify of nothing", "capture", json!({"session": bad, "op": "verify"}), &[]);
     s.call("processes limit 0", "processes", json!({"limit": 0}), &[]);
-    s.call(
-        "processes limit text",
-        "processes",
-        json!({"limit": "x"}),
-        &[],
-    );
-    s.call(
-        "processes one",
-        "processes",
-        json!({"limit": 1}),
-        &["processes", "total", "truncated"],
-    );
+    s.call("processes limit text", "processes", json!({"limit": "x"}), &[]);
+    s.call("processes one", "processes", json!({"limit": 1}), &["processes", "total", "truncated"]);
     let fixture = root.marked.to_string_lossy().into_owned();
     let good = json!({"exe": fixture, "sha256": root.digest});
     let with = |extra: Value| {
@@ -801,74 +610,28 @@ pub fn refusals_with_no_session(s: &mut Script, root: &Root) {
         }
         Value::Object(map)
     };
-    s.call(
-        "spawn unknown option",
-        "spawn",
-        with(json!({"bad": 1})),
-        &[],
-    );
-    s.call(
-        "attach unknown option",
-        "attach",
-        with(json!({"argv": []})),
-        &[],
-    );
+    s.call("spawn unknown option", "spawn", with(json!({"bad": 1})), &[]);
+    s.call("attach unknown option", "attach", with(json!({"argv": []})), &[]);
     s.call("spawn no exe", "spawn", json!({}), &[]);
-    s.call(
-        "spawn no such exe",
-        "spawn",
-        json!({"exe": root.root.join("none.exe").to_string_lossy(), "sha256": root.digest}),
-        &[],
-    );
+    s.call("spawn no such exe", "spawn", json!({"exe": root.root.join("none.exe").to_string_lossy(), "sha256": root.digest}), &[]);
     s.call("spawn no hash", "spawn", json!({"exe": fixture}), &[]);
-    s.call(
-        "spawn short hash",
-        "spawn",
-        json!({"exe": fixture, "sha256": "ab"}),
-        &[],
-    );
-    s.call(
-        "spawn wrong hash",
-        "spawn",
-        json!({"exe": fixture, "sha256": "0".repeat(64)}),
-        &[],
-    );
+    s.call("spawn short hash", "spawn", json!({"exe": fixture, "sha256": "ab"}), &[]);
+    s.call("spawn wrong hash", "spawn", json!({"exe": fixture, "sha256": "0".repeat(64)}), &[]);
     s.call("spawn bad argv", "spawn", with(json!({"argv": "x"})), &[]);
-    s.call(
-        "spawn bad cwd",
-        "spawn",
-        with(json!({"cwd": "relative"})),
-        &[],
-    );
-    s.call(
-        "spawn bad env",
-        "spawn",
-        with(json!({"env": {"A=B": "x"}})),
-        &[],
-    );
+    s.call("spawn bad cwd", "spawn", with(json!({"cwd": "relative"})), &[]);
+    s.call("spawn bad env", "spawn", with(json!({"env": {"A=B": "x"}})), &[]);
     s.call("attach no pid", "attach", good.clone(), &[]);
     s.call("attach bool pid", "attach", with(json!({"pid": true})), &[]);
-    s.call(
-        "attach of another program",
-        "attach",
-        with(json!({"pid": std::process::id()})),
-        &[],
-    );
+    s.call("attach of another program", "attach", with(json!({"pid": std::process::id()})), &[]);
 }
 
 pub fn probes_and_captures(s: &mut Script, root: &Root) {
     let go = root.root.join("go");
     let argv: Vec<String> = vec!["hits".into(), "5".into(), go.to_string_lossy().into_owned()];
     let session = s.spawn("spawn", &root.marked.clone(), &root.digest.clone(), &argv);
-    let name = root
-        .marked
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
+    let name = root.marked.file_name().unwrap().to_string_lossy().into_owned();
     let digest = root.digest.clone();
-    let site =
-        json!({"session": session, "module": name, "rva": hexu(root.site_rva), "sha256": digest});
+    let site = json!({"session": session, "module": name, "rva": hexu(root.site_rva), "sha256": digest});
     let mut good = site.as_object().unwrap().clone();
     good.insert("expect".into(), json!(root.prologue));
     good.insert("limit".into(), json!(3));
@@ -880,256 +643,85 @@ pub fn probes_and_captures(s: &mut Script, root: &Root) {
         }
         Value::Object(map)
     };
-    s.call(
-        "status paused",
-        "status",
-        json!({"session": session}),
-        &["events"],
-    );
-    s.call(
-        "status bad limit",
-        "status",
-        json!({"session": session, "limit": 0}),
-        &[],
-    );
-    s.call(
-        "status bad after",
-        "status",
-        json!({"session": session, "after": -1}),
-        &[],
-    );
-    s.call(
-        "modules limit",
-        "modules",
-        json!({"session": session, "limit": 0}),
-        &[],
-    );
-    s.call(
-        "modules one",
-        "modules",
-        json!({"session": session, "limit": 1}),
-        &["total", "truncated"],
-    );
-    s.call(
-        "threads limit",
-        "threads",
-        json!({"session": session, "limit": 201}),
-        &[],
-    );
-    s.call(
-        "threads one",
-        "threads",
-        json!({"session": session, "limit": 1}),
-        &["threads", "total", "truncated"],
-    );
-    s.call(
-        "read by rva",
-        "read",
-        json!({"session": session, "module": name, "rva": hexu(root.site_rva), "size": 8}),
-        &[],
-    );
-    s.call(
-        "read size",
-        "read",
-        json!({"session": session, "module": name, "rva": "0x0", "size": 0}),
-        &[],
-    );
-    s.call(
-        "read both",
-        "read",
-        json!({"session": session, "module": name, "address": "0x1000"}),
-        &[],
-    );
+    s.call("status paused", "status", json!({"session": session}), &["events"]);
+    s.call("status bad limit", "status", json!({"session": session, "limit": 0}), &[]);
+    s.call("status bad after", "status", json!({"session": session, "after": -1}), &[]);
+    s.call("modules limit", "modules", json!({"session": session, "limit": 0}), &[]);
+    s.call("modules one", "modules", json!({"session": session, "limit": 1}), &["total", "truncated"]);
+    s.call("threads limit", "threads", json!({"session": session, "limit": 201}), &[]);
+    s.call("threads one", "threads", json!({"session": session, "limit": 1}), &["threads", "total", "truncated"]);
+    s.call("read by rva", "read", json!({"session": session, "module": name, "rva": hexu(root.site_rva), "size": 8}), &[]);
+    s.call("read size", "read", json!({"session": session, "module": name, "rva": "0x0", "size": 0}), &[]);
+    s.call("read both", "read", json!({"session": session, "module": name, "address": "0x1000"}), &[]);
     s.call("read no module", "read", json!({"session": session}), &[]);
-    s.call(
-        "read outside",
-        "read",
-        json!({"session": session, "module": name, "rva": "0xfffffff"}),
-        &[],
-    );
-    s.call(
-        "read bad rva",
-        "read",
-        json!({"session": session, "module": name, "rva": "zz"}),
-        &[],
-    );
-    s.call(
-        "read wrong hash",
-        "read",
-        json!({"session": session, "module": name, "rva": "0x0", "sha256": "0".repeat(64)}),
-        &[],
-    );
-    s.call(
-        "read overflow",
-        "read",
-        json!({"session": session, "address": format!("{:#x}", u64::MAX), "size": 64}),
-        &[],
-    );
-    s.call(
-        "read bad address",
-        "read",
-        json!({"session": session, "address": "zz"}),
-        &[],
-    );
+    s.call("read outside", "read", json!({"session": session, "module": name, "rva": "0xfffffff"}), &[]);
+    s.call("read bad rva", "read", json!({"session": session, "module": name, "rva": "zz"}), &[]);
+    s.call("read wrong hash", "read", json!({"session": session, "module": name, "rva": "0x0", "sha256": "0".repeat(64)}), &[]);
+    s.call("read overflow", "read", json!({"session": session, "address": format!("{:#x}", u64::MAX), "size": 64}), &[]);
+    s.call("read bad address", "read", json!({"session": session, "address": "zz"}), &[]);
     let fields = json!([
         {"name": "first", "offset": 0, "type": "u32"},
         {"name": "raw", "offset": 4, "type": "bytes", "size": 4},
     ]);
     s.call("read typed by layout", "read", json!({"session": session, "module": name, "rva": hexu(root.site_rva), "size": 8, "layout": fields, "type_name": "Declared", "layout_source": {"by": "test"}}), &[]);
+    s.call("read bad layout", "read", json!({"session": session, "module": name, "rva": "0x0", "layout": 1}), &[]);
     s.call(
-        "read bad layout",
+        "read bad layout field",
         "read",
-        json!({"session": session, "module": name, "rva": "0x0", "layout": 1}),
+        json!({"session": session, "module": name, "rva": "0x0", "layout": [{"name": "x", "offset": 0, "type": "nope"}]}),
         &[],
     );
-    s.call("read bad layout field", "read", json!({"session": session, "module": name, "rva": "0x0", "layout": [{"name": "x", "offset": 0, "type": "nope"}]}), &[]);
+    s.call("patches no rows", "patches", json!({"session": session}), &[]);
     s.call(
-        "patches no rows",
+        "patches clean",
         "patches",
-        json!({"session": session}),
+        json!({"session": session, "rows": [{"module": name, "rva": hexu(root.site_rva), "size": 8, "name": "site"}]}),
         &[],
     );
-    s.call("patches clean", "patches", json!({"session": session, "rows": [{"module": name, "rva": hexu(root.site_rva), "size": 8, "name": "site"}]}), &[]);
+    s.call("patches size", "patches", json!({"session": session, "rows": [{"module": name, "rva": "0x0", "size": 65}]}), &[]);
+    s.call("patches row not an object", "patches", json!({"session": session, "rows": [1]}), &[]);
+    s.call("wrong owner", "observe", merged(json!({"owner": "wrong"})), &[]);
     s.call(
-        "patches size",
-        "patches",
-        json!({"session": session, "rows": [{"module": name, "rva": "0x0", "size": 65}]}),
-        &[],
-    );
-    s.call(
-        "patches row not an object",
-        "patches",
-        json!({"session": session, "rows": [1]}),
-        &[],
-    );
-    s.call(
-        "wrong owner",
+        "observe no hash",
         "observe",
-        merged(json!({"owner": "wrong"})),
+        json!({"session": session, "module": name, "rva": hexu(root.site_rva), "expect": root.prologue}),
         &[],
     );
-    s.call("observe no hash", "observe", json!({"session": session, "module": name, "rva": hexu(root.site_rva), "expect": root.prologue}), &[]);
     s.call("observe no expect", "observe", site.clone(), &[]);
-    s.call(
-        "observe mismatch",
-        "observe",
-        merged(json!({"expect": "00 00 00 00 00"})),
-        &[],
-    );
+    s.call("observe mismatch", "observe", merged(json!({"expect": "00 00 00 00 00"})), &[]);
     s.call("observe limit", "observe", merged(json!({"limit": 0})), &[]);
-    s.call(
-        "observe bad capture",
-        "observe",
-        merged(json!({"capture": 1})),
-        &[],
-    );
-    s.call(
-        "observe sample for a break",
-        "break",
-        merged(json!({"sample": {}})),
-        &[],
-    );
+    s.call("observe bad capture", "observe", merged(json!({"capture": 1})), &[]);
+    s.call("observe sample for a break", "break", merged(json!({"sample": {}})), &[]);
     s.call(
         "observe bad sample",
         "observe",
         merged(json!({"sample": {"window_s": 0}, "capture": [{"arg": 0, "size": 4, "as": "u32"}]})),
         &[],
     );
-    s.call(
-        "observe bad convention",
-        "observe",
-        merged(json!({"convention": "pascal"})),
-        &[],
-    );
-    s.call(
-        "observe no such export",
-        "observe",
-        json!({"session": session, "module": name, "export": "nope", "sha256": digest}),
-        &[],
-    );
+    s.call("observe bad convention", "observe", merged(json!({"convention": "pascal"})), &[]);
+    s.call("observe no such export", "observe", json!({"session": session, "module": name, "export": "nope", "sha256": digest}), &[]);
     s.call("resume", "resume", json!({"session": session}), &[]);
     s.call("resume twice", "resume", json!({"session": session}), &[]);
-    s.call(
-        "continue a hook that is not paused",
-        "continue",
-        json!({"session": session, "hook_id": "x"}),
-        &[],
-    );
-    s.call(
-        "continue nothing",
-        "continue",
-        json!({"session": session}),
-        &[],
-    );
+    s.call("continue a hook that is not paused", "continue", json!({"session": session, "hook_id": "x"}), &[]);
+    s.call("continue nothing", "continue", json!({"session": session}), &[]);
     s.call("unload nothing", "unload", json!({"session": session}), &[]);
     let captures = json!([{"arg": 0, "as": "u64", "label": "index"}]);
-    let hook = s.call(
-        "observe",
-        "observe",
-        merged(json!({"capture": captures})),
-        &[],
-    )["hook_id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    s.call(
-        "capture bad option",
-        "capture",
-        json!({"session": session, "op": "start", "nope": 1}),
-        &[],
-    );
-    s.call(
-        "capture bad op",
-        "capture",
-        json!({"session": session, "op": "nope"}),
-        &[],
-    );
-    s.call(
-        "capture bad name",
-        "capture",
-        json!({"session": session, "op": "start", "name": ".bad"}),
-        &[],
-    );
-    s.call(
-        "capture stop none open",
-        "capture",
-        json!({"session": session, "op": "stop"}),
-        &[],
-    );
-    s.call(
-        "capture start",
-        "capture",
-        json!({"session": session, "op": "start", "name": "win"}),
-        &[],
-    );
-    s.call(
-        "capture start twice",
-        "capture",
-        json!({"session": session, "op": "start"}),
-        &[],
-    );
-    s.call(
-        "capture stop wrong",
-        "capture",
-        json!({"session": session, "op": "stop", "capture": "other"}),
-        &[],
-    );
-    s.call(
-        "capture read while open",
-        "capture",
-        json!({"session": session, "op": "read", "name": "win", "limit": 0}),
-        &[],
-    );
+    let hook = s.call("observe", "observe", merged(json!({"capture": captures})), &[])["hook_id"].as_str().unwrap().to_string();
+    s.call("capture bad option", "capture", json!({"session": session, "op": "start", "nope": 1}), &[]);
+    s.call("capture bad op", "capture", json!({"session": session, "op": "nope"}), &[]);
+    s.call("capture bad name", "capture", json!({"session": session, "op": "start", "name": ".bad"}), &[]);
+    s.call("capture stop none open", "capture", json!({"session": session, "op": "stop"}), &[]);
+    s.call("capture start", "capture", json!({"session": session, "op": "start", "name": "win"}), &[]);
+    s.call("capture start twice", "capture", json!({"session": session, "op": "start"}), &[]);
+    s.call("capture stop wrong", "capture", json!({"session": session, "op": "stop", "capture": "other"}), &[]);
+    s.call("capture read while open", "capture", json!({"session": session, "op": "read", "name": "win", "limit": 0}), &[]);
     std::fs::write(&go, "go").unwrap();
 
     let hook_for_count = hook.clone();
     let session_for_count = session.clone();
     let end = Instant::now() + Duration::from_secs(30);
     loop {
-        let (_, counters) = s.quiet(
-            "capture",
-            json!({"session": session_for_count, "op": "counters"}),
-        );
+        let (_, counters) = s.quiet("capture", json!({"session": session_for_count, "op": "counters"}));
         if counters["hooks"][&hook_for_count]["seen"].as_i64() == Some(5) {
             break;
         }
@@ -1137,138 +729,28 @@ pub fn probes_and_captures(s: &mut Script, root: &Root) {
         std::thread::sleep(Duration::from_millis(50));
     }
     std::thread::sleep(Duration::from_millis(300));
-    s.call(
-        "capture counters",
-        "capture",
-        json!({"session": session, "op": "counters"}),
-        &["counters", "log"],
-    );
-    s.call(
-        "status has the hook",
-        "status",
-        json!({"session": session, "limit": 200}),
-        &[],
-    );
-    s.call(
-        "capture stop",
-        "capture",
-        json!({"session": session, "op": "stop", "capture": "win"}),
-        &[],
-    );
-    s.call(
-        "capture read",
-        "capture",
-        json!({"session": session, "op": "read", "capture": "win", "limit": 200}),
-        &[],
-    );
-    s.call(
-        "capture read page",
-        "capture",
-        json!({"session": session, "op": "read", "capture": "win", "limit": 1}),
-        &[],
-    );
-    s.call(
-        "capture read bad limit",
-        "capture",
-        json!({"session": session, "op": "read", "capture": "win", "limit": 0}),
-        &[],
-    );
-    s.call(
-        "capture verify",
-        "capture",
-        json!({"session": session, "op": "verify", "capture": "win"}),
-        &[],
-    );
-    s.call(
-        "capture verify log",
-        "capture",
-        json!({"session": session, "op": "verify"}),
-        &[],
-    );
-    s.call(
-        "capture list",
-        "capture",
-        json!({"session": session, "op": "list"}),
-        &[],
-    );
-    s.call(
-        "unload wrong",
-        "unload",
-        json!({"session": session, "hook_id": "x"}),
-        &[],
-    );
-    s.call(
-        "unload",
-        "unload",
-        json!({"session": session, "hook_id": hook}),
-        &[],
-    );
-    s.call(
-        "unload twice",
-        "unload",
-        json!({"session": session, "hook_id": hook}),
-        &[],
-    );
-    s.call(
-        "snapshot bad option",
-        "snapshot",
-        json!({"session": session, "nope": 1}),
-        &[],
-    );
-    s.call(
-        "snapshot bad op",
-        "snapshot",
-        json!({"session": session, "op": "x"}),
-        &[],
-    );
-    s.call(
-        "snapshot bad name",
-        "snapshot",
-        json!({"session": session, "name": ".x"}),
-        &[],
-    );
-    s.call(
-        "snapshot bad regions",
-        "snapshot",
-        json!({"session": session, "regions": 1}),
-        &[],
-    );
-    s.call(
-        "snapshot bad modules limit",
-        "snapshot",
-        json!({"session": session, "modules_limit": 0}),
-        &[],
-    );
-    s.call(
-        "snapshot bad hash modules",
-        "snapshot",
-        json!({"session": session, "hash_modules": 1}),
-        &[],
-    );
-    s.call(
-        "snapshot bad region",
-        "snapshot",
-        json!({"session": session, "regions": [1]}),
-        &[],
-    );
-    s.call(
-        "snapshot unknown region field",
-        "snapshot",
-        json!({"session": session, "regions": [{"name": "a", "nope": 1}]}),
-        &[],
-    );
-    s.call(
-        "snapshot region no name",
-        "snapshot",
-        json!({"session": session, "regions": [{"size": 4}]}),
-        &[],
-    );
-    s.call(
-        "snapshot region size",
-        "snapshot",
-        json!({"session": session, "regions": [{"name": "a", "size": 0}]}),
-        &[],
-    );
+    s.call("capture counters", "capture", json!({"session": session, "op": "counters"}), &["counters", "log"]);
+    s.call("status has the hook", "status", json!({"session": session, "limit": 200}), &[]);
+    s.call("capture stop", "capture", json!({"session": session, "op": "stop", "capture": "win"}), &[]);
+    s.call("capture read", "capture", json!({"session": session, "op": "read", "capture": "win", "limit": 200}), &[]);
+    s.call("capture read page", "capture", json!({"session": session, "op": "read", "capture": "win", "limit": 1}), &[]);
+    s.call("capture read bad limit", "capture", json!({"session": session, "op": "read", "capture": "win", "limit": 0}), &[]);
+    s.call("capture verify", "capture", json!({"session": session, "op": "verify", "capture": "win"}), &[]);
+    s.call("capture verify log", "capture", json!({"session": session, "op": "verify"}), &[]);
+    s.call("capture list", "capture", json!({"session": session, "op": "list"}), &[]);
+    s.call("unload wrong", "unload", json!({"session": session, "hook_id": "x"}), &[]);
+    s.call("unload", "unload", json!({"session": session, "hook_id": hook}), &[]);
+    s.call("unload twice", "unload", json!({"session": session, "hook_id": hook}), &[]);
+    s.call("snapshot bad option", "snapshot", json!({"session": session, "nope": 1}), &[]);
+    s.call("snapshot bad op", "snapshot", json!({"session": session, "op": "x"}), &[]);
+    s.call("snapshot bad name", "snapshot", json!({"session": session, "name": ".x"}), &[]);
+    s.call("snapshot bad regions", "snapshot", json!({"session": session, "regions": 1}), &[]);
+    s.call("snapshot bad modules limit", "snapshot", json!({"session": session, "modules_limit": 0}), &[]);
+    s.call("snapshot bad hash modules", "snapshot", json!({"session": session, "hash_modules": 1}), &[]);
+    s.call("snapshot bad region", "snapshot", json!({"session": session, "regions": [1]}), &[]);
+    s.call("snapshot unknown region field", "snapshot", json!({"session": session, "regions": [{"name": "a", "nope": 1}]}), &[]);
+    s.call("snapshot region no name", "snapshot", json!({"session": session, "regions": [{"size": 4}]}), &[]);
+    s.call("snapshot region size", "snapshot", json!({"session": session, "regions": [{"name": "a", "size": 0}]}), &[]);
     s.call(
         "snapshot region twice",
         "snapshot",
@@ -1292,20 +774,10 @@ pub fn probes_and_captures(s: &mut Script, root: &Root) {
         json!({"session": session, "name": "two", "regions": [region]}),
         &["modules", "counters", "threads"],
     );
-    s.call(
-        "snapshot list",
-        "snapshot",
-        json!({"session": session, "op": "list"}),
-        &["stable_sha256"],
-    );
+    s.call("snapshot list", "snapshot", json!({"session": session, "op": "list"}), &["stable_sha256"]);
     let a = first["snapshot"].as_str().unwrap().to_string();
     let b = second["snapshot"].as_str().unwrap().to_string();
-    s.call(
-        "compare",
-        "compare",
-        json!({"session": session, "a": a, "b": b}),
-        &["a", "b", "stable_sha256"],
-    );
+    s.call("compare", "compare", json!({"session": session, "a": a, "b": b}), &["a", "b", "stable_sha256"]);
     s.call("compare predicate", "compare", json!({"session": session, "a": a, "b": b, "predicates": [{"path": "name", "op": "changed"}, {"path": "version", "op": "unchanged"}]}), &["a", "b", "stable_sha256"]);
     s.call(
         "compare bad predicate",
@@ -1313,70 +785,25 @@ pub fn probes_and_captures(s: &mut Script, root: &Root) {
         json!({"session": session, "a": a, "b": b, "predicates": [{"path": "x", "op": "nope"}]}),
         &[],
     );
-    s.call(
-        "compare bad mask",
-        "compare",
-        json!({"session": session, "a": a, "b": b, "mask": 1}),
-        &[],
-    );
-    s.call(
-        "compare unknown option",
-        "compare",
-        json!({"session": session, "a": a, "b": b, "nope": 1}),
-        &[],
-    );
-    s.call(
-        "observe x86 convention",
-        "observe",
-        merged(json!({"convention": "thiscall"})),
-        &[],
-    );
+    s.call("compare bad mask", "compare", json!({"session": session, "a": a, "b": b, "mask": 1}), &[]);
+    s.call("compare unknown option", "compare", json!({"session": session, "a": a, "b": b, "nope": 1}), &[]);
+    s.call("observe x86 convention", "observe", merged(json!({"convention": "thiscall"})), &[]);
     s.call("detach", "detach", json!({"session": session}), &[]);
     s.gone(&session.clone());
-    s.call(
-        "status after detach",
-        "status",
-        json!({"session": session}),
-        &["state"],
-    );
-    s.call(
-        "modules after detach",
-        "modules",
-        json!({"session": session}),
-        &[],
-    );
-    s.call(
-        "capture list after detach",
-        "capture",
-        json!({"session": session, "op": "list"}),
-        &[],
-    );
-    s.call(
-        "compare after detach",
-        "compare",
-        json!({"session": session, "a": a, "b": b}),
-        &["a", "b", "stable_sha256"],
-    );
+    s.call("status after detach", "status", json!({"session": session}), &["state"]);
+    s.call("modules after detach", "modules", json!({"session": session}), &[]);
+    s.call("capture list after detach", "capture", json!({"session": session, "op": "list"}), &[]);
+    s.call("compare after detach", "compare", json!({"session": session, "a": a, "b": b}), &["a", "b", "stable_sha256"]);
     s.owned.clear();
 }
 
 pub fn breakpoints(s: &mut Script, root: &Root) {
     let argv: Vec<String> = vec!["pause".into()];
-    let session = s.spawn(
-        "spawn pause",
-        &root.marked.clone(),
-        &root.digest.clone(),
-        &argv,
-    );
+    let session = s.spawn("spawn pause", &root.marked.clone(), &root.digest.clone(), &argv);
     let pid = *s.pids.iter().find(|pid| alive(**pid)).unwrap();
     let good = json!({"session": session, "module": root.marked.file_name().unwrap().to_string_lossy(), "rva": hexu(root.site_rva), "sha256": root.digest, "expect": root.prologue, "limit": 3});
     s.call("break", "break", good, &[]);
-    s.call(
-        "resume into the break",
-        "resume",
-        json!({"session": session}),
-        &[],
-    );
+    s.call("resume into the break", "resume", json!({"session": session}), &[]);
 
     let session_park = session.clone();
     let end = Instant::now() + Duration::from_secs(30);
@@ -1390,30 +817,10 @@ pub fn breakpoints(s: &mut Script, root: &Root) {
         assert!(Instant::now() < end, "never: the break parks");
         std::thread::sleep(Duration::from_millis(50));
     };
-    s.call(
-        "break event",
-        "status",
-        json!({"session": session, "limit": 200}),
-        &["spawn_paused"],
-    );
-    s.call(
-        "capture counters while parked",
-        "capture",
-        json!({"session": session, "op": "counters"}),
-        &["counters", "log"],
-    );
-    s.call(
-        "continue wrong",
-        "continue",
-        json!({"session": session, "hook_id": "x"}),
-        &[],
-    );
-    s.call(
-        "continue",
-        "continue",
-        json!({"session": session, "hook_id": hook}),
-        &["state"],
-    );
+    s.call("break event", "status", json!({"session": session, "limit": 200}), &["spawn_paused"]);
+    s.call("capture counters while parked", "capture", json!({"session": session, "op": "counters"}), &["counters", "log"]);
+    s.call("continue wrong", "continue", json!({"session": session, "hook_id": "x"}), &[]);
+    s.call("continue", "continue", json!({"session": session, "hook_id": hook}), &["state"]);
     let end = Instant::now() + Duration::from_secs(30);
     while alive(pid) {
         assert!(Instant::now() < end, "never: the target goes on and exits");
@@ -1424,56 +831,24 @@ pub fn breakpoints(s: &mut Script, root: &Root) {
     let end = Instant::now() + Duration::from_secs(30);
     loop {
         let (_, status) = s.quiet("status", json!({"session": session_see}));
-        if status
-            .get("detached")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
+        if status.get("detached").and_then(Value::as_bool).unwrap_or(false) {
             break;
         }
         assert!(Instant::now() < end, "never: the session sees it");
         std::thread::sleep(Duration::from_millis(50));
     }
-    s.call(
-        "resume after exit",
-        "resume",
-        json!({"session": session}),
-        &[],
-    );
-    s.call(
-        "detach after exit",
-        "detach",
-        json!({"session": session}),
-        &[],
-    );
+    s.call("resume after exit", "resume", json!({"session": session}), &[]);
+    s.call("detach after exit", "detach", json!({"session": session}), &[]);
     s.gone(&session.clone());
     s.owned.clear();
     // c: a paused spawn given up on is resumed, or it would stay suspended for good.
-    let session = s.spawn(
-        "spawn to give up on",
-        &root.marked.clone(),
-        &root.digest.clone(),
-        &["pause".into()],
-    );
-    let pid = s
-        .pids
-        .iter()
-        .copied()
-        .max_by_key(|pid| alive(*pid))
-        .unwrap();
-    s.call(
-        "detach a paused spawn",
-        "detach",
-        json!({"session": session}),
-        &[],
-    );
+    let session = s.spawn("spawn to give up on", &root.marked.clone(), &root.digest.clone(), &["pause".into()]);
+    let pid = s.pids.iter().copied().max_by_key(|pid| alive(*pid)).unwrap();
+    s.call("detach a paused spawn", "detach", json!({"session": session}), &[]);
     s.gone(&session.clone());
     let end = Instant::now() + Duration::from_secs(30);
     while alive(pid) {
-        assert!(
-            Instant::now() < end,
-            "never: the resumed target runs to its end"
-        );
+        assert!(Instant::now() < end, "never: the resumed target runs to its end");
         std::thread::sleep(Duration::from_millis(50));
     }
     s.note("a paused spawn detached runs to its end", json!(true));
@@ -1481,24 +856,10 @@ pub fn breakpoints(s: &mut Script, root: &Root) {
 }
 
 pub fn memory_writes(s: &mut Script, root: &Root) {
-    let name = root
-        .marked
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
+    let name = root.marked.file_name().unwrap().to_string_lossy().into_owned();
     let digest = root.digest.clone();
-    let argv: Vec<String> = vec![
-        "hits".into(),
-        "1".into(),
-        root.root.join("never").to_string_lossy().into_owned(),
-    ];
-    let session = s.spawn(
-        "spawn for writes",
-        &root.marked.clone(),
-        &digest.clone(),
-        &argv,
-    );
+    let argv: Vec<String> = vec!["hits".into(), "1".into(), root.root.join("never").to_string_lossy().into_owned()];
+    let session = s.spawn("spawn for writes", &root.marked.clone(), &digest.clone(), &argv);
     s.call("resume", "resume", json!({"session": session}), &[]);
     let cell = json!({"session": session, "module": name, "rva": hexu(root.cell_rva)});
     let merged_cell = |extra: Value| {
@@ -1508,153 +869,96 @@ pub fn memory_writes(s: &mut Script, root: &Root) {
         }
         Value::Object(map)
     };
-    let before = s.call(
-        "read the cell",
-        "read",
-        merged_cell(json!({"size": 8})),
-        &[],
-    )["bytes"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let before = s.call("read the cell", "read", merged_cell(json!({"size": 8})), &[])["bytes"].as_str().unwrap().to_string();
     let other = "11 22 33 44 55 66 77 88";
-    let change = merged_cell(
-        json!({"reason": "a test changes this cell", "expect": before, "bytes": other}),
-    );
+    let change = merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": other}));
     s.call("write not listed", "write", change.clone(), &[]);
-    s.call(
-        "watch not listed",
-        "watch",
-        json!({"session": session}),
-        &[],
-    );
+    s.call("watch not listed", "watch", json!({"session": session}), &[]);
     root.settings(json!({"runtime_fixture_sha256": [digest]}));
-    s.call("write bad op", "write", merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": other, "op": "x"})), &[]);
     s.call(
-        "write no reason",
+        "write bad op",
         "write",
-        merged_cell(json!({"expect": before, "bytes": other})),
+        merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": other, "op": "x"})),
         &[],
     );
+    s.call("write no reason", "write", merged_cell(json!({"expect": before, "bytes": other})), &[]);
+    s.call("write short reason", "write", merged_cell(json!({"reason": "short", "expect": before, "bytes": other})), &[]);
+    s.call("write bad hex", "write", merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": "zz"})), &[]);
     s.call(
-        "write short reason",
+        "write too long",
         "write",
-        merged_cell(json!({"reason": "short", "expect": before, "bytes": other})),
+        merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": vec!["00"; 65].join(" ")})),
         &[],
     );
-    s.call(
-        "write bad hex",
-        "write",
-        merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": "zz"})),
-        &[],
-    );
-    s.call("write too long", "write", merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": vec!["00"; 65].join(" ")})), &[]);
     s.call(
         "write lengths differ",
         "write",
         merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": "00"})),
         &[],
     );
-    s.call("write both", "write", merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": other, "address": "0x1000"})), &[]);
-    s.call("write bad address", "write", json!({"session": session, "address": "zz", "reason": "a test changes this cell", "expect": before, "bytes": other}), &[]);
-    s.call("write unmapped", "write", json!({"session": session, "address": "0x10", "reason": "a test changes this cell", "expect": before, "bytes": other}), &[]);
+    s.call(
+        "write both",
+        "write",
+        merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": other, "address": "0x1000"})),
+        &[],
+    );
+    s.call(
+        "write bad address",
+        "write",
+        json!({"session": session, "address": "zz", "reason": "a test changes this cell", "expect": before, "bytes": other}),
+        &[],
+    );
+    s.call(
+        "write unmapped",
+        "write",
+        json!({"session": session, "address": "0x10", "reason": "a test changes this cell", "expect": before, "bytes": other}),
+        &[],
+    );
     s.call("write over the top", "write", json!({"session": session, "address": format!("{:#x}", u64::MAX), "reason": "a test changes this cell", "expect": before, "bytes": other}), &[]);
-    s.call("write mismatch", "write", merged_cell(json!({"reason": "a test changes this cell", "expect": "99 99 99 99 99 99 99 99", "bytes": other})), &[]);
+    s.call(
+        "write mismatch",
+        "write",
+        merged_cell(json!({"reason": "a test changes this cell", "expect": "99 99 99 99 99 99 99 99", "bytes": other})),
+        &[],
+    );
     s.call("write in code", "write", json!({"session": session, "module": name, "rva": hexu(root.site_rva), "reason": "a test changes this cell", "expect": root.prologue, "bytes": root.prologue}), &[]);
     s.call("write", "write", change.clone(), &[]);
-    s.call(
-        "the write is there",
-        "read",
-        merged_cell(json!({"size": 8})),
-        &[],
-    );
-    let log = s.call(
-        "write log",
-        "write",
-        json!({"session": session, "op": "log"}),
-        &[],
-    );
-    s.call(
-        "status counts writes",
-        "status",
-        json!({"session": session, "limit": 1}),
-        &["events", "truncated"],
-    );
-    s.call(
-        "undo unknown",
-        "write",
-        json!({"session": session, "op": "undo", "id": "x"}),
-        &[],
-    );
+    s.call("the write is there", "read", merged_cell(json!({"size": 8})), &[]);
+    let log = s.call("write log", "write", json!({"session": session, "op": "log"}), &[]);
+    s.call("status counts writes", "status", json!({"session": session, "limit": 1}), &["events", "truncated"]);
+    s.call("undo unknown", "write", json!({"session": session, "op": "undo", "id": "x"}), &[]);
     let entry = log["writes"][0]["id"].as_str().unwrap().to_string();
-    s.call(
-        "undo",
-        "write",
-        json!({"session": session, "op": "undo", "id": entry}),
-        &[],
-    );
-    s.call(
-        "the undo is there",
-        "read",
-        merged_cell(json!({"size": 8})),
-        &[],
-    );
-    s.call(
-        "undo twice",
-        "write",
-        json!({"session": session, "op": "undo", "id": entry}),
-        &[],
-    );
+    s.call("undo", "write", json!({"session": session, "op": "undo", "id": entry}), &[]);
+    s.call("the undo is there", "read", merged_cell(json!({"size": 8})), &[]);
+    s.call("undo twice", "write", json!({"session": session, "op": "undo", "id": entry}), &[]);
     s.call("write again", "write", change.clone(), &[]);
-    s.call("change behind it", "write", merged_cell(json!({"reason": "a test changes this cell", "expect": other, "bytes": "01 01 01 01 01 01 01 01"})), &[]);
+    s.call(
+        "change behind it",
+        "write",
+        merged_cell(json!({"reason": "a test changes this cell", "expect": other, "bytes": "01 01 01 01 01 01 01 01"})),
+        &[],
+    );
     let (_, middle_log) = s.quiet("write", json!({"session": session, "op": "log"}));
     let middle = middle_log["writes"][1]["id"].as_str().unwrap().to_string();
-    s.call(
-        "undo the middle one",
-        "write",
-        json!({"session": session, "op": "undo", "id": middle}),
-        &[],
-    );
-    s.call(
-        "write log after",
-        "write",
-        json!({"session": session, "op": "log"}),
-        &[],
-    );
+    s.call("undo the middle one", "write", json!({"session": session, "op": "undo", "id": middle}), &[]);
+    s.call("write log after", "write", json!({"session": session, "op": "log"}), &[]);
     s.call("detach writes", "detach", json!({"session": session}), &[]);
     s.gone(&session.clone());
     s.owned.clear();
     for pid in s.pids.clone() {
         if alive(pid) {
-            end_process(
-                pid,
-                processes::created_at(pid).map(filetime_ms).unwrap_or(0),
-            );
+            end_process(pid, processes::created_at(pid).map(filetime_ms).unwrap_or(0));
         }
     }
     root.settings(json!({}));
 }
 
 pub fn authorized_targets(s: &mut Script, root: &Root) {
-    let name = root
-        .plain
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
+    let name = root.plain.file_name().unwrap().to_string_lossy().into_owned();
     let digest = root.plain_digest.clone();
     root.settings(json!({"runtime_fixture_sha256": [digest]}));
-    let argv: Vec<String> = vec![
-        "hits".into(),
-        "1".into(),
-        root.root.join("never").to_string_lossy().into_owned(),
-    ];
-    let session = s.spawn(
-        "spawn unmarked",
-        &root.plain.clone(),
-        &digest.clone(),
-        &argv,
-    );
+    let argv: Vec<String> = vec!["hits".into(), "1".into(), root.root.join("never").to_string_lossy().into_owned()];
+    let session = s.spawn("spawn unmarked", &root.plain.clone(), &digest.clone(), &argv);
     s.call("resume", "resume", json!({"session": session}), &[]);
     let cell = json!({"session": session, "module": name, "rva": hexu(root.cell_rva)});
     let merged_cell = |extra: Value| {
@@ -1664,25 +968,10 @@ pub fn authorized_targets(s: &mut Script, root: &Root) {
         }
         Value::Object(map)
     };
-    let before = s.call(
-        "read the cell",
-        "read",
-        merged_cell(json!({"size": 8})),
-        &[],
-    )["bytes"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let change = merged_cell(
-        json!({"reason": "a test changes this cell", "expect": before, "bytes": before}),
-    );
+    let before = s.call("read the cell", "read", merged_cell(json!({"size": 8})), &[])["bytes"].as_str().unwrap().to_string();
+    let change = merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": before}));
     s.call("listed but not marked", "write", change.clone(), &[]);
-    s.call(
-        "watch listed but not marked",
-        "watch",
-        json!({"session": session}),
-        &[],
-    );
+    s.call("watch listed but not marked", "watch", json!({"session": session}), &[]);
     let ranges = json!([{"module": name, "rva_start": hexu(root.cell_rva), "rva_end": hexu(root.cell_rva + 8)}]);
     let allowed = json!({"sha256": digest, "actions": ["write"], "max_size": 8, "ranges": ranges});
     root.settings(json!({"runtime_authorized_targets": [{"sha256": "0".repeat(64), "actions": ["write"], "max_size": 8, "ranges": allowed["ranges"]}]}));
@@ -1691,55 +980,37 @@ pub fn authorized_targets(s: &mut Script, root: &Root) {
     s.call("a broken authorization", "write", change.clone(), &[]);
     root.settings(json!({"runtime_authorized_targets": [allowed]}));
     s.call("authorized write", "write", change.clone(), &[]);
+    s.call("authorized log", "write", json!({"session": session, "op": "log"}), &[]);
     s.call(
-        "authorized log",
+        "outside the range",
         "write",
-        json!({"session": session, "op": "log"}),
+        merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": before, "rva": hexu(root.cell_rva + 8)})),
         &[],
     );
-    s.call("outside the range", "write", merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": before, "rva": hexu(root.cell_rva + 8)})), &[]);
-    s.call("watch without a stamp", "watch", json!({"session": session, "op": "arm", "reason": "watching this cell", "module": name, "rva": hexu(root.cell_rva), "size": 8}), &[]);
     s.call(
-        "authorized watch list",
+        "watch without a stamp",
         "watch",
-        json!({"session": session}),
+        json!({"session": session, "op": "arm", "reason": "watching this cell", "module": name, "rva": hexu(root.cell_rva), "size": 8}),
         &[],
     );
-    s.call(
-        "detach authorized",
-        "detach",
-        json!({"session": session}),
-        &[],
-    );
+    s.call("authorized watch list", "watch", json!({"session": session}), &[]);
+    s.call("detach authorized", "detach", json!({"session": session}), &[]);
     s.gone(&session.clone());
     s.owned.clear();
     for pid in s.pids.clone() {
         if alive(pid) {
-            end_process(
-                pid,
-                processes::created_at(pid).map(filetime_ms).unwrap_or(0),
-            );
+            end_process(pid, processes::created_at(pid).map(filetime_ms).unwrap_or(0));
         }
     }
     root.settings(json!({}));
 }
 
 pub fn watches(s: &mut Script, root: &Root) {
-    let name = root
-        .marked
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
+    let name = root.marked.file_name().unwrap().to_string_lossy().into_owned();
     let digest = root.digest.clone();
     root.settings(json!({"runtime_fixture_sha256": [digest]}));
     let argv: Vec<String> = vec!["watch".into(), "4000".into()];
-    let session = s.spawn(
-        "spawn for a watch",
-        &root.marked.clone(),
-        &digest.clone(),
-        &argv,
-    );
+    let session = s.spawn("spawn for a watch", &root.marked.clone(), &digest.clone(), &argv);
     let arm = json!({"session": session, "module": name, "rva": hexu(root.cell_rva), "op": "arm", "reason": "watching this cell", "size": 8, "limit": 3});
     let merged_arm = |extra: Value| {
         let mut map = arm.as_object().unwrap().clone();
@@ -1748,72 +1019,27 @@ pub fn watches(s: &mut Script, root: &Root) {
         }
         Value::Object(map)
     };
-    s.call(
-        "watch list empty",
-        "watch",
-        json!({"session": session}),
-        &[],
-    );
-    s.call(
-        "watch bad op",
-        "watch",
-        json!({"session": session, "op": "x"}),
-        &[],
-    );
+    s.call("watch list empty", "watch", json!({"session": session}), &[]);
+    s.call("watch bad op", "watch", json!({"session": session, "op": "x"}), &[]);
     s.call("arm without a stamp", "watch", arm.clone(), &[]);
     root.stamp();
-    s.call(
-        "arm short reason",
-        "watch",
-        merged_arm(json!({"reason": "short"})),
-        &[],
-    );
+    s.call("arm short reason", "watch", merged_arm(json!({"reason": "short"})), &[]);
     s.call("arm bad size", "watch", merged_arm(json!({"size": 3})), &[]);
+    s.call("arm bad access", "watch", merged_arm(json!({"access": "read"})), &[]);
+    s.call("arm bad limit", "watch", merged_arm(json!({"limit": 0})), &[]);
+    s.call("arm unaligned", "watch", merged_arm(json!({"rva": hexu(root.cell_rva + 1)})), &[]);
+    s.call("arm in code", "watch", merged_arm(json!({"rva": hexu(root.site_rva & !7), "size": 8})), &[]);
     s.call(
-        "arm bad access",
+        "arm unmapped",
         "watch",
-        merged_arm(json!({"access": "read"})),
+        json!({"session": session, "op": "arm", "reason": "watching this cell", "address": "0x10", "size": 8}),
         &[],
     );
-    s.call(
-        "arm bad limit",
-        "watch",
-        merged_arm(json!({"limit": 0})),
-        &[],
-    );
-    s.call(
-        "arm unaligned",
-        "watch",
-        merged_arm(json!({"rva": hexu(root.cell_rva + 1)})),
-        &[],
-    );
-    s.call(
-        "arm in code",
-        "watch",
-        merged_arm(json!({"rva": hexu(root.site_rva & !7), "size": 8})),
-        &[],
-    );
-    s.call("arm unmapped", "watch", json!({"session": session, "op": "arm", "reason": "watching this cell", "address": "0x10", "size": 8}), &[]);
-    s.call(
-        "rearm unknown",
-        "watch",
-        json!({"session": session, "op": "rearm", "watch": "x"}),
-        &[],
-    );
-    s.call(
-        "disarm unknown",
-        "watch",
-        json!({"session": session, "op": "disarm", "watch": "x"}),
-        &[],
-    );
+    s.call("rearm unknown", "watch", json!({"session": session, "op": "rearm", "watch": "x"}), &[]);
+    s.call("disarm unknown", "watch", json!({"session": session, "op": "disarm", "watch": "x"}), &[]);
     let armed = s.call("arm", "watch", arm.clone(), &["threads"]);
     let watch = armed["watch"]["id"].as_str().unwrap().to_string();
-    s.call(
-        "status names the watch",
-        "status",
-        json!({"session": session, "limit": 1}),
-        &["events", "truncated"],
-    );
+    s.call("status names the watch", "status", json!({"session": session, "limit": 1}), &["events", "truncated"]);
     s.call("resume", "resume", json!({"session": session}), &[]);
 
     let watch_id = watch.clone();
@@ -1823,73 +1049,29 @@ pub fn watches(s: &mut Script, root: &Root) {
         let (_, listed) = s.quiet("watch", json!({"session": session_full}));
         assert!(listed.is_object(), "the watch list failed: {listed}");
         let full = listed["watches"].as_array().is_some_and(|rows| {
-            rows.iter().any(|row| {
-                row["id"].as_str() == Some(watch_id.as_str())
-                    && row["seen"].as_i64().unwrap_or(0) >= 5
-            })
+            rows.iter().any(|row| row["id"].as_str() == Some(watch_id.as_str()) && row["seen"].as_i64().unwrap_or(0) >= 5)
         });
         if full {
             break;
         }
-        assert!(
-            Instant::now() < end,
-            "never: the five writes of the first thread are seen"
-        );
+        assert!(Instant::now() < end, "never: the five writes of the first thread are seen");
         std::thread::sleep(Duration::from_millis(50));
     }
     std::thread::sleep(Duration::from_millis(200));
-    s.call(
-        "watch list",
-        "watch",
-        json!({"session": session}),
-        &["threads", "failed"],
-    );
-    s.call(
-        "hits in the log",
-        "status",
-        json!({"session": session, "limit": 200}),
-        &["spawn_paused"],
-    );
-    s.call(
-        "rearm",
-        "watch",
-        json!({"session": session, "op": "rearm", "watch": watch}),
-        &["threads", "added", "seen"],
-    );
-    s.call(
-        "disarm",
-        "watch",
-        json!({"session": session, "op": "disarm", "watch": watch}),
-        &["threads", "still_enabled", "seen"],
-    );
-    s.call(
-        "disarm again",
-        "watch",
-        json!({"session": session, "op": "disarm", "watch": watch}),
-        &["threads", "still_enabled", "seen"],
-    );
-    s.call(
-        "rearm a clear one",
-        "watch",
-        json!({"session": session, "op": "rearm", "watch": watch}),
-        &[],
-    );
-    s.call(
-        "detach after the watch",
-        "detach",
-        json!({"session": session}),
-        &[],
-    );
+    s.call("watch list", "watch", json!({"session": session}), &["threads", "failed"]);
+    s.call("hits in the log", "status", json!({"session": session, "limit": 200}), &["spawn_paused"]);
+    s.call("rearm", "watch", json!({"session": session, "op": "rearm", "watch": watch}), &["threads", "added", "seen"]);
+    s.call("disarm", "watch", json!({"session": session, "op": "disarm", "watch": watch}), &["threads", "still_enabled", "seen"]);
+    s.call("disarm again", "watch", json!({"session": session, "op": "disarm", "watch": watch}), &["threads", "still_enabled", "seen"]);
+    s.call("rearm a clear one", "watch", json!({"session": session, "op": "rearm", "watch": watch}), &[]);
+    s.call("detach after the watch", "detach", json!({"session": session}), &[]);
     s.gone(&session.clone());
     s.owned.clear();
     root.clear_stamp();
     root.settings(json!({}));
     for pid in s.pids.clone() {
         if alive(pid) {
-            end_process(
-                pid,
-                processes::created_at(pid).map(filetime_ms).unwrap_or(0),
-            );
+            end_process(pid, processes::created_at(pid).map(filetime_ms).unwrap_or(0));
         }
     }
 }
@@ -1899,10 +1081,7 @@ pub fn watches(s: &mut Script, root: &Root) {
 /// `pe_stamp`: the COFF header's TimeDateStamp as a reply shows it.
 pub fn pe_stamp(data: &[u8]) -> String {
     let header = u32::from_le_bytes(data[0x3C..0x40].try_into().unwrap()) as usize;
-    format!(
-        "{:#x}",
-        u32::from_le_bytes(data[header + 8..header + 12].try_into().unwrap())
-    )
+    format!("{:#x}", u32::from_le_bytes(data[header + 8..header + 12].try_into().unwrap()))
 }
 
 /// `built_values`: what a reply can hold of this machine's build — relocated in a recording.
@@ -1913,25 +1092,17 @@ pub fn built_values() -> Vec<(String, String)> {
     vec![
         ("FIXTURE_SHA256".into(), hex_sha256(&marked)),
         ("PLAIN_FIXTURE_SHA256".into(), hex_sha256(&data)),
-        (
-            "AGENT_SHA256".into(),
-            hex_sha256(&std::fs::read(packaged_dll()).unwrap()),
-        ),
+        ("AGENT_SHA256".into(), hex_sha256(&std::fs::read(packaged_dll()).unwrap())),
         ("FIXTURE_STAMP".into(), pe_stamp(&data)),
     ]
 }
 
-pub fn native(
-    env: &std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>,
-    cwd: &Path,
-) -> Pipe {
+pub fn native(env: &std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>, cwd: &Path) -> Pipe {
     Pipe::spawn(&binary(), &["mcp"], Some(env), cwd).expect("the server starts")
 }
 
 pub fn tempdir(prefix: &str) -> PathBuf {
-    let base = std::env::var("HYDRALYSIS_TEST_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| std::env::temp_dir());
+    let base = std::env::var("HYDRALYSIS_TEST_DIR").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
     let folder = base.join(format!("{prefix}-{}", uuid::Uuid::new_v4().as_simple()));
     std::fs::create_dir_all(&folder).unwrap();
     folder
@@ -1939,21 +1110,14 @@ pub fn tempdir(prefix: &str) -> PathBuf {
 
 pub fn recording(case: &str, temp: &Path) -> Recording {
     let mut recording = Recording::new("test_runtime_native", case).expect("recording");
-    recording
-        .relocate("FOLDER", temp.to_string_lossy().into_owned())
-        .expect("relocate FOLDER");
+    recording.relocate("FOLDER", temp.to_string_lossy().into_owned()).expect("relocate FOLDER");
     for (key, value) in built_values() {
-        recording
-            .relocate(key, value)
-            .expect("relocate build value");
+        recording.relocate(key, value).expect("relocate build value");
     }
     recording
 }
 
-pub fn env_with(
-    workspace: &Workspace,
-    extra: &[(&str, &str)],
-) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
+pub fn env_with(workspace: &Workspace, extra: &[(&str, &str)]) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
     let mut env = workspace.environment();
     env.insert("HYDRALYSIS_WORKER_IDLE_S".into(), "120".into());
     for (key, value) in extra {
@@ -1963,12 +1127,7 @@ pub fn env_with(
 }
 
 /// `run_on`: one scenario on a fresh rebuild; the rows it recorded, masked.
-pub fn run_on(
-    root: &mut Root,
-    scenario: fn(&mut Script, &Root),
-    watch: bool,
-    python_seen: &mut Vec<String>,
-) -> Vec<(String, bool, Value)> {
+pub fn run_on(root: &mut Root, scenario: fn(&mut Script, &Root), watch: bool, python_seen: &mut Vec<String>) -> Vec<(String, bool, Value)> {
     root.rebuild();
     root.settings(json!({}));
     let env = env_with(&root.workspace, &[]);
@@ -1987,30 +1146,18 @@ pub fn run_on(
 }
 
 pub fn server_initialise(script: &mut Script) {
-    let answered = script
-        .server
-        .ask(INITIALIZE, Duration::from_secs(90))
-        .expect("the server answers");
+    let answered = script.server.ask(INITIALIZE, Duration::from_secs(90)).expect("the server answers");
     assert!(answered.is_some(), "an initialize reply");
 }
 
-pub fn run_scenario_watched(
-    script: &mut Script,
-    root: &Root,
-    scenario: fn(&mut Script, &Root),
-    python_seen: &mut Vec<String>,
-) {
+pub fn run_scenario_watched(script: &mut Script, root: &Root, scenario: fn(&mut Script, &Root), python_seen: &mut Vec<String>) {
     let pid = script.server.pid();
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let seen_in_hook = seen.clone();
     script.after_each = Some(Box::new(move |action| {
         let names = descendants(pid);
         seen_in_hook.lock().unwrap().extend(names.iter().cloned());
-        let offenders: Vec<String> = names
-            .iter()
-            .filter(|name| is_python_name(&name.to_lowercase()))
-            .cloned()
-            .collect();
+        let offenders: Vec<String> = names.iter().filter(|name| is_python_name(&name.to_lowercase())).cloned().collect();
         assert!(offenders.is_empty(), "{action} started {offenders:?}");
     }));
     scenario(script, root);
@@ -2071,9 +1218,7 @@ pub fn json_of(value: &RecordedValue) -> Value {
         RecordedValue::Float(number) => json!(number),
         RecordedValue::Str(text) => Value::String(text.clone()),
         RecordedValue::Bytes(bytes) => Value::String(String::from_utf8_lossy(bytes).into_owned()),
-        RecordedValue::List(items) | RecordedValue::Tuple(items) => {
-            Value::Array(items.iter().map(json_of).collect())
-        }
+        RecordedValue::List(items) | RecordedValue::Tuple(items) => Value::Array(items.iter().map(json_of).collect()),
         RecordedValue::Dict(pairs) => Value::Object(
             pairs
                 .iter()
@@ -2110,18 +1255,13 @@ pub fn differential(case: &str, scenario: fn(&mut Script, &Root)) {
     let root_path = temp.join("w");
     let mut root = Root::new(root_path.clone());
     let mut recording = recording(case, &temp);
-    let recorded = recording
-        .reference("rows", false)
-        .expect("the recorded rows");
+    let recorded = recording.reference("rows", false).expect("the recorded rows");
     let mut python_rows = rows_of(&recorded);
     for row in python_rows.iter_mut() {
         row.2 = renamed_hints(&row.2);
     }
     let host_rows_raw = run_on(&mut root, scenario, false, &mut Vec::new());
-    let (host_rows_stable, _) = stable_apart(&json!(host_rows_raw
-        .iter()
-        .map(|(l, r, v)| json!([l, r, v]))
-        .collect::<Vec<_>>()));
+    let (host_rows_stable, _) = stable_apart(&json!(host_rows_raw.iter().map(|(l, r, v)| json!([l, r, v])).collect::<Vec<_>>()));
     let mut host_rows: Vec<(String, bool, Value)> = host_rows_raw
         .iter()
         .enumerate()
@@ -2148,13 +1288,7 @@ pub fn differential(case: &str, scenario: fn(&mut Script, &Root)) {
     if let Ok(out) = std::env::var("HYDRALYSIS_DIFF_REPORT") {
         let _ = std::fs::write(format!("{out}.{case}"), &report);
     }
-    assert!(
-        different.is_empty(),
-        "{} of {} differ\n{:.6000}",
-        different.len(),
-        python_rows.len(),
-        report
-    );
+    assert!(different.is_empty(), "{} of {} differ\n{:.6000}", different.len(), python_rows.len(), report);
     root.workspace.stop_workers();
     let _ = std::fs::remove_dir_all(&temp);
 }
@@ -2163,18 +1297,12 @@ pub fn differential(case: &str, scenario: fn(&mut Script, &Root)) {
 
 #[test]
 pub fn test_refusals_with_no_session() {
-    differential(
-        "RuntimeDifferential.test_refusals_with_no_session",
-        refusals_with_no_session,
-    );
+    differential("RuntimeDifferential.test_refusals_with_no_session", refusals_with_no_session);
 }
 
 #[test]
 pub fn test_probes_captures_and_snapshots() {
-    differential(
-        "RuntimeDifferential.test_probes_captures_and_snapshots",
-        probes_and_captures,
-    );
+    differential("RuntimeDifferential.test_probes_captures_and_snapshots", probes_and_captures);
 }
 
 #[test]
@@ -2189,10 +1317,7 @@ pub fn test_memory_writes() {
 
 #[test]
 pub fn test_authorized_targets() {
-    differential(
-        "RuntimeDifferential.test_authorized_targets",
-        authorized_targets,
-    );
+    differential("RuntimeDifferential.test_authorized_targets", authorized_targets);
 }
 
 #[test]
@@ -2207,31 +1332,18 @@ pub fn test_a_whole_x64_session_starts_no_python() {
     let temp = tempdir("hydralysis-runtime-");
     let mut root = Root::new(temp.join("w"));
     let mut seen = Vec::new();
-    for scenario in [
-        refusals_with_no_session as fn(&mut Script, &Root),
-        probes_and_captures,
-        breakpoints,
-        memory_writes,
-        authorized_targets,
-        watches,
-    ] {
+    for scenario in
+        [refusals_with_no_session as fn(&mut Script, &Root), probes_and_captures, breakpoints, memory_writes, authorized_targets, watches]
+    {
         let rows = run_on(&mut root, scenario, true, &mut seen);
         let needed: Vec<String> = rows
             .iter()
-            .filter(|(_, _, value)| {
-                serde_json::to_string(value)
-                    .unwrap_or_default()
-                    .to_lowercase()
-                    .contains("python worker")
-            })
+            .filter(|(_, _, value)| serde_json::to_string(value).unwrap_or_default().to_lowercase().contains("python worker"))
             .map(|(label, _, _)| label.clone())
             .collect();
         assert!(needed.is_empty(), "these calls needed Python: {needed:?}");
     }
-    assert!(
-        seen.iter().any(|name| name.to_lowercase() == "fixture.exe"),
-        "the watcher did see the live tree: {seen:?}"
-    );
+    assert!(seen.iter().any(|name| name.to_lowercase() == "fixture.exe"), "the watcher did see the live tree: {seen:?}");
     root.workspace.stop_workers();
     let _ = std::fs::remove_dir_all(&temp);
 }
@@ -2246,54 +1358,29 @@ pub fn test_the_recorder_has_nothing_to_install() {
     root.settings(json!({}));
     let env = root.workspace.environment();
     let mut server = native(&env, &root.root);
-    server
-        .ask(INITIALIZE, Duration::from_secs(90))
-        .expect("the server answers");
+    server.ask(INITIALIZE, Duration::from_secs(90)).expect("the server answers");
     let mut texts = Vec::new();
     for (number, (tool, arguments)) in [
         ("runtime", json!({"action": "setup"})),
-        (
-            "backend",
-            json!({"action": "inspect", "component": "runtime"}),
-        ),
-        (
-            "backend",
-            json!({"action": "install", "component": "runtime"}),
-        ),
+        ("backend", json!({"action": "inspect", "component": "runtime"})),
+        ("backend", json!({"action": "install", "component": "runtime"})),
     ]
     .iter()
     .enumerate()
     {
         let line = request_line(900 + number as i64, tool, Some(arguments), false);
-        let reply: Value = serde_json::from_slice(
-            &server
-                .ask(&line, Duration::from_secs(30))
-                .expect("an answer")
-                .expect("a reply line"),
-        )
-        .unwrap();
+        let reply: Value =
+            serde_json::from_slice(&server.ask(&line, Duration::from_secs(30)).expect("an answer").expect("a reply line")).unwrap();
         let result = &reply["result"];
-        assert!(
-            !result
-                .get("isError")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            "{result}"
-        );
-        texts.push(
-            serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap()).unwrap(),
-        );
+        assert!(!result.get("isError").and_then(Value::as_bool).unwrap_or(false), "{result}");
+        texts.push(serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap()).unwrap());
     }
     assert_eq!(texts[0]["state"], json!("ready"));
     assert_eq!(texts[1]["ready"], json!(true));
     assert!(texts[1]["catalog"].get("hash").is_some());
     assert_eq!(texts[2]["state"], json!("ready"));
     assert!(
-        texts[0]["path"]
-            .as_str()
-            .unwrap()
-            .to_lowercase()
-            .ends_with("hy_agent_dll.dll"),
+        texts[0]["path"].as_str().unwrap().to_lowercase().ends_with("hy_agent_dll.dll"),
         "the path names the library: {}",
         texts[0]["path"]
     );
@@ -2308,13 +1395,8 @@ pub fn test_prologue_with_a_session_starts_no_python() {
     skip_unless_ready!();
     let temp = tempdir("hydralysis-runtime-");
     let mut root = Root::new(temp.join("w"));
-    let mut recording = recording(
-        "RuntimeDifferential.test_prologue_with_a_session_starts_no_python",
-        &temp,
-    );
-    let recorded = recording
-        .reference("rows", false)
-        .expect("the recorded rows");
+    let mut recording = recording("RuntimeDifferential.test_prologue_with_a_session_starts_no_python", &temp);
+    let recorded = recording.reference("rows", false).expect("the recorded rows");
     let reference: Vec<(Value, Value)> = match &recorded {
         RecordedValue::List(items) => items
             .iter()
@@ -2333,15 +1415,9 @@ pub fn test_prologue_with_a_session_starts_no_python() {
     root.settings(json!({}));
     let env = root.workspace.environment();
     let mut server = native(&env, &root.root);
-    server
-        .ask(INITIALIZE, Duration::from_secs(90))
-        .expect("the server answers");
+    server.ask(INITIALIZE, Duration::from_secs(90)).expect("the server answers");
     let mut script = Script::new(server, &root);
-    let argv: Vec<String> = vec![
-        "hits".into(),
-        "1".into(),
-        root.root.join("never").to_string_lossy().into_owned(),
-    ];
+    let argv: Vec<String> = vec!["hits".into(), "1".into(), root.root.join("never").to_string_lossy().into_owned()];
     let marked = root.marked.clone();
     let digest = root.digest.clone();
     let session = script.spawn("spawn", &marked, &digest, &argv);
@@ -2359,39 +1435,18 @@ pub fn test_prologue_with_a_session_starts_no_python() {
     .enumerate()
     {
         let line = request_line(800 + number as i64, "prologue", Some(arguments), false);
-        let reply: Value = serde_json::from_slice(
-            &script
-                .server
-                .ask(&line, Duration::from_secs(60))
-                .expect("an answer")
-                .expect("a reply line"),
-        )
-        .unwrap();
+        let reply: Value =
+            serde_json::from_slice(&script.server.ask(&line, Duration::from_secs(60)).expect("an answer").expect("a reply line")).unwrap();
         let result = reply["result"].clone();
-        let is_error = result
-            .get("isError")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let text = result["content"][0]["text"]
-            .as_str()
-            .unwrap_or("")
-            .replace(&session, "<session>");
-        rows.push((
-            json!(is_error),
-            masked(&Value::String(text), &root.root.to_string_lossy(), &[]),
-        ));
+        let is_error = result.get("isError").and_then(Value::as_bool).unwrap_or(false);
+        let text = result["content"][0]["text"].as_str().unwrap_or("").replace(&session, "<session>");
+        rows.push((json!(is_error), masked(&Value::String(text), &root.root.to_string_lossy(), &[])));
     }
     script.finish();
     script.server.close();
-    let relocated: Vec<(Value, Value)> = reference
-        .iter()
-        .map(|(a, b)| (a.clone(), relocate_entrypoint(b)))
-        .collect();
+    let relocated: Vec<(Value, Value)> = reference.iter().map(|(a, b)| (a.clone(), relocate_entrypoint(b))).collect();
     assert_eq!(relocated, rows);
-    assert!(
-        rows[0].1.as_str().unwrap().contains("live_bytes"),
-        "the live columns"
-    );
+    assert!(rows[0].1.as_str().unwrap().contains("live_bytes"), "the live columns");
     root.workspace.stop_workers();
     let _ = std::fs::remove_dir_all(&temp);
 }
@@ -2408,41 +1463,24 @@ pub fn test_what_used_to_go_to_python_is_answered_by_the_executable() {
     let server = native(&env, &root.root);
     let mut script = Script::new(server, &root);
     server_initialise(&mut script);
-    let argv: Vec<String> = vec![
-        "hits".into(),
-        "1".into(),
-        root.root.join("never").to_string_lossy().into_owned(),
-    ];
+    let argv: Vec<String> = vec!["hits".into(), "1".into(), root.root.join("never").to_string_lossy().into_owned()];
     let marked = root.marked.clone();
     let digest = root.digest.clone();
     let session = script.spawn("spawn", &marked, &digest, &argv);
     let module = json!({"session": session, "module": root.marked.file_name().unwrap().to_string_lossy(), "rva": hexu(root.site_rva)});
     for (action, options) in [
         ("writers", json!({"session": session})),
-        (
-            "read",
-            json!({"session": session, "module": module["module"], "rva": module["rva"], "type": "Declared", "target": "x"}),
-        ),
+        ("read", json!({"session": session, "module": module["module"], "rva": module["rva"], "type": "Declared", "target": "x"})),
         (
             "snapshot",
             json!({"session": session, "regions": [{"session": session, "module": module["module"], "rva": module["rva"], "type": "Declared", "target": "x"}]}),
         ),
     ] {
         let (_, value) = script.quiet(action, options);
-        assert!(
-            !serde_json::to_string(&value)
-                .unwrap_or_default()
-                .to_lowercase()
-                .contains("python worker"),
-            "{action}: {value}"
-        );
+        assert!(!serde_json::to_string(&value).unwrap_or_default().to_lowercase().contains("python worker"), "{action}: {value}");
     }
     let (_, status) = script.quiet("status", json!({"session": session}));
-    assert_eq!(
-        status["state"],
-        json!("spawn_paused"),
-        "handing a call over did not disturb the native session"
-    );
+    assert_eq!(status["state"], json!("spawn_paused"), "handing a call over did not disturb the native session");
     script.finish();
     script.server.close();
     root.workspace.stop_workers();
@@ -2466,71 +1504,26 @@ pub fn spawned_workers(workspace: &Workspace, root: &Root, settings: Value) -> S
     let mut env = workspace.environment();
     env.insert("HYDRALYSIS_WORKER_IDLE_S".into(), "120".into());
     let mut server = native(&env, &root.root);
-    server
-        .ask(INITIALIZE, Duration::from_secs(90))
-        .expect("the server answers")
-        .expect("an initialize reply");
+    server.ask(INITIALIZE, Duration::from_secs(90)).expect("the server answers").expect("an initialize reply");
     let gate = root.root.join("never");
     let options = json!({"exe": root.marked.to_string_lossy(), "sha256": root.digest, "argv": ["hits", "1", gate.to_string_lossy()]});
-    let line = request_line(
-        1,
-        "runtime",
-        Some(&json!({"action": "spawn", "options": options})),
-        false,
-    );
-    let reply: Value = serde_json::from_slice(
-        &server
-            .ask(&line, Duration::from_secs(90))
-            .expect("an answer")
-            .expect("a reply"),
-    )
-    .unwrap();
-    let started: Value =
-        serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let line = request_line(1, "runtime", Some(&json!({"action": "spawn", "options": options})), false);
+    let reply: Value = serde_json::from_slice(&server.ask(&line, Duration::from_secs(90)).expect("an answer").expect("a reply")).unwrap();
+    let started: Value = serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(started["state"], json!("spawn_paused"), "{started}");
-    let line = request_line(
-        2,
-        "runtime",
-        Some(&json!({"action": "resume", "options": {"session": started["session"]}})),
-        false,
-    );
-    let resumed: Value = serde_json::from_slice(
-        &server
-            .ask(&line, Duration::from_secs(90))
-            .expect("an answer")
-            .expect("a reply"),
-    )
-    .unwrap();
-    assert!(
-        !resumed["result"]
-            .get("isError")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        "{resumed}"
-    );
-    let folder = root
-        .root
-        .join("data")
-        .join("runtime-sessions")
-        .join(started["session"].as_str().unwrap());
-    let ready: Value =
-        serde_json::from_str(&std::fs::read_to_string(folder.join("ready.json")).unwrap()).unwrap();
-    let state: Value =
-        serde_json::from_str(&std::fs::read_to_string(folder.join("state.json")).unwrap()).unwrap();
+    let line = request_line(2, "runtime", Some(&json!({"action": "resume", "options": {"session": started["session"]}})), false);
+    let resumed: Value = serde_json::from_slice(&server.ask(&line, Duration::from_secs(90)).expect("an answer").expect("a reply")).unwrap();
+    assert!(!resumed["result"].get("isError").and_then(Value::as_bool).unwrap_or(false), "{resumed}");
+    let folder = root.root.join("data").join("runtime-sessions").join(started["session"].as_str().unwrap());
+    let ready: Value = serde_json::from_str(&std::fs::read_to_string(folder.join("ready.json")).unwrap()).unwrap();
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(folder.join("state.json")).unwrap()).unwrap();
     let worker_pid = ready["pid"].as_i64().unwrap() as u32;
     let worker_created_ms = ready["started_ms"].as_i64().unwrap();
     let target_pid = state["pid"].as_i64().unwrap() as u32;
     let target_created_ms = state["target_created_ms"].as_i64().unwrap();
     assert!(is_process(worker_pid, worker_created_ms), "the worker runs");
     assert!(is_process(target_pid, target_created_ms), "the target runs");
-    Spawned {
-        server,
-        worker_pid,
-        worker_created_ms,
-        target_pid,
-        target_created_ms,
-        folder,
-    }
+    Spawned { server, worker_pid, worker_created_ms, target_pid, target_created_ms, folder }
 }
 
 pub fn workers_root() -> (PathBuf, Root) {
@@ -2547,10 +1540,7 @@ pub fn workers_root_as(make_root: fn(PathBuf) -> Root) -> (PathBuf, Root) {
 pub fn wait_gone(worker_pid: u32, worker_created_ms: i64) -> f64 {
     let started = Instant::now();
     while is_process(worker_pid, worker_created_ms) {
-        assert!(
-            started.elapsed().as_secs() < 30,
-            "the worker outlived its idle limit"
-        );
+        assert!(started.elapsed().as_secs() < 30, "the worker outlived its idle limit");
         std::thread::sleep(Duration::from_millis(50));
     }
     started.elapsed().as_secs_f64()
@@ -2573,10 +1563,7 @@ pub fn test_the_harness_ends_what_a_failed_test_left() {
     assert_eq!(ended, vec!["target".to_string(), "worker".to_string()]);
     assert!(!is_process(spawned.worker_pid, spawned.worker_created_ms));
     assert!(!is_process(spawned.target_pid, spawned.target_created_ms));
-    assert!(
-        root.workspace.stop_workers().is_empty(),
-        "nothing is left the second time"
-    );
+    assert!(root.workspace.stop_workers().is_empty(), "nothing is left the second time");
     let _ = std::fs::remove_dir_all(&temp);
 }
 
@@ -2584,17 +1571,9 @@ pub fn test_the_harness_ends_what_a_failed_test_left() {
 #[test]
 pub fn test_the_identity_guards_a_number_used_again() {
     skip_unless_ready!();
-    assert!(
-        !end_process(std::process::id(), 1),
-        "the same pid with another start time is another process"
-    );
-    let own = processes::created_at(std::process::id())
-        .map(filetime_ms)
-        .unwrap_or(0);
-    assert!(
-        is_process(std::process::id(), own),
-        "and the right pair is found"
-    );
+    assert!(!end_process(std::process::id(), 1), "the same pid with another start time is another process");
+    let own = processes::created_at(std::process::id()).map(filetime_ms).unwrap_or(0);
+    assert!(is_process(std::process::id(), own), "and the right pair is found");
 }
 
 /// `test_the_idle_limit_ends_a_worker_whose_host_and_target_have_gone`
@@ -2607,9 +1586,7 @@ pub fn test_the_idle_limit_ends_a_worker_whose_host_and_target_have_gone() {
     spawned.server.close();
     assert!(end_process(spawned.target_pid, spawned.target_created_ms));
     wait_gone(spawned.worker_pid, spawned.worker_created_ms);
-    let state: Value =
-        serde_json::from_str(&std::fs::read_to_string(spawned.folder.join("state.json")).unwrap())
-            .unwrap();
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(spawned.folder.join("state.json")).unwrap()).unwrap();
     assert_eq!(state["detached"], json!(true), "{state}");
     root.workspace.stop_workers();
     let _ = std::fs::remove_dir_all(&temp);
@@ -2624,22 +1601,10 @@ pub fn test_the_idle_limit_ends_a_worker_whose_host_has_gone_and_leaves_the_targ
     let mut spawned = spawned_workers(&root.workspace, &root, json!({"runtime_idle_s": 2}));
     spawned.server.close();
     wait_gone(spawned.worker_pid, spawned.worker_created_ms);
-    let state: Value =
-        serde_json::from_str(&std::fs::read_to_string(spawned.folder.join("state.json")).unwrap())
-            .unwrap();
-    assert!(
-        state["ended"].as_str().unwrap_or("").contains("idle"),
-        "{state}"
-    );
-    assert!(
-        is_process(spawned.target_pid, spawned.target_created_ms),
-        "a detach at the idle limit leaves the target as it found it"
-    );
-    assert_eq!(
-        root.workspace.stop_workers(),
-        vec!["target".to_string()],
-        "only the target is left to end"
-    );
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(spawned.folder.join("state.json")).unwrap()).unwrap();
+    assert!(state["ended"].as_str().unwrap_or("").contains("idle"), "{state}");
+    assert!(is_process(spawned.target_pid, spawned.target_created_ms), "a detach at the idle limit leaves the target as it found it");
+    assert_eq!(root.workspace.stop_workers(), vec!["target".to_string()], "only the target is left to end");
     let _ = std::fs::remove_dir_all(&temp);
 }
 
@@ -2657,30 +1622,13 @@ pub fn agent_spawn(root: &Root, host: Option<&Path>, extra_env: &[(&str, String)
         env.insert((*key).into(), value.clone().into());
     }
     let program = host.map(PathBuf::from).unwrap_or_else(binary);
-    let mut server =
-        Pipe::spawn(&program, &["mcp"], Some(&env), &root.root).expect("the server starts");
-    server
-        .ask(INITIALIZE, Duration::from_secs(90))
-        .expect("the server answers");
+    let mut server = Pipe::spawn(&program, &["mcp"], Some(&env), &root.root).expect("the server starts");
+    server.ask(INITIALIZE, Duration::from_secs(90)).expect("the server answers");
     let options = json!({"exe": root.marked.to_string_lossy(), "sha256": root.digest, "argv": ["hits", "1", root.root.join("never").to_string_lossy()]});
-    let line = request_line(
-        101,
-        "runtime",
-        Some(&json!({"action": "spawn", "options": options})),
-        false,
-    );
-    let reply: Value = serde_json::from_slice(
-        &server
-            .ask(&line, Duration::from_secs(90))
-            .expect("an answer")
-            .expect("a reply"),
-    )
-    .unwrap();
+    let line = request_line(101, "runtime", Some(&json!({"action": "spawn", "options": options})), false);
+    let reply: Value = serde_json::from_slice(&server.ask(&line, Duration::from_secs(90)).expect("an answer").expect("a reply")).unwrap();
     let result = &reply["result"];
-    let refused = result
-        .get("isError")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let refused = result.get("isError").and_then(Value::as_bool).unwrap_or(false);
     let text = result["content"][0]["text"].as_str().unwrap_or("");
     let value = serde_json::from_str(text).unwrap_or(Value::String(text.to_string()));
     let mut script_pids = Vec::new();
@@ -2694,9 +1642,7 @@ pub fn agent_spawn(root: &Root, host: Option<&Path>, extra_env: &[(&str, String)
             let detach = request_line(
                 102,
                 "runtime",
-                Some(
-                    &json!({"action": "detach", "options": {"session": session, "owner": owner, "force_tainted": true}}),
-                ),
+                Some(&json!({"action": "detach", "options": {"session": session, "owner": owner, "force_tainted": true}})),
                 false,
             );
             let _ = server.ask(&detach, Duration::from_secs(90));
@@ -2706,17 +1652,10 @@ pub fn agent_spawn(root: &Root, host: Option<&Path>, extra_env: &[(&str, String)
     server.close();
     for pid in script_pids {
         if alive(pid) {
-            end_process(
-                pid,
-                processes::created_at(pid).map(filetime_ms).unwrap_or(0),
-            );
+            end_process(pid, processes::created_at(pid).map(filetime_ms).unwrap_or(0));
         }
     }
-    AgentSpawn {
-        refused,
-        value,
-        processes,
-    }
+    AgentSpawn { refused, value, processes }
 }
 
 pub fn agent_library_root() -> (PathBuf, Root, PathBuf, PathBuf) {
@@ -2740,46 +1679,25 @@ pub fn test_a_library_that_does_not_match_its_record_is_refused_before_anything_
     skip_unless_ready!();
     let (temp, root, library, record) = agent_library_root();
     std::fs::write(&record, format!("{}\n", "0".repeat(64))).unwrap();
-    let named = [(
-        "HYDRALYSIS_AGENT_DLL",
-        library.to_string_lossy().into_owned(),
-    )];
+    let named = [("HYDRALYSIS_AGENT_DLL", library.to_string_lossy().into_owned())];
     let spawn = agent_spawn(&root, None, &named);
     assert!(spawn.refused, "{}", spawn.value);
-    let text = serde_json::to_string(&spawn.value)
-        .unwrap_or_else(|_| spawn.value.as_str().unwrap_or("").to_string());
-    let text = if spawn.value.is_string() {
-        spawn.value.as_str().unwrap().to_string()
-    } else {
-        text
-    };
-    assert!(
-        text.contains(&format!(
-            "does not match the hash recorded for it at build time (recorded {},",
-            "0".repeat(64)
-        )),
-        "{text}"
-    );
+    let text = serde_json::to_string(&spawn.value).unwrap_or_else(|_| spawn.value.as_str().unwrap_or("").to_string());
+    let text = if spawn.value.is_string() { spawn.value.as_str().unwrap().to_string() } else { text };
+    assert!(text.contains(&format!("does not match the hash recorded for it at build time (recorded {},", "0".repeat(64))), "{text}");
     assert!(
         text.contains("nothing was injected; reinstall hydralysis.exe with its libraries, or rebuild them with cargo xtask dev"),
         "{text}"
     );
-    assert!(
-        no_target(&spawn.processes),
-        "a refused library left a target"
-    );
-    let mut recording = Recording::new("test_runtime_native", "AgentLibrary.test_a_library_that_does_not_match_its_record_is_refused_before_anything_runs").expect("recording");
-    recording
-        .relocate("FOLDER", temp.to_string_lossy().into_owned())
-        .expect("relocate");
+    assert!(no_target(&spawn.processes), "a refused library left a target");
+    let mut recording =
+        Recording::new("test_runtime_native", "AgentLibrary.test_a_library_that_does_not_match_its_record_is_refused_before_anything_runs")
+            .expect("recording");
+    recording.relocate("FOLDER", temp.to_string_lossy().into_owned()).expect("relocate");
     for (key, value) in built_values() {
-        recording
-            .relocate(key, value)
-            .expect("relocate build value");
+        recording.relocate(key, value).expect("relocate build value");
     }
-    let reference = recording
-        .reference("refusal", false)
-        .expect("the recorded refusal");
+    let reference = recording.reference("refusal", false).expect("the recorded refusal");
     let reference = renamed_hints(&json_of(&reference));
     let masked_value = masked(&spawn.value, &root.root.to_string_lossy(), &[]);
     assert_eq!(reference, masked_value);
@@ -2792,17 +1710,10 @@ pub fn test_a_library_that_does_not_match_its_record_is_refused_before_anything_
 pub fn test_a_library_that_matches_or_was_named_without_a_record_runs() {
     skip_unless_ready!();
     let (temp, root, library, record) = agent_library_root();
-    let named = [(
-        "HYDRALYSIS_AGENT_DLL",
-        library.to_string_lossy().into_owned(),
-    )];
+    let named = [("HYDRALYSIS_AGENT_DLL", library.to_string_lossy().into_owned())];
     let spawn = agent_spawn(&root, None, &named);
     assert!(!spawn.refused, "{}", spawn.value);
-    std::fs::write(
-        &record,
-        format!("{}\n", hex_sha256(&std::fs::read(&library).unwrap())),
-    )
-    .unwrap();
+    std::fs::write(&record, format!("{}\n", hex_sha256(&std::fs::read(&library).unwrap()))).unwrap();
     let spawn = agent_spawn(&root, None, &named);
     assert!(!spawn.refused, "{}", spawn.value);
     root.workspace.stop_workers();
@@ -2821,21 +1732,11 @@ pub fn test_a_packaged_library_needs_its_record() {
     std::fs::copy(packaged_dll(), package.join("hy_agent_dll.dll")).unwrap();
     let spawn = agent_spawn(&root, Some(&host), &[]);
     assert!(spawn.refused, "{}", spawn.value);
-    let text = if spawn.value.is_string() {
-        spawn.value.as_str().unwrap().to_string()
-    } else {
-        serde_json::to_string(&spawn.value).unwrap()
-    };
-    assert!(
-        text.contains("has no recorded hash (hy_agent_dll.dll.sha256); nothing was injected"),
-        "{text}"
-    );
+    let text =
+        if spawn.value.is_string() { spawn.value.as_str().unwrap().to_string() } else { serde_json::to_string(&spawn.value).unwrap() };
+    assert!(text.contains("has no recorded hash (hy_agent_dll.dll.sha256); nothing was injected"), "{text}");
     assert!(no_target(&spawn.processes));
-    std::fs::write(
-        package.join("hy_agent_dll.dll.sha256"),
-        format!("{}\n", hex_sha256(&std::fs::read(packaged_dll()).unwrap())),
-    )
-    .unwrap();
+    std::fs::write(package.join("hy_agent_dll.dll.sha256"), format!("{}\n", hex_sha256(&std::fs::read(packaged_dll()).unwrap()))).unwrap();
     let spawn = agent_spawn(&root, Some(&host), &[]);
     assert!(!spawn.refused, "{}", spawn.value);
     root.workspace.stop_workers();
@@ -2846,14 +1747,8 @@ pub fn test_a_packaged_library_needs_its_record() {
 #[test]
 pub fn test_the_package_ships_its_record() {
     skip_unless_ready!();
-    let record = packaged_dll().with_file_name(format!(
-        "{}.sha256",
-        packaged_dll().file_name().unwrap().to_string_lossy()
-    ));
-    assert_eq!(
-        std::fs::read_to_string(record).unwrap().trim(),
-        hex_sha256(&std::fs::read(packaged_dll()).unwrap())
-    );
+    let record = packaged_dll().with_file_name(format!("{}.sha256", packaged_dll().file_name().unwrap().to_string_lossy()));
+    assert_eq!(std::fs::read_to_string(record).unwrap().trim(), hex_sha256(&std::fs::read(packaged_dll()).unwrap()));
 }
 
 // ---- WorkersEnd bodies, shared with the x86 suite as python inherits them --------------------------------------
@@ -2874,10 +1769,7 @@ pub fn harness_ends_impl(make_root: fn(PathBuf) -> Root) {
     assert_eq!(ended, vec!["target".to_string(), "worker".to_string()]);
     assert!(!is_process(spawned.worker_pid, spawned.worker_created_ms));
     assert!(!is_process(spawned.target_pid, spawned.target_created_ms));
-    assert!(
-        root.workspace.stop_workers().is_empty(),
-        "nothing is left the second time"
-    );
+    assert!(root.workspace.stop_workers().is_empty(), "nothing is left the second time");
     let _ = std::fs::remove_dir_all(&temp);
 }
 
@@ -2890,9 +1782,7 @@ pub fn idle_both_gone_impl(make_root: fn(PathBuf) -> Root) {
     spawned.server.close();
     assert!(end_process(spawned.target_pid, spawned.target_created_ms));
     wait_gone(spawned.worker_pid, spawned.worker_created_ms);
-    let state: Value =
-        serde_json::from_str(&std::fs::read_to_string(spawned.folder.join("state.json")).unwrap())
-            .unwrap();
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(spawned.folder.join("state.json")).unwrap()).unwrap();
     assert_eq!(state["detached"], json!(true), "{state}");
     root.workspace.stop_workers();
     let _ = std::fs::remove_dir_all(&temp);
@@ -2906,21 +1796,9 @@ pub fn idle_host_gone_impl(make_root: fn(PathBuf) -> Root) {
     let mut spawned = spawned_workers(&root.workspace, &root, json!({"runtime_idle_s": 2}));
     spawned.server.close();
     wait_gone(spawned.worker_pid, spawned.worker_created_ms);
-    let state: Value =
-        serde_json::from_str(&std::fs::read_to_string(spawned.folder.join("state.json")).unwrap())
-            .unwrap();
-    assert!(
-        state["ended"].as_str().unwrap_or("").contains("idle"),
-        "{state}"
-    );
-    assert!(
-        is_process(spawned.target_pid, spawned.target_created_ms),
-        "a detach at the idle limit leaves the target as it found it"
-    );
-    assert_eq!(
-        root.workspace.stop_workers(),
-        vec!["target".to_string()],
-        "only the target is left to end"
-    );
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(spawned.folder.join("state.json")).unwrap()).unwrap();
+    assert!(state["ended"].as_str().unwrap_or("").contains("idle"), "{state}");
+    assert!(is_process(spawned.target_pid, spawned.target_created_ms), "a detach at the idle limit leaves the target as it found it");
+    assert_eq!(root.workspace.stop_workers(), vec!["target".to_string()], "only the target is left to end");
     let _ = std::fs::remove_dir_all(&temp);
 }

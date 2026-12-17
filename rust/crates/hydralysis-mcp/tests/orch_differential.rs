@@ -22,10 +22,7 @@ fn join_segments(base: &std::path::Path, segments: &str) -> std::path::PathBuf {
 /// harness crate because the no-stock-Ghidra source guard scans every rust crate's src for the name.
 fn witness_process_environment() {
     if std::env::var_os("GHIDRA_INSTALL_DIR").is_none_or(|value| value.is_empty()) {
-        std::env::set_var(
-            "GHIDRA_INSTALL_DIR",
-            r"C:\stock-ghidra-the-recordings-saw-set",
-        );
+        std::env::set_var("GHIDRA_INSTALL_DIR", r"C:\stock-ghidra-the-recordings-saw-set");
     }
 }
 use hy_test_harness::host::{request_line, Pipe, INITIALIZE};
@@ -38,8 +35,7 @@ use serde_json::{json, Value};
 use sha2::Digest;
 
 fn binary() -> PathBuf {
-    hy_test_harness::host::exe_path()
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hydralysis")))
+    hy_test_harness::host::exe_path().unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hydralysis")))
 }
 
 const OLD: f64 = 1_000_000_000.0;
@@ -60,35 +56,13 @@ fn client_source() -> String {
 // the originals is written as the ASCII class here.
 fn per_run() -> Vec<(regex::bytes::Regex, Vec<u8>)> {
     let mut rules: Vec<(regex::bytes::Regex, Vec<u8>)> = vec![
-        (
-            regex::bytes::Regex::new(r#"^\{"jsonrpc": "2.0", "id": [0-9]+"#).unwrap(),
-            b"{\"jsonrpc\": \"2.0\", \"id\": <POLLS>".to_vec(),
-        ),
-        (
-            regex::bytes::Regex::new(r#"\b(prepare|setup)-[0-9a-f]{12}\b"#).unwrap(),
-            b"$1-<ID>".to_vec(),
-        ),
-        (
-            regex::bytes::Regex::new(r#"(\\"token_sha256\\": \\")[0-9a-f]{64}"#).unwrap(),
-            b"$1<HASH>".to_vec(),
-        ),
-        (
-            regex::bytes::Regex::new(r#"(\\"owner_token\\": \\")[0-9a-f]{32}"#).unwrap(),
-            b"$1<TOKEN>".to_vec(),
-        ),
-        (
-            regex::bytes::Regex::new(r#"(\\"client\\": \\")[^"\\]*"#).unwrap(),
-            b"$1<CLIENT>".to_vec(),
-        ),
-        (
-            regex::bytes::Regex::new(r#"\b[0-9][0-9]:[0-9][0-9]:[0-9][0-9] ([^ \t\n\x0b\x0c\r])"#)
-                .unwrap(),
-            b"<CLOCK> $1".to_vec(),
-        ),
-        (
-            regex::bytes::Regex::new(r#"(the daemon exited with code )-?[0-9]+"#).unwrap(),
-            b"$1<CODE>".to_vec(),
-        ),
+        (regex::bytes::Regex::new(r#"^\{"jsonrpc": "2.0", "id": [0-9]+"#).unwrap(), b"{\"jsonrpc\": \"2.0\", \"id\": <POLLS>".to_vec()),
+        (regex::bytes::Regex::new(r#"\b(prepare|setup)-[0-9a-f]{12}\b"#).unwrap(), b"$1-<ID>".to_vec()),
+        (regex::bytes::Regex::new(r#"(\\"token_sha256\\": \\")[0-9a-f]{64}"#).unwrap(), b"$1<HASH>".to_vec()),
+        (regex::bytes::Regex::new(r#"(\\"owner_token\\": \\")[0-9a-f]{32}"#).unwrap(), b"$1<TOKEN>".to_vec()),
+        (regex::bytes::Regex::new(r#"(\\"client\\": \\")[^"\\]*"#).unwrap(), b"$1<CLIENT>".to_vec()),
+        (regex::bytes::Regex::new(r#"\b[0-9][0-9]:[0-9][0-9]:[0-9][0-9] ([^ \t\n\x0b\x0c\r])"#).unwrap(), b"<CLOCK> $1".to_vec()),
+        (regex::bytes::Regex::new(r#"(the daemon exited with code )-?[0-9]+"#).unwrap(), b"$1<CODE>".to_vec()),
     ];
     for name in [
         "adopted_at",
@@ -104,44 +78,24 @@ fn per_run() -> Vec<(regex::bytes::Regex, Vec<u8>)> {
         "queued_at",
     ] {
         let pattern = format!(r#"(\\"{name}\\": )-?[0-9.e+]+"#);
-        rules.push((
-            regex::bytes::Regex::new(&pattern).unwrap(),
-            b"$1<N>".to_vec(),
-        ));
+        rules.push((regex::bytes::Regex::new(&pattern).unwrap(), b"$1<N>".to_vec()));
     }
     rules
 }
 
 fn race_rules() -> Vec<(regex::bytes::Regex, Vec<u8>)> {
     vec![
-        (
-            regex::bytes::Regex::new(r#"(\\"(?:state|stage)\\": \\")[a-z ]+"#).unwrap(),
-            b"$1<RACE>".to_vec(),
-        ),
-        (
-            regex::bytes::Regex::new(
-                r#"\\n[ \t\n\x0b\x0c\r]*\\"worker_(?:pid|started_ms)\\": (?:<N>|[0-9]+),?"#,
-            )
-            .unwrap(),
-            b"".to_vec(),
-        ),
-        (
-            regex::bytes::Regex::new(r#"\\n[ \t\n\x0b\x0c\r]*\\"next\\": \{.*?\}\}?"#).unwrap(),
-            b"".to_vec(),
-        ),
-        (
-            regex::bytes::Regex::new(r#",(\\n[ \t\n\x0b\x0c\r]*\})"#).unwrap(),
-            b"$1".to_vec(),
-        ),
+        (regex::bytes::Regex::new(r#"(\\"(?:state|stage)\\": \\")[a-z ]+"#).unwrap(), b"$1<RACE>".to_vec()),
+        (regex::bytes::Regex::new(r#"\\n[ \t\n\x0b\x0c\r]*\\"worker_(?:pid|started_ms)\\": (?:<N>|[0-9]+),?"#).unwrap(), b"".to_vec()),
+        (regex::bytes::Regex::new(r#"\\n[ \t\n\x0b\x0c\r]*\\"next\\": \{.*?\}\}?"#).unwrap(), b"".to_vec()),
+        (regex::bytes::Regex::new(r#",(\\n[ \t\n\x0b\x0c\r]*\})"#).unwrap(), b"$1".to_vec()),
     ]
 }
 
 fn apply_rules(raw: &[u8], rules: &[(regex::bytes::Regex, Vec<u8>)]) -> Vec<u8> {
     let mut out = raw.to_vec();
     for (pattern, replacement) in rules {
-        out = pattern
-            .replace_all(&out, replacement.as_slice())
-            .into_owned();
+        out = pattern.replace_all(&out, replacement.as_slice()).into_owned();
     }
     out
 }
@@ -157,17 +111,15 @@ fn stable(raw: &[u8], racing: bool) -> Vec<u8> {
 
 fn crate_normalise(raw: &[u8]) -> Vec<u8> {
     let pid = regex::bytes::Regex::new("rusticre:[0-9]+").unwrap();
-    let time = regex::bytes::Regex::new(r#"[0-9]{4}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9](?:\.[0-9]+)?(?:Z|\+00:00)"#).unwrap();
+    let time =
+        regex::bytes::Regex::new(r#"[0-9]{4}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9](?:\.[0-9]+)?(?:Z|\+00:00)"#).unwrap();
     let raw = pid.replace_all(raw, b"rusticre:<PID>".as_slice());
     time.replace_all(&raw, b"<TIME>".as_slice()).into_owned()
 }
 
 fn reply_text(raw: &[u8]) -> String {
     let parsed: Value = serde_json::from_slice(raw).expect("reply parses");
-    parsed["result"]["content"][0]["text"]
-        .as_str()
-        .expect("text")
-        .to_owned()
+    parsed["result"]["content"][0]["text"].as_str().expect("text").to_owned()
 }
 
 // ---- the session helper -------------------------------------------------------------------------------------------
@@ -179,10 +131,7 @@ struct Session<'a> {
 
 impl<'a> Session<'a> {
     fn new(server: &'a mut Pipe) -> Self {
-        server
-            .ask(INITIALIZE, Duration::from_secs(120))
-            .expect("initialize")
-            .expect("initialize reply");
+        server.ask(INITIALIZE, Duration::from_secs(120)).expect("initialize").expect("initialize reply");
         Self { server, next: 100 }
     }
 
@@ -206,9 +155,7 @@ impl<'a> Session<'a> {
         loop {
             let reply = self.raw("job", &json!({"id": started["job_id"]}));
             let state: Value = serde_json::from_str(&reply_text(&reply)).expect("job parses");
-            if TERMINAL.contains(&state["state"].as_str().unwrap_or(""))
-                || std::time::Instant::now() > deadline
-            {
+            if TERMINAL.contains(&state["state"].as_str().unwrap_or("")) || std::time::Instant::now() > deadline {
                 return stable(&reply, false);
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -254,11 +201,7 @@ struct FakeEngine {
 impl FakeEngine {
     fn new(state: &Path, mode: Option<&str>, install: &Path) -> Self {
         let mode = mode.unwrap_or("ok").to_owned();
-        let release = if mode == "old_engine" {
-            "12.3-hydra.3".to_owned()
-        } else {
-            testlib::release()
-        };
+        let release = if mode == "old_engine" { "12.3-hydra.3".to_owned() } else { testlib::release() };
         let digest = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
         let adopted = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
         let cancelled = std::sync::Arc::new(std::sync::Mutex::new(false));
@@ -271,29 +214,13 @@ impl FakeEngine {
         std::fs::create_dir_all(state).unwrap();
         // Python's FakeEngine locks `rusticre.lock` for its lifetime and `release()` unlocks it when the fake daemon
         // answers `shutdown`: the servers probe the lock for the daemon's life, so the fake must let go exactly there.
-        let lock_file = std::sync::Arc::new(std::sync::Mutex::new(Some(
-            hy_test_harness::processes::lock_file_exclusive(
-                std::fs::OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .create(true)
-                    .truncate(true)
-                    .open(state.join("rusticre.lock"))
-                    .unwrap(),
-            ),
-        )));
+        let lock_file = std::sync::Arc::new(std::sync::Mutex::new(Some(hy_test_harness::processes::lock_file_exclusive(
+            std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(state.join("rusticre.lock")).unwrap(),
+        ))));
         let lock_answer = lock_file.clone();
         let daemon = Daemon::new(
             move |message| {
-                answer_command(
-                    message,
-                    &mode_shared,
-                    &digest_answer,
-                    &adopted_answer,
-                    &cancelled_answer,
-                    &state_answer,
-                    &lock_answer,
-                )
+                answer_command(message, &mode_shared, &digest_answer, &adopted_answer, &cancelled_answer, &state_answer, &lock_answer)
             },
             Some(hello(&release)),
         );
@@ -301,22 +228,9 @@ impl FakeEngine {
         endpoint["pid"] = json!(4242);
         endpoint["install"] = json!(install.to_string_lossy());
         endpoint["protocol"] = json!(3);
-        std::fs::write(
-            state.join("rusticre.json"),
-            py_dumps_compact_endpoint(&endpoint),
-        )
-        .unwrap();
+        std::fs::write(state.join("rusticre.json"), py_dumps_compact_endpoint(&endpoint)).unwrap();
 
-        Self {
-            daemon,
-            mode,
-            state: state.to_path_buf(),
-            digest,
-            adopted,
-            cancelled,
-            lock_file,
-            held: true,
-        }
+        Self { daemon, mode, state: state.to_path_buf(), digest, adopted, cancelled, lock_file, held: true }
     }
 }
 
@@ -325,15 +239,11 @@ fn py_dumps_compact_endpoint(endpoint: &Value) -> String {
 }
 
 fn good(message: &Value, result: Value) -> Vec<WireLine> {
-    vec![WireLine::Json(
-        json!({"id": message["id"], "ok": true, "result": result}),
-    )]
+    vec![WireLine::Json(json!({"id": message["id"], "ok": true, "result": result}))]
 }
 
 fn bad(message: &Value, code: &str, text: &str) -> Vec<WireLine> {
-    vec![WireLine::Json(
-        json!({"id": message["id"], "ok": false, "error": {"code": code, "message": text}}),
-    )]
+    vec![WireLine::Json(json!({"id": message["id"], "ok": false, "error": {"code": code, "message": text}}))]
 }
 
 fn answer_command(
@@ -368,29 +278,20 @@ fn answer_command(
             let _ = std::fs::remove_file(state.join("rusticre.json"));
             good(message, json!({"stopping": true}))
         }
-        "create_project" => make_project(
-            message,
-            Path::new(message["directory"].as_str().unwrap_or("")),
-            message["name"].as_str().unwrap_or(""),
-        ),
+        "create_project" => {
+            make_project(message, Path::new(message["directory"].as_str().unwrap_or("")), message["name"].as_str().unwrap_or(""))
+        }
         "open_project" => {
             if mode == "open_fails" {
                 bad(message, "not_found", "no project")
             } else {
-                good(
-                    message,
-                    json!({"id": "p1", "gpr": message["path"], "revision": 3}),
-                )
+                good(message, json!({"id": "p1", "gpr": message["path"], "revision": 3}))
             }
         }
         "list" => {
             let adopted = adopted.lock().unwrap().clone();
             let digest_value = digest.lock().unwrap().clone();
-            let current = if adopted.is_empty() {
-                digest_value
-            } else {
-                adopted
-            };
+            let current = if adopted.is_empty() { digest_value } else { adopted };
             let mut entries = vec![
                 json!({"program": true, "path": "/plain.exe", "name": "plain.exe", "sha256": current, "format": "PE", "language": "x86"}),
             ];
@@ -409,15 +310,8 @@ fn answer_command(
         }
         "open_program" => {
             let adopted = adopted.lock().unwrap().clone();
-            let reported = if mode == "other_hash" {
-                "0".repeat(64)
-            } else {
-                adopted
-            };
-            good(
-                message,
-                json!({"sha256": reported, "analyzed": mode != "not_analyzed", "functions": 3, "imageBase": "0x140000000"}),
-            )
+            let reported = if mode == "other_hash" { "0".repeat(64) } else { adopted };
+            good(message, json!({"sha256": reported, "analyzed": mode != "not_analyzed", "functions": 3, "imageBase": "0x140000000"}))
         }
         "cancel" => {
             *cancelled.lock().unwrap() = true;
@@ -440,14 +334,9 @@ fn answer_command(
             }
             let file = message["file"].as_str().unwrap_or("");
             let digest_bytes = sha2::Sha256::digest(std::fs::read(file).unwrap_or_default());
-            *digest.lock().unwrap() = digest_bytes
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect();
+            *digest.lock().unwrap() = digest_bytes.iter().map(|byte| format!("{byte:02x}")).collect();
             vec![
-                WireLine::Json(
-                    json!({"event": "progress", "id": message["id"], "message": "analysing", "progress": 1, "maximum": 2}),
-                ),
+                WireLine::Json(json!({"event": "progress", "id": message["id"], "message": "analysing", "progress": 1, "maximum": 2})),
                 WireLine::Json(
                     json!({"id": message["id"], "ok": true, "result": {"imported": true, "path": "/plain.exe", "key": "p1:/plain.exe",
                     "analysis": {"cancelled": mode == "analysis_cancelled"}, "importSeconds": 1.5}}),
@@ -456,17 +345,10 @@ fn answer_command(
         }
         "info" => {
             let digest = digest.lock().unwrap().clone().to_uppercase();
-            good(
-                message,
-                json!({"sha256": digest, "functions": 3, "analyzed": mode != "not_analyzed"}),
-            )
+            good(message, json!({"sha256": digest, "functions": 3, "analyzed": mode != "not_analyzed"}))
         }
         "close_project" | "ping" => good(message, json!({})),
-        other => bad(
-            message,
-            "unknown_command",
-            &format!("unknown command: {other}"),
-        ),
+        other => bad(message, "unknown_command", &format!("unknown command: {other}")),
     }
 }
 
@@ -498,14 +380,7 @@ struct Seeded {
 impl Seeded {
     fn new(root: PathBuf, install: bool, jobs: bool, wear: bool, java: &str) -> Self {
         let worn = root.parent().expect("a parent").join("worn");
-        Self {
-            workspace: Workspace::new(root),
-            install,
-            jobs,
-            wear,
-            java: java.to_owned(),
-            worn,
-        }
+        Self { workspace: Workspace::new(root), install, jobs, wear, java: java.to_owned(), worn }
     }
 
     fn root(&self) -> &Path {
@@ -535,10 +410,7 @@ impl Seeded {
     fn environment(&self) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
         let mut env = self.workspace.environment();
         if self.install {
-            env.insert(
-                "HYDRALYSIS_CONFIG".into(),
-                self.root().join("config.json").as_os_str().to_owned(),
-            );
+            env.insert("HYDRALYSIS_CONFIG".into(), self.root().join("config.json").as_os_str().to_owned());
         }
         env
     }
@@ -546,17 +418,11 @@ impl Seeded {
     fn installed(&self) {
         let engine = self.root().join("hydra-engine");
         let java = self.root().join("jdk");
-        let native = join_segments(
-            &engine,
-            "Ghidra/Features/Decompiler/os/win_x86_64/decompile.exe",
-        );
+        let native = join_segments(&engine, "Ghidra/Features/Decompiler/os/win_x86_64/decompile.exe");
         std::fs::create_dir_all(native.parent().unwrap()).unwrap();
         std::fs::write(&native, executable_bytes()).unwrap();
-        std::fs::write(
-            join_segments(&engine, "Ghidra/application.properties"),
-            "application.version=12.3\napplication.java.min=25\n",
-        )
-        .unwrap();
+        std::fs::write(join_segments(&engine, "Ghidra/application.properties"), "application.version=12.3\napplication.java.min=25\n")
+            .unwrap();
         let utility = join_segments(&engine, "Ghidra/Framework/Utility/lib");
         std::fs::create_dir_all(&utility).unwrap();
         std::fs::write(utility.join("Utility.jar"), b"").unwrap();
@@ -574,11 +440,7 @@ impl Seeded {
         for name in ["java.exe", "javac.exe"] {
             std::fs::write(java.join("bin").join(name), executable_bytes()).unwrap();
         }
-        std::fs::write(
-            java.join("release"),
-            format!("JAVA_VERSION=\"{}\"\n", self.java),
-        )
-        .unwrap();
+        std::fs::write(java.join("release"), format!("JAVA_VERSION=\"{}\"\n", self.java)).unwrap();
         std::fs::write(
             self.root().join("config.json"),
             hy_test_harness::pyjson::py_dumps(&json!({
@@ -593,9 +455,7 @@ impl Seeded {
 
     fn worn_data(&self, recording: &mut Recording) {
         let lineages = self.root().join("data").join("lineages");
-        recording
-            .tree("worn lineage", &lineages, true)
-            .expect("the worn lineage is written");
+        recording.tree("worn lineage", &lineages, true).expect("the worn lineage is written");
         let folder = std::fs::read_dir(&lineages)
             .unwrap()
             .filter_map(Result::ok)
@@ -606,10 +466,7 @@ impl Seeded {
             std::fs::create_dir_all(folder.join("gen").join(format!("{number:04}"))).unwrap();
         }
         use std::io::Write;
-        let mut handle = std::fs::OpenOptions::new()
-            .append(true)
-            .open(folder.join("CURRENT.log"))
-            .unwrap();
+        let mut handle = std::fs::OpenOptions::new().append(true).open(folder.join("CURRENT.log")).unwrap();
         handle.write_all(b"{torn").unwrap();
         let data = self.root().join("data");
         let old = data.join("x.json.abc.tmp");
@@ -619,34 +476,29 @@ impl Seeded {
         std::fs::create_dir_all(&state).unwrap();
         std::fs::write(
             state.join("rusticre.launch.json"),
-            hy_test_harness::pyjson::py_dumps(&json!({"spawn": "ok", "survival": "daemon_dies_with_harness", "processJob": {"killOnClose": true}})),
+            hy_test_harness::pyjson::py_dumps(
+                &json!({"spawn": "ok", "survival": "daemon_dies_with_harness", "processJob": {"killOnClose": true}}),
+            ),
         )
         .unwrap();
         std::fs::write(
             state.join("supervisor.json"),
-            hy_test_harness::pyjson::py_dumps(
-                &json!({"events": [{"event": "daemon_unhealthy"}, {"event": "restart", "n": 2}]}),
-            ),
+            hy_test_harness::pyjson::py_dumps(&json!({"events": [{"event": "daemon_unhealthy"}, {"event": "restart", "n": 2}]})),
         )
         .unwrap();
         std::fs::write(
             state.join("other.json"),
-            hy_test_harness::pyjson::py_dumps(
-                &json!({"host": "127.0.0.1", "port": 1, "token": "t", "pid": 1}),
-            ),
+            hy_test_harness::pyjson::py_dumps(&json!({"host": "127.0.0.1", "port": 1, "token": "t", "pid": 1})),
         )
         .unwrap();
     }
 
     fn record(&self, folder: &str, name: &str, age: i64, fields: Value) {
-        let path = join_segments(&self.root().join("data"), folder)
-            .join(name)
-            .join("job.json");
+        let path = join_segments(&self.root().join("data"), folder).join(name).join("job.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let log = path.parent().unwrap().join("worker.log");
         std::fs::write(&log, format!("12:00:00 the log of {name}\r\n")).unwrap();
-        let mut record =
-            json!({"job_id": name, "created_at": OLD, "log_path": log.to_string_lossy()});
+        let mut record = json!({"job_id": name, "created_at": OLD, "log_path": log.to_string_lossy()});
         if let (Value::Object(target), Value::Object(source)) = (&mut record, &fields) {
             for (key, value) in source {
                 target.insert(key.clone(), value.clone());
@@ -657,30 +509,17 @@ impl Seeded {
     }
 
     fn decompiled(&self, name: &str) -> Value {
-        let path = self
-            .root()
-            .join("data")
-            .join("decompile-jobs")
-            .join(name)
-            .join("result.json");
+        let path = self.root().join("data").join("decompile-jobs").join(name).join("result.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(
-            &path,
-            hy_test_harness::pyjson::py_dumps(&json!({"code": "int f(void);"})),
-        )
-        .unwrap();
+        std::fs::write(&path, hy_test_harness::pyjson::py_dumps(&json!({"code": "int f(void);"}))).unwrap();
         json!({"result_path": path.to_string_lossy()})
     }
 
     fn records(&self) {
         let dead = json!({"worker_pid": 999999, "worker_started_ms": 5});
         let token_hash = sha2::Sha256::digest(TOKEN.as_bytes());
-        let token_hex: String = token_hash
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let owner =
-            json!({"owner": {"client": "someone", "harness": "other", "token_sha256": token_hex}});
+        let token_hex: String = token_hash.iter().map(|byte| format!("{byte:02x}")).collect();
+        let owner = json!({"owner": {"client": "someone", "harness": "other", "token_sha256": token_hex}});
         let merge = |base: Value, extra: &Value| {
             let mut out = base;
             if let (Value::Object(target), Value::Object(source)) = (&mut out, extra) {
@@ -695,31 +534,10 @@ impl Seeded {
                 "prepare-00000000000a",
                 json!({"state": "done", "kind": "prepare", "target": "seeded", "sha256": "0".repeat(64), "finished_at": OLD + 9.0}),
             ),
-            (
-                "prepare-00000000000b",
-                merge(
-                    json!({"state": "running", "kind": "prepare", "target": "dead"}),
-                    &dead,
-                ),
-            ),
-            (
-                "prepare-00000000000c",
-                json!({"state": "failed", "kind": "prepare", "error": "ValueError: nope", "finished_at": OLD + 2.0}),
-            ),
-            (
-                "prepare-00000000000d",
-                merge(
-                    merge(
-                        json!({"state": "queued", "kind": "prepare", "target": "owned"}),
-                        &dead,
-                    ),
-                    &owner,
-                ),
-            ),
-            (
-                "setup-00000000000e",
-                json!({"state": "cancelled", "kind": "install", "component": "analysis", "finished_at": OLD + 1.0}),
-            ),
+            ("prepare-00000000000b", merge(json!({"state": "running", "kind": "prepare", "target": "dead"}), &dead)),
+            ("prepare-00000000000c", json!({"state": "failed", "kind": "prepare", "error": "ValueError: nope", "finished_at": OLD + 2.0})),
+            ("prepare-00000000000d", merge(merge(json!({"state": "queued", "kind": "prepare", "target": "owned"}), &dead), &owner)),
+            ("setup-00000000000e", json!({"state": "cancelled", "kind": "install", "component": "analysis", "finished_at": OLD + 1.0})),
         ];
         for (age, (name, fields)) in preparation.iter().enumerate() {
             self.record("preparation/jobs", name, age as i64, fields.clone());
@@ -729,61 +547,25 @@ impl Seeded {
                 "export-00000000000a",
                 json!({"state": "done", "stage": "done", "complete": true, "settings": {"hidden": 1}, "finished_at": OLD + 9.0}),
             ),
-            (
-                "export-00000000000b",
-                merge(
-                    json!({"state": "running", "stage": "exporting", "settings": {}}),
-                    &dead,
-                ),
-            ),
-            (
-                "export-00000000000c",
-                json!({"state": "paused", "stage": "paused", "settings": {}}),
-            ),
-            (
-                "export-00000000000d",
-                merge(
-                    json!({"state": "interrupted", "stage": "interrupted", "settings": {}}),
-                    &owner,
-                ),
-            ),
-            (
-                "export-00000000000e",
-                merge(
-                    json!({"state": "queued", "stage": "queued", "queued_at": OLD + 5.0, "settings": {}}),
-                    &dead,
-                ),
-            ),
+            ("export-00000000000b", merge(json!({"state": "running", "stage": "exporting", "settings": {}}), &dead)),
+            ("export-00000000000c", json!({"state": "paused", "stage": "paused", "settings": {}})),
+            ("export-00000000000d", merge(json!({"state": "interrupted", "stage": "interrupted", "settings": {}}), &owner)),
+            ("export-00000000000e", merge(json!({"state": "queued", "stage": "queued", "queued_at": OLD + 5.0, "settings": {}}), &dead)),
         ];
         for (age, (name, fields)) in exports.iter().enumerate() {
             self.record("exports", name, age as i64, fields.clone());
         }
         let overlays: [(&str, Value); 3] = [
-            (
-                "overlay-00000000000a",
-                json!({"state": "done", "finished_at": OLD + 3.0, "result": {"changed": 1}}),
-            ),
-            (
-                "overlay-00000000000b",
-                merge(json!({"state": "running"}), &dead),
-            ),
-            (
-                "overlay-00000000000c",
-                merge(merge(json!({"state": "queued"}), &dead), &owner),
-            ),
+            ("overlay-00000000000a", json!({"state": "done", "finished_at": OLD + 3.0, "result": {"changed": 1}})),
+            ("overlay-00000000000b", merge(json!({"state": "running"}), &dead)),
+            ("overlay-00000000000c", merge(merge(json!({"state": "queued"}), &dead), &owner)),
         ];
         for (age, (name, fields)) in overlays.iter().enumerate() {
             self.record("overlay-jobs", name, age as i64, fields.clone());
         }
         for (age, (name, extra)) in [
-            (
-                "decompile-00000000000a",
-                json!({"state": "done", "finished_at": OLD + 3.0}),
-            ),
-            (
-                "decompile-00000000000b",
-                merge(json!({"state": "running"}), &dead),
-            ),
+            ("decompile-00000000000a", json!({"state": "done", "finished_at": OLD + 3.0})),
+            ("decompile-00000000000b", merge(json!({"state": "running"}), &dead)),
         ]
         .iter()
         .enumerate()
@@ -809,16 +591,12 @@ fn copy_tree(source: &Path, target: &Path) {
 
 fn set_file_times(path: &Path, epoch_seconds: f64) {
     let file = std::fs::File::options().write(true).open(path).unwrap();
-    file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs_f64(epoch_seconds))
-        .unwrap();
+    file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs_f64(epoch_seconds)).unwrap();
 }
 
 // ---- the comparison driver ----------------------------------------------------------------------------------------
 
-fn native_host(
-    env: &std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>,
-    cwd: &Path,
-) -> Pipe {
+fn native_host(env: &std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>, cwd: &Path) -> Pipe {
     Pipe::spawn(&binary(), &["mcp"], Some(env), cwd).expect("the host starts")
 }
 
@@ -830,8 +608,7 @@ fn fresh_root(test: &str) -> PathBuf {
 }
 
 fn load_cases() -> serde_json::Map<String, Value> {
-    let parsed: Value =
-        serde_json::from_str(include_str!("orch_cases.json")).expect("the case oracle parses");
+    let parsed: Value = serde_json::from_str(include_str!("orch_cases.json")).expect("the case oracle parses");
     parsed.as_object().expect("object").clone()
 }
 
@@ -869,17 +646,9 @@ impl Harness {
         let root = temp.join("w");
         std::fs::create_dir_all(&root).unwrap();
         let case = format!("OrchDifferential.test_{test}");
-        let mut recording =
-            hy_test_harness::recordings::Recording::new("test_mcp_differential_orch", &case)
-                .expect("recording");
-        recording
-            .relocate("FOLDER", temp.to_string_lossy().into_owned())
-            .expect("relocate");
-        Self {
-            root,
-            recording,
-            omit_labels: std::collections::BTreeSet::new(),
-        }
+        let mut recording = hy_test_harness::recordings::Recording::new("test_mcp_differential_orch", &case).expect("recording");
+        recording.relocate("FOLDER", temp.to_string_lossy().into_owned()).expect("relocate");
+        Self { root, recording, omit_labels: std::collections::BTreeSet::new() }
     }
 
     fn settled(&self) {
@@ -894,10 +663,7 @@ impl Harness {
                     if !path.exists() {
                         continue;
                     }
-                    let record: Value = match std::fs::read_to_string(&path)
-                        .ok()
-                        .and_then(|text| serde_json::from_str(&text).ok())
-                    {
+                    let record: Value = match std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok()) {
                         Some(record) => record,
                         None => {
                             active.push(path.clone());
@@ -907,9 +673,7 @@ impl Harness {
                     if let Some(pid) = record.get("worker_pid").and_then(Value::as_i64) {
                         pids.insert(pid as u32);
                     }
-                    if !TERMINAL
-                        .contains(&record.get("state").and_then(Value::as_str).unwrap_or(""))
-                    {
+                    if !TERMINAL.contains(&record.get("state").and_then(Value::as_str).unwrap_or("")) {
                         active.push(path);
                     }
                 }
@@ -919,38 +683,24 @@ impl Harness {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        while std::time::Instant::now() < deadline
-            && pids
-                .iter()
-                .any(|pid| hy_test_harness::processes::created_at(*pid).is_some())
-        {
+        while std::time::Instant::now() < deadline && pids.iter().any(|pid| hy_test_harness::processes::created_at(*pid).is_some()) {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
 
     fn compare(&self, labels: &[String], expected: &[Vec<u8>], actual: &[Vec<u8>]) {
         assert_eq!(labels.len(), actual.len(), "reply count");
-        let mismatches: Vec<usize> = (0..labels.len())
-            .filter(|index| expected[*index] != actual[*index])
-            .collect();
+        let mismatches: Vec<usize> = (0..labels.len()).filter(|index| expected[*index] != actual[*index]).collect();
         let mut report = String::new();
         for index in mismatches.iter().take(30) {
             // The first differing byte with its neighborhood pinpoints the divergence; head-truncation hides it.
             let (python, native) = (&expected[*index], &actual[*index]);
             let width = python.len().min(native.len());
-            let first = (0..width)
-                .find(|&byte| python[byte] != native[byte])
-                .unwrap_or(width);
+            let first = (0..width).find(|&byte| python[byte] != native[byte]).unwrap_or(width);
             let window = |bytes: &[u8]| {
                 let start = first.saturating_sub(120);
                 let end = (first + 280).min(bytes.len());
-                format!(
-                    "len {} bytes {}..{}: {:?}",
-                    bytes.len(),
-                    start,
-                    end,
-                    String::from_utf8_lossy(&bytes[start..end])
-                )
+                format!("len {} bytes {}..{}: {:?}", bytes.len(), start, end, String::from_utf8_lossy(&bytes[start..end]))
             };
             report.push_str(&format!(
                 "{}\n  first diff at byte {}\n  python: {}\n  native: {}\n",
@@ -960,13 +710,7 @@ impl Harness {
                 window(native)
             ));
         }
-        assert!(
-            mismatches.is_empty(),
-            "{} of {} differ\n{}",
-            mismatches.len(),
-            labels.len(),
-            report
-        );
+        assert!(mismatches.is_empty(), "{} of {} differ\n{}", mismatches.len(), labels.len(), report);
     }
 
     fn run_both<S>(&mut self, workspace: &Seeded, script: S, mode: Option<&str>, key: &str)
@@ -974,43 +718,20 @@ impl Harness {
         S: for<'a> FnOnce(&mut Session<'a>, &mut Context<'a>) -> (Vec<String>, Vec<Vec<u8>>),
     {
         let reference = self.recording.reference(key, false).expect("replies");
-        let pair = reference
-            .as_tuple()
-            .map(<[_]>::to_vec)
-            .or_else(|| reference.as_list().map(<[_]>::to_vec))
-            .expect("a pair");
-        let labels: Vec<String> = pair[0]
-            .as_list()
-            .expect("labels")
-            .iter()
-            .map(|row| row.as_str().expect("label").to_owned())
-            .collect();
-        let expected: Vec<Vec<u8>> = pair[1]
-            .as_list()
-            .expect("expected")
-            .iter()
-            .map(|row| row.as_bytes().expect("bytes").to_vec())
-            .collect();
+        let pair = reference.as_tuple().map(<[_]>::to_vec).or_else(|| reference.as_list().map(<[_]>::to_vec)).expect("a pair");
+        let labels: Vec<String> = pair[0].as_list().expect("labels").iter().map(|row| row.as_str().expect("label").to_owned()).collect();
+        let expected: Vec<Vec<u8>> =
+            pair[1].as_list().expect("expected").iter().map(|row| row.as_bytes().expect("bytes").to_vec()).collect();
         workspace.rebuild(&mut self.recording);
         let env = workspace.environment();
-        let fake = mode.map(|mode| {
-            FakeEngine::new(
-                &self.root.join("data").join("hydra").join("state"),
-                Some(mode),
-                &self.root.join("hydra-engine"),
-            )
-        });
+        let fake = mode
+            .map(|mode| FakeEngine::new(&self.root.join("data").join("hydra").join("state"), Some(mode), &self.root.join("hydra-engine")));
         let adopted = fake.as_ref().map(|fake| fake.adopted.clone());
         let requests = fake.as_ref().map(|fake| fake.daemon.requests.clone());
         let mut server = native_host(&env, &self.root);
         let result = {
             let mut session = Session::new(&mut server);
-            let mut context = Context {
-                root: &self.root,
-                recording: &mut self.recording,
-                adopted,
-                requests,
-            };
+            let mut context = Context { root: &self.root, recording: &mut self.recording, adopted, requests };
             script(&mut session, &mut context)
         };
         self.settled();
@@ -1041,16 +762,9 @@ impl Harness {
         self.run_both(
             workspace,
             move |session, _context| {
-                let labels: Vec<String> = rows
-                    .iter()
-                    .map(|(tool, args)| {
-                        format!("{tool} {}", hy_test_harness::pyjson::py_dumps(args))
-                    })
-                    .collect();
-                let replies: Vec<Vec<u8>> = rows
-                    .iter()
-                    .map(|(tool, args)| session.ask(tool, args, false))
-                    .collect();
+                let labels: Vec<String> =
+                    rows.iter().map(|(tool, args)| format!("{tool} {}", hy_test_harness::pyjson::py_dumps(args))).collect();
+                let replies: Vec<Vec<u8>> = rows.iter().map(|(tool, args)| session.ask(tool, args, false)).collect();
                 (labels, replies)
             },
             mode,
@@ -1062,22 +776,16 @@ impl Harness {
 // ---- the test methods, in the Python suite's order ----------------------------------------------------------------
 
 fn sha256_of(path: &Path) -> String {
-    sha2::Sha256::digest(std::fs::read(path).expect("read"))
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    sha2::Sha256::digest(std::fs::read(path).expect("read")).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[test]
 fn no_engine_installed() {
     witness_process_environment();
     let mut harness = Harness::new("no_engine_installed");
-    let rows = [
-        case_rows(&harness.root, "backend_calls"),
-        case_rows(&harness.root, "prepare_calls"),
-        case_rows(&harness.root, "job_calls"),
-    ]
-    .concat();
+    let rows =
+        [case_rows(&harness.root, "backend_calls"), case_rows(&harness.root, "prepare_calls"), case_rows(&harness.root, "job_calls")]
+            .concat();
     let workspace = Seeded::new(harness.root.clone(), false, false, false, "25.0.4.1");
     harness.calls(&workspace, &rows, None);
 }
@@ -1086,11 +794,7 @@ fn no_engine_installed() {
 fn installed_with_no_daemon() {
     witness_process_environment();
     let mut harness = Harness::new("installed_with_no_daemon");
-    let rows = [
-        case_rows(&harness.root, "backend_calls"),
-        case_rows(&harness.root, "prepare_calls"),
-    ]
-    .concat();
+    let rows = [case_rows(&harness.root, "backend_calls"), case_rows(&harness.root, "prepare_calls")].concat();
     let workspace = Seeded::new(harness.root.clone(), true, false, false, "25.0.4.1");
     harness.calls(&workspace, &rows, None);
 }
@@ -1102,10 +806,7 @@ fn a_running_daemon() {
     let mut rows = case_rows(&harness.root, "backend_calls");
     rows.push(("backend".to_owned(), json!({"action": "stop"})));
     rows.push(("backend".to_owned(), json!({"action": "status"})));
-    rows.push((
-        "backend".to_owned(),
-        json!({"action": "stop", "force": true}),
-    ));
+    rows.push(("backend".to_owned(), json!({"action": "stop", "force": true})));
     let workspace = Seeded::new(harness.root.clone(), true, false, false, "25.0.4.1");
     harness.calls(&workspace, &rows, Some("ok"));
 }
@@ -1138,11 +839,7 @@ fn adopting(mode: &str, state: &str, calls: Vec<Value>, test: &str) {
                 let mut arguments = json!({"action": "adopt", "path": project.to_string_lossy()});
                 if let (Value::Object(target), Value::Object(source)) = (&mut arguments, call) {
                     for (key, value) in source {
-                        let value = if value.as_str() == Some("PLAIN") {
-                            json!(plain.to_string_lossy())
-                        } else {
-                            value.clone()
-                        };
+                        let value = if value.as_str() == Some("PLAIN") { json!(plain.to_string_lossy()) } else { value.clone() };
                         target.insert(key.clone(), value);
                     }
                 }
@@ -1177,56 +874,31 @@ fn adopt_registers_a_program_of_this_build() {
 #[test]
 fn adopt_with_no_build_named_lists_the_candidates() {
     witness_process_environment();
-    adopting(
-        "ok",
-        "needs_build_hash",
-        vec![json!({})],
-        "adopt_with_no_build_named_lists_the_candidates",
-    );
+    adopting("ok", "needs_build_hash", vec![json!({})], "adopt_with_no_build_named_lists_the_candidates");
 }
 
 #[test]
 fn adopt_of_another_build_matches_nothing() {
     witness_process_environment();
-    adopting(
-        "ok",
-        "no_match",
-        vec![json!({"sha256": "1".repeat(64)})],
-        "adopt_of_another_build_matches_nothing",
-    );
+    adopting("ok", "no_match", vec![json!({"sha256": "1".repeat(64)})], "adopt_of_another_build_matches_nothing");
 }
 
 #[test]
 fn adopt_of_two_programs_asks_which() {
     witness_process_environment();
-    adopting(
-        "two_programs",
-        "ambiguous",
-        vec![json!({"exe": "PLAIN"})],
-        "adopt_of_two_programs_asks_which",
-    );
+    adopting("two_programs", "ambiguous", vec![json!({"exe": "PLAIN"})], "adopt_of_two_programs_asks_which");
 }
 
 #[test]
 fn adopt_refuses_a_program_reporting_another_hash() {
     witness_process_environment();
-    adopting(
-        "other_hash",
-        "nothing registered",
-        vec![json!({"exe": "PLAIN"})],
-        "adopt_refuses_a_program_reporting_another_hash",
-    );
+    adopting("other_hash", "nothing registered", vec![json!({"exe": "PLAIN"})], "adopt_refuses_a_program_reporting_another_hash");
 }
 
 #[test]
 fn adopt_refuses_a_program_not_analysed() {
     witness_process_environment();
-    adopting(
-        "not_analyzed",
-        "not analysed",
-        vec![json!({"exe": "PLAIN"})],
-        "adopt_refuses_a_program_not_analysed",
-    );
+    adopting("not_analyzed", "not analysed", vec![json!({"exe": "PLAIN"})], "adopt_refuses_a_program_not_analysed");
 }
 
 #[test]
@@ -1252,22 +924,11 @@ fn backups_of_a_lineage() {
                 json!({"op": "remove", "lineage": lineage}),
                 json!({"op": "remove", "lineage": lineage, "backup": "nope"}),
             ];
-            let replies: Vec<Vec<u8>> = rows
-                .iter()
-                .map(|row| {
-                    session.ask(
-                        "backend",
-                        &json!({"action": "backups", "options": row}),
-                        false,
-                    )
-                })
-                .collect();
+            let replies: Vec<Vec<u8>> =
+                rows.iter().map(|row| session.ask("backend", &json!({"action": "backups", "options": row}), false)).collect();
             let check = session.raw("backend", &json!({"action": "backups", "options": rows[0]}));
             assert!(reply_text(&check).contains("\"op\": \"list\""));
-            let labels = rows
-                .iter()
-                .map(|row| format!("backups {}", hy_test_harness::pyjson::py_dumps(row)))
-                .collect();
+            let labels = rows.iter().map(|row| format!("backups {}", hy_test_harness::pyjson::py_dumps(row))).collect();
             (labels, replies)
         },
         None,
@@ -1283,9 +944,7 @@ fn address_maps_with_an_engine_ready() {
     let recorded_kernel32 = "11db2fee643262b9c7916fac0b2ed592cb51d1ec480cac6a0fcc81492d6c7167";
     if kernel32.exists() && sha256_of(&kernel32) != recorded_kernel32 {
         eprintln!("changed kernel32 is not compared for the export row");
-        harness
-            .omit_labels
-            .insert("an export, no map for this build".to_owned());
+        harness.omit_labels.insert("an export, no map for this build".to_owned());
     }
     harness.run_both(
         &Seeded::new(harness.root.clone(), true, false, false, "25.0.4.1"),
@@ -1306,11 +965,22 @@ fn address_maps_with_an_engine_ready() {
                 ("hash not hex".to_owned(), address("hash:12", 8)),
                 ("name alone".to_owned(), address("name:", 8)),
             ];
-            calls.push(("an export, no map for this build".to_owned(), json!({"exe": kernel32.to_string_lossy(), "address": "name:Sleep", "size": 8})));
-            calls.push(("a hash, no map for this build".to_owned(), json!({"exe": kernel32.to_string_lossy(), "address": "hash:0x12", "size": 8})));
+            calls.push((
+                "an export, no map for this build".to_owned(),
+                json!({"exe": kernel32.to_string_lossy(), "address": "name:Sleep", "size": 8}),
+            ));
+            calls.push((
+                "a hash, no map for this build".to_owned(),
+                json!({"exe": kernel32.to_string_lossy(), "address": "hash:0x12", "size": 8}),
+            ));
             let mut replies: Vec<Vec<u8>> = calls.iter().map(|(_, args)| session.ask("bytes", args, false)).collect();
             let folder = context.root.join("data").join("address-maps").join(&digest);
-            let mut maps: Vec<PathBuf> = std::fs::read_dir(&folder).unwrap().filter_map(Result::ok).map(|entry| entry.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+            let mut maps: Vec<PathBuf> = std::fs::read_dir(&folder)
+                .unwrap()
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "json"))
+                .collect();
             maps.sort();
             let first = maps[0].clone();
             std::fs::rename(&first, folder.join(format!("{}.json", "0".repeat(64)))).unwrap();
@@ -1325,15 +995,7 @@ fn address_maps_with_an_engine_ready() {
     );
 }
 
-fn prepared(
-    mode: &str,
-    state: &str,
-    sent: &[&str],
-    error: &str,
-    key: &str,
-    extra_start: Value,
-    test: &str,
-) {
+fn prepared(mode: &str, state: &str, sent: &[&str], error: &str, key: &str, extra_start: Value, test: &str) {
     let mut harness = Harness::new(test);
     let sent: Vec<String> = sent.iter().map(|s| s.to_string()).collect();
     let error = error.to_owned();
@@ -1358,28 +1020,13 @@ fn prepared(
             let final_reply = session.job_to_the_end(&raw);
             let started: Value = serde_json::from_str(&reply_text(&raw)).expect("start parses");
             let record_reply = session.raw("job", &json!({"id": started["job_id"]}));
-            let record: Value =
-                serde_json::from_str(&reply_text(&record_reply)).expect("record parses");
+            let record: Value = serde_json::from_str(&reply_text(&record_reply)).expect("record parses");
             assert_eq!(state, record["state"].as_str().unwrap_or(""), "{record}");
-            assert!(
-                record
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .contains(&error),
-                "{record} lacks {error}"
-            );
+            assert!(record.get("error").and_then(Value::as_str).unwrap_or("").contains(&error), "{record} lacks {error}");
             let commands: Vec<String> = context
                 .requests
                 .as_ref()
-                .map(|requests| {
-                    requests
-                        .lock()
-                        .unwrap()
-                        .iter()
-                        .filter_map(|row| row["cmd"].as_str().map(str::to_owned))
-                        .collect()
-                })
+                .map(|requests| requests.lock().unwrap().iter().filter_map(|row| row["cmd"].as_str().map(str::to_owned)).collect())
                 .unwrap_or_default();
             for command in &sent {
                 assert!(commands.contains(command), "{command} not in {commands:?}");
@@ -1387,13 +1034,7 @@ fn prepared(
             let again = session.ask("prepare", &arguments, true);
             let listing = session.ask("job", &json!({}), true);
             (
-                vec![
-                    "plan".to_owned(),
-                    "start".to_owned(),
-                    "final".to_owned(),
-                    "again".to_owned(),
-                    "listing".to_owned(),
-                ],
+                vec!["plan".to_owned(), "start".to_owned(), "final".to_owned(), "again".to_owned(), "listing".to_owned()],
                 vec![plan, stable(&raw, true), final_reply, again, listing],
             )
         },
@@ -1408,13 +1049,7 @@ fn prepare_through_create_project() {
     prepared(
         "ok",
         "done",
-        &[
-            "create_project",
-            "open_project",
-            "import",
-            "info",
-            "close_project",
-        ],
+        &["create_project", "open_project", "import", "info", "close_project"],
         "",
         "replies",
         json!({"target": "named"}),
@@ -1425,66 +1060,28 @@ fn prepare_through_create_project() {
 #[test]
 fn prepare_with_the_default_name() {
     witness_process_environment();
-    prepared(
-        "ok",
-        "done",
-        &["create_project", "import"],
-        "",
-        "replies",
-        json!({}),
-        "prepare_with_the_default_name",
-    );
+    prepared("ok", "done", &["create_project", "import"], "", "replies", json!({}), "prepare_with_the_default_name");
 }
 
 #[test]
 fn prepare_refused_by_the_engine() {
     witness_process_environment();
     for (mode, sent, error) in [
-        (
-            "open_fails",
-            vec!["create_project", "open_project"],
-            "not_found",
-        ),
+        ("open_fails", vec!["create_project", "open_project"], "not_found"),
         ("busy", vec!["create_project", "import"], "busy"),
-        (
-            "not_imported",
-            vec!["create_project", "import"],
-            "engine did not import",
-        ),
-        (
-            "not_analyzed",
-            vec!["create_project", "info"],
-            "analysis did not verify",
-        ),
-        (
-            "analysis_cancelled",
-            vec!["create_project", "info"],
-            "cancelled or timed out",
-        ),
+        ("not_imported", vec!["create_project", "import"], "engine did not import"),
+        ("not_analyzed", vec!["create_project", "info"], "analysis did not verify"),
+        ("analysis_cancelled", vec!["create_project", "info"], "cancelled or timed out"),
     ] {
-        prepared(
-            mode,
-            "failed",
-            &sent,
-            error,
-            mode,
-            json!({"target": "named"}),
-            "prepare_refused_by_the_engine",
-        );
+        prepared(mode, "failed", &sent, error, mode, json!({"target": "named"}), "prepare_refused_by_the_engine");
     }
 }
 
 fn doctor_rows() -> Vec<(String, Value)> {
     vec![
         ("backend".to_owned(), json!({"action": "doctor"})),
-        (
-            "backend".to_owned(),
-            json!({"action": "doctor", "options": {"verbose": true}}),
-        ),
-        (
-            "backend".to_owned(),
-            json!({"action": "doctor", "options": {"sections": ["lineage", "tmp"], "verbose": true}}),
-        ),
+        ("backend".to_owned(), json!({"action": "doctor", "options": {"verbose": true}})),
+        ("backend".to_owned(), json!({"action": "doctor", "options": {"sections": ["lineage", "tmp"], "verbose": true}})),
         (
             "backend".to_owned(),
             json!({"action": "doctor", "options": {"sections": ["daemon", "other_daemons", "engine"], "verbose": true}}),
@@ -1500,27 +1097,17 @@ fn findings_of(test: &str, wear: bool, java: &str, mode: Option<&str>, wanted: &
     harness.run_both(
         &workspace,
         move |session, _context| {
-            let replies: Vec<Vec<u8>> = rows
-                .iter()
-                .map(|(tool, args)| session.ask(tool, args, false))
-                .collect();
+            let replies: Vec<Vec<u8>> = rows.iter().map(|(tool, args)| session.ask(tool, args, false)).collect();
             let first = session.raw(&rows[0].0, &rows[0].1);
             let parsed: Value = serde_json::from_str(&reply_text(&first)).expect("doctor parses");
             let found: Vec<String> = parsed["findings"]
                 .as_array()
-                .map(|rows| {
-                    rows.iter()
-                        .filter_map(|row| row["id"].as_str().map(str::to_owned))
-                        .collect()
-                })
+                .map(|rows| rows.iter().filter_map(|row| row["id"].as_str().map(str::to_owned)).collect())
                 .unwrap_or_default();
             for name in &wanted {
                 assert!(found.contains(name), "{name} not in {found:?}");
             }
-            let labels = rows
-                .iter()
-                .map(|(tool, args)| format!("{tool} {}", hy_test_harness::pyjson::py_dumps(args)))
-                .collect();
+            let labels = rows.iter().map(|(tool, args)| format!("{tool} {}", hy_test_harness::pyjson::py_dumps(args))).collect();
             (labels, replies)
         },
         mode,
@@ -1552,46 +1139,28 @@ fn doctor_on_what_sessions_leave_behind() {
 #[test]
 fn doctor_on_an_old_jdk_with_a_good_one_to_discover() {
     witness_process_environment();
-    findings_of(
-        "doctor_on_an_old_jdk_with_a_good_one_to_discover",
-        false,
-        "21.0.2",
-        None,
-        &[],
-    );
+    findings_of("doctor_on_an_old_jdk_with_a_good_one_to_discover", false, "21.0.2", None, &[]);
 }
 
 #[test]
 fn jdk_too_old_is_not_reported_through_a_server_because_it_would_be_false() {
     witness_process_environment();
-    let mut harness =
-        Harness::new("jdk_too_old_is_not_reported_through_a_server_because_it_would_be_false");
+    let mut harness = Harness::new("jdk_too_old_is_not_reported_through_a_server_because_it_would_be_false");
     let workspace = Seeded::new(harness.root.clone(), true, false, false, "21.0.2");
     harness.run_both(
         &workspace,
         |session, _context| {
-            let verbose =
-                json!({"action": "doctor", "options": {"sections": ["jdk"], "verbose": true}});
+            let verbose = json!({"action": "doctor", "options": {"sections": ["jdk"], "verbose": true}});
             let reply = session.raw("backend", &verbose);
             let parsed: Value = serde_json::from_str(&reply_text(&reply)).expect("doctor parses");
             let found: Vec<String> = parsed["findings"]
                 .as_array()
-                .map(|rows| {
-                    rows.iter()
-                        .filter_map(|row| row["id"].as_str().map(str::to_owned))
-                        .collect()
-                })
+                .map(|rows| rows.iter().filter_map(|row| row["id"].as_str().map(str::to_owned)).collect())
                 .unwrap_or_default();
             assert!(!found.contains(&"jdk_too_old".to_owned()), "{found:?}");
             let section = hy_test_harness::pyjson::py_dumps(&parsed["sections"]["jdk"]);
-            assert!(
-                !section.contains("21.0.2"),
-                "the section names the JDK the daemon uses: {section}"
-            );
-            (
-                vec!["doctor jdk".to_owned()],
-                vec![session.ask("backend", &verbose, false)],
-            )
+            assert!(!section.contains("21.0.2"), "the section names the JDK the daemon uses: {section}");
+            (vec!["doctor jdk".to_owned()], vec![session.ask("backend", &verbose, false)])
         },
         None,
         "replies",
@@ -1606,60 +1175,32 @@ fn doctor_joins_a_running_daemon() {
         false,
         "25.0.4.1",
         Some("ok"),
-        &[
-            "lane_starving",
-            "lane_abandoned_holder",
-            "clients_old_protocol",
-        ],
+        &["lane_starving", "lane_abandoned_holder", "clients_old_protocol"],
     );
 }
 
 #[test]
 fn doctor_on_a_suspect_daemon() {
     witness_process_environment();
-    findings_of(
-        "doctor_on_a_suspect_daemon",
-        false,
-        "25.0.4.1",
-        Some("suspect"),
-        &["daemon_suspect", "daemon_scheduler_lock"],
-    );
+    findings_of("doctor_on_a_suspect_daemon", false, "25.0.4.1", Some("suspect"), &["daemon_suspect", "daemon_scheduler_lock"]);
 }
 
 #[test]
 fn doctor_on_an_engine_without_health() {
     witness_process_environment();
-    findings_of(
-        "doctor_on_an_engine_without_health",
-        false,
-        "25.0.4.1",
-        Some("no_health"),
-        &[],
-    );
+    findings_of("doctor_on_an_engine_without_health", false, "25.0.4.1", Some("no_health"), &[]);
 }
 
 #[test]
 fn doctor_when_a_read_only_call_fails() {
     witness_process_environment();
-    findings_of(
-        "doctor_when_a_read_only_call_fails",
-        false,
-        "25.0.4.1",
-        Some("health_fails"),
-        &["daemon_call_failed"],
-    );
+    findings_of("doctor_when_a_read_only_call_fails", false, "25.0.4.1", Some("health_fails"), &["daemon_call_failed"]);
 }
 
 #[test]
 fn doctor_on_an_engine_older_than_hydra4() {
     witness_process_environment();
-    findings_of(
-        "doctor_on_an_engine_older_than_hydra4",
-        false,
-        "25.0.4.1",
-        Some("old_engine"),
-        &["engine_older_than_hydra4"],
-    );
+    findings_of("doctor_on_an_engine_older_than_hydra4", false, "25.0.4.1", Some("old_engine"), &["engine_older_than_hydra4"]);
 }
 
 #[test]
@@ -1671,10 +1212,7 @@ fn install_finds_the_backend_ready() {
         |session, _context| {
             let raw = session.raw("backend", &json!({"action": "install"}));
             let final_reply = session.job_to_the_end(&raw);
-            (
-                vec!["install".to_owned(), "final".to_owned()],
-                vec![stable(&raw, true), final_reply],
-            )
+            (vec!["install".to_owned(), "final".to_owned()], vec![stable(&raw, true), final_reply])
         },
         None,
         "replies",
@@ -1688,10 +1226,7 @@ fn start_and_cancel_in_one_session_needs_no_owner() {
     harness.run_both(
         &Seeded::new(harness.root.clone(), true, false, false, "25.0.4.1"),
         |session, context| {
-            let raw = session.raw(
-                "prepare",
-                &json!({"exe": context.root.join("plain.exe").to_string_lossy(), "target": "gone"}),
-            );
+            let raw = session.raw("prepare", &json!({"exe": context.root.join("plain.exe").to_string_lossy(), "target": "gone"}));
             let started: Value = serde_json::from_str(&reply_text(&raw)).expect("start parses");
             let deadline = std::time::Instant::now() + Duration::from_secs(60);
             loop {
@@ -1700,58 +1235,26 @@ fn start_and_cancel_in_one_session_needs_no_owner() {
                 if state.get("engine_request").is_some() {
                     break;
                 }
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "the import never started"
-                );
+                assert!(std::time::Instant::now() < deadline, "the import never started");
                 std::thread::sleep(Duration::from_millis(20));
             }
-            let cancelled = session.ask(
-                "job",
-                &json!({"id": started["job_id"], "action": "cancel"}),
-                true,
-            );
+            let cancelled = session.ask("job", &json!({"id": started["job_id"], "action": "cancel"}), true);
             let final_reply = session.job_to_the_end(&raw);
             let record_reply = session.raw("job", &json!({"id": started["job_id"]}));
-            let record: Value =
-                serde_json::from_str(&reply_text(&record_reply)).expect("record parses");
+            let record: Value = serde_json::from_str(&reply_text(&record_reply)).expect("record parses");
             assert_eq!(
-                (
-                    "cancelled",
-                    "analysis cancelled; the engine discarded the unsaved import"
-                ),
-                (
-                    record["state"].as_str().unwrap_or(""),
-                    record["error"].as_str().unwrap_or("")
-                ),
+                ("cancelled", "analysis cancelled; the engine discarded the unsaved import"),
+                (record["state"].as_str().unwrap_or(""), record["error"].as_str().unwrap_or("")),
                 "{record}"
             );
             let commands: Vec<String> = context
                 .requests
                 .as_ref()
-                .map(|requests| {
-                    requests
-                        .lock()
-                        .unwrap()
-                        .iter()
-                        .filter_map(|row| row["cmd"].as_str().map(str::to_owned))
-                        .collect()
-                })
+                .map(|requests| requests.lock().unwrap().iter().filter_map(|row| row["cmd"].as_str().map(str::to_owned)).collect())
                 .unwrap_or_default();
             assert!(commands.iter().any(|c| c == "cancel"), "{commands:?}");
-            let nothing = session.ask(
-                "backend",
-                &json!({"action": "backups", "options": {"target": "gone"}}),
-                false,
-            );
-            (
-                vec![
-                    "cancel".to_owned(),
-                    "final".to_owned(),
-                    "nothing registered".to_owned(),
-                ],
-                vec![cancelled, final_reply, nothing],
-            )
+            let nothing = session.ask("backend", &json!({"action": "backups", "options": {"target": "gone"}}), false);
+            (vec!["cancel".to_owned(), "final".to_owned(), "nothing registered".to_owned()], vec![cancelled, final_reply, nothing])
         },
         Some("hold"),
         "replies",
@@ -1765,20 +1268,14 @@ fn adopt_launching_a_stub_java_needs_no_python() {
     let root = fresh_root("adopt_launching_a_stub_java_needs_no_python");
     let workspace = Seeded::new(root.clone(), true, false, false, "25.0.4.1");
     workspace.rebuild(
-        &mut hy_test_harness::recordings::Recording::new(
-            "test_mcp_differential_orch",
-            "OrchDifferential.test_no_engine_installed",
-        )
-        .expect("recording"),
+        &mut hy_test_harness::recordings::Recording::new("test_mcp_differential_orch", "OrchDifferential.test_no_engine_installed")
+            .expect("recording"),
     );
     let env = workspace.environment();
     let mut server = native_host(&env, &root);
     let reply = {
         let mut session = Session::new(&mut server);
-        let raw = session.raw(
-            "prepare",
-            &json!({"action": "adopt", "path": root.join("broken.json").to_string_lossy()}),
-        );
+        let raw = session.raw("prepare", &json!({"action": "adopt", "path": root.join("broken.json").to_string_lossy()}));
         reply_text(&raw)
     };
     drop(server);

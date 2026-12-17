@@ -25,8 +25,7 @@ pub fn client_path() -> Option<String> {
 }
 
 pub fn target_binary() -> String {
-    env_var("INTEGRATION_BINARY")
-        .unwrap_or_else(|| system32().join("whoami.exe").to_string_lossy().into_owned())
+    env_var("INTEGRATION_BINARY").unwrap_or_else(|| system32().join("whoami.exe").to_string_lossy().into_owned())
 }
 
 pub fn fixtures_dir() -> Option<String> {
@@ -80,56 +79,29 @@ pub struct Host {
 }
 
 impl Host {
-    pub fn spawn(
-        env: &std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>,
-        cwd: &Path,
-    ) -> Option<Self> {
+    pub fn spawn(env: &std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>, cwd: &Path) -> Option<Self> {
         let exe = hy_test_harness::host::exe_path()?;
         let mut server = hy_test_harness::host::Pipe::spawn(&exe, &["mcp"], Some(env), cwd).ok()?;
-        server
-            .ask(hy_test_harness::host::INITIALIZE, Duration::from_secs(60))
-            .ok()?;
+        server.ask(hy_test_harness::host::INITIALIZE, Duration::from_secs(60)).ok()?;
         Some(Self { server, next: 1 })
     }
 
-    pub fn tool(
-        &mut self,
-        name: &str,
-        arguments: &Value,
-        timeout: Duration,
-    ) -> Result<String, Refused> {
+    pub fn tool(&mut self, name: &str, arguments: &Value, timeout: Duration) -> Result<String, Refused> {
         self.next += 1;
         let line = hy_test_harness::host::request_line(self.next, name, Some(arguments), false);
-        let reply = self
-            .server
-            .ask(&line, timeout)
-            .expect("the server answers")
-            .expect("the server closed");
+        let reply = self.server.ask(&line, timeout).expect("the server answers").expect("the server closed");
         let reply: Value = serde_json::from_slice(&reply).unwrap_or(json!({}));
         let result = &reply["result"];
-        let text = result["content"][0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        if result
-            .get("isError")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
+        let text = result["content"][0]["text"].as_str().unwrap_or_default().to_string();
+        if result.get("isError").and_then(Value::as_bool).unwrap_or(false) {
             return Err(Refused(text));
         }
         Ok(text)
     }
 
-    pub fn record(
-        &mut self,
-        name: &str,
-        arguments: &Value,
-        timeout: Duration,
-    ) -> Result<Value, Refused> {
+    pub fn record(&mut self, name: &str, arguments: &Value, timeout: Duration) -> Result<Value, Refused> {
         let text = self.tool(name, arguments, timeout)?;
-        serde_json::from_str(&text)
-            .map_err(|_| Refused(format!("not a record: {}", &text[..text.len().min(1500)])))
+        serde_json::from_str(&text).map_err(|_| Refused(format!("not a record: {}", &text[..text.len().min(1500)])))
     }
 
     pub fn close(&mut self) {
@@ -141,12 +113,7 @@ impl Host {
 /// of the engine or of a lock, and with a fork sidecar's lifecycle `state` left out.
 pub fn tree_hash(folder: &Path) -> String {
     use sha2::Digest;
-    const EXCLUDED: [&str; 4] = [
-        "MANIFEST.json",
-        "SEALED.json",
-        "projectState",
-        "backup.json",
-    ];
+    const EXCLUDED: [&str; 4] = ["MANIFEST.json", "SEALED.json", "projectState", "backup.json"];
     let mut digest = sha2::Sha256::new();
     let mut paths: Vec<PathBuf> = Vec::new();
     for entry in walkdir(folder) {
@@ -156,36 +123,23 @@ pub fn tree_hash(folder: &Path) -> String {
     }
     paths.sort();
     for path in paths {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if EXCLUDED.contains(&name.as_str()) || name.ends_with(".lock") || name.ends_with(".lock~")
-        {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if EXCLUDED.contains(&name.as_str()) || name.ends_with(".lock") || name.ends_with(".lock~") {
             continue;
         }
         let mut body = std::fs::read(&path).unwrap_or_default();
         if name.ends_with(".fork.json") {
             if let Ok(Value::Object(mut stripped)) = serde_json::from_slice::<Value>(&body) {
                 stripped.shift_remove("state");
-                body =
-                    hy_test_harness::pyjson::py_dumps_sorted(&Value::Object(stripped)).into_bytes();
+                body = hy_test_harness::pyjson::py_dumps_sorted(&Value::Object(stripped)).into_bytes();
             }
         }
-        let relative = path
-            .strip_prefix(folder)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .replace('\\', "/");
+        let relative = path.strip_prefix(folder).unwrap_or(&path).to_string_lossy().replace('\\', "/");
         digest.update(relative.as_bytes());
         digest.update(b"\0");
         digest.update(sha2::Sha256::digest(&body));
     }
-    digest
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn walkdir(folder: &Path) -> Vec<PathBuf> {
@@ -208,8 +162,7 @@ pub fn data_section_address(exe: &Path) -> String {
     let data = std::fs::read(exe).unwrap();
     let header = u32::from_le_bytes(data[0x3C..0x40].try_into().unwrap()) as usize;
     let count = u16::from_le_bytes(data[header + 6..header + 8].try_into().unwrap()) as usize;
-    let optional_size =
-        u16::from_le_bytes(data[header + 20..header + 22].try_into().unwrap()) as usize;
+    let optional_size = u16::from_le_bytes(data[header + 20..header + 22].try_into().unwrap()) as usize;
     let optional = header + 24;
     let magic = u16::from_le_bytes(data[optional..optional + 2].try_into().unwrap());
     let base = if magic == 0x20B {
@@ -234,8 +187,7 @@ pub fn entry_bytes(exe: &Path, va: u64, count: usize) -> String {
     let data = std::fs::read(exe).unwrap();
     let header = u32::from_le_bytes(data[0x3C..0x40].try_into().unwrap()) as usize;
     let sections = u16::from_le_bytes(data[header + 6..header + 8].try_into().unwrap()) as usize;
-    let optional_size =
-        u16::from_le_bytes(data[header + 20..header + 22].try_into().unwrap()) as usize;
+    let optional_size = u16::from_le_bytes(data[header + 20..header + 22].try_into().unwrap()) as usize;
     let optional = header + 24;
     let magic = u16::from_le_bytes(data[optional..optional + 2].try_into().unwrap());
     let base = if magic == 0x20B {
@@ -252,11 +204,7 @@ pub fn entry_bytes(exe: &Path, va: u64, count: usize) -> String {
         let raw = u32::from_le_bytes(data[at + 20..at + 24].try_into().unwrap()) as u64;
         if address <= rva && rva < address + size.max(raw_size) {
             let offset = (raw + rva - address) as usize;
-            return data[offset..offset + count]
-                .iter()
-                .map(|byte| format!("{byte:02X}"))
-                .collect::<Vec<_>>()
-                .join(" ");
+            return data[offset..offset + count].iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ");
         }
     }
     panic!("VA {va:#x} is in no section")
@@ -281,17 +229,10 @@ impl World {
         // One folder per world: the tests of a binary run in one process, so the pid alone is shared between them.
         static WORLDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let serial = WORLDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let root =
-            std::env::temp_dir().join(format!("hyworld-{label}-{}-{serial}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("hyworld-{label}-{}-{serial}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let exe = root.join(format!(
-            "fixture{}",
-            source
-                .extension()
-                .map(|e| format!(".{}", e.to_string_lossy()))
-                .unwrap_or_default()
-        ));
+        let exe = root.join(format!("fixture{}", source.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default()));
         std::fs::copy(source, &exe).unwrap();
         let data = root.join("data");
         let mut settings = json!({
@@ -307,27 +248,18 @@ impl World {
         if let Some(java) = java {
             settings["java_home"] = json!(java.trim_end_matches(['\\', '/']));
         }
-        if let (Value::Object(target_map), Value::Object(extra)) = (&mut settings, &extra_settings)
-        {
+        if let (Value::Object(target_map), Value::Object(extra)) = (&mut settings, &extra_settings) {
             for (key, value) in extra {
                 target_map.insert(key.clone(), value.clone());
             }
         }
         let config = root.join("config.json");
-        std::fs::write(
-            &config,
-            hy_test_harness::pyjson::py_dumps_indent(&settings, 2),
-        )
-        .unwrap();
+        std::fs::write(&config, hy_test_harness::pyjson::py_dumps_indent(&settings, 2)).unwrap();
         std::fs::create_dir_all(root.join("home")).unwrap();
         let env = environment_of(&root, &data, &config);
         let mut main = Host::spawn(&env, &root)?;
         let job = main
-            .record(
-                "prepare",
-                &json!({"exe": exe.to_string_lossy(), "target": target}),
-                Duration::from_secs(600),
-            )
+            .record("prepare", &json!({"exe": exe.to_string_lossy(), "target": target}), Duration::from_secs(600))
             .unwrap_or_else(|refused| panic!("prepare was refused: {refused}"));
         let prepared = until_ended(&mut main, job["job_id"].as_str().unwrap_or(""), 900.0, None);
         if prepared["state"] != json!("done") {
@@ -353,16 +285,10 @@ impl World {
 
     /// python's write_config: the settings record, indent 2, back at CONFIG.
     pub fn write_config(&self) {
-        std::fs::write(
-            &self.config,
-            hy_test_harness::pyjson::py_dumps_indent(&self.settings, 2),
-        )
-        .unwrap();
+        std::fs::write(&self.config, hy_test_harness::pyjson::py_dumps_indent(&self.settings, 2)).unwrap();
     }
 
-    pub fn environment(
-        &self,
-    ) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
+    pub fn environment(&self) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
         environment_of(&self.root, &self.data, &self.config)
     }
 
@@ -372,14 +298,7 @@ impl World {
 
     /// python's ask: a ghidra_query record; `fields` carries limit/cursor/contains verbatim, options
     /// when it is not None.
-    pub fn ask(
-        &mut self,
-        action: &str,
-        address: &str,
-        target: Option<&str>,
-        timeout_s: i64,
-        fields: Value,
-    ) -> Value {
+    pub fn ask(&mut self, action: &str, address: &str, target: Option<&str>, timeout_s: i64, fields: Value) -> Value {
         let mut arguments = json!({"target": target.unwrap_or(&self.target), "action": action, "timeout_s": timeout_s});
         if !address.is_empty() {
             arguments["address"] = json!(address);
@@ -389,28 +308,14 @@ impl World {
                 arguments[key] = value.clone();
             }
         }
-        if let Some(options) = fields
-            .get("options")
-            .cloned()
-            .filter(|options| !options.is_null())
-        {
+        if let Some(options) = fields.get("options").cloned().filter(|options| !options.is_null()) {
             arguments["options"] = options;
         }
-        self.main
-            .record("ghidra_query", &arguments, Duration::from_secs(600))
-            .expect("the query answers")
+        self.main.record("ghidra_query", &arguments, Duration::from_secs(600)).expect("the query answers")
     }
 
     /// python's ask(host=...) form: the same query through another host.
-    pub fn ask_on(
-        &mut self,
-        host: &mut Host,
-        action: &str,
-        address: &str,
-        target: Option<&str>,
-        timeout_s: i64,
-        fields: Value,
-    ) -> Value {
+    pub fn ask_on(&mut self, host: &mut Host, action: &str, address: &str, target: Option<&str>, timeout_s: i64, fields: Value) -> Value {
         let mut arguments = json!({"target": target.unwrap_or(&self.target), "action": action, "timeout_s": timeout_s});
         if !address.is_empty() {
             arguments["address"] = json!(address);
@@ -420,26 +325,15 @@ impl World {
                 arguments[key] = value.clone();
             }
         }
-        if let Some(options) = fields
-            .get("options")
-            .cloned()
-            .filter(|options| !options.is_null())
-        {
+        if let Some(options) = fields.get("options").cloned().filter(|options| !options.is_null()) {
             arguments["options"] = options;
         }
-        host.record("ghidra_query", &arguments, Duration::from_secs(600))
-            .expect("the query answers")
+        host.record("ghidra_query", &arguments, Duration::from_secs(600)).expect("the query answers")
     }
 
     pub fn revision(&mut self, view: &str) -> i64 {
-        let options = if view.is_empty() {
-            json!({})
-        } else {
-            json!({"view": view})
-        };
-        self.ask("status", "", None, 300, json!({"options": options}))["view_revision"]
-            .as_i64()
-            .unwrap_or(0)
+        let options = if view.is_empty() { json!({}) } else { json!({"view": view}) };
+        self.ask("status", "", None, 300, json!({"options": options}))["view_revision"].as_i64().unwrap_or(0)
     }
 
     pub fn edit(&mut self, address: &str, view: &str, mut options: Value) -> Value {
@@ -459,18 +353,11 @@ impl World {
     }
 
     pub fn project_folder(&self) -> PathBuf {
-        Path::new(self.prepared["project"]["gpr"].as_str().unwrap_or(""))
-            .parent()
-            .unwrap_or(Path::new(""))
-            .to_path_buf()
+        Path::new(self.prepared["project"]["gpr"].as_str().unwrap_or("")).parent().unwrap_or(Path::new("")).to_path_buf()
     }
 
     pub fn close(mut self) {
-        let _ = self.main.tool(
-            "backend",
-            &json!({"action": "stop", "force": true}),
-            Duration::from_secs(180),
-        );
+        let _ = self.main.tool("backend", &json!({"action": "stop", "force": true}), Duration::from_secs(180));
         self.main.close();
         // a daemon that ignored the stop is killed through the engine's own client, as python does
         if engine_session(&self.settings).is_ok() {
@@ -481,11 +368,7 @@ impl World {
     }
 }
 
-pub fn environment_of(
-    root: &Path,
-    data: &Path,
-    config: &Path,
-) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
+pub fn environment_of(root: &Path, data: &Path, config: &Path) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
     let mut env = std::collections::BTreeMap::new();
     for (key, value) in std::env::vars_os() {
         let upper = key.to_string_lossy().to_uppercase();
@@ -495,10 +378,7 @@ pub fn environment_of(
     }
     let home = root.join("home");
     env.insert("HYDRALYSIS_ROOT".into(), data.as_os_str().to_os_string());
-    env.insert(
-        "HYDRALYSIS_CONFIG".into(),
-        config.as_os_str().to_os_string(),
-    );
+    env.insert("HYDRALYSIS_CONFIG".into(), config.as_os_str().to_os_string());
     env.insert("APPDATA".into(), home.clone().into_os_string());
     env.insert("LOCALAPPDATA".into(), home.into_os_string());
     env
@@ -508,19 +388,12 @@ pub fn environment_of(
 pub fn until_ended(host: &mut Host, job_id: &str, timeout_s: f64, _other: Option<()>) -> Value {
     let deadline = Instant::now() + Duration::from_secs_f64(timeout_s);
     loop {
-        let status = host
-            .record("job", &json!({"id": job_id}), Duration::from_secs(600))
-            .expect("job answers");
+        let status = host.record("job", &json!({"id": job_id}), Duration::from_secs(600)).expect("job answers");
         let state = status["state"].as_str().unwrap_or("");
         if !ACTIVE.contains(&state) {
             return status;
         }
-        assert!(
-            Instant::now() < deadline,
-            "still {}: {}",
-            state,
-            serde_json::to_string(&status).unwrap_or_default()
-        );
+        assert!(Instant::now() < deadline, "still {}: {}", state, serde_json::to_string(&status).unwrap_or_default());
         std::thread::sleep(Duration::from_millis(500));
     }
 }

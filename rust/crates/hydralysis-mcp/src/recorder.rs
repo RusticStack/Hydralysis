@@ -19,19 +19,13 @@ mod elsewhere {
     }
 
     fn not_served() -> NotServed {
-        NotServed {
-            kind: "NotNative".to_string(),
-            message: "the runtime recorder exists only on Windows".to_string(),
-        }
+        NotServed { kind: "NotNative".to_string(), message: "the runtime recorder exists only on Windows".to_string() }
     }
 
     pub struct Runner;
 
     impl Runner {
-        pub fn new(
-            _settings: &Map<String, Value>,
-            _worker_exe: PathBuf,
-        ) -> Result<Runner, NotServed> {
+        pub fn new(_settings: &Map<String, Value>, _worker_exe: PathBuf) -> Result<Runner, NotServed> {
             Err(not_served())
         }
 

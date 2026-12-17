@@ -33,13 +33,7 @@ fn delay_load() {
     if !target.ends_with("-windows-msvc") {
         return;
     }
-    for library in [
-        "winhttp.dll",
-        "WS2_32.dll",
-        "psapi.dll",
-        "USERENV.dll",
-        "bcrypt.dll",
-    ] {
+    for library in ["winhttp.dll", "WS2_32.dll", "psapi.dll", "USERENV.dll", "bcrypt.dll"] {
         println!("cargo:rustc-link-arg-bin=hydralysis=/DELAYLOAD:{library}");
     }
     println!("cargo:rustc-link-arg-bin=hydralysis=delayimp.lib");
@@ -50,23 +44,13 @@ fn embedded(folder: &Path) -> String {
     for name in LIBRARIES {
         let path = folder.join(name);
         println!("cargo:rerun-if-changed={}", path.display());
-        let data = std::fs::read(&path)
-            .unwrap_or_else(|error| panic!("{VARIABLE}: cannot read {}: {error}", path.display()));
-        assert!(
-            data.starts_with(b"MZ"),
-            "{VARIABLE}: {} is not a PE file",
-            path.display()
-        );
-        let digest =
-            Sha256::digest(&data)
-                .iter()
-                .fold(String::with_capacity(64), |mut text, byte| {
-                    let _ = write!(text, "{byte:02x}");
-                    text
-                });
-        let shown = path
-            .to_str()
-            .unwrap_or_else(|| panic!("{VARIABLE}: {} is not UTF-8", path.display()));
+        let data = std::fs::read(&path).unwrap_or_else(|error| panic!("{VARIABLE}: cannot read {}: {error}", path.display()));
+        assert!(data.starts_with(b"MZ"), "{VARIABLE}: {} is not a PE file", path.display());
+        let digest = Sha256::digest(&data).iter().fold(String::with_capacity(64), |mut text, byte| {
+            let _ = write!(text, "{byte:02x}");
+            text
+        });
+        let shown = path.to_str().unwrap_or_else(|| panic!("{VARIABLE}: {} is not UTF-8", path.display()));
         let _ = writeln!(entries, "    (include_bytes!({shown:?}), {digest:?}),");
     }
     format!("/// The agent libraries embedded in this build, x64 then x86, with their SHA-256.\npub const AGENTS: Option<[(&[u8], &str); 2]> = Some([\n{entries}]);\n")

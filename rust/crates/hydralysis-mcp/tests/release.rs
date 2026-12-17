@@ -7,17 +7,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .canonicalize()
-        .expect("the repository root")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().expect("the repository root")
 }
 
 fn read(rel: &str) -> String {
     // Python's read_text uses universal newlines: CRLF reads as LF, as the workflow files checkout on Windows.
-    fs::read_to_string(repository().join(rel))
-        .unwrap_or_else(|e| panic!("{rel}: {e}", rel = rel, e = e))
-        .replace("\r\n", "\n")
+    fs::read_to_string(repository().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}", rel = rel, e = e)).replace("\r\n", "\n")
 }
 
 /// `testlib._pin`: the engine pin of `hy-orch/src/connection.rs`, so a bump moves the test too.
@@ -25,9 +20,7 @@ fn pin(name: &str) -> String {
     let text = read("rust/crates/hy-orch/src/connection.rs");
     let pattern = format!("pub const {name}: [^=]+= (.+);");
     let found = Regex::new(&pattern).expect("pin pattern").captures(&text);
-    let Some(found) = found else {
-        panic!("no pin {name} in hy-orch/src/connection.rs", name = name)
-    };
+    let Some(found) = found else { panic!("no pin {name} in hy-orch/src/connection.rs", name = name) };
     found[1].trim().trim_matches('"').to_string()
 }
 
@@ -63,10 +56,7 @@ struct Step {
 
 impl Step {
     fn get_with(&self, key: &str) -> Option<&str> {
-        self.with
-            .iter()
-            .find(|(name, _)| name == key)
-            .map(|(_, value)| value.as_str())
+        self.with.iter().find(|(name, _)| name == key).map(|(_, value)| value.as_str())
     }
 }
 
@@ -74,10 +64,7 @@ impl Step {
 /// the deeper lines — the same minimal YAML reader as the Python original, line for line.
 fn workflow_steps(text: &str) -> Vec<Step> {
     let lines: Vec<&str> = text.lines().collect();
-    let build = lines
-        .iter()
-        .position(|line| *line == "  build:")
-        .expect("a build job");
+    let build = lines.iter().position(|line| *line == "  build:").expect("a build job");
     let mut start = None;
     for (i, line) in lines.iter().enumerate() {
         if i > build && line.trim() == "steps:" {
@@ -129,10 +116,7 @@ fn workflow_steps(text: &str) -> Vec<Step> {
             step.with.push((key, value));
         } else if key == "run" && (value == "|" || value == "|-" || value == ">") {
             i += 1;
-            while i < lines.len()
-                && (lines[i].trim().is_empty()
-                    || lines[i].len() - lines[i].trim_start().len() > key_indent)
-            {
+            while i < lines.len() && (lines[i].trim().is_empty() || lines[i].len() - lines[i].trim_start().len() > key_indent) {
                 step.run.push(lines[i].trim().to_string());
                 i += 1;
             }
@@ -160,18 +144,14 @@ fn workflow_steps(text: &str) -> Vec<Step> {
 
 /// `live`: the lines a shell executes: no blank lines, no comments.
 fn live(run: &[String]) -> Vec<&str> {
-    run.iter()
-        .map(String::as_str)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect()
+    run.iter().map(String::as_str).filter(|line| !line.is_empty() && !line.starts_with('#')).collect()
 }
 
 // ---- VersionTests -------------------------------------------------------------------------------------------------
 
 #[test]
 fn the_executable_and_its_catalog_agree() {
-    let catalog: serde_json::Value =
-        serde_json::from_str(&read("rust/crates/hydralysis-mcp/catalog.json")).expect("catalog JSON");
+    let catalog: serde_json::Value = serde_json::from_str(&read("rust/crates/hydralysis-mcp/catalog.json")).expect("catalog JSON");
     assert_eq!(catalog["version"].as_str().expect("version"), version());
 }
 
@@ -188,13 +168,7 @@ fn changelog_names_the_version_family() {
 #[test]
 fn carries_the_050_note() {
     let text = read("CHANGELOG.md");
-    for needle in [
-        "`saved`",
-        "`overlay_save_debounce_s`",
-        "`.sync.lock`",
-        "`options.as`",
-        "hydra.4",
-    ] {
+    for needle in ["`saved`", "`overlay_save_debounce_s`", "`.sync.lock`", "`options.as`", "hydra.4"] {
         assert!(text.contains(needle), "{needle}");
     }
 }
@@ -247,11 +221,8 @@ fn release_yml() -> String {
 }
 
 fn step<'a>(steps: &'a [Step], name_prefix: &str) -> (usize, &'a Step) {
-    let found: Vec<(usize, &Step)> = steps
-        .iter()
-        .enumerate()
-        .filter(|(_, step)| step.name.as_deref().unwrap_or("").starts_with(name_prefix))
-        .collect();
+    let found: Vec<(usize, &Step)> =
+        steps.iter().enumerate().filter(|(_, step)| step.name.as_deref().unwrap_or("").starts_with(name_prefix)).collect();
     assert_eq!(found.len(), 1, "{name_prefix}");
     (found[0].0, found[0].1)
 }
@@ -289,30 +260,13 @@ fn builds_the_executable_and_checksums() {
     let (sums_i, sums) = step(&steps, "SHA256SUMS");
     assert_unconditional(sums);
     assert_eq!(sums.shell.as_deref(), Some("bash")); // bash -eo pipefail: a failing line fails the step
-    assert_eq!(
-        live(&sums.run)[..2],
-        [
-            "cd dist",
-            "sha256sum hydralysis.exe hydralysis.pdb > SHA256SUMS"
-        ]
-    );
-    let upload: Vec<(usize, &Step)> = steps
-        .iter()
-        .enumerate()
-        .filter(|(_, step)| {
-            step.uses
-                .as_deref()
-                .unwrap_or("")
-                .starts_with("actions/upload-artifact@")
-        })
-        .collect();
+    assert_eq!(live(&sums.run)[..2], ["cd dist", "sha256sum hydralysis.exe hydralysis.pdb > SHA256SUMS"]);
+    let upload: Vec<(usize, &Step)> =
+        steps.iter().enumerate().filter(|(_, step)| step.uses.as_deref().unwrap_or("").starts_with("actions/upload-artifact@")).collect();
     assert_eq!(upload.len(), 1);
     let (upload_i, upload_step) = upload[0];
     // a dry run uploads the artifact; a tag push attaches the same files to the draft release instead
-    assert_eq!(
-        upload_step.if_condition.as_deref(),
-        Some("github.ref_type != 'tag'")
-    );
+    assert_eq!(upload_step.if_condition.as_deref(), Some("github.ref_type != 'tag'"));
     assert_eq!(upload_step.get_with("path"), Some("dist/*"));
     assert_eq!(upload_step.get_with("if-no-files-found"), Some("error"));
     let (verify_i, _) = step(&steps, "Verify the executable alone in an empty folder");
@@ -325,14 +279,7 @@ fn builds_the_executable_and_checksums() {
 #[test]
 fn no_python_package_is_built_or_installed() {
     let text = release_yml();
-    for banned in [
-        "maturin",
-        "build_wheel",
-        "smoke_wheel",
-        "pip install",
-        "build_native",
-        "*.whl",
-    ] {
+    for banned in ["maturin", "build_wheel", "smoke_wheel", "pip install", "build_native", "*.whl"] {
         assert!(!text.contains(banned), "{banned}");
     }
 }
@@ -384,17 +331,14 @@ fn the_release_waits_for_the_rust_and_engine_jobs() {
     )
     .expect("tests job");
     assert!(tests_job.is_match(&text));
-    let build_needs =
-        Regex::new(r"\n  build:\n    needs: \[local, tests\]\n").expect("build needs");
+    let build_needs = Regex::new(r"\n  build:\n    needs: \[local, tests\]\n").expect("build needs");
     assert!(build_needs.is_match(&text));
     assert!(text.contains("needs.tests.result == 'success' || needs.tests.result == 'skipped'"));
     assert!(text.contains("grep -v -E '\\.md$|^\\.github/'"));
     let tests = read(".github/workflows/tests.yml");
     assert!(tests.contains("\n  workflow_call:\n"));
     assert!(Regex::new(r"\n  rust:\n").expect("rust").is_match(&tests));
-    assert!(Regex::new(r"\n  engine:\n")
-        .expect("engine")
-        .is_match(&tests));
+    assert!(Regex::new(r"\n  engine:\n").expect("engine").is_match(&tests));
 }
 
 #[test]
@@ -407,12 +351,8 @@ fn checks_the_executable_alone() {
     assert_unconditional(tag);
     assert_eq!(tag.shell.as_deref(), Some("bash"));
     let tag_lines = live(&tag.run);
-    assert!(tag_lines
-        .iter()
-        .any(|line| line.contains("\"${GITHUB_REF_NAME}\" != \"v${version}\"")));
-    assert!(tag_lines
-        .iter()
-        .any(|line| line.contains("rust/crates/hydralysis-mcp/Cargo.toml")));
+    assert!(tag_lines.iter().any(|line| line.contains("\"${GITHUB_REF_NAME}\" != \"v${version}\"")));
+    assert!(tag_lines.iter().any(|line| line.contains("rust/crates/hydralysis-mcp/Cargo.toml")));
     assert!(tag_lines.contains(&"echo \"VERSION=$version\" >> \"$GITHUB_ENV\""));
     let (build_i, _) = step(&steps, "Build the single executable");
     let (verify_i, verify) = step(&steps, "Verify the executable alone in an empty folder");
@@ -425,20 +365,14 @@ fn checks_the_executable_alone() {
         &["cp dist/hydralysis.exe \"$RUNNER_TEMP/fresh/\""],
         &["test \"$(./hydralysis.exe --version)\" = \"hydralysis ${VERSION}\""],
         &["./hydralysis.exe backend inspect", "inspect.json"],
-        &[
-            "python -c",
-            "json.load(open('inspect.json'))",
-            "assert r.get('ready') is True",
-        ],
+        &["python -c", "json.load(open('inspect.json'))", "assert r.get('ready') is True"],
     ];
     let mut at: i32 = -1;
     for parts in expected {
         let hits: Vec<usize> = lines
             .iter()
             .enumerate()
-            .filter(|(_, line)| {
-                line.starts_with(parts[0]) && parts[1..].iter().all(|part| line.contains(part))
-            })
+            .filter(|(_, line)| line.starts_with(parts[0]) && parts[1..].iter().all(|part| line.contains(part)))
             .map(|(n, _)| n)
             .collect();
         assert!(!hits.is_empty(), "{parts:?}");

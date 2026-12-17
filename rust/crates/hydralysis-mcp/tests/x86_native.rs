@@ -60,19 +60,12 @@ fn mask_hex_pairs(text: &str) -> String {
     let mut out = String::new();
     let mut index = 0;
     while index < chars.len() {
-        let is_hex =
-            |c: char| c.is_ascii_hexdigit() && c.is_ascii_uppercase() || c.is_ascii_digit();
+        let is_hex = |c: char| c.is_ascii_hexdigit() && c.is_ascii_uppercase() || c.is_ascii_digit();
         let at_pair = index + 1 < chars.len()
             && is_hex(chars[index])
             && is_hex(chars[index + 1])
-            && (index == 0
-                || !(chars[index - 1].is_alphanumeric()
-                    || chars[index - 1] == '_'
-                    || chars[index - 1] == '<'))
-            && (index + 2 >= chars.len()
-                || !(chars[index + 2].is_alphanumeric()
-                    || chars[index + 2] == '_'
-                    || chars[index + 2] == '>'));
+            && (index == 0 || !(chars[index - 1].is_alphanumeric() || chars[index - 1] == '_' || chars[index - 1] == '<'))
+            && (index + 2 >= chars.len() || !(chars[index + 2].is_alphanumeric() || chars[index + 2] == '_' || chars[index + 2] == '>'));
         if at_pair {
             out.push_str("<HEX>");
             index += 2;
@@ -90,25 +83,15 @@ fn without_build(value: &Value) -> Value {
         Value::Object(map) => Value::Object(
             map.iter()
                 .map(|(key, item)| {
-                    let item = if is_build_key(key) {
-                        json!("<BUILD>")
-                    } else {
-                        without_build(item)
-                    };
+                    let item = if is_build_key(key) { json!("<BUILD>") } else { without_build(item) };
                     (key.clone(), item)
                 })
                 .collect(),
         ),
         Value::Array(items) => Value::Array(items.iter().map(without_build).collect()),
         Value::String(text) => {
-            let sha = regex::Regex::new(r"\b[0-9a-f]{64}\b")
-                .unwrap()
-                .replace_all(text, "<SHA256>")
-                .into_owned();
-            let numbers = regex::Regex::new(r"<ADDRESS>|\b0x[0-9a-f]+\b")
-                .unwrap()
-                .replace_all(&sha, "<NUMBER>")
-                .into_owned();
+            let sha = regex::Regex::new(r"\b[0-9a-f]{64}\b").unwrap().replace_all(text, "<SHA256>").into_owned();
+            let numbers = regex::Regex::new(r"<ADDRESS>|\b0x[0-9a-f]+\b").unwrap().replace_all(&sha, "<NUMBER>").into_owned();
             Value::String(mask_hex_pairs(&numbers))
         }
         other => other.clone(),
@@ -120,9 +103,7 @@ fn file_bytes_at(path: &Path, rva: u64, count: usize) -> Vec<u8> {
     let data = std::fs::read(path).unwrap();
     let header = u32::from_le_bytes(data[0x3C..0x40].try_into().unwrap()) as usize;
     let sections = u16::from_le_bytes(data[header + 6..header + 8].try_into().unwrap()) as usize;
-    let table = header
-        + 24
-        + u16::from_le_bytes(data[header + 20..header + 22].try_into().unwrap()) as usize;
+    let table = header + 24 + u16::from_le_bytes(data[header + 20..header + 22].try_into().unwrap()) as usize;
     for index in 0..sections {
         let at = table + 40 * index;
         let size = u32::from_le_bytes(data[at + 8..at + 12].try_into().unwrap()) as u64;
@@ -153,16 +134,14 @@ fn with_zeroed(value: &Value, keys: &[&str]) -> Value {
 fn named_ia32(x64: &Value, x86: &Value) -> bool {
     x86["arch"] == json!("ia32")
         && x86["pointer_size"] == json!(4)
-        && without_build(&with_zeroed(x64, &["arch", "pointer_size"]))
-            == without_build(&with_zeroed(x86, &["arch", "pointer_size"]))
+        && without_build(&with_zeroed(x64, &["arch", "pointer_size"])) == without_build(&with_zeroed(x86, &["arch", "pointer_size"]))
 }
 
 /// `target_named_ia32`: the same inside the target object.
 fn target_named_ia32(x64: &Value, x86: &Value) -> bool {
     x86["target"]["arch"] == json!("ia32")
         && x86["target"]["pointer_size"] == json!(4)
-        && without_build(&with_zeroed(x64, &["target"]))
-            == without_build(&with_zeroed(x86, &["target"]))
+        && without_build(&with_zeroed(x64, &["target"])) == without_build(&with_zeroed(x86, &["target"]))
 }
 
 /// python's `str(value)` closely enough for the substring checks the table makes.
@@ -176,29 +155,18 @@ fn as_text(value: &Value) -> String {
 
 fn differs_check(label: &str, x64: &Value, x86: &Value) -> Result<bool, String> {
     match label {
-        "spawn"
-        | "spawn pause"
-        | "spawn to give up on"
-        | "spawn for writes"
-        | "spawn unmarked"
-        | "spawn for a watch" => Ok(named_ia32(x64, x86)),
+        "spawn" | "spawn pause" | "spawn to give up on" | "spawn for writes" | "spawn unmarked" | "spawn for a watch" => {
+            Ok(named_ia32(x64, x86))
+        }
         "hits in the log" => {
-            let text = serde_json::to_string(&without_build(x86))
-                .unwrap_or_default()
-                .replace("\"ia32\"", "\"x64\"");
+            let text = serde_json::to_string(&without_build(x86)).unwrap_or_default().replace("\"ia32\"", "\"x64\"");
             let replaced: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             Ok(without_build(x64) == replaced)
         }
         "snapshot" | "snapshot again" => Ok(target_named_ia32(x64, x86)),
-        "observe x86 convention" => Ok(
-            as_text(x64).contains("for 32-bit x86") && x86.get("verified") == Some(&json!(true))
-        ),
-        "arm without a stamp" => {
-            Ok(as_text(x64).contains("stamp for x64") && as_text(x86).contains("stamp for x86"))
-        }
-        "watch without a stamp" => {
-            Ok(as_text(x64).contains("(x64,") && as_text(x86).contains("(x86,"))
-        }
+        "observe x86 convention" => Ok(as_text(x64).contains("for 32-bit x86") && x86.get("verified") == Some(&json!(true))),
+        "arm without a stamp" => Ok(as_text(x64).contains("stamp for x64") && as_text(x86).contains("stamp for x86")),
+        "watch without a stamp" => Ok(as_text(x64).contains("(x64,") && as_text(x86).contains("(x86,")),
         _ => panic!("{label} is not in the table"),
     }
 }
@@ -222,10 +190,7 @@ fn in_differs_table(label: &str) -> bool {
 }
 
 /// `run_on`: one scenario on one workspace, fresh-built.
-fn run_on_x86(
-    workspace: &mut Root,
-    scenario: fn(&mut Script, &Root),
-) -> Vec<(String, bool, Value)> {
+fn run_on_x86(workspace: &mut Root, scenario: fn(&mut Script, &Root)) -> Vec<(String, bool, Value)> {
     workspace.rebuild();
     workspace.settings(json!({}));
     let env = env_with(&workspace.workspace, &[]);
@@ -265,20 +230,11 @@ fn against_x86(temp: &Path, x86: &mut Root, name: &str) {
         let a = without_build(&json!([left.1, left.2]));
         let b = without_build(&json!([right.1, right.2]));
         if a != b {
-            let lines = paths_apart(&a, &b, "")
-                .join("\n")
-                .replace("python ", "x64 ")
-                .replace("native ", "x86 ");
+            let lines = paths_apart(&a, &b, "").join("\n").replace("python ", "x64 ").replace("native ", "x86 ");
             out.push(format!("{label}\n{lines}"));
         }
     }
-    assert!(
-        out.is_empty(),
-        "{} of {} differ\n{:.9000}",
-        out.len(),
-        x64.len(),
-        out.join("\n\n")
-    );
+    assert!(out.is_empty(), "{} of {} differ\n{:.9000}", out.len(), x64.len(), out.join("\n\n"));
 }
 
 fn x86_setup() -> (PathBuf, Root) {
@@ -352,17 +308,9 @@ fn test_the_harness_ends_what_a_failed_test_left_x86() {
 #[test]
 fn test_the_identity_guards_a_number_used_again_x86() {
     skip_unless_x86!();
-    assert!(
-        !end_process(std::process::id(), 1),
-        "the same pid with another start time is another process"
-    );
-    let own = processes::created_at(std::process::id())
-        .map(filetime_ms)
-        .unwrap_or(0);
-    assert!(
-        is_process(std::process::id(), own),
-        "and the right pair is found"
-    );
+    assert!(!end_process(std::process::id(), 1), "the same pid with another start time is another process");
+    let own = processes::created_at(std::process::id()).map(filetime_ms).unwrap_or(0);
+    assert!(is_process(std::process::id(), own), "and the right pair is found");
 }
 
 #[test]
@@ -421,25 +369,14 @@ fn test_a_whole_x86_session_starts_no_python_and_no_frida() {
         let needed: Vec<&str> = script
             .rows
             .iter()
-            .filter(|(_, _, value)| {
-                serde_json::to_string(value)
-                    .unwrap_or_default()
-                    .to_lowercase()
-                    .contains("python worker")
-            })
+            .filter(|(_, _, value)| serde_json::to_string(value).unwrap_or_default().to_lowercase().contains("python worker"))
             .map(|(label, _, _)| label.as_str())
             .collect();
         assert!(needed.is_empty(), "these calls needed Python: {needed:?}");
-        assert!(
-            !x86.root.join("data").join("runtime-backend").exists(),
-            "no backend was installed or asked for"
-        );
+        assert!(!x86.root.join("data").join("runtime-backend").exists(), "no backend was installed or asked for");
         x86.workspace.stop_workers();
     }
-    assert!(
-        seen.iter().any(|name| name == "fixture.exe"),
-        "the fixture ran under the executable"
-    );
+    assert!(seen.iter().any(|name| name == "fixture.exe"), "the fixture ran under the executable");
     let _ = std::fs::remove_dir_all(&temp);
 }
 
@@ -452,11 +389,7 @@ fn test_the_target_holds_the_32_bit_agent_and_nothing_of_frida() {
     let (_, listed) = script.quiet("modules", json!({"session": session, "limit": 200}));
     let names: Vec<String> = listed["modules"]
         .as_array()
-        .map(|rows| {
-            rows.iter()
-                .map(|row| row["name"].as_str().unwrap_or("").to_lowercase())
-                .collect()
-        })
+        .map(|rows| rows.iter().map(|row| row["name"].as_str().unwrap_or("").to_lowercase()).collect())
         .unwrap_or_default();
     assert!(names.iter().any(|n| n == "hy_agent_dll32.dll"), "{names:?}");
     assert!(!names.iter().any(|n| n == "hy_agent_dll.dll"), "{names:?}");
@@ -464,8 +397,7 @@ fn test_the_target_holds_the_32_bit_agent_and_nothing_of_frida() {
     if let Some(rows) = listed["modules"].as_array() {
         for row in rows {
             let base = row["base"].as_str().unwrap_or("0x0");
-            let value =
-                u64::from_str_radix(base.strip_prefix("0x").unwrap_or(base), 16).unwrap_or(0);
+            let value = u64::from_str_radix(base.strip_prefix("0x").unwrap_or(base), 16).unwrap_or(0);
             assert!(value < (1 << 32), "what a 32-bit program can reach");
         }
     }
@@ -481,25 +413,17 @@ fn test_the_target_holds_the_32_bit_agent_and_nothing_of_frida() {
 fn rvas_of(marked: &Path) -> std::collections::HashMap<String, u64> {
     let info = run_capture(marked, &["info"], 60);
     info.split_whitespace()
-        .filter_map(|word| {
-            word.split_once('=')
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-        })
+        .filter_map(|word| word.split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
         .filter(|(key, _)| key != "BYTES" && !key.ends_with("BYTES"))
         .map(|(key, value)| {
-            let value =
-                u64::from_str_radix(value.strip_prefix("0x").unwrap_or(&value), 16).unwrap_or(0);
+            let value = u64::from_str_radix(value.strip_prefix("0x").unwrap_or(&value), 16).unwrap_or(0);
             (key, value)
         })
         .collect()
 }
 
 fn expect_of(rva: u64) -> String {
-    file_bytes_at(&hy_fixture32(), rva, 8)
-        .iter()
-        .map(|byte| format!("{byte:02X}"))
-        .collect::<Vec<_>>()
-        .join(" ")
+    file_bytes_at(&hy_fixture32(), rva, 8).iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ")
 }
 
 fn hook(script: &mut Script, x86: &Root, session: &str, name: &str, options: Value) -> String {
@@ -534,25 +458,14 @@ fn events(script: &mut Script, session: &str, hook_id: &str, count: usize) -> Ve
             .cloned()
             .unwrap_or_default()
             .iter()
-            .map(|row| {
-                row.get("message")
-                    .and_then(|m| m.get("payload"))
-                    .cloned()
-                    .unwrap_or(json!({}))
-            })
+            .map(|row| row.get("message").and_then(|m| m.get("payload")).cloned().unwrap_or(json!({})))
             .filter(|row| row.get("hook_id").and_then(Value::as_str) == Some(hook_id))
             .collect();
-        let enters = rows
-            .iter()
-            .filter(|row| row.get("event").and_then(Value::as_str) == Some("enter"))
-            .count();
+        let enters = rows.iter().filter(|row| row.get("event").and_then(Value::as_str) == Some("enter")).count();
         if enters >= count {
             return rows;
         }
-        assert!(
-            std::time::Instant::now() < end,
-            "never: {count} events of {hook_id}"
-        );
+        assert!(std::time::Instant::now() < end, "never: {count} events of {hook_id}");
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
@@ -562,44 +475,20 @@ fn test_every_convention_through_the_tool() {
     skip_unless_x86!();
     let (temp, mut x86) = x86_setup();
     let mut script = session_on(&mut x86);
-    let session = script.spawn(
-        "spawn",
-        &x86.marked,
-        &x86.digest,
-        &["conv".into(), "3".into()],
-    );
-    let wanted = [
-        ("CDECL", "native", 3usize),
-        ("STDCALL", "native", 3),
-        ("THISCALL", "thiscall", 3),
-        ("FASTCALL", "fastcall", 4),
-    ];
+    let session = script.spawn("spawn", &x86.marked, &x86.digest, &["conv".into(), "3".into()]);
+    let wanted = [("CDECL", "native", 3usize), ("STDCALL", "native", 3), ("THISCALL", "thiscall", 3), ("FASTCALL", "fastcall", 4)];
     let mut hooks: Vec<(String, String)> = Vec::new();
     for (name, convention, _) in wanted {
-        let id = hook(
-            &mut script,
-            &x86,
-            &session,
-            name,
-            json!({"convention": convention}),
-        );
+        let id = hook(&mut script, &x86, &session, name, json!({"convention": convention}));
         hooks.push((name.to_string(), id));
     }
     script.quiet("resume", json!({"session": session}));
     for (name, _, count) in wanted {
         let hook_id = hooks.iter().find(|(n, _)| n == name).unwrap().1.clone();
         let rows = events(&mut script, &session, &hook_id, 3);
-        let enters: Vec<&Value> = rows
-            .iter()
-            .filter(|row| row["event"] == json!("enter"))
-            .collect();
+        let enters: Vec<&Value> = rows.iter().filter(|row| row["event"] == json!("enter")).collect();
         for (index, row) in enters.iter().enumerate() {
-            let all = [
-                index as u64,
-                index as u64 ^ 0x1111,
-                index as u64 ^ 0x2222,
-                index as u64 ^ 0x3333,
-            ];
+            let all = [index as u64, index as u64 ^ 0x1111, index as u64 ^ 0x2222, index as u64 ^ 0x3333];
             let expected = &all[..count];
             let got: Vec<u64> = row["arguments"]
                 .as_array()
@@ -608,18 +497,14 @@ fn test_every_convention_through_the_tool() {
                         .take(count)
                         .map(|text| {
                             let text = text.as_str().unwrap_or("");
-                            u64::from_str_radix(text.strip_prefix("0x").unwrap_or(text), 16)
-                                .unwrap_or(0)
+                            u64::from_str_radix(text.strip_prefix("0x").unwrap_or(text), 16).unwrap_or(0)
                         })
                         .collect()
                 })
                 .unwrap_or_default();
             assert_eq!(got, expected, "{name}");
         }
-        assert!(
-            rows.iter().any(|row| row["event"] == json!("return")),
-            "{name} returned through the stub"
-        );
+        assert!(rows.iter().any(|row| row["event"] == json!("return")), "{name} returned through the stub");
     }
     script.finish();
     script.server.close();
@@ -632,12 +517,7 @@ fn test_the_context_and_register_captures_are_the_32_bit_ones() {
     skip_unless_x86!();
     let (temp, mut x86) = x86_setup();
     let mut script = session_on(&mut x86);
-    let session = script.spawn(
-        "spawn",
-        &x86.marked,
-        &x86.digest,
-        &["conv".into(), "3".into()],
-    );
+    let session = script.spawn("spawn", &x86.marked, &x86.digest, &["conv".into(), "3".into()]);
     let captures = json!([{"reg": "ecx", "as": "u32"}, {"reg": "esp", "as": "pointer"}, {"reg": "rcx", "as": "u32"}]);
     let rva = rvas_of(&x86.marked)["FASTCALL"];
     let (refused, value) = script.quiet(
@@ -657,29 +537,13 @@ fn test_the_context_and_register_captures_are_the_32_bit_ones() {
     script.quiet("resume", json!({"session": session}));
     let hook_id = value["hook_id"].as_str().unwrap_or("").to_string();
     let rows = events(&mut script, &session, &hook_id, 2);
-    let enter = rows
-        .iter()
-        .filter(|row| row["event"] == json!("enter"))
-        .nth(1)
-        .expect("a second enter")
-        .clone();
-    let mut keys: Vec<String> = enter["context"]
-        .as_object()
-        .map(|map| map.keys().cloned().collect())
-        .unwrap_or_default();
+    let enter = rows.iter().filter(|row| row["event"] == json!("enter")).nth(1).expect("a second enter").clone();
+    let mut keys: Vec<String> = enter["context"].as_object().map(|map| map.keys().cloned().collect()).unwrap_or_default();
     keys.sort();
-    let mut wanted = vec![
-        "pc", "sp", "eip", "esp", "ebp", "eax", "ebx", "ecx", "edx", "esi", "edi",
-    ];
+    let mut wanted = vec!["pc", "sp", "eip", "esp", "ebp", "eax", "ebx", "ecx", "edx", "esi", "edi"];
     wanted.sort();
-    assert_eq!(
-        keys,
-        wanted.into_iter().map(String::from).collect::<Vec<_>>()
-    );
-    assert_eq!(
-        enter["context"]["ecx"], enter["arguments"][0],
-        "fastcall's first argument is in ecx"
-    );
+    assert_eq!(keys, wanted.into_iter().map(String::from).collect::<Vec<_>>());
+    assert_eq!(enter["context"]["ecx"], enter["arguments"][0], "fastcall's first argument is in ecx");
     assert_eq!(enter["context"]["pc"], enter["context"]["eip"]);
     assert_eq!(enter["context"]["sp"], enter["context"]["esp"]);
     let esp = enter["context"]["esp"].as_str().unwrap_or("0x0");
@@ -727,19 +591,14 @@ fn library_setup(x86: &mut Root) -> (PathBuf, PathBuf) {
 type ProcessRows = Vec<(u32, u32, String)>;
 
 /// `spawn` of the Library class: one ask, refused-or-not, then the process table.
-fn library_spawn(
-    x86: &Root,
-    host: Option<&Path>,
-    extra_env: &[(&str, String)],
-) -> (bool, Value, Vec<(u32, u32, String)>) {
+fn library_spawn(x86: &Root, host: Option<&Path>, extra_env: &[(&str, String)]) -> (bool, Value, Vec<(u32, u32, String)>) {
     let env = env_with(&x86.workspace, &[]);
     let mut env = env;
     for (key, value) in extra_env {
         env.insert((*key).into(), value.clone().into());
     }
     let server = match host {
-        Some(exe) => hy_test_harness::host::Pipe::spawn(exe, &["mcp"], Some(&env), &x86.root)
-            .expect("the server starts"),
+        Some(exe) => hy_test_harness::host::Pipe::spawn(exe, &["mcp"], Some(&env), &x86.root).expect("the server starts"),
         None => native(&env, &x86.root),
     };
     let mut script = Script::new(server, x86);
@@ -750,13 +609,8 @@ fn library_spawn(
         "options": {"exe": x86.marked.to_string_lossy(), "sha256": x86.digest, "argv": ["hits", "1", never.to_string_lossy()]},
     }));
     if !refused {
-        script
-            .pids
-            .insert(value["pid"].as_i64().unwrap_or(0) as u32);
-        script.owned.push((
-            value["session"].as_str().unwrap_or("").to_string(),
-            value["owner"].as_str().unwrap_or("").to_string(),
-        ));
+        script.pids.insert(value["pid"].as_i64().unwrap_or(0) as u32);
+        script.owned.push((value["session"].as_str().unwrap_or("").to_string(), value["owner"].as_str().unwrap_or("").to_string()));
     }
     let table = processes_of_this_test(&x86.root);
     script.finish();
@@ -782,20 +636,11 @@ fn test_a_library32_that_does_not_match_its_record_is_refused_before_anything_ru
     let (temp, mut x86) = x86_setup();
     let (library, record) = library_setup(&mut x86);
     std::fs::write(&record, format!("{}\n", "0".repeat(64))).unwrap();
-    let named = [(
-        "HYDRALYSIS_AGENT_DLL32",
-        library.to_string_lossy().into_owned(),
-    )];
+    let named = [("HYDRALYSIS_AGENT_DLL32", library.to_string_lossy().into_owned())];
     let (refused, value, table) = library_spawn(&x86, None, &named);
     assert!(refused, "{value}");
     let text = value_text(&value);
-    assert!(
-        text.contains(&format!(
-            "does not match the hash recorded for it at build time (recorded {},",
-            "0".repeat(64)
-        )),
-        "{text}"
-    );
+    assert!(text.contains(&format!("does not match the hash recorded for it at build time (recorded {},", "0".repeat(64))), "{text}");
     assert!(text.contains("nothing was injected"), "{text}");
     assert!(no_target(&table), "a refused library left a target");
     x86.workspace.stop_workers();
@@ -807,10 +652,7 @@ fn test_a_named_library32_without_a_record_runs_and_one_that_matches_runs() {
     skip_unless_x86!();
     let (temp, mut x86) = x86_setup();
     let (library, record) = library_setup(&mut x86);
-    let named = [(
-        "HYDRALYSIS_AGENT_DLL32",
-        library.to_string_lossy().into_owned(),
-    )];
+    let named = [("HYDRALYSIS_AGENT_DLL32", library.to_string_lossy().into_owned())];
     let (refused, value, _) = library_spawn(&x86, None, &named);
     assert!(!refused, "{value}");
     let digest = hex_sha256(&std::fs::read(&library).unwrap());
@@ -844,17 +686,10 @@ fn test_a_packaged_library32_needs_its_record_and_a_missing_one_is_named() {
     let (refused, value, table) = library_spawn(&x86, Some(&host), &[]);
     assert!(refused, "{value}");
     let text = value_text(&value);
-    assert!(
-        text.contains("has no recorded hash (hy_agent_dll32.dll.sha256); nothing was injected"),
-        "{text}"
-    );
+    assert!(text.contains("has no recorded hash (hy_agent_dll32.dll.sha256); nothing was injected"), "{text}");
     assert!(no_target(&table));
     let digest = hex_sha256(&std::fs::read(packaged_dll32()).unwrap());
-    std::fs::write(
-        package.join("hy_agent_dll32.dll.sha256"),
-        format!("{digest}\n"),
-    )
-    .unwrap();
+    std::fs::write(package.join("hy_agent_dll32.dll.sha256"), format!("{digest}\n")).unwrap();
     let (refused, value, _) = library_spawn(&x86, Some(&host), &[]);
     assert!(!refused, "{value}");
     x86.workspace.stop_workers();
@@ -866,16 +701,8 @@ fn test_the_package_ships_its_32_bit_record() {
     skip_unless_x86!();
     let record = packaged_dll32().with_file_name("hy_agent_dll32.dll.sha256");
     let digest = hex_sha256(&std::fs::read(packaged_dll32()).unwrap());
-    assert_eq!(
-        std::fs::read_to_string(&record).unwrap().trim(),
-        digest,
-        "the record beside the library"
-    );
+    assert_eq!(std::fs::read_to_string(&record).unwrap().trim(), digest, "the record beside the library");
     let data = std::fs::read(packaged_dll32()).unwrap();
     let header = u32::from_le_bytes(data[0x3C..0x40].try_into().unwrap()) as usize;
-    assert_eq!(
-        u16::from_le_bytes(data[header + 4..header + 6].try_into().unwrap()),
-        0x14C,
-        "an i386 image"
-    );
+    assert_eq!(u16::from_le_bytes(data[header + 4..header + 6].try_into().unwrap()), 0x14C, "an i386 image");
 }

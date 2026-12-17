@@ -39,10 +39,7 @@ macro_rules! world {
 }
 
 fn names(world: &mut ViewWorld, addresses: &[&str], view: &str) -> Vec<String> {
-    addresses
-        .iter()
-        .map(|address| world.name_of(address, view))
-        .collect()
+    addresses.iter().map(|address| world.name_of(address, view)).collect()
 }
 
 // ---- Publish ---------------------------------------------------------------------------------------------
@@ -59,19 +56,9 @@ fn a_publish_makes_one_generation_that_the_manifest_and_the_log_name() {
     assert_eq!(result["outcome"], json!("applied"));
     assert_eq!(result["generation"], json!(1));
     assert_eq!(result["base_generation"], json!(0));
-    let outcomes: Vec<&str> = result["record_outcomes"]
-        .as_object()
-        .unwrap()
-        .values()
-        .filter_map(Value::as_str)
-        .collect();
+    let outcomes: Vec<&str> = result["record_outcomes"].as_object().unwrap().values().filter_map(Value::as_str).collect();
     assert_eq!(outcomes, vec!["applied"]);
-    let changeset = world.ok(
-        "status",
-        "",
-        json!({"view": "one", "show": "queue", "csid": sealed["csid"]}),
-    )["changeset"]
-        .clone();
+    let changeset = world.ok("status", "", json!({"view": "one", "show": "queue", "csid": sealed["csid"]}))["changeset"].clone();
     assert_eq!(changeset["state"], json!("done"));
     assert_eq!(changeset["outcome"], json!("applied"));
     assert_eq!(changeset["generation"], json!(1));
@@ -87,15 +74,8 @@ fn the_publishing_view_is_finalized_in_one_store_write() {
     assert_eq!(status["overlays"]["pending"], json!(0));
     assert_eq!(status["overlays"]["committed"], json!(1));
     let changes = world.changes("one");
-    let rows: Vec<(&str, &str)> = changes
-        .iter()
-        .map(|change| {
-            (
-                change["id"].as_str().unwrap(),
-                change["state"].as_str().unwrap(),
-            )
-        })
-        .collect();
+    let rows: Vec<(&str, &str)> =
+        changes.iter().map(|change| (change["id"].as_str().unwrap(), change["state"].as_str().unwrap())).collect();
     assert_eq!(rows, vec![(record.as_str().unwrap(), "committed")]);
     assert_eq!(status["base"]["generation"], json!(1));
     assert!(status.get("stale").is_none());
@@ -108,11 +88,8 @@ fn an_edit_read_before_the_finalize_of_its_view_is_rebased_when_its_subject_was_
     world.edit("Mine", A, "one", json!({}));
     let before = world.revision("one");
     world.publish("one", json!({}));
-    let result = world.ok(
-        "type_edit",
-        B,
-        json!({"kind": "rename", "name": "Other", "source": "test", "view": "one", "expect_revision": before}),
-    );
+    let result =
+        world.ok("type_edit", B, json!({"kind": "rename", "name": "Other", "source": "test", "view": "one", "expect_revision": before}));
     assert_eq!(result["revision"], json!(3));
     assert_eq!(result["rebased"], json!(true));
 }
@@ -150,33 +127,19 @@ fn a_publish_needs_the_confirmation_the_revision_and_records() {
     let mut world = world!();
     world.edit("Mine", A, "one", json!({}));
     let revision = world.revision("one");
-    let body = world.refused(
-        "type_edit",
-        "",
-        json!({"kind": "publish", "view": "one", "expect_revision": revision}),
-    );
+    let body = world.refused("type_edit", "", json!({"kind": "publish", "view": "one", "expect_revision": revision}));
     assert_eq!(body["error"], json!("confirmation_required"));
-    let body = world.refused(
-        "type_edit",
-        "",
-        json!({"kind": "publish", "confirm_one_way_upgrade": true, "view": "one", "expect_revision": 0}),
-    );
+    let body =
+        world.refused("type_edit", "", json!({"kind": "publish", "confirm_one_way_upgrade": true, "view": "one", "expect_revision": 0}));
     assert_eq!(body["error"], json!("revision_changed"));
-    world.refused(
-        "type_edit",
-        "",
-        json!({"kind": "publish", "confirm_one_way_upgrade": true, "view": "one"}),
-    );
+    world.refused("type_edit", "", json!({"kind": "publish", "confirm_one_way_upgrade": true, "view": "one"}));
     world.refused(
         "type_edit",
         "",
         json!({"kind": "publish", "confirm_one_way_upgrade": true, "view": "one", "expect_revision": 1, "surprise": 1}),
     );
-    let body = world.refused(
-        "type_edit",
-        "",
-        json!({"kind": "publish", "confirm_one_way_upgrade": true, "view": "two", "expect_revision": 0}),
-    );
+    let body =
+        world.refused("type_edit", "", json!({"kind": "publish", "confirm_one_way_upgrade": true, "view": "two", "expect_revision": 0}));
     assert_eq!(body["error"], json!("nothing_to_commit")); // a view with no records
 }
 
@@ -189,17 +152,9 @@ fn records_added_while_a_changeset_waits_stay_pending() {
     let later = world.edit("Later", B, "one", json!({}))["overlay_id"].clone();
     world.let_go(&hold);
     let result = world.job(&sealed, 120)["result"].clone();
-    let ids: Vec<&str> = result["record_outcomes"]
-        .as_object()
-        .unwrap()
-        .keys()
-        .map(String::as_str)
-        .collect();
+    let ids: Vec<&str> = result["record_outcomes"].as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(ids, vec![first.as_str().unwrap()]);
-    assert_eq!(
-        world.pending("one"),
-        vec![later.as_str().unwrap().to_owned()]
-    );
+    assert_eq!(world.pending("one"), vec![later.as_str().unwrap().to_owned()]);
 }
 
 #[test]
@@ -208,20 +163,14 @@ fn two_views_on_different_subjects_publish_one_after_the_other_and_the_second_is
     world.edit("FromOne", A, "one", json!({}));
     world.edit("FromTwo", B, "two", json!({}));
     let sealed_one = world.seal("one", json!({}));
-    assert_eq!(
-        world.job(&sealed_one, 120)["result"]["outcome"],
-        json!("applied")
-    );
+    assert_eq!(world.job(&sealed_one, 120)["result"]["outcome"], json!("applied"));
     let sealed_two = world.seal("two", json!({}));
     assert!(sealed_one["csid"].as_str().unwrap() < sealed_two["csid"].as_str().unwrap());
     let result = world.job(&sealed_two, 120)["result"].clone();
     assert_eq!(result["outcome"], json!("rebased"));
     assert_eq!(result["generation"], json!(2));
     assert_eq!(result["base_generation"], json!(1));
-    assert_eq!(
-        names(&mut world, &[A, B], "shared"),
-        vec!["FromOne", "FromTwo"]
-    );
+    assert_eq!(names(&mut world, &[A, B], "shared"), vec!["FromOne", "FromTwo"]);
     assert_eq!(world.status("two")["base"]["generation"], json!(2));
 }
 
@@ -241,37 +190,20 @@ fn a_conflict_publishes_nothing_names_the_editor_and_keeps_the_records_pending()
     assert_eq!(conflict["field"], json!("name"));
     assert_eq!(conflict["theirs"], json!("Theirs"));
     assert_eq!(conflict["mine"], json!("Mine"));
-    let generations: Vec<u64> = conflict["editors"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|item| item["generation"].as_u64().unwrap())
-        .collect();
+    let generations: Vec<u64> = conflict["editors"].as_array().unwrap().iter().map(|item| item["generation"].as_u64().unwrap()).collect();
     assert_eq!(generations, vec![1]);
     assert_eq!(conflict["editors"][0]["views"], json!(["one"]));
-    let queue = world.ok(
-        "status",
-        "",
-        json!({"view": "two", "show": "queue", "csid": sealed["csid"]}),
-    );
+    let queue = world.ok("status", "", json!({"view": "two", "show": "queue", "csid": sealed["csid"]}));
     assert_eq!(queue["changeset"]["outcome"], json!("conflict"));
-    let recent: Vec<u64> = queue["recent"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|row| row.get("generation").and_then(Value::as_u64))
-        .collect();
+    let recent: Vec<u64> =
+        queue["recent"].as_array().unwrap().iter().filter_map(|row| row.get("generation").and_then(Value::as_u64)).collect();
     assert_eq!(recent, vec![1]); // no generation was made
-    assert_eq!(
-        world.pending("two"),
-        vec![record.as_str().unwrap().to_owned()]
-    ); // never dropped
+    assert_eq!(world.pending("two"), vec![record.as_str().unwrap().to_owned()]); // never dropped
     assert_eq!(world.name_of(A, "shared"), "Theirs");
 }
 
 #[test]
-fn a_changeset_with_a_conflict_and_a_clean_record_publishes_the_clean_one_and_reports_the_conflict()
-{
+fn a_changeset_with_a_conflict_and_a_clean_record_publishes_the_clean_one_and_reports_the_conflict() {
     let mut world = world!();
     world.edit("Theirs", A, "one", json!({}));
     let mine = world.edit("Mine", A, "two", json!({}))["overlay_id"].clone();
@@ -288,60 +220,23 @@ fn a_changeset_with_a_conflict_and_a_clean_record_publishes_the_clean_one_and_re
         .as_array()
         .unwrap()
         .iter()
-        .map(|row| {
-            (
-                row["id"].as_str().unwrap(),
-                row["subject"].as_str().unwrap().to_owned(),
-            )
-        })
+        .map(|row| (row["id"].as_str().unwrap(), row["subject"].as_str().unwrap().to_owned()))
         .collect();
-    assert_eq!(
-        conflict_rows,
-        vec![(mine.as_str().unwrap(), format!("address:{A}"))]
-    );
-    assert!(refusal["message"]
-        .as_str()
-        .unwrap()
-        .contains("published in generation 2"));
-    assert!(!refusal["message"]
-        .as_str()
-        .unwrap()
-        .contains("nothing was published"));
-    let changeset = world.ok(
-        "status",
-        "",
-        json!({"view": "two", "show": "queue", "csid": sealed["csid"]}),
-    )["changeset"]
-        .clone();
+    assert_eq!(conflict_rows, vec![(mine.as_str().unwrap(), format!("address:{A}"))]);
+    assert!(refusal["message"].as_str().unwrap().contains("published in generation 2"));
+    assert!(!refusal["message"].as_str().unwrap().contains("nothing was published"));
+    let changeset = world.ok("status", "", json!({"view": "two", "show": "queue", "csid": sealed["csid"]}))["changeset"].clone();
     assert_eq!(changeset["outcome"], json!("conflict"));
     assert_eq!(changeset["generation"], json!(2));
-    assert_eq!(
-        names(&mut world, &[A, B], "shared"),
-        vec!["Theirs", "Other"]
-    );
+    assert_eq!(names(&mut world, &[A, B], "shared"), vec!["Theirs", "Other"]);
     let changes = world.changes("two");
-    let rows: Vec<(String, &str)> = changes
-        .iter()
-        .map(|change| {
-            (
-                change["address"].as_str().unwrap().to_owned(),
-                change["state"].as_str().unwrap(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        rows,
-        vec![(A.to_owned(), "pending"), (B.to_owned(), "committed")]
-    );
+    let rows: Vec<(String, &str)> =
+        changes.iter().map(|change| (change["address"].as_str().unwrap().to_owned(), change["state"].as_str().unwrap())).collect();
+    assert_eq!(rows, vec![(A.to_owned(), "pending"), (B.to_owned(), "committed")]);
     let (error, rebased) = world.rebase("two", json!({}));
     assert!(!error, "{rebased}");
     assert_eq!(rebased["outcome"], json!("conflict"));
-    let subjects: Vec<&str> = rebased["conflicts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|item| item["subject"].as_str().unwrap())
-        .collect();
+    let subjects: Vec<&str> = rebased["conflicts"].as_array().unwrap().iter().map(|item| item["subject"].as_str().unwrap()).collect();
     assert_eq!(subjects, vec![format!("address:{A}")]);
 }
 
@@ -353,12 +248,7 @@ fn done_means_settled_a_read_and_an_edit_right_after_it_need_no_wait() {
         let sealed = world.seal("one", json!({}));
         let deadline = Instant::now() + Duration::from_secs(60);
         let changeset = loop {
-            let changeset = world.ok(
-                "status",
-                "",
-                json!({"view": "one", "show": "queue", "csid": sealed["csid"]}),
-            )["changeset"]
-                .clone();
+            let changeset = world.ok("status", "", json!({"view": "one", "show": "queue", "csid": sealed["csid"]}))["changeset"].clone();
             if changeset["state"] == json!("done") {
                 break changeset;
             }
@@ -366,10 +256,7 @@ fn done_means_settled_a_read_and_an_edit_right_after_it_need_no_wait() {
         };
         assert_eq!(changeset["outcome"], json!("applied"));
         let status = world.status("one");
-        assert_eq!(
-            status["base"]["generation"], changeset["generation"],
-            "cycle {cycle}"
-        );
+        assert_eq!(status["base"]["generation"], changeset["generation"], "cycle {cycle}");
         let revision = status["overlays"]["revision"].as_u64().unwrap();
         assert_eq!(world.name_of(A, "one"), format!("Mine{cycle}"));
         world.ok(
@@ -377,11 +264,7 @@ fn done_means_settled_a_read_and_an_edit_right_after_it_need_no_wait() {
             B,
             json!({"kind": "rename", "name": format!("Next{cycle}"), "source": "cited test evidence", "view": "one", "expect_revision": revision}),
         );
-        assert_eq!(
-            world.revision("one"),
-            revision + 1,
-            "only the edit moved the revision"
-        );
+        assert_eq!(world.revision("one"), revision + 1, "only the edit moved the revision");
     }
 }
 
@@ -417,10 +300,7 @@ fn a_pending_view_edit_after_the_publish_sees_the_new_generation_as_its_base() {
     let mut world = world!();
     world.edit("One", A, "one", json!({}));
     world.publish("one", json!({}));
-    assert_eq!(
-        world.edit("More", B, "one", json!({}))["revision"],
-        json!(3)
-    ); // the view is not stale
+    assert_eq!(world.edit("More", B, "one", json!({}))["revision"], json!(3)); // the view is not stale
     assert_eq!(names(&mut world, &[A, B], "one"), vec!["One", "More"]);
 }
 
@@ -433,28 +313,13 @@ fn a_publish_is_refused_by_a_tampered_generation() {
     world.edit("Two", B, "two", json!({}));
     let sealed = world.seal("two", json!({}));
     let job = world.job(&sealed, 30);
-    assert_ne!(
-        job.get("result")
-            .and_then(|result| result.get("outcome"))
-            .cloned()
-            .unwrap_or(Value::Null),
-        json!("applied"),
-        "{job}"
-    );
+    assert_ne!(job.get("result").and_then(|result| result.get("outcome")).cloned().unwrap_or(Value::Null), json!("applied"), "{job}");
     let changeset = world
-        .ok(
-            "status",
-            "",
-            json!({"view": "two", "show": "queue", "csid": sealed["csid"]}),
-        )
+        .ok("status", "", json!({"view": "two", "show": "queue", "csid": sealed["csid"]}))
         .get("changeset")
         .cloned()
         .unwrap_or(json!({}));
-    assert_ne!(
-        changeset.get("state").cloned().unwrap_or(Value::Null),
-        json!("done"),
-        "{changeset}"
-    );
+    assert_ne!(changeset.get("state").cloned().unwrap_or(Value::Null), json!("done"), "{changeset}");
     assert!(!world.pending("two").is_empty());
 }
 
@@ -480,61 +345,24 @@ fn the_queue_is_first_in_first_out_and_position_and_eta_are_reported() {
         world.edit(&format!("Name{index}"), addresses[index], view, json!({}));
     }
     let hold = world.hold();
-    let sealed: Vec<Value> = ["v0", "v1", "v2"]
-        .iter()
-        .map(|view| world.seal(view, json!({})))
-        .collect();
+    let sealed: Vec<Value> = ["v0", "v1", "v2"].iter().map(|view| world.seal(view, json!({}))).collect();
     assert!(hold.wait_entered(60), "the leader never reached the engine");
-    let positions: Vec<u64> = sealed
-        .iter()
-        .map(|item| item["position"].as_u64().unwrap())
-        .collect();
+    let positions: Vec<u64> = sealed.iter().map(|item| item["position"].as_u64().unwrap()).collect();
     assert_eq!(positions, vec![1, 2, 3]);
     assert!(sealed[2]["etaMs"].is_null()); // nothing was measured yet
     let status = world.ok("status", "", json!({"show": "queue", "view": "v2"}));
-    let queued: Vec<&str> = status["queue"]["changesets"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|item| item["csid"].as_str().unwrap())
-        .collect();
-    let expected: Vec<&str> = sealed
-        .iter()
-        .map(|item| item["csid"].as_str().unwrap())
-        .collect();
+    let queued: Vec<&str> = status["queue"]["changesets"].as_array().unwrap().iter().map(|item| item["csid"].as_str().unwrap()).collect();
+    let expected: Vec<&str> = sealed.iter().map(|item| item["csid"].as_str().unwrap()).collect();
     assert_eq!(queued, expected);
     world.let_go(&hold);
-    let decided: Vec<Value> = sealed
-        .iter()
-        .zip(["v0", "v1", "v2"].iter())
-        .map(|(item, view)| world.decided(item, view))
-        .collect();
+    let decided: Vec<Value> = sealed.iter().zip(["v0", "v1", "v2"].iter()).map(|(item, view)| world.decided(item, view)).collect();
     let rows: Vec<(&str, &str, u64)> = decided
         .iter()
-        .map(|item| {
-            (
-                item["state"].as_str().unwrap(),
-                item["outcome"].as_str().unwrap(),
-                item["generation"].as_u64().unwrap(),
-            )
-        })
+        .map(|item| (item["state"].as_str().unwrap(), item["outcome"].as_str().unwrap(), item["generation"].as_u64().unwrap()))
         .collect();
-    assert_eq!(
-        rows,
-        vec![
-            ("done", "applied", 1),
-            ("done", "rebased", 2),
-            ("done", "rebased", 3)
-        ]
-    );
-    assert_eq!(
-        world.ok("status", "", json!({"show": "queue", "view": "v0"}))["queue"]["changesets"],
-        json!([])
-    );
-    assert_eq!(
-        names(&mut world, &[A, B, C], "shared"),
-        vec!["Name0", "Name1", "Name2"]
-    );
+    assert_eq!(rows, vec![("done", "applied", 1), ("done", "rebased", 2), ("done", "rebased", 3)]);
+    assert_eq!(world.ok("status", "", json!({"show": "queue", "view": "v0"}))["queue"]["changesets"], json!([]));
+    assert_eq!(names(&mut world, &[A, B, C], "shared"), vec!["Name0", "Name1", "Name2"]);
 }
 
 // ---- Batch (publish_batch_max 3) -------------------------------------------------------------------------
@@ -558,17 +386,10 @@ fn gathered(world: &mut ViewWorld, views: &[&str]) -> Vec<Value> {
     let hold = world.hold();
     let blocker = world.seal("zero", json!({}));
     assert!(hold.wait_entered(60), "the leader never reached the engine");
-    let sealed: Vec<Value> = views
-        .iter()
-        .map(|view| world.seal(view, json!({})))
-        .collect();
+    let sealed: Vec<Value> = views.iter().map(|view| world.seal(view, json!({}))).collect();
     world.let_go(&hold);
     assert_eq!(world.job(&blocker, 120)["result"]["generation"], json!(1));
-    sealed
-        .iter()
-        .zip(views.iter())
-        .map(|(item, view)| world.decided(item, view))
-        .collect()
+    sealed.iter().zip(views.iter()).map(|(item, view)| world.decided(item, view)).collect()
 }
 
 #[test]
@@ -578,20 +399,11 @@ fn a_batch_makes_one_generation_for_several_changesets_and_rejects_the_conflicti
     world.edit("Second", B, "two", json!({}));
     world.edit("Clash", A, "three", json!({})); // the same subject as `one`, sealed after it
     let decided = gathered(&mut world, &["one", "three", "two"]);
-    let outcomes: Vec<&str> = decided
-        .iter()
-        .map(|item| item["outcome"].as_str().unwrap())
-        .collect();
+    let outcomes: Vec<&str> = decided.iter().map(|item| item["outcome"].as_str().unwrap()).collect();
     assert_eq!(outcomes, vec!["rebased", "conflict", "rebased"]);
-    let generations: Vec<Value> = decided
-        .iter()
-        .map(|item| item.get("generation").cloned().unwrap_or(Value::Null))
-        .collect();
+    let generations: Vec<Value> = decided.iter().map(|item| item.get("generation").cloned().unwrap_or(Value::Null)).collect();
     assert_eq!(generations, vec![json!(2), json!(null), json!(2)]); // one generation for the two that applied
-    assert_eq!(
-        names(&mut world, &[A, B, C], "shared"),
-        vec!["First", "Second", "Blocker"]
-    );
+    assert_eq!(names(&mut world, &[A, B, C], "shared"), vec!["First", "Second", "Blocker"]);
     assert!(!world.pending("three").is_empty()); // the loser's record is pending still
 }
 
@@ -602,10 +414,7 @@ fn a_later_changeset_in_a_batch_is_checked_against_the_one_before_it() {
     world.edit("Late", A, "two", json!({}));
     let decided = gathered(&mut world, &["one", "two"]);
     // `two` rests on the original value, which `one` changes inside the same batch: a conflict
-    let outcomes: Vec<&str> = decided
-        .iter()
-        .map(|item| item["outcome"].as_str().unwrap())
-        .collect();
+    let outcomes: Vec<&str> = decided.iter().map(|item| item["outcome"].as_str().unwrap()).collect();
     assert_eq!(outcomes, vec!["rebased", "conflict"]);
     assert_eq!(world.name_of(A, "shared"), "Early");
 }
@@ -642,12 +451,7 @@ fn a_view_is_stale_after_a_publish_refuses_edits_with_next_and_the_editors_and_k
         .as_array()
         .unwrap()
         .iter()
-        .map(|item| {
-            (
-                item["generation"].as_u64().unwrap(),
-                item["views"][0].as_str().unwrap(),
-            )
-        })
+        .map(|item| (item["generation"].as_u64().unwrap(), item["views"][0].as_str().unwrap()))
         .collect();
     assert_eq!(editors, vec![(1, "one")]);
     assert_eq!(body["head"]["generation"], json!(1));
@@ -666,18 +470,9 @@ fn a_clean_rebase_keeps_the_record_and_moves_the_base() {
     assert_eq!(result["from_generation"], json!(0));
     assert_eq!(result["to_generation"], json!(1));
     assert_eq!(world.status("two")["base"]["generation"], json!(1));
-    assert_eq!(
-        names(&mut world, &[A, B], "two"),
-        vec!["FromOne", "FromTwo"]
-    ); // the new base plus the replayed record
-    assert_eq!(
-        world.edit("Again", C, "two", json!({}))["revision"],
-        json!(3)
-    ); // not stale any more
-    assert_eq!(
-        world.rebase("two", json!({})).1["outcome"],
-        json!("up_to_date")
-    );
+    assert_eq!(names(&mut world, &[A, B], "two"), vec!["FromOne", "FromTwo"]); // the new base plus the replayed record
+    assert_eq!(world.edit("Again", C, "two", json!({}))["revision"], json!(3)); // not stale any more
+    assert_eq!(world.rebase("two", json!({})).1["outcome"], json!("up_to_date"));
 }
 
 #[test]
@@ -719,10 +514,7 @@ fn a_conflict_changes_nothing_and_lists_what_the_master_holds() {
     assert_eq!(conflict["field"], json!("name"));
     assert_eq!(conflict["master_now"], json!("Theirs"));
     assert_eq!(conflict["after"], json!("Mine"));
-    assert_eq!(
-        conflict["before"],
-        json!(format!("FUN_{}", A.trim_start_matches("0x")))
-    );
+    assert_eq!(conflict["before"], json!(format!("FUN_{}", A.trim_start_matches("0x"))));
     assert_eq!(conflict["editors"][0]["generation"], json!(1));
     assert_eq!((world.changes("two"), world.revision("two")), before); // untouched
     assert_eq!(world.name_of(A, "two"), "Mine"); // and the view still answers from its own copy
@@ -734,18 +526,12 @@ fn resolve_take_mine_keeps_the_record_re_anchored_to_the_master_value() {
     world.edit("Theirs", A, "one", json!({}));
     let record = world.edit("Mine", A, "two", json!({}))["overlay_id"].clone();
     world.publish("one", json!({}));
-    let (error, result) = world.rebase(
-        "two",
-        json!({"resolve": {format!("address:{A}"): "take_mine"}}),
-    );
+    let (error, result) = world.rebase("two", json!({"resolve": {format!("address:{A}"): "take_mine"}}));
     assert!(!error, "{result}");
     assert_eq!(result["outcome"], json!("resolved"));
     assert_eq!(result["kept"], json!([record]));
     assert_eq!(result["reanchored"], json!([record]));
-    assert_eq!(
-        world.changes("two")[0]["effects"][0]["before"],
-        json!("Theirs")
-    );
+    assert_eq!(world.changes("two")[0]["effects"][0]["before"], json!("Theirs"));
     assert_eq!(world.name_of(A, "two"), "Mine");
     assert_eq!(world.publish("two", json!({}))["outcome"], json!("applied")); // it now rests on the master's value
     assert_eq!(world.name_of(A, "shared"), "Mine");
@@ -761,28 +547,14 @@ fn resolve_keep_drops_the_record_and_the_records_that_rest_on_it() {
     world.publish("one", json!({}));
     let (error, result) = world.rebase("two", json!({"resolve": {format!("address:{A}"): "keep"}}));
     assert!(!error, "{result}");
-    let mut dropped: Vec<String> = result["dropped_keep"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|id| id.as_str().unwrap().to_owned())
-        .collect();
+    let mut dropped: Vec<String> = result["dropped_keep"].as_array().unwrap().iter().map(|id| id.as_str().unwrap().to_owned()).collect();
     dropped.sort();
-    let mut expected: Vec<String> = [first, second]
-        .iter()
-        .map(|id| id.as_str().unwrap().to_owned())
-        .collect();
+    let mut expected: Vec<String> = [first, second].iter().map(|id| id.as_str().unwrap().to_owned()).collect();
     expected.sort();
     assert_eq!(dropped, expected);
     assert_eq!(result["kept"], json!([other.clone()]));
-    assert_eq!(
-        world.pending("two"),
-        vec![other.as_str().unwrap().to_owned()]
-    );
-    assert_eq!(
-        names(&mut world, &[A, B], "two"),
-        vec!["Theirs", "Unrelated"]
-    );
+    assert_eq!(world.pending("two"), vec![other.as_str().unwrap().to_owned()]);
+    assert_eq!(names(&mut world, &[A, B], "two"), vec!["Theirs", "Unrelated"]);
 }
 
 #[test]
@@ -798,10 +570,7 @@ fn the_expected_revision_must_match() {
 fn a_view_with_no_lineage_has_nothing_to_rebase() {
     let mut world = world!();
     world.edit("Mine", A, "one", json!({}));
-    assert_eq!(
-        world.rebase("one", json!({})).1["outcome"],
-        json!("up_to_date")
-    );
+    assert_eq!(world.rebase("one", json!({})).1["outcome"], json!("up_to_date"));
 }
 
 // ---- Merge -----------------------------------------------------------------------------------------------
@@ -815,19 +584,10 @@ fn records_move_to_the_destination_with_new_ids_and_merged_from() {
     assert!(!error, "{result}");
     assert_eq!(result["outcome"], json!("merged"));
     assert_eq!(result["merged"], json!(2));
-    let new_ids: Vec<&str> = result["ids"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|id| id.as_str().unwrap())
-        .collect();
+    let new_ids: Vec<&str> = result["ids"].as_array().unwrap().iter().map(|id| id.as_str().unwrap()).collect();
     assert!(!new_ids.contains(&first["overlay_id"].as_str().unwrap()));
     assert!(!new_ids.contains(&second["overlay_id"].as_str().unwrap()));
-    let afters: Vec<String> = world
-        .changes("dst")
-        .iter()
-        .map(|item| item["effects"][0]["after"].as_str().unwrap().to_owned())
-        .collect();
+    let afters: Vec<String> = world.changes("dst").iter().map(|item| item["effects"][0]["after"].as_str().unwrap().to_owned()).collect();
     assert_eq!(afters, vec!["One".to_owned(), "Two".to_owned()]);
     assert_eq!(names(&mut world, &[A, B], "dst"), vec!["One", "Two"]);
     assert_eq!(world.revision("dst"), 2);
@@ -866,22 +626,14 @@ fn resolve_take_mine_applies_over_the_destination_and_keep_leaves_it() {
     let mut world = world!();
     world.edit("Source", A, "src", json!({}));
     world.edit("Destination", A, "dst", json!({}));
-    let (error, kept) = world.merge(
-        "src",
-        "dst",
-        json!({"resolve": {format!("address:{A}"): "keep"}}),
-    );
+    let (error, kept) = world.merge("src", "dst", json!({"resolve": {format!("address:{A}"): "keep"}}));
     assert!(!error, "{kept}");
     assert_eq!(kept["merged"], json!(0));
     assert_ne!(kept["kept_destination"], json!([]));
     assert_eq!(world.name_of(A, "dst"), "Destination");
     assert_eq!(world.merge("src", "dst", json!({})).1["merged"], json!(0)); // decided, so not offered again
     world.edit("Again", A, "src", json!({}));
-    let (error, taken) = world.merge(
-        "src",
-        "dst",
-        json!({"resolve": {format!("address:{A}"): "take_mine"}}),
-    );
+    let (error, taken) = world.merge("src", "dst", json!({"resolve": {format!("address:{A}"): "take_mine"}}));
     assert!(!error, "{taken}");
     assert_eq!(taken["merged"], json!(1));
     assert_eq!(world.name_of(A, "dst"), "Again");
@@ -905,14 +657,8 @@ fn two_opposite_merges_at_once_do_not_deadlock() {
     world.edit("One", A, "left", json!({}));
     world.edit("Two", B, "right", json!({}));
     let Some(mut other) = Host::new(&[
-        (
-            "HYDRALYSIS_ROOT".to_owned(),
-            world.settings["root"].as_str().unwrap().to_owned(),
-        ),
-        (
-            "HYDRALYSIS_CONFIG".to_owned(),
-            world.config.to_string_lossy().to_string(),
-        ),
+        ("HYDRALYSIS_ROOT".to_owned(), world.settings["root"].as_str().unwrap().to_owned()),
+        ("HYDRALYSIS_CONFIG".to_owned(), world.config.to_string_lossy().to_string()),
         ("HYDRALYSIS_WORKER_IDLE_S".to_owned(), "60".to_owned()),
     ]) else {
         eprintln!("no executable; skipping");
@@ -931,37 +677,17 @@ fn two_opposite_merges_at_once_do_not_deadlock() {
     // the other thread, exactly the interleaving python gets from its two threads
     let right_thread = std::thread::spawn(move || {
         let reply = other.call("ghidra_query", Some(args_right));
-        let merged = payload(&reply)
-            .get("merged")
-            .cloned()
-            .unwrap_or(Value::Null);
-        outcomes_right
-            .lock()
-            .unwrap()
-            .push(("right".to_owned(), merged));
+        let merged = payload(&reply).get("merged").cloned().unwrap_or(Value::Null);
+        outcomes_right.lock().unwrap().push(("right".to_owned(), merged));
     });
     let reply = world.host.call("ghidra_query", Some(args_left));
-    let merged = payload(&reply)
-        .get("merged")
-        .cloned()
-        .unwrap_or(Value::Null);
-    outcomes_left
-        .lock()
-        .unwrap()
-        .push(("left".to_owned(), merged));
+    let merged = payload(&reply).get("merged").cloned().unwrap_or(Value::Null);
+    outcomes_left.lock().unwrap().push(("left".to_owned(), merged));
     let joined = right_thread.join();
     assert!(joined.is_ok(), "a merge deadlocked or panicked");
     let outcomes = outcomes.lock().unwrap();
-    let left = outcomes
-        .iter()
-        .find(|(name, _)| name == "left")
-        .map(|(_, value)| value.clone())
-        .unwrap_or(Value::Null);
-    let right = outcomes
-        .iter()
-        .find(|(name, _)| name == "right")
-        .map(|(_, value)| value.clone())
-        .unwrap_or(Value::Null);
+    let left = outcomes.iter().find(|(name, _)| name == "left").map(|(_, value)| value.clone()).unwrap_or(Value::Null);
+    let right = outcomes.iter().find(|(name, _)| name == "right").map(|(_, value)| value.clone()).unwrap_or(Value::Null);
     assert_eq!(left, json!(1), "outcomes: {outcomes:?}");
     assert_eq!(right, json!(1), "outcomes: {outcomes:?}");
     assert_eq!(names(&mut world, &[A, B], "left"), vec!["One", "Two"]);
@@ -982,13 +708,7 @@ fn a_stale_view_is_refused_with_stale_view() {
 
 // ---- PerAgentViews: callers that name themselves with `options.as` -----------------------------------------
 
-fn ask(
-    world: &mut ViewWorld,
-    agent: &str,
-    action: &str,
-    address: &str,
-    options: Value,
-) -> (bool, Value) {
+fn ask(world: &mut ViewWorld, agent: &str, action: &str, address: &str, options: Value) -> (bool, Value) {
     let mut options = options;
     if let Value::Object(map) = &mut options {
         map.insert("as".to_owned(), json!(agent));
@@ -999,9 +719,7 @@ fn ask(
 }
 
 fn revision_of(world: &mut ViewWorld, agent: &str) -> u64 {
-    ask(world, agent, "status", "", json!({})).1["view_revision"]
-        .as_u64()
-        .unwrap()
+    ask(world, agent, "status", "", json!({})).1["view_revision"].as_u64().unwrap()
 }
 
 fn rename(world: &mut ViewWorld, agent: &str, name: &str, address: &str, extra: Value) -> Value {
@@ -1040,13 +758,8 @@ fn seen(world: &mut ViewWorld, agent: &str, address: &str, options: Value) -> St
 
 fn publish_as(world: &mut ViewWorld, agent: &str) -> Value {
     let revision = revision_of(world, agent);
-    let (error, sealed) = ask(
-        world,
-        agent,
-        "type_edit",
-        "",
-        json!({"kind": "publish", "confirm_one_way_upgrade": true, "expect_revision": revision}),
-    );
+    let (error, sealed) =
+        ask(world, agent, "type_edit", "", json!({"kind": "publish", "confirm_one_way_upgrade": true, "expect_revision": revision}));
     assert!(!error, "{sealed}");
     world.job(&sealed, 120)
 }
@@ -1084,15 +797,7 @@ fn a_stale_expect_revision_is_rebased_or_refused_naming_the_other_editor() {
     let revision = revision_of(&mut world, "agent-1");
     rename(&mut world, "agent-1", "Two", A, json!({})); // a second caller of the same id edits the same subject
     assert!(
-        rename(
-            &mut world,
-            "agent-1",
-            "Three",
-            C,
-            json!({"expect_revision": revision})
-        )["rebased"]
-            .as_bool()
-            .unwrap(),
+        rename(&mut world, "agent-1", "Three", C, json!({"expect_revision": revision}))["rebased"].as_bool().unwrap(),
         "a different subject is rebased"
     );
     let (error, refused) = ask(
@@ -1104,22 +809,10 @@ fn a_stale_expect_revision_is_rebased_or_refused_naming_the_other_editor() {
     );
     assert!(error, "{refused}");
     assert_eq!(refused["conflict"], json!("overlay revision changed"));
-    let subjects: Vec<&str> = refused["subjects_changed_since"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
+    let subjects: Vec<&str> = refused["subjects_changed_since"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     assert!(subjects.contains(&format!("address:{A}").as_str()));
-    assert!(
-        refused["latest_editor"].is_object() || refused["latest_editor"].is_string(),
-        "the conflict names the editor"
-    );
-    assert_eq!(
-        seen(&mut world, "agent-1", A, json!({})),
-        "Two",
-        "the stale edit was not applied over the other caller's"
-    );
+    assert!(refused["latest_editor"].is_object() || refused["latest_editor"].is_string(), "the conflict names the editor");
+    assert_eq!(seen(&mut world, "agent-1", A, json!({})), "Two", "the stale edit was not applied over the other caller's");
 }
 
 #[test]
@@ -1127,19 +820,13 @@ fn a_reply_names_view_agent_base_and_the_staleness_when_the_view_is_behind() {
     let mut world = world!();
     rename(&mut world, "agent-1", "Mine", A, json!({}));
     rename(&mut world, "agent-2", "Theirs", B, json!({}));
-    assert_eq!(
-        publish_as(&mut world, "agent-2")["result"]["outcome"],
-        json!("applied")
-    );
+    assert_eq!(publish_as(&mut world, "agent-2")["result"]["outcome"], json!("applied"));
     let reply = ask(&mut world, "agent-1", "decompile", A, json!({})).1;
     assert_eq!(reply["stale"], json!({"base": 0, "head": 1, "behind": 1}));
     assert_eq!(reply["base"]["generation"], json!(0));
     assert_eq!(reply["function"]["name"], json!("Mine"));
     let master = ask(&mut world, "agent-3", "decompile", A, json!({})).1;
-    assert!(
-        master.get("stale").is_none(),
-        "a master read is never stale"
-    );
+    assert!(master.get("stale").is_none(), "a master read is never stale");
     assert_eq!(master["base"]["generation"], json!(1));
 }
 
@@ -1174,18 +861,9 @@ fn an_edit_that_would_conflict_with_the_head_is_refused_with_stale_view_naming_t
     );
     assert!(error, "{refused}");
     assert_eq!(refused["error"], json!("stale_view"));
-    assert!(
-        refused["editors"]
-            .as_array()
-            .is_some_and(|editors| !editors.is_empty()),
-        "stale_view names the editors that moved the head"
-    );
+    assert!(refused["editors"].as_array().is_some_and(|editors| !editors.is_empty()), "stale_view names the editors that moved the head");
     assert_eq!(refused["next"]["options"]["kind"], json!("rebase"));
-    assert_eq!(
-        seen(&mut world, "agent-1", A, json!({})),
-        "Mine",
-        "the view keeps answering from what it has"
-    );
+    assert_eq!(seen(&mut world, "agent-1", A, json!({})), "Mine", "the view keeps answering from what it has");
 }
 
 #[test]
@@ -1194,21 +872,11 @@ fn follow_head_moves_a_clean_view_and_rebases_a_dirty_one_when_that_is_clean() {
     rename(&mut world, "agent-1", "Mine", A, json!({}));
     rename(&mut world, "agent-2", "Theirs", B, json!({}));
     publish_as(&mut world, "agent-2");
-    let reply = ask(
-        &mut world,
-        "agent-1",
-        "decompile",
-        B,
-        json!({"follow": "head"}),
-    )
-    .1;
+    let reply = ask(&mut world, "agent-1", "decompile", B, json!({"follow": "head"})).1;
     assert_eq!(reply["function"]["name"], json!("Theirs"));
     assert_eq!(reply["base"]["generation"], json!(1));
     assert!(reply.get("stale").is_none());
-    assert_eq!(
-        seen(&mut world, "agent-9", B, json!({"follow": "head"})),
-        "Theirs"
-    );
+    assert_eq!(seen(&mut world, "agent-9", B, json!({"follow": "head"})), "Theirs");
 }
 
 #[test]
@@ -1217,19 +885,9 @@ fn status_with_follow_head_answers_from_the_store_the_rebase_wrote() {
     rename(&mut world, "agent-1", "Mine", A, json!({}));
     rename(&mut world, "agent-2", "Theirs", B, json!({}));
     publish_as(&mut world, "agent-2");
-    let reply = ask(
-        &mut world,
-        "agent-1",
-        "status",
-        "",
-        json!({"follow": "head"}),
-    )
-    .1;
+    let reply = ask(&mut world, "agent-1", "status", "", json!({"follow": "head"})).1;
     assert_eq!(reply["base"]["generation"], json!(1));
     assert!(reply.get("stale").is_none());
     // python reads the revision AFTER the follow=head status: the rebase the read wrote is in it
-    assert_eq!(
-        reply["view_revision"],
-        json!(revision_of(&mut world, "agent-1"))
-    );
+    assert_eq!(reply["view_revision"], json!(revision_of(&mut world, "agent-1")));
 }

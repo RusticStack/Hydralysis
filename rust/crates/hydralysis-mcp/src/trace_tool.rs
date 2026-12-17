@@ -29,9 +29,7 @@ const STALE: Duration = Duration::from_secs(30);
 /// How long a `hello` may take (`engine_client.HELLO_DEADLINE_S`).
 const HELLO_DEADLINE_S: f64 = 5.0;
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 struct Link {
@@ -54,12 +52,7 @@ fn pretty(value: &Value) -> String {
 
 /// `str(Path(p).resolve())` compared the Windows way: the checks of `_install_ok` that pass silently.
 fn same_path(first: &Path, second: &Path) -> bool {
-    let shown = |path: &Path| {
-        std::fs::canonicalize(path)
-            .unwrap_or_else(|_| path.to_path_buf())
-            .to_string_lossy()
-            .to_lowercase()
-    };
+    let shown = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy().to_lowercase();
     shown(first) == shown(second)
 }
 
@@ -70,9 +63,7 @@ pub fn native_recorder() -> Option<std::path::PathBuf> {
 
 /// [`native_recorder`], or the refusal (`Type: message`) that says why the recorder cannot serve.
 fn recorder_library() -> Result<PathBuf, String> {
-    recorder::agent_dll().map_err(|failure| {
-        format!("RuntimeError: this package has no runtime agent library: {failure}")
-    })
+    recorder::agent_dll().map_err(|failure| format!("RuntimeError: this package has no runtime agent library: {failure}"))
 }
 
 impl TraceHost {
@@ -90,30 +81,20 @@ impl TraceHost {
         let engine_dir = PathBuf::from(settings.get("hydra_dir")?.as_str()?);
         let root = config::root_path(settings).ok()?;
         let endpoint = Endpoint::from_state(&root.join("hydra").join("state"), INSTANCE).ok()?;
-        if let Some(their) = endpoint
-            .value
-            .get("install")
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-        {
+        if let Some(their) = endpoint.value.get("install").and_then(Value::as_str).filter(|text| !text.is_empty()) {
             if !same_path(Path::new(their), &engine_dir) {
                 return None;
             }
         }
-        let allow_unpinned = settings
-            .get("hydra_allow_unpinned")
-            .is_some_and(config::py_truthy);
-        let mut options =
-            ConnectOptions::new(format!("{ATTRIBUTION}:{}", std::process::id()), harness);
+        let allow_unpinned = settings.get("hydra_allow_unpinned").is_some_and(config::py_truthy);
+        let mut options = ConnectOptions::new(format!("{ATTRIBUTION}:{}", std::process::id()), harness);
         options.hello_deadline = Some(HELLO_DEADLINE_S);
         options.keep_raw = false;
         let session = Session::connect(endpoint, &options).ok()?;
         let hello = session.hello();
-        let pinned =
-            hello.get("hydraVersion").and_then(Value::as_str) == Some(self.release.as_str());
+        let pinned = hello.get("hydraVersion").and_then(Value::as_str) == Some(self.release.as_str());
         let protocol = hello.get("protocol").and_then(Value::as_i64);
-        let compatible =
-            protocol.is_none_or(|found| (self.protocol.0..=self.protocol.1).contains(&found));
+        let compatible = protocol.is_none_or(|found| (self.protocol.0..=self.protocol.1).contains(&found));
         if !(pinned || allow_unpinned) || !compatible {
             session.close();
             return None;
@@ -138,12 +119,8 @@ impl TraceHost {
             })?;
             session = self.join(settings, harness);
         }
-        let session = session
-            .ok_or_else(|| "RuntimeError: the engine connection could not be made".to_string())?;
-        *lock(&self.link) = Some(Link {
-            session: Arc::clone(&session),
-            used: Instant::now(),
-        });
+        let session = session.ok_or_else(|| "RuntimeError: the engine connection could not be made".to_string())?;
+        *lock(&self.link) = Some(Link { session: Arc::clone(&session), used: Instant::now() });
         Ok(session)
     }
 
@@ -156,29 +133,16 @@ impl TraceHost {
 
     /// A runner over this call's settings: a runtime setting changed between two calls counts from the second, as in Python.
     fn runner(&self, settings: &Value, harness: Option<&str>) -> Result<Runner, Stop> {
-        let exe = std::env::current_exe()
-            .map_err(|_| Stop::Delegate("the host cannot name its own executable"))?;
-        let settings = settings
-            .as_object()
-            .ok_or(Stop::Delegate("settings that are not an object"))?;
+        let exe = std::env::current_exe().map_err(|_| Stop::Delegate("the host cannot name its own executable"))?;
+        let settings = settings.as_object().ok_or(Stop::Delegate("settings that are not an object"))?;
         Runner::new(settings, exe)
-            .map(|runner| {
-                runner
-                    .with_harness(harness)
-                    .with_analysis(Arc::new(SavedAnalysis {
-                        settings: settings.clone(),
-                    }))
-            })
-            .map_err(|failure| Stop::Raise {
-                kind: failure.kind,
-                message: failure.message,
-            })
+            .map(|runner| runner.with_harness(harness).with_analysis(Arc::new(SavedAnalysis { settings: settings.clone() })))
+            .map_err(|failure| Stop::Raise { kind: failure.kind, message: failure.message })
     }
 
     /// The `trace` tool.
     pub fn call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
-        let refused =
-            |detail: String| Outcome::Refused(tools::refusal_text("trace", &detail, arguments));
+        let refused = |detail: String| Outcome::Refused(tools::refusal_text("trace", &detail, arguments));
         if let Some(early) = tools::argument_check("trace", arguments) {
             return early;
         }
@@ -192,10 +156,7 @@ impl TraceHost {
         let empty = Map::new();
         let args = bare.as_object().unwrap_or(&empty);
         let Some(action) = args.get("action").and_then(Value::as_str) else {
-            return refused(format!(
-                "ValueError: trace requires action: {}",
-                action::ACTIONS.join(", ")
-            ));
+            return refused(format!("ValueError: trace requires action: {}", action::ACTIONS.join(", ")));
         };
         let mut options = match args.get("options") {
             None | Some(Value::Null) => Map::new(),
@@ -205,30 +166,16 @@ impl TraceHost {
         if let Some(limit) = args.get("limit").filter(|value| !value.is_null()) {
             options.entry("limit").or_insert_with(|| limit.clone());
         }
-        let session = args
-            .get("session")
-            .filter(|value| !matches!(value, Value::Null) && value.as_str() != Some(""));
+        let session = args.get("session").filter(|value| !matches!(value, Value::Null) && value.as_str() != Some(""));
         let engine = NativeEngine {
             host: self,
             settings: &settings,
-            harness: harness.map_or_else(
-                || std::env::var("HYDRALYSIS_HARNESS").unwrap_or_else(|_| "cli".to_string()),
-                str::to_string,
-            ),
+            harness: harness.map_or_else(|| std::env::var("HYDRALYSIS_HARNESS").unwrap_or_else(|_| "cli".to_string()), str::to_string),
             failed: RefCell::new(None),
         };
-        let runtime = NativeRuntime {
-            harness,
-            host: self,
-            settings: &settings,
-        };
+        let runtime = NativeRuntime { harness, host: self, settings: &settings };
         // No Python: a profile's own query module is refused (`hy_trace::action`).
-        let tool = Tool {
-            engine: &engine,
-            runtime: &runtime,
-            state: &self.state,
-            settings: &settings,
-        };
+        let tool = Tool { engine: &engine, runtime: &runtime, state: &self.state, settings: &settings };
         let answered = tool.handle(action, session, options);
         if let Some(detail) = engine.failed.borrow_mut().take() {
             return refused(detail);
@@ -246,13 +193,10 @@ impl TraceHost {
         if let Some(early) = tools::argument_check("runtime", arguments) {
             return early;
         }
-        let refused =
-            |detail: String| Outcome::Refused(tools::refusal_text("runtime", &detail, arguments));
+        let refused = |detail: String| Outcome::Refused(tools::refusal_text("runtime", &detail, arguments));
         // `argument_check` let through only an object or nothing. An action that is not text is not one of the names, whatever it is.
         let no_arguments = Map::new();
-        let args = arguments
-            .and_then(Value::as_object)
-            .unwrap_or(&no_arguments);
+        let args = arguments.and_then(Value::as_object).unwrap_or(&no_arguments);
         let action = args.get("action").and_then(Value::as_str).unwrap_or("");
         let library = match recorder_library() {
             Ok(library) => library,
@@ -289,9 +233,7 @@ impl TraceHost {
         };
         match runner.call(action, options) {
             Ok(reply) => Outcome::Reply(dumps(&reply, Dumps::Spaced)),
-            Err(failure) if failure.kind == "NotNative" => {
-                refused(tools::unmodelled(&failure.message))
-            }
+            Err(failure) if failure.kind == "NotNative" => refused(tools::unmodelled(&failure.message)),
             Err(failure) => refused(format!("{}: {}", failure.kind, failure.message)),
         }
     }
@@ -300,8 +242,7 @@ impl TraceHost {
     pub fn prologue_call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
         tools::prologue_call(arguments, &|options: &Map<String, Value>| {
             recorder_library().map_err(Some)?;
-            let settings =
-                config::load().map_err(|failure| Some(format!("RuntimeError: {failure}")))?;
+            let settings = config::load().map_err(|failure| Some(format!("RuntimeError: {failure}")))?;
             let runner = self.runner(&settings, harness).map_err(|stop| {
                 Some(match stop {
                     Stop::Raise { kind, message } => format!("{kind}: {message}"),
@@ -311,9 +252,7 @@ impl TraceHost {
             })?;
             match runner.call("patches", options) {
                 Ok(reply) => Ok(reply),
-                Err(failure) if failure.kind == "NotNative" => {
-                    Err(Some(tools::unmodelled(&failure.message)))
-                }
+                Err(failure) if failure.kind == "NotNative" => Err(Some(tools::unmodelled(&failure.message))),
                 Err(failure) => Err(Some(format!("{}: {}", failure.kind, failure.message))),
             }
         })
@@ -327,28 +266,16 @@ struct SavedAnalysis {
 
 impl SavedAnalysis {
     fn resolved(&self) -> Result<Map<String, Value>, RunnerError> {
-        let resolved = hy_orch::backends::resolved(&Value::Object(self.settings.clone())).map_err(
-            |failure| match failure {
-                hy_orch::fail::Fail::Raise { class, message } => RunnerError::new(&class, message),
-                hy_orch::fail::Fail::Delegate(why) => RunnerError::new("NotNative", why),
-            },
-        )?;
-        resolved
-            .as_object()
-            .cloned()
-            .ok_or_else(|| RunnerError::new("NotNative", "settings that are not an object"))
+        let resolved = hy_orch::backends::resolved(&Value::Object(self.settings.clone())).map_err(|failure| match failure {
+            hy_orch::fail::Fail::Raise { class, message } => RunnerError::new(&class, message),
+            hy_orch::fail::Fail::Delegate(why) => RunnerError::new("NotNative", why),
+        })?;
+        resolved.as_object().cloned().ok_or_else(|| RunnerError::new("NotNative", "settings that are not an object"))
     }
 }
 
 impl Analysis for SavedAnalysis {
-    fn query(
-        &self,
-        target: &str,
-        action: &str,
-        address: &str,
-        limit: i64,
-        options: &Map<String, Value>,
-    ) -> Result<Value, RunnerError> {
+    fn query(&self, target: &str, action: &str, address: &str, limit: i64, options: &Map<String, Value>) -> Result<Value, RunnerError> {
         let call = hy_host::query::Call {
             target: target.to_string(),
             action: action.to_string(),
@@ -360,52 +287,32 @@ impl Analysis for SavedAnalysis {
             options: (!options.is_empty()).then(|| Value::Object(options.clone())),
         };
         let settings = self.resolved()?;
-        let text = hy_host::query::Runner::new(&settings)
-            .query(&call)
-            .map_err(|stop| match stop {
-                hy_host::query::Stop::Error(error) => {
-                    RunnerError::new(hy_host::jobs::error_class(&error), error.to_string())
-                }
-                hy_host::query::Stop::Refused(detail) => match detail.split_once(": ") {
-                    Some((kind, message)) => RunnerError::new(kind, message),
-                    None => RunnerError::runtime(detail),
-                },
-                other => RunnerError::new("NotNative", format!("{other:?}")),
-            })?;
+        let text = hy_host::query::Runner::new(&settings).query(&call).map_err(|stop| match stop {
+            hy_host::query::Stop::Error(error) => RunnerError::new(hy_host::jobs::error_class(&error), error.to_string()),
+            hy_host::query::Stop::Refused(detail) => match detail.split_once(": ") {
+                Some((kind, message)) => RunnerError::new(kind, message),
+                None => RunnerError::runtime(detail),
+            },
+            other => RunnerError::new("NotNative", format!("{other:?}")),
+        })?;
         serde_json::from_str(&text).map_err(|error| RunnerError::value(error.to_string()))
     }
 
     fn layout_source(&self, target: &str, view: &str) -> Value {
         let mut source = Map::new();
         source.insert("target".into(), json!(target));
-        source.insert(
-            "view".into(),
-            json!(if view.is_empty() { "shared" } else { view }),
-        );
-        match self
-            .resolved()
-            .map_err(|error| ("RuntimeError".to_string(), error.message))
-            .and_then(|settings| {
-                hy_host::query::view_revision(&settings, target, view).map_err(|error| {
-                    (
-                        hy_host::jobs::error_class(&error).to_string(),
-                        error.to_string(),
-                    )
-                })
-            }) {
+        source.insert("view".into(), json!(if view.is_empty() { "shared" } else { view }));
+        match self.resolved().map_err(|error| ("RuntimeError".to_string(), error.message)).and_then(|settings| {
+            hy_host::query::view_revision(&settings, target, view)
+                .map_err(|error| (hy_host::jobs::error_class(&error).to_string(), error.to_string()))
+        }) {
             Ok((selected, revision)) => {
                 source.insert("view".into(), json!(selected));
                 source.insert("revision".into(), revision);
             }
             Err((kind, message)) => {
                 source.insert("revision".into(), Value::Null);
-                source.insert(
-                    "revision_error".into(),
-                    json!(format!(
-                        "{kind}: {}",
-                        message.chars().take(160).collect::<String>()
-                    )),
-                );
+                source.insert("revision_error".into(), json!(format!("{kind}: {}", message.chars().take(160).collect::<String>())));
             }
         }
         Value::Object(source)
@@ -429,10 +336,7 @@ impl Runtime for NativeRuntime<'_> {
             if failure.kind == "NotNative" {
                 Stop::Delegate("a target the recorder does not serve")
             } else {
-                Stop::Raise {
-                    kind: failure.kind,
-                    message: failure.message,
-                }
+                Stop::Raise { kind: failure.kind, message: failure.message }
             }
         })
     }
@@ -447,29 +351,14 @@ struct NativeEngine<'a> {
 }
 
 fn refusal(error: &Value, command: &str, ambiguous: bool) -> EngineFailure {
-    let code_text = error
-        .get("code")
-        .and_then(Value::as_str)
-        .unwrap_or("failed")
-        .to_string();
-    let mut message = error
-        .get("message")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    let mut details = error
-        .get("details")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+    let code_text = error.get("code").and_then(Value::as_str).unwrap_or("failed").to_string();
+    let mut message = error.get("message").and_then(Value::as_str).unwrap_or("").to_string();
+    let mut details = error.get("details").and_then(Value::as_object).cloned().unwrap_or_default();
     if ambiguous {
         details.insert("ambiguous".into(), Value::Bool(true));
         message = format!("{message}; the connection ended while {command} was in flight, so the engine may or may not have applied it. Read the state back before sending it again");
     }
-    let queue = error
-        .get("queue")
-        .filter(|value| !value.is_null())
-        .or_else(|| details.get("queue"));
+    let queue = error.get("queue").filter(|value| !value.is_null()).or_else(|| details.get("queue"));
     let parts = ErrorParts {
         code: &code_text,
         message: &message,
@@ -481,11 +370,7 @@ fn refusal(error: &Value, command: &str, ambiguous: bool) -> EngineFailure {
     };
     let text = engine_error_text(&parts).unwrap_or_else(|_| message.clone());
     let details = (!details.is_empty()).then(|| Value::Object(details.clone()));
-    EngineFailure::Refused {
-        code: code_text,
-        text,
-        details,
-    }
+    EngineFailure::Refused { code: code_text, text, details }
 }
 
 impl NativeEngine<'_> {
@@ -500,10 +385,7 @@ impl NativeEngine<'_> {
     }
 
     fn labels(&self, mut fields: Map<String, Value>) -> Map<String, Value> {
-        fields.insert(
-            "client".into(),
-            Value::String(format!("{ATTRIBUTION}:{}", std::process::id())),
-        );
+        fields.insert("client".into(), Value::String(format!("{ATTRIBUTION}:{}", std::process::id())));
         fields.insert("harness".into(), Value::String(self.harness.clone()));
         fields.insert("parallel".into(), Value::Bool(true));
         fields
@@ -511,9 +393,7 @@ impl NativeEngine<'_> {
 
     /// `Engine._probe`: a connection idle for a while gets a `ping` before a call that may change something.
     fn probed(&self, session: Arc<Session>) -> Option<Arc<Session>> {
-        let idle = lock(&self.host.link)
-            .as_ref()
-            .is_some_and(|link| link.used.elapsed() >= STALE);
+        let idle = lock(&self.host.link).as_ref().is_some_and(|link| link.used.elapsed() >= STALE);
         if !idle || session.call("ping", self.labels(Map::new()), None).is_ok() {
             return Some(session);
         }
@@ -526,55 +406,33 @@ impl Engine for NativeEngine<'_> {
     fn capabilities(&self) -> Option<Map<String, Value>> {
         let session = self.session()?;
         let hello = session.hello();
-        if hello
-            .get("protocol")
-            .and_then(Value::as_i64)
-            .is_some_and(|protocol| protocol < 3)
-        {
+        if hello.get("protocol").and_then(Value::as_i64).is_some_and(|protocol| protocol < 3) {
             return Some(Map::new());
         }
         let found = hello.get("capabilities").and_then(Value::as_object)?;
-        Some(
-            found
-                .iter()
-                .filter(|(_, value)| value.is_i64() || value.is_u64())
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect(),
-        )
+        Some(found.iter().filter(|(_, value)| value.is_i64() || value.is_u64()).map(|(key, value)| (key.clone(), value.clone())).collect())
     }
 
     fn call(&self, command: &str, fields: Map<String, Value>) -> Result<Value, EngineFailure> {
         let retry = idempotent_command(command);
-        let unreachable = || EngineFailure::Other {
-            kind: "RuntimeError".into(),
-            message: "the engine connection could not be made".into(),
-        };
+        let unreachable =
+            || EngineFailure::Other { kind: "RuntimeError".into(), message: "the engine connection could not be made".into() };
         let mut attempt = 0;
         loop {
             let session = self.session().ok_or_else(unreachable)?;
-            let session = if !retry && attempt == 0 {
-                self.probed(session).ok_or_else(unreachable)?
-            } else {
-                session
-            };
+            let session = if !retry && attempt == 0 { self.probed(session).ok_or_else(unreachable)? } else { session };
             if let Some(link) = lock(&self.host.link).as_mut() {
                 link.used = Instant::now();
             }
             let failure = match session.call_raw(command, self.labels(fields.clone()), None) {
                 Ok(reply) if reply.value.get("ok") == Some(&Value::Bool(true)) => {
-                    return reply.value.get("result").cloned().ok_or_else(|| {
-                        EngineFailure::Other {
-                            kind: "RuntimeError".into(),
-                            message: format!("the answer to {command} has no result"),
-                        }
+                    return reply.value.get("result").cloned().ok_or_else(|| EngineFailure::Other {
+                        kind: "RuntimeError".into(),
+                        message: format!("the answer to {command} has no result"),
                     });
                 }
                 Ok(reply) => {
-                    let error = reply
-                        .value
-                        .get("error")
-                        .cloned()
-                        .unwrap_or_else(|| json!({}));
+                    let error = reply.value.get("error").cloned().unwrap_or_else(|| json!({}));
                     if error.get("code").and_then(Value::as_str) != Some(code::CLOSED) {
                         return Err(refusal(&error, command, false));
                     }
@@ -603,10 +461,7 @@ impl Engine for NativeEngine<'_> {
                         continue;
                     }
                     if retry {
-                        return Err(EngineFailure::Other {
-                            kind: "OSError".into(),
-                            message: cause.to_string(),
-                        });
+                        return Err(EngineFailure::Other { kind: "OSError".into(), message: cause.to_string() });
                     }
                     let message = format!("the connection to the engine failed while {command} was in flight ({cause}), so the engine may or may not have applied it. Read the state back before sending it again");
                     let details = json!({"ambiguous": true, "cause": "OSError"});
@@ -625,12 +480,7 @@ impl Engine for NativeEngine<'_> {
                         details: Some(details),
                     });
                 }
-                other => {
-                    return Err(EngineFailure::Other {
-                        kind: "RuntimeError".into(),
-                        message: other.message(),
-                    })
-                }
+                other => return Err(EngineFailure::Other { kind: "RuntimeError".into(), message: other.message() }),
             }
         }
     }

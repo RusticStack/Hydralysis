@@ -25,10 +25,7 @@ const C: &str = "0x140003000";
 
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
-    sha2::Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// python's `str(Path(gpr).resolve()).lower()` for paths inside the test's own root.
@@ -54,10 +51,7 @@ fn callee_lines(view: &Value, callees: &[&str]) -> String {
     let mut out = String::new();
     for callee in callees {
         let fallback = format!("FUN_{}", callee.strip_prefix("0x").unwrap_or(callee));
-        let name = view["names"]
-            .get(*callee)
-            .and_then(Value::as_str)
-            .unwrap_or(&fallback);
+        let name = view["names"].get(*callee).and_then(Value::as_str).unwrap_or(&fallback);
         out.push_str(&format!("  {name}();\n"));
     }
     out
@@ -83,11 +77,7 @@ impl CallerEngine {
     }
 
     fn factory() -> hy_test_harness::fakewire::EngineFactory {
-        Arc::new(|role| {
-            Box::new(CallerEngine {
-                inner: FakeEngine::new(json!({}), role, ""),
-            }) as Box<dyn Engine + Send>
-        })
+        Arc::new(|role| Box::new(CallerEngine { inner: FakeEngine::new(json!({}), role, "") }) as Box<dyn Engine + Send>)
     }
 
     /// `_calls` of the python subclass: the callee lines of the view the program shows.
@@ -96,14 +86,10 @@ impl CallerEngine {
         let shared = fakehydra::daemon();
         let daemon = shared.lock().unwrap();
         let (ident, path) = program.split_once(':').unwrap_or((program, ""));
-        let project = daemon
-            .projects
-            .values()
-            .find(|project| project.get("id").and_then(Value::as_str) == Some(ident))?;
+        let project = daemon.projects.values().find(|project| project.get("id").and_then(Value::as_str) == Some(ident))?;
         let entry = &project["programs"][path];
         // python: self._view(entry) if program in self.writable or entry["live"] is not None else entry["saved"]
-        let view = if self.inner.writable.contains(&program.to_owned()) || !entry["live"].is_null()
-        {
+        let view = if self.inner.writable.contains(&program.to_owned()) || !entry["live"].is_null() {
             if entry["live"].is_null() {
                 entry["saved"].clone()
             } else {
@@ -120,20 +106,9 @@ impl Engine for CallerEngine {
     fn call(&mut self, command: &str, fields: Value) -> Result<Value, Box<EngineError>> {
         if command == "decompile" {
             let mut out = self.inner.call(command, fields.clone())?;
-            let program = fields
-                .get("program")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let address = fields
-                .get("address")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let max_chars = fields
-                .get("maxChars")
-                .and_then(Value::as_u64)
-                .unwrap_or(32000) as usize;
+            let program = fields.get("program").and_then(Value::as_str).unwrap_or("").to_owned();
+            let address = fields.get("address").and_then(Value::as_str).unwrap_or("").to_owned();
+            let max_chars = fields.get("maxChars").and_then(Value::as_u64).unwrap_or(32000) as usize;
             if let Some(calls) = self.calls_text(&program, &address) {
                 let name = out["name"].as_str().unwrap_or("");
                 let text = format!("void {name}(void) {{\n{calls}}}\n");
@@ -144,19 +119,12 @@ impl Engine for CallerEngine {
             return Ok(out);
         }
         if command == "query" {
-            let program = fields
-                .get("program")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
+            let program = fields.get("program").and_then(Value::as_str).unwrap_or("").to_owned();
             let mut result = self.inner.call(command, fields)?;
             let output = result["output"].as_str().unwrap_or("");
             let mut out: Value = serde_json::from_str(output.trim_end()).unwrap_or(json!({}));
-            if let Some(address) = out
-                .get("function")
-                .and_then(|function| function.get("address"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
+            if let Some(address) =
+                out.get("function").and_then(|function| function.get("address")).and_then(Value::as_str).map(str::to_owned)
             {
                 if let Some(calls) = self.calls_text(&program, &address) {
                     let name = out["function"]["name"].as_str().unwrap_or("");
@@ -199,9 +167,7 @@ fn world() -> Option<ExeWorld> {
 }
 
 fn caller_world() -> Option<ExeWorld> {
-    ExeWorld::new(|root, install| {
-        fakehydra::wire_daemon_with(root, install, CallerEngine::factory())
-    })
+    ExeWorld::new(|root, install| fakehydra::wire_daemon_with(root, install, CallerEngine::factory()))
 }
 
 impl ExeWorld {
@@ -217,10 +183,7 @@ impl ExeWorld {
             let shared = fakehydra::daemon();
             let mut daemon = shared.lock().unwrap();
             daemon.effects = true;
-            daemon.add_project(
-                &gpr,
-                &[("/owned.exe", json!({"sha256": digest, "functions": 3}))],
-            );
+            daemon.add_project(&gpr, &[("/owned.exe", json!({"sha256": digest, "functions": 3}))]);
             daemon.hello_extra = json!({"protocol": 3, "capabilities": {}});
         }
         let install = hy_test_harness::fakewire::fake_install(&root.join("install"));
@@ -228,10 +191,9 @@ impl ExeWorld {
             "root": root.join("data").to_string_lossy(),
             "hydra_dir": install.to_string_lossy(),
         });
-        if let (Value::Object(target), Value::Object(runtime)) = (
-            &mut settings,
-            &hy_test_harness::fakewire::fake_runtime(&root.join("runtime")),
-        ) {
+        if let (Value::Object(target), Value::Object(runtime)) =
+            (&mut settings, &hy_test_harness::fakewire::fake_runtime(&root.join("runtime")))
+        {
             for (key, value) in runtime {
                 target.insert(key.clone(), value.clone());
             }
@@ -241,41 +203,19 @@ impl ExeWorld {
         // python: json.dumps(self.settings) — the one-line spaced flavor, no trailing newline
         std::fs::write(&config, hy_test_harness::pyjson::py_dumps(&settings)).unwrap();
         let host = Self::new_host(&settings, &config)?;
-        let mut world = Self {
-            root,
-            settings,
-            host,
-            keys: HashMap::new(),
-            wire,
-            scratch,
-        };
+        let mut world = Self { root, settings, host, keys: HashMap::new(), wire, scratch };
         // adopted in place, as a caller registers an analysed project
         let gpr_text = world.gpr().to_string_lossy().to_string();
         let exe_text = exe.to_string_lossy().to_string();
-        let adopted = world.host.call(
-            "prepare",
-            Some(json!({"action": "adopt", "path": gpr_text, "exe": exe_text, "target": "owned"})),
-        );
-        assert!(
-            !adopted
-                .get("isError")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            "{adopted}"
-        );
+        let adopted = world.host.call("prepare", Some(json!({"action": "adopt", "path": gpr_text, "exe": exe_text, "target": "owned"})));
+        assert!(!adopted.get("isError").and_then(Value::as_bool).unwrap_or(false), "{adopted}");
         Some(world)
     }
 
     fn new_host(settings: &Value, config: &Path) -> Option<Host> {
         Host::new(&[
-            (
-                "HYDRALYSIS_ROOT".to_owned(),
-                settings["root"].as_str().unwrap().to_owned(),
-            ),
-            (
-                "HYDRALYSIS_CONFIG".to_owned(),
-                config.to_string_lossy().to_string(),
-            ),
+            ("HYDRALYSIS_ROOT".to_owned(), settings["root"].as_str().unwrap().to_owned()),
+            ("HYDRALYSIS_CONFIG".to_owned(), config.to_string_lossy().to_string()),
             ("HYDRALYSIS_WORKER_IDLE_S".to_owned(), "60".to_owned()),
         ])
     }
@@ -284,8 +224,7 @@ impl ExeWorld {
         // This agent's process ends; the next call is a new process (a new connection).
         self.host.close();
         let config = self.root.join("config.json");
-        self.host =
-            Self::new_host(&self.settings.clone(), &config).expect("the executable is present");
+        self.host = Self::new_host(&self.settings.clone(), &config).expect("the executable is present");
     }
 
     fn gpr(&self) -> PathBuf {
@@ -300,17 +239,8 @@ impl ExeWorld {
             arguments["address"] = json!(address);
         }
         let reply = self.host.call("ghidra_query", Some(arguments));
-        let text = reply["content"][0]["text"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned();
-        (
-            reply
-                .get("isError")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            text,
-        )
+        let text = reply["content"][0]["text"].as_str().unwrap_or("").to_owned();
+        (reply.get("isError").and_then(Value::as_bool).unwrap_or(false), text)
     }
 
     fn ask(&mut self, action: &str, address: &str, options: Value) -> Value {
@@ -341,33 +271,18 @@ impl ExeWorld {
     }
 
     fn edit(&mut self, name: &str, address: &str, view: &str) -> Value {
-        self.type_edit(
-            address,
-            view,
-            json!({"kind": "rename", "name": name, "source": "gate 9.17 soak test"}),
-        )
+        self.type_edit(address, view, json!({"kind": "rename", "name": name, "source": "gate 9.17 soak test"}))
     }
 
     fn seal(&mut self, view: &str) -> Value {
-        self.type_edit(
-            "",
-            view,
-            json!({"kind": "publish", "confirm_one_way_upgrade": true}),
-        )
+        self.type_edit("", view, json!({"kind": "publish", "confirm_one_way_upgrade": true}))
     }
 
     fn decided(&mut self, view: &str, csid: &str, timeout_s: f64) -> Value {
         let deadline = Instant::now() + Duration::from_secs_f64(timeout_s);
         while Instant::now() < deadline {
-            let changeset = self
-                .ask(
-                    "status",
-                    "",
-                    json!({"view": view, "show": "queue", "csid": csid}),
-                )
-                .get("changeset")
-                .cloned()
-                .unwrap_or(json!({}));
+            let changeset =
+                self.ask("status", "", json!({"view": view, "show": "queue", "csid": csid})).get("changeset").cloned().unwrap_or(json!({}));
             let state = changeset.get("state").and_then(Value::as_str).unwrap_or("");
             if state == "done" || state == "unknown" {
                 return changeset;
@@ -390,10 +305,7 @@ impl ExeWorld {
         // The view a `done` changeset was published from is already on its generation: no wait.
         if decided.get("outcome").and_then(Value::as_str) == Some("applied") {
             let base = self.ask("status", "", json!({"view": view}))["base"]["generation"].clone();
-            assert_eq!(
-                base, decided["generation"],
-                "a publish reported done is settled in its view"
-            );
+            assert_eq!(base, decided["generation"], "a publish reported done is settled in its view");
         }
     }
 
@@ -406,17 +318,11 @@ impl ExeWorld {
     }
 
     fn name_of(&mut self, address: &str, view: &str) -> String {
-        self.ask("decompile", address, json!({"view": view}))["function"]["name"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+        self.ask("decompile", address, json!({"view": view}))["function"]["name"].as_str().unwrap().to_owned()
     }
 
     fn names(&mut self, addresses: &[&str], view: &str) -> HashMap<String, String> {
-        addresses
-            .iter()
-            .map(|address| (address.to_string(), self.name_of(address, view)))
-            .collect()
+        addresses.iter().map(|address| (address.to_string(), self.name_of(address, view))).collect()
     }
 
     // ---- the data root ---------------------------------------------------------------
@@ -439,13 +345,7 @@ impl ExeWorld {
     }
 
     fn rows(&self) -> Vec<Value> {
-        let text = std::fs::read_to_string(
-            self.data()
-                .join("lineages")
-                .join(self.lineage_id())
-                .join("CURRENT.log"),
-        )
-        .unwrap();
+        let text = std::fs::read_to_string(self.data().join("lineages").join(self.lineage_id()).join("CURRENT.log")).unwrap();
         text.lines()
             .filter(|line| !line.trim().is_empty())
             .map(|line| {
@@ -456,31 +356,16 @@ impl ExeWorld {
     }
 
     fn generation_dir(&self, number: u64) -> PathBuf {
-        self.data()
-            .join("lineages")
-            .join(self.lineage_id())
-            .join("gen")
-            .join(format!("{number:04}"))
+        self.data().join("lineages").join(self.lineage_id()).join("gen").join(format!("{number:04}"))
     }
 
     fn revision_of(&self, number: u64) -> String {
         // The engine's revision of generation NUMBER's project (generation 0 is the adopted one).
-        let row = self
-            .rows()
-            .into_iter()
-            .rev()
-            .find(|row| row["gen"].as_u64() == Some(number))
-            .unwrap();
+        let row = self.rows().into_iter().rev().find(|row| row["gen"].as_u64() == Some(number)).unwrap();
         let shared = fakehydra::daemon();
         let daemon = shared.lock().unwrap();
         let key = fakehydra::norm_gpr(Path::new(row["gpr"].as_str().unwrap()));
-        daemon
-            .projects
-            .get(&key)
-            .expect("the generation gpr is a project")["revision"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+        daemon.projects.get(&key).expect("the generation gpr is a project")["revision"].as_str().unwrap().to_owned()
     }
 
     fn working(&self, view: &str) -> PathBuf {
@@ -491,20 +376,12 @@ impl ExeWorld {
     fn remember(&mut self, view: &str, reply: &Value) {
         // An edit names the view's working copy: its folder is the view's.
         let working_copy = PathBuf::from(reply["working_copy"].as_str().unwrap());
-        let folder = working_copy
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
+        let folder = working_copy.parent().unwrap().parent().unwrap().to_path_buf();
         self.keys.insert(view.to_owned(), folder);
     }
 
     fn state(&self, view: &str) -> Value {
-        serde_json::from_str(
-            &std::fs::read_to_string(self.working(view).join("state.json")).unwrap(),
-        )
-        .unwrap()
+        serde_json::from_str(&std::fs::read_to_string(self.working(view).join("state.json")).unwrap()).unwrap()
     }
 
     fn forks_on_disk(&self, view: &str) -> Vec<PathBuf> {
@@ -551,12 +428,8 @@ fn current_copies(root: &Path) -> Vec<String> {
             if let Ok(text) = std::fs::read_to_string(&state_file) {
                 if let Ok(state) = serde_json::from_str::<Value>(&text) {
                     if state.get("fork_gpr").is_some() && state.get("edits").is_some() {
-                        let edits_empty = state["edits"]
-                            .as_array()
-                            .is_some_and(|edits| edits.is_empty())
-                            || state["edits"]
-                                .as_object()
-                                .is_some_and(|edits| edits.is_empty());
+                        let edits_empty = state["edits"].as_array().is_some_and(|edits| edits.is_empty())
+                            || state["edits"].as_object().is_some_and(|edits| edits.is_empty());
                         if !edits_empty {
                             found.push(norm(Path::new(state["fork_gpr"].as_str().unwrap())));
                         }
@@ -576,14 +449,9 @@ fn orphans() -> Vec<Value> {
 
 fn assert_no_leak(world: &ExeWorld, orphan_rows: &[Value], note: &str) {
     let allowed = current_copies(&world.root.join("data"));
-    let stray: Vec<&Value> = orphan_rows
-        .iter()
-        .filter(|row| !allowed.contains(&norm(Path::new(row["gpr"].as_str().unwrap_or("")))))
-        .collect();
-    assert!(
-        stray.is_empty(),
-        "copies no view uses are left in the daemon with unsaved work {note}: {stray:?}"
-    );
+    let stray: Vec<&Value> =
+        orphan_rows.iter().filter(|row| !allowed.contains(&norm(Path::new(row["gpr"].as_str().unwrap_or(""))))).collect();
+    assert!(stray.is_empty(), "copies no view uses are left in the daemon with unsaved work {note}: {stray:?}");
     assert!(orphan_rows.len() <= allowed.len(), "{note}");
 }
 
@@ -600,44 +468,25 @@ fn behind(world: &mut ExeWorld) {
     assert_eq!(world.publish("one")["generation"], json!(1));
     let reply = world.edit("Mine", B, "h");
     world.remember("h", &reply);
-    assert_eq!(
-        world.names(&[A, B], "h"),
-        HashMap::from([
-            (A.to_owned(), "Gen1".to_owned()),
-            (B.to_owned(), "Mine".to_owned())
-        ])
-    );
+    assert_eq!(world.names(&[A, B], "h"), HashMap::from([(A.to_owned(), "Gen1".to_owned()), (B.to_owned(), "Mine".to_owned())]));
     for number in [2, 3] {
         world.edit(&format!("Gen{number}"), A, "one");
         assert_eq!(world.publish("one")["generation"], json!(number));
     }
-    assert_eq!(
-        world.ask("status", "", json!({"view": "h"}))["base"]["generation"],
-        json!(1)
-    );
+    assert_eq!(world.ask("status", "", json!({"view": "h"}))["base"]["generation"], json!(1));
     assert_eq!(world.name_of(A, "reader"), "Gen3", "the head");
 }
 
 fn assert_on_base(world: &mut ExeWorld, note: &str) {
     assert_eq!(
         world.names(&[A, B], "h"),
-        HashMap::from([
-            (A.to_owned(), "Gen1".to_owned()),
-            (B.to_owned(), "Mine".to_owned())
-        ]),
+        HashMap::from([(A.to_owned(), "Gen1".to_owned()), (B.to_owned(), "Mine".to_owned())]),
         "generation 1 plus the view's own edit {note}"
     );
     let state = world.state("h");
+    assert_eq!(state["master_revision"], json!(world.revision_of(1)), "the copy was built from generation 1 {note}");
     assert_eq!(
-        state["master_revision"],
-        json!(world.revision_of(1)),
-        "the copy was built from generation 1 {note}"
-    );
-    assert_eq!(
-        (
-            state["base"]["generation"].clone(),
-            world.ask("status", "", json!({"view": "h"}))["base"]["generation"].clone()
-        ),
+        (state["base"]["generation"].clone(), world.ask("status", "", json!({"view": "h"}))["base"]["generation"].clone()),
         (json!(1), json!(1)),
         "{note}"
     );
@@ -649,10 +498,7 @@ fn assert_on_base(world: &mut ExeWorld, note: &str) {
 fn generations_have_their_own_revision() {
     let Some(mut world) = world() else { return };
     behind(&mut world);
-    let distinct: std::collections::HashSet<String> = [0, 1, 2, 3]
-        .iter()
-        .map(|number| world.revision_of(*number))
-        .collect();
+    let distinct: std::collections::HashSet<String> = [0, 1, 2, 3].iter().map(|number| world.revision_of(*number)).collect();
     assert_eq!(distinct.len(), 4);
 }
 
@@ -690,25 +536,12 @@ fn only_a_rebase_moves_the_view() {
     world.end_host();
     let result = world.rebase("h");
     assert_eq!(
-        (
-            result["rebased"].clone(),
-            result["from_generation"].clone(),
-            result["to_generation"].clone()
-        ),
+        (result["rebased"].clone(), result["from_generation"].clone(), result["to_generation"].clone()),
         (json!(true), json!(1), json!(3)),
         "{result}"
     );
-    assert_eq!(
-        world.names(&[A, B], "h"),
-        HashMap::from([
-            (A.to_owned(), "Gen3".to_owned()),
-            (B.to_owned(), "Mine".to_owned())
-        ])
-    );
-    assert_eq!(
-        world.state("h")["master_revision"],
-        json!(world.revision_of(3))
-    );
+    assert_eq!(world.names(&[A, B], "h"), HashMap::from([(A.to_owned(), "Gen3".to_owned()), (B.to_owned(), "Mine".to_owned())]));
+    assert_eq!(world.state("h")["master_revision"], json!(world.revision_of(3)));
 }
 
 #[test]
@@ -719,17 +552,8 @@ fn a_view_on_generation_zero_is_rebuilt_from_the_adopted_project() {
     world.edit("Gen1", A, "one");
     world.publish("one");
     world.end_host();
-    assert_eq!(
-        world.names(&[A, B], "h"),
-        HashMap::from([
-            (A.to_owned(), "FUN_140001000".to_owned()),
-            (B.to_owned(), "Mine".to_owned())
-        ])
-    );
-    assert_eq!(
-        world.state("h")["master_revision"],
-        json!(world.revision_of(0))
-    );
+    assert_eq!(world.names(&[A, B], "h"), HashMap::from([(A.to_owned(), "FUN_140001000".to_owned()), (B.to_owned(), "Mine".to_owned())]));
+    assert_eq!(world.state("h")["master_revision"], json!(world.revision_of(0)));
 }
 
 #[test]
@@ -746,11 +570,7 @@ fn a_base_generation_that_was_removed_is_refused_naming_the_rebase() {
                 for folder in second.filter_map(|entry| entry.ok()) {
                     let cached = folder.path().join("COMPLETE.json");
                     if let Ok(text) = std::fs::read_to_string(&cached) {
-                        if serde_json::from_str::<Value>(&text)
-                            .ok()
-                            .and_then(|row| row["generation"].as_u64())
-                            == Some(1)
-                        {
+                        if serde_json::from_str::<Value>(&text).ok().and_then(|row| row["generation"].as_u64()) == Some(1) {
                             std::fs::remove_dir_all(folder.path()).unwrap();
                         }
                     }
@@ -761,27 +581,14 @@ fn a_base_generation_that_was_removed_is_refused_naming_the_rebase() {
     world.end_host();
     let body = world.refusal("decompile", A, json!({"view": "h"}));
     assert_eq!(
-        (
-            body["error"].clone(),
-            body["base"]["generation"].clone(),
-            body["head"]["generation"].clone()
-        ),
+        (body["error"].clone(), body["base"]["generation"].clone(), body["head"]["generation"].clone()),
         (json!("base_unavailable"), json!(1), json!(3)),
         "{body}"
     );
     assert_eq!(body["next"]["options"]["kind"], json!("rebase"));
-    assert_eq!(
-        body["next"]["options"]["expect_revision"],
-        world.revision("h")
-    );
+    assert_eq!(body["next"]["options"]["expect_revision"], world.revision("h"));
     assert_eq!(world.rebase("h")["to_generation"], json!(3)); // the rebase settles it
-    assert_eq!(
-        world.names(&[A, B], "h"),
-        HashMap::from([
-            (A.to_owned(), "Gen3".to_owned()),
-            (B.to_owned(), "Mine".to_owned())
-        ])
-    );
+    assert_eq!(world.names(&[A, B], "h"), HashMap::from([(A.to_owned(), "Gen3".to_owned()), (B.to_owned(), "Mine".to_owned())]));
 }
 
 #[test]
@@ -790,11 +597,7 @@ fn a_read_of_a_view_behind_the_head_without_a_working_copy_answers_from_its_base
     behind(&mut world);
     world.drop_copy("h");
     let reply = world.ask("decompile", B, json!({"view": "h"}));
-    assert_ne!(
-        reply.get("error").cloned().unwrap_or(json!(null)),
-        json!("stale_view"),
-        "{reply}"
-    );
+    assert_ne!(reply.get("error").cloned().unwrap_or(json!(null)), json!("stale_view"), "{reply}");
     assert_eq!(reply["function"]["name"], json!("Mine"));
     assert_eq!(reply["stale"], json!({"base": 1, "head": 3, "behind": 2}));
     assert_on_base(&mut world, "after a read rebuilt the copy");
@@ -810,21 +613,11 @@ fn a_view_whose_records_are_all_committed_reads_its_base_not_the_head() {
     world.publish("h"); // generation 2: h's record is committed, nothing pending
     world.edit("Gen3", A, "one");
     world.publish("one"); // generation 3
-    if world
-        .ask("decompile", A, json!({"view": "h"}))
-        .get("stale")
-        .is_none()
-    {
+    if world.ask("decompile", A, json!({"view": "h"})).get("stale").is_none() {
         eprintln!("a view with nothing pending follows the head (python: skipTest)");
         return;
     }
-    assert_eq!(
-        world.names(&[A, B], "h"),
-        HashMap::from([
-            (A.to_owned(), "Gen1".to_owned()),
-            (B.to_owned(), "Mine".to_owned())
-        ])
-    );
+    assert_eq!(world.names(&[A, B], "h"), HashMap::from([(A.to_owned(), "Gen1".to_owned()), (B.to_owned(), "Mine".to_owned())]));
 }
 
 // ---- FakeViewLeak (A) -----------------------------------------------------------------------------------------------
@@ -845,16 +638,10 @@ fn publish_cycles_leave_no_superseded_copy_in_the_daemon() {
         world.edit(&format!("One{cycle}"), A, "one");
         assert_eq!(world.name_of(A, "one"), format!("One{cycle}"));
         assert_eq!(world.publish("one")["outcome"], json!("applied"));
-        assert!(
-            orphans().len() <= 1,
-            "at most the copy this process still reads, cycle {cycle}"
-        );
+        assert!(orphans().len() <= 1, "at most the copy this process still reads, cycle {cycle}");
         // nothing is pending in the view now: it reads the head, and the copy the publish worker
         // retired is let go
-        assert_eq!(
-            let_go_by_use(&mut world, A, "one", &format!("cycle {cycle}")),
-            format!("One{cycle}")
-        );
+        assert_eq!(let_go_by_use(&mut world, A, "one", &format!("cycle {cycle}")), format!("One{cycle}"));
         check(&world, &format!("after publish {cycle}"));
     }
 }
@@ -868,10 +655,7 @@ fn a_copy_retired_by_the_publish_worker_is_let_go_by_the_process_that_reads_it()
     world.edit("One", A, "one");
     assert_eq!(world.name_of(A, "one"), "One"); // this process reads the view's copy
     assert_eq!(world.publish("one")["outcome"], json!("applied"));
-    assert!(
-        orphans().len() <= 1,
-        "at most the copy the reader still holds"
-    );
+    assert!(orphans().len() <= 1, "at most the copy the reader still holds");
     assert_eq!(let_go_by_use(&mut world, A, "one", ""), "One");
 }
 
@@ -886,25 +670,12 @@ fn a_discarded_copy_another_reader_still_holds_is_not_reused() {
     let old = world.state("one")["fork_gpr"].as_str().unwrap().to_owned();
     let mut other = FakeEngine::new(world.settings.clone(), "reader", "another-process");
     let project = other.call("open_project", json!({"path": old})).unwrap();
-    other
-        .call(
-            "open_program",
-            json!({"project": project["id"], "path": "/owned.exe"}),
-        )
-        .unwrap();
+    other.call("open_program", json!({"project": project["id"], "path": "/owned.exe"})).unwrap();
     world.stop("one");
-    assert!(
-        world.state("one").get("fork_gpr").is_none(),
-        "the held copy is not the view's any more"
-    );
+    assert!(world.state("one").get("fork_gpr").is_none(), "the held copy is not the view's any more");
     assert_eq!(world.name_of(A, "one"), "One");
-    assert_ne!(
-        norm(Path::new(world.state("one")["fork_gpr"].as_str().unwrap())),
-        norm(Path::new(&old))
-    );
-    other
-        .call("close_project", json!({"project": project["id"]}))
-        .unwrap();
+    assert_ne!(norm(Path::new(world.state("one")["fork_gpr"].as_str().unwrap())), norm(Path::new(&old)));
+    other.call("close_project", json!({"project": project["id"]})).unwrap();
 }
 
 #[test]
@@ -975,17 +746,11 @@ fn a_lost_state_file_does_not_strand_the_copy_it_named() {
     let reply = world.edit("Mine", A, "one");
     world.remember("one", &reply);
     let state_file = world.working("one").join("state.json");
-    let old = serde_json::from_str::<Value>(&std::fs::read_to_string(&state_file).unwrap())
-        .unwrap()["fork_gpr"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let old =
+        serde_json::from_str::<Value>(&std::fs::read_to_string(&state_file).unwrap()).unwrap()["fork_gpr"].as_str().unwrap().to_owned();
     std::fs::remove_file(&state_file).unwrap();
     assert_eq!(world.name_of(A, "one"), "Mine");
-    let orphan_gprs: Vec<String> = orphans()
-        .iter()
-        .map(|row| norm(Path::new(row["gpr"].as_str().unwrap())))
-        .collect();
+    let orphan_gprs: Vec<String> = orphans().iter().map(|row| norm(Path::new(row["gpr"].as_str().unwrap()))).collect();
     assert!(!orphan_gprs.contains(&norm(Path::new(&old))));
     check(&world, "");
 }
@@ -996,11 +761,7 @@ fn a_sync_that_fails_after_forking_closes_the_fork_it_made() {
     let reply = world.edit("Mine", A, "one");
     world.remember("one", &reply);
     std::fs::remove_file(world.working("one").join("state.json")).unwrap(); // the next edit forks a new copy
-    let before: Vec<String> = world
-        .forks_on_disk("one")
-        .iter()
-        .map(|path| norm(path))
-        .collect();
+    let before: Vec<String> = world.forks_on_disk("one").iter().map(|path| norm(path)).collect();
     let revision = world.revision("one");
     let (error, text) = world.call(
         "type_edit",
@@ -1009,16 +770,9 @@ fn a_sync_that_fails_after_forking_closes_the_fork_it_made() {
     );
     assert!(error, "{text}"); // the fake refuses this record: the replay fails after the fork
     assert!(text.contains("refused"), "{text}");
-    let made: Vec<PathBuf> = world
-        .forks_on_disk("one")
-        .into_iter()
-        .filter(|path| !before.contains(&norm(path)))
-        .collect();
+    let made: Vec<PathBuf> = world.forks_on_disk("one").into_iter().filter(|path| !before.contains(&norm(path))).collect();
     assert_eq!(made.len(), 1, "{made:?}");
-    let orphan_gprs: Vec<String> = orphans()
-        .iter()
-        .map(|row| norm(Path::new(row["gpr"].as_str().unwrap())))
-        .collect();
+    let orphan_gprs: Vec<String> = orphans().iter().map(|row| norm(Path::new(row["gpr"].as_str().unwrap()))).collect();
     assert!(!orphan_gprs.contains(&norm(&made[0])));
 }
 
@@ -1027,11 +781,7 @@ fn the_end_of_the_session_closes_every_view_the_process_used() {
     let Some(mut world) = world() else { return };
     world.edit("One", A, "one");
     world.edit("Two", B, "two");
-    assert_eq!(
-        orphans().len(),
-        2,
-        "each view's current copy is kept while the process uses it"
-    );
+    assert_eq!(orphans().len(), 2, "each view's current copy is kept while the process uses it");
     world.host.close(); // the session ends
     let deadline = Instant::now() + Duration::from_secs(30);
     while !orphans().is_empty() && Instant::now() < deadline {
@@ -1039,13 +789,8 @@ fn the_end_of_the_session_closes_every_view_the_process_used() {
     }
     assert_eq!(orphans(), Vec::<Value>::new());
     let config = world.root.join("config.json");
-    world.host =
-        ExeWorld::new_host(&world.settings.clone(), &config).expect("the executable is present");
-    assert_eq!(
-        (world.name_of(A, "one"), world.name_of(B, "two")),
-        ("One".to_owned(), "Two".to_owned()),
-        "replayed from the store"
-    );
+    world.host = ExeWorld::new_host(&world.settings.clone(), &config).expect("the executable is present");
+    assert_eq!((world.name_of(A, "one"), world.name_of(B, "two")), ("One".to_owned(), "Two".to_owned()), "replayed from the store");
 }
 
 #[test]
@@ -1078,10 +823,7 @@ fn a_program_the_engine_closed_under_the_reader_is_opened_again() {
     {
         let shared = fakehydra::daemon();
         let mut daemon = shared.lock().unwrap();
-        daemon.fail_next.insert(
-            "query".to_owned(),
-            EngineError::new("no_program", "closed by the cap"),
-        );
+        daemon.fail_next.insert("query".to_owned(), EngineError::new("no_program", "closed by the cap"));
     }
     assert_eq!(world.name_of(A, "one"), "One");
     assert_eq!(world.name_of(A, "shared"), "FUN_140001000");
@@ -1095,47 +837,18 @@ fn a_rename_of_a_called_function_is_published() {
         return;
     };
     let decompiled = world.ask("decompile", B, json!({"view": "reader"}));
-    assert!(
-        decompiled["c"]
-            .as_str()
-            .unwrap()
-            .contains("FUN_140001000();"),
-        "{}",
-        decompiled["c"]
-    );
+    assert!(decompiled["c"].as_str().unwrap().contains("FUN_140001000();"), "{}", decompiled["c"]);
     world.edit("renamed_callee", A, "one");
     let sealed = world.seal("one");
     let csid = sealed["csid"].as_str().unwrap().to_owned();
-    assert_eq!(
-        world.decided("one", &csid, 60.0)["outcome"],
-        json!("applied")
-    );
-    let done_text = std::fs::read_to_string(
-        world
-            .data()
-            .join("lineages")
-            .join(world.lineage_id())
-            .join("done")
-            .join(format!("{csid}.json")),
-    )
-    .unwrap();
+    assert_eq!(world.decided("one", &csid, 60.0)["outcome"], json!("applied"));
+    let done_text =
+        std::fs::read_to_string(world.data().join("lineages").join(world.lineage_id()).join("done").join(format!("{csid}.json"))).unwrap();
     let done: Value = serde_json::from_str(&done_text).unwrap();
     let spot = done["spot_check"].clone();
-    assert_eq!(
-        spot["explained_by_renames"],
-        json!([B]),
-        "the caller differs by the new name only: {spot}"
-    );
-    assert_eq!(
-        spot["compared"],
-        json!(2),
-        "B (rewritten) and C (unchanged) are both compared"
-    );
+    assert_eq!(spot["explained_by_renames"], json!([B]), "the caller differs by the new name only: {spot}");
+    assert_eq!(spot["compared"], json!(2), "B (rewritten) and C (unchanged) are both compared");
     assert_eq!(world.name_of(A, "reader"), "renamed_callee");
     let after = world.ask("decompile", B, json!({"view": "reader"}));
-    assert!(
-        after["c"].as_str().unwrap().contains("renamed_callee();"),
-        "{}",
-        after["c"]
-    );
+    assert!(after["c"].as_str().unwrap().contains("renamed_callee();"), "{}", after["c"]);
 }

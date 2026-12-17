@@ -16,23 +16,16 @@ pub fn env_var(name: &str) -> Option<String> {
     std::env::var(format!("HYDRALYSIS_{name}"))
         .ok()
         .filter(|v| !v.is_empty())
-        .or_else(|| {
-            std::env::var(format!("RUSTICRE_{name}"))
-                .ok()
-                .filter(|v| !v.is_empty())
-        })
+        .or_else(|| std::env::var(format!("RUSTICRE_{name}")).ok().filter(|v| !v.is_empty()))
 }
 
 /// python: os.environ.get("SystemRoot", r"C:\Windows") / "System32"
 pub fn system32() -> PathBuf {
-    Path::new(&std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string()))
-        .join("System32")
+    Path::new(&std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string())).join("System32")
 }
 
 pub fn new_engine() -> PathBuf {
-    PathBuf::from(env_var("ORCH_ENGINE").unwrap_or_else(|| {
-        r"C:\dev-overflow\hydra-engines\h8-launcher\ghidra_12.3_DEV".to_string()
-    }))
+    PathBuf::from(env_var("ORCH_ENGINE").unwrap_or_else(|| r"C:\dev-overflow\hydra-engines\h8-launcher\ghidra_12.3_DEV".to_string()))
 }
 
 pub fn quick_exe() -> PathBuf {
@@ -47,10 +40,7 @@ pub const CLIENT_SUFFIX: &str = "Ghidra/Features/HeadlessSession/support/ghidra_
 
 /// The engine is a dir, QUICK and SLOW are files, and HYDRALYSIS_ORCH_REAL is set.
 pub fn have_engines() -> bool {
-    new_engine().is_dir()
-        && quick_exe().is_file()
-        && slow_exe().is_file()
-        && std::env::var("HYDRALYSIS_ORCH_REAL").is_ok()
+    new_engine().is_dir() && quick_exe().is_file() && slow_exe().is_file() && std::env::var("HYDRALYSIS_ORCH_REAL").is_ok()
 }
 
 #[macro_export]
@@ -82,17 +72,14 @@ pub fn instance() -> String {
 
 /// `test_engine_prepare_native.state_dir`.
 pub fn state_dir(settings: &Value) -> PathBuf {
-    Path::new(settings["root"].as_str().unwrap_or(""))
-        .join("hydra")
-        .join("state")
+    Path::new(settings["root"].as_str().unwrap_or("")).join("hydra").join("state")
 }
 
 /// `engine_session`: a connection of the engine's client protocol to the running daemon of the
 /// settings' root (it starts none).
 pub fn engine_session(
     settings: &Value,
-) -> Result<hy_test_harness::engineclient::SocketSession, hy_test_harness::engineclient::SessionError>
-{
+) -> Result<hy_test_harness::engineclient::SocketSession, hy_test_harness::engineclient::SessionError> {
     hy_test_harness::engineclient::SocketSession::connect(
         &state_dir(settings).join(format!("{}.json", instance())),
         "hydralysis-tests",
@@ -111,10 +98,7 @@ pub struct Agent {
 }
 
 impl Agent {
-    pub fn spawn(
-        env: &std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>,
-        cwd: &Path,
-    ) -> Option<Self> {
+    pub fn spawn(env: &std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>, cwd: &Path) -> Option<Self> {
         let exe = exe_path()?;
         let mut server = Pipe::spawn(&exe, &["mcp"], Some(env), cwd).ok()?;
         server.ask(INITIALIZE, Duration::from_secs(60)).ok()?;
@@ -126,22 +110,14 @@ impl Agent {
     pub fn call(&mut self, tool: &str, arguments: &Value) -> String {
         self.next += 1;
         let line = request_line(self.next, tool, Some(arguments), false);
-        let reply = self
-            .server
-            .ask(&line, Duration::from_secs(300))
-            .expect("the server answers")
-            .expect("the server closed");
+        let reply = self.server.ask(&line, Duration::from_secs(300)).expect("the server answers").expect("the server closed");
         let reply: Value = serde_json::from_slice(&reply).unwrap_or(json!({}));
-        reply["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string()
+        reply["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string()
     }
 
     pub fn record(&mut self, tool: &str, arguments: &Value) -> Value {
         let text = self.call(tool, arguments);
-        serde_json::from_str(&text)
-            .unwrap_or_else(|_| panic!("not a record: {}", &text[..text.len().min(1500)]))
+        serde_json::from_str(&text).unwrap_or_else(|_| panic!("not a record: {}", &text[..text.len().min(1500)]))
     }
 
     pub fn until_ended(&mut self, job_id: &str, timeout_s: f64) -> Value {
@@ -156,8 +132,7 @@ impl Agent {
                 Instant::now() < deadline,
                 "still {}: {}",
                 state,
-                &serde_json::to_string(&status).unwrap_or_default()
-                    [..1500.min(serde_json::to_string(&status).unwrap_or_default().len())]
+                &serde_json::to_string(&status).unwrap_or_default()[..1500.min(serde_json::to_string(&status).unwrap_or_default().len())]
             );
             std::thread::sleep(Duration::from_millis(500));
         }
@@ -165,10 +140,7 @@ impl Agent {
 
     /// `mid_import`: a prepare of EXE, waited on until the engine says the import is running.
     pub fn mid_import(&mut self, root: &Root, exe: &Path, target: &str) -> Value {
-        let job = self.record(
-            "prepare",
-            &json!({"exe": exe.to_string_lossy(), "target": target}),
-        );
+        let job = self.record("prepare", &json!({"exe": exe.to_string_lossy(), "target": target}));
         let deadline = Instant::now() + Duration::from_secs(300);
         while Instant::now() < deadline {
             let status = self.record("job", &json!({"id": job["job_id"]}));
@@ -176,8 +148,7 @@ impl Agent {
             assert!(
                 !matches!(state.as_str(), "done" | "failed" | "blocked"),
                 "{}",
-                &serde_json::to_string(&status).unwrap_or_default()
-                    [..1500.min(serde_json::to_string(&status).unwrap_or_default().len())]
+                &serde_json::to_string(&status).unwrap_or_default()[..1500.min(serde_json::to_string(&status).unwrap_or_default().len())]
             );
             if status.get("engine_request").is_some_and(|v| !v.is_null()) {
                 if let Ok(answer) = make_engine(&root.settings).call("status", json!({})) {
@@ -213,8 +184,7 @@ impl Root {
         let temp = std::env::temp_dir().join(format!("hyorch-real-{}-{index}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp);
         std::fs::create_dir_all(&temp).unwrap();
-        let client = env_var("ORCH_CLIENT")
-            .unwrap_or_else(|| engine.join(CLIENT_SUFFIX).to_string_lossy().into_owned());
+        let client = env_var("ORCH_CLIENT").unwrap_or_else(|| engine.join(CLIENT_SUFFIX).to_string_lossy().into_owned());
         let mut settings = json!({"hydra_dir": engine.to_string_lossy(), "hydra_client": client, "hydra_idle_s": 900});
         if env_var("INTEGRATION_PINNED").is_none() {
             settings["hydra_allow_unpinned"] = json!(true);
@@ -223,28 +193,18 @@ impl Root {
             settings["java_home"] = json!(java.trim_end_matches(['\\', '/']));
         }
         // python writes the config before adding root: the file on disk has no root key
-        std::fs::write(
-            temp.join("config.json"),
-            hy_test_harness::pyjson::py_dumps(&settings),
-        )
-        .unwrap();
+        std::fs::write(temp.join("config.json"), hy_test_harness::pyjson::py_dumps(&settings)).unwrap();
         let data = temp.join("data");
         settings["root"] = json!(data.to_string_lossy());
         std::fs::create_dir_all(temp.join("home")).unwrap();
-        Self {
-            temp,
-            settings,
-            data,
-        }
+        Self { temp, settings, data }
     }
 
     pub fn root(&self) -> &Path {
         &self.temp
     }
 
-    pub fn environment(
-        &self,
-    ) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
+    pub fn environment(&self) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
         let mut env = std::collections::BTreeMap::new();
         for (key, value) in std::env::vars_os() {
             let upper = key.to_string_lossy().to_uppercase();
@@ -254,10 +214,7 @@ impl Root {
         }
         let home = self.temp.join("home");
         env.insert("HYDRALYSIS_ROOT".into(), self.data.clone().into_os_string());
-        env.insert(
-            "HYDRALYSIS_CONFIG".into(),
-            self.temp.join("config.json").into_os_string(),
-        );
+        env.insert("HYDRALYSIS_CONFIG".into(), self.temp.join("config.json").into_os_string());
         env.insert("APPDATA".into(), home.clone().into_os_string());
         env.insert("LOCALAPPDATA".into(), home.into_os_string());
         env
@@ -280,10 +237,7 @@ impl Root {
             .filter(|v| !v.is_null())
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default();
-        listed
-            .into_iter()
-            .filter(|item| item["sha256"].as_str().unwrap_or("").to_lowercase() == digest)
-            .collect()
+        listed.into_iter().filter(|item| item["sha256"].as_str().unwrap_or("").to_lowercase() == digest).collect()
     }
 
     pub fn drained(&self, timeout_s: f64) {
@@ -301,9 +255,7 @@ impl Root {
     }
 
     pub fn imports_finished(&self) -> i64 {
-        self.engine().call("status", json!({})).unwrap_or(json!({}))["imports"]["history"]["count"]
-            .as_i64()
-            .unwrap_or(0)
+        self.engine().call("status", json!({})).unwrap_or(json!({}))["imports"]["history"]["count"].as_i64().unwrap_or(0)
     }
 
     /// python's Root.close: a fresh host stops the daemon with force, then the tree is removed.
