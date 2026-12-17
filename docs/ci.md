@@ -64,8 +64,7 @@ The CI helper is part of `cargo xtask`; it builds the forbidden hook names from 
   (Dev Drive behaviour, block cloning, the speed of a project copy on a ReFS volume) is not checked by this CI and
   must not be claimed from a green run. Those claims stay local, measured on the Dev Drive, and are labelled as such.
 - **No real-engine options-parity test.** `tests/test_engine_options.py`, the only engine test that failed on the old
-  `RusticQuery` options, drove the Python package and was removed; `tests/test_query_script.py` guards the script's
-  structure only.
+  query options, drove the Python package and was removed. The query code is in the engine, whose CI tests it.
 - **No game data.** CI never sees a game binary, a decompile of one, or a golden baseline. The golden harness
   (`docs/golden-harness.md`) runs in CI only through its synthetic unit tests. Capturing and diffing real baselines
   stays a local step.

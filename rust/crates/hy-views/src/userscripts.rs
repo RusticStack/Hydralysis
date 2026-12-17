@@ -180,13 +180,9 @@ fn resolved(path: &Path) -> Result<String> {
 }
 
 /// `userscripts._stage`: copy `source` into the user-scripts folder `staged_dir` and record who owns the name.
-///
-/// `own_dir` is Hydralysis's own `scripts` folder: a name that exists there is refused. Returns the staged file name.
-pub fn stage(own_dir: &Path, staged_dir: &Path, source: &Path) -> Result<String> {
+/// Returns the staged file name.
+pub fn stage(staged_dir: &Path, source: &Path) -> Result<String> {
     let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    if own_dir.join(&name).exists() {
-        return Err(Error::value(format!("{name} is the name of one of Hydralysis's own scripts; rename yours")));
-    }
     std::fs::create_dir_all(staged_dir)?;
     // Two clients staging at once (same name or not) share `owners.json`: its read-modify-write, and the staged file, are
     // serialised across processes.
@@ -283,24 +279,18 @@ mod tests {
     }
 
     #[test]
-    fn staging_refuses_own_names_and_a_different_script_of_the_same_name() {
+    fn staging_refuses_a_different_script_of_the_same_name() {
         let d = tempfile::Builder::new().prefix("us").tempdir().unwrap();
-        let (own, staged, one, two) = (d.path().join("own"), d.path().join("staged"), d.path().join("one"), d.path().join("two"));
-        for p in [&own, &one, &two] {
+        let (staged, one, two) = (d.path().join("staged"), d.path().join("one"), d.path().join("two"));
+        for p in [&one, &two] {
             std::fs::create_dir_all(p).unwrap();
         }
-        std::fs::write(own.join("Mine.java"), "x").unwrap();
-        std::fs::write(one.join("Mine.java"), "x").unwrap();
         std::fs::write(one.join("S.java"), "first").unwrap();
         std::fs::write(two.join("S.java"), "second").unwrap();
-        assert_eq!(
-            stage(&own, &staged, &one.join("Mine.java")).unwrap_err().to_string(),
-            "Mine.java is the name of one of Hydralysis's own scripts; rename yours"
-        );
-        assert_eq!(stage(&own, &staged, &one.join("S.java")).unwrap(), "S.java");
+        assert_eq!(stage(&staged, &one.join("S.java")).unwrap(), "S.java");
         assert_eq!(std::fs::read_to_string(staged.join("S.java")).unwrap(), "first");
-        assert_eq!(stage(&own, &staged, &one.join("S.java")).unwrap(), "S.java");
-        let error = stage(&own, &staged, &two.join("S.java")).unwrap_err().to_string();
+        assert_eq!(stage(&staged, &one.join("S.java")).unwrap(), "S.java");
+        let error = stage(&staged, &two.join("S.java")).unwrap_err().to_string();
         assert!(error.starts_with("a different S.java from ") && error.ends_with(" is staged already; rename one of them"), "{error}");
         let owners = sealed::read_sealed(&staged.join("owners.json")).unwrap();
         assert!(owners["S.java"].as_str().unwrap().ends_with("S.java"));

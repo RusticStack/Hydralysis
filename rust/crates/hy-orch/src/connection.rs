@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 /// `hydra.RELEASE`.
-pub const RELEASE: &str = "12.3-hydra.7";
+pub const RELEASE: &str = "12.3-hydra.8";
 /// `hydra.PROTOCOL`.
 pub const PROTOCOL: i64 = 3;
 /// `hydra.PROTOCOL_MIN`.
@@ -27,11 +27,6 @@ pub const CLIENT_VERSION: &str = "1.1.0";
 pub const INSTANCE: &str = "rusticre";
 /// `hydra.STALE_S`: after this much idleness a call that may mutate is preceded by a `ping`.
 const STALE_S: f64 = 30.0;
-/// `RusticQuery.java` and `RusticSetup.java`, written under the root as `hydra.sync_scripts` copies them.
-const SCRIPTS: [(&str, &[u8]); 2] = [
-    ("RusticQuery.java", include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticQuery.java")),
-    ("RusticSetup.java", include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticSetup.java")),
-];
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -98,7 +93,7 @@ fn shared() -> &'static Mutex<Shared> {
     SHARED.get_or_init(Mutex::default)
 }
 
-/// `Engine._preparing`: `sync_scripts` and `write_daemon_config` write fixed paths, connects of different keys take turns.
+/// `Engine._preparing`: `write_daemon_config` writes a fixed path, connects of different keys take turns.
 fn preparing() -> &'static Mutex<()> {
     static PREPARING: Mutex<()> = Mutex::new(());
     &PREPARING
@@ -127,22 +122,9 @@ pub fn state_dir(root: &Path) -> PathBuf {
     root.join("hydra").join("state")
 }
 
-/// `hydra.sync_scripts`: Hydra only loads Java scripts from its scriptPath; Hydralysis's live under its root.
-///
-/// # Errors
-/// The file system's.
-pub fn sync_scripts(root: &Path) -> std::io::Result<PathBuf> {
-    let base = root.join("hydra");
-    let target = base.join("scripts");
-    std::fs::create_dir_all(&target)?;
-    std::fs::create_dir_all(base.join("user-scripts"))?;
-    for (name, data) in SCRIPTS {
-        let destination = target.join(name);
-        if std::fs::read(&destination).ok().as_deref() != Some(data) {
-            write_atomically(&destination, data)?;
-        }
-    }
-    Ok(target)
+/// The folder the user's scripts are staged in: the engine's one script folder.
+fn user_scripts(root: &Path) -> PathBuf {
+    root.join("hydra").join("user-scripts")
 }
 
 /// `hydra.write_daemon_config`: durable, not sealed, written only when it changed.
@@ -202,7 +184,7 @@ impl Engine {
     fn open(&self) -> Result<Arc<Session>, ConnectError> {
         {
             let _turn = lock(preparing());
-            sync_scripts(&self.root).map_err(|error| ConnectError::Os(error.to_string()))?;
+            std::fs::create_dir_all(user_scripts(&self.root)).map_err(|error| ConnectError::Os(error.to_string()))?;
             write_daemon_config(&self.settings, &self.root)?;
         }
         let identity = lock(identity_cell()).clone();
@@ -643,21 +625,7 @@ pub fn idempotent(command: &str, fields: &Map<String, Value>) -> bool {
     if command != "script" {
         return pure::idempotent_command(command);
     }
-    if fields.get("script").and_then(Value::as_str) != Some("RusticQuery.java") {
-        return false;
-    }
-    let Some(first) = fields.get("args").and_then(Value::as_array).and_then(|args| args.first()) else {
-        return false;
-    };
-    let text = hy_store::config::py_str(first);
-    let body = match text.strip_prefix('@') {
-        Some(path) => std::fs::read_to_string(path).unwrap_or_default(),
-        None => text,
-    };
-    serde_json::from_str::<Value>(&body)
-        .ok()
-        .and_then(|parsed| parsed.get("action").and_then(Value::as_str).map(pure::read_action))
-        .unwrap_or(false)
+    false // a user's script may change the program
 }
 
 impl EngineClient for Engine {
@@ -704,13 +672,4 @@ impl EngineClient for Engine {
     fn supports(&self, name: &str) -> bool {
         self.capabilities().is_ok_and(|found| found.contains_key(name))
     }
-}
-
-/// [`hy_core::fsio::atomic_write`] as an `io::Error`: a unique temporary per writer, so writers in several processes (or threads)
-/// never truncate each other's temporary or rename it away from under each other.
-fn write_atomically(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
-    hy_core::fsio::atomic_write(path, data).map_err(|error| match error {
-        hy_core::Error::Io(error) => error,
-        other => std::io::Error::other(other.to_string()),
-    })
 }

@@ -6,8 +6,8 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
-On an engine with the `query` command (capability `query`, hydra-engine PR #9) the host uses it instead of having the engine
-compile `RusticQuery.java`. The pinned 12.3-hydra.7 does not have it and gets the script as before.
+Hydralysis no longer carries Java: `RusticQuery.java` and `RusticSetup.java` are removed. Queries use the engine's `query` command and
+`prepare` its `create_project`, both new in 12.3-hydra.8, so an older engine is refused with the install command to run. Answers and cached fingerprints are unchanged. A user script may now be called `RusticQuery.java`.
 
 The native read plane honours every option of `ghidra_query` `scan`, `data` and `orphans`. Since the plane took these actions
 over, `mnemonic`, `operand`, `regex`, `end`, `table`, `referenced_only` and the `data` cursor were ignored without a word: a filtered
@@ -15,6 +15,14 @@ scan answered unfiltered rows. Also fixed: `image_base` was printed in decimal i
 address order instead of the stored order, and a referenced address inside a data item or in undefined bytes lost its label.
 `type` by a typed-data address is now answered natively. Verified against `RusticQuery.java` on 12.3-hydra.7 with 1,087 requests
 on two programs: no answer differs, and what the plane cannot answer exactly goes to the engine.
+
+The engine pin moves from 12.3-hydra.7 to **12.3-hydra.8**; run `hydralysis backend install` once. Protocol 3 and client 1.1.0 are
+unchanged. Checked with `backend install` of the published release and the real-engine suites against it (30 tests, all pass).
+`cargo xtask bump-hydra` overflowed the stack on every real archive (a 1 MiB buffer on a 1 MiB stack); fixed.
+
+The `engine` CI job now runs the `prepare`, cold-session and concurrent-host tests. They looked for engines in folders of one
+developer machine and skipped elsewhere, so they counted as passed. Run for the first time, they showed faults of the tests only: one
+data root shared by tests that run together, and a test client that could not read the engine's `hello`.
 
 The real-engine suites no longer pass without running: a refused `prepare` counted as a pass. Running them showed three mistakes
 of their port to Rust, now fixed: a query timeout the host refuses, one folder shared by every test of a binary, and a path compared in

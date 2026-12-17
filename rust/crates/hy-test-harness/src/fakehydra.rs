@@ -3,7 +3,7 @@
 //! It models what Hydralysis relies on, not Ghidra: projects opened by path, programs with a
 //! SHA-256 and an overlay marker, contained (rolled back) versus owner script runs, forks that
 //! copy a project's state, saves, and shared-mode changes that stay in the daemon after their
-//! writer disconnects. RusticQuery requests are answered with small canned results;
+//! writer disconnects. `query` requests are answered with small canned results;
 //! apply_overlays records renames so reads can see them.
 //!
 //! Fidelity notes (verified against the Python source):
@@ -107,7 +107,7 @@ impl Daemon {
             ids: 0,
             calls: Vec::new(),
             fail_next: BTreeMap::new(),
-            release: json!({"hydraVersion": "12.3-hydra.7", "ghidraVersion": "12.3"}),
+            release: json!({"hydraVersion": "12.3-hydra.8", "ghidraVersion": "12.3"}),
             fork_copy_ms: 7,
             drops: Vec::new(),
             replies: BTreeMap::new(),
@@ -458,7 +458,8 @@ impl FakeEngine {
             // the patched method answers exactly this — so the unpatched absence is unobservable.
             "shutdown" => Ok(json!({"stopping": true})),
             "decompile" => self.decompile(daemon, &fields),
-            "script" => self.script(daemon, &fields),
+            "script" => Ok(json!({"output": "user script ran\n", "mode": "contained", "truncated": false})),
+            "query" => query_impl(self, daemon, &fields),
             other => Err(err("unknown_command", format!("unknown command: {other}"))),
         }
     }
@@ -788,10 +789,6 @@ impl FakeEngine {
             "signature": format!("void {name}(void)"),
         }))
     }
-
-    fn script(&mut self, daemon: &mut Daemon, fields: &Value) -> Result<Value, Box<EngineError>> {
-        script_impl(self, daemon, fields)
-    }
 }
 
 /// project key lookup helper: mutable access to the project whose `id` matches.
@@ -838,20 +835,19 @@ fn copy_tree(source: &Path, destination: &Path) {
     }
 }
 
-// ---- the RusticQuery script ------------------------------------------------------------------------------
+// ---- the query command -------------------------------------------------------------------------------------
 
-fn script_impl(engine: &mut FakeEngine, daemon: &mut Daemon, fields: &Value) -> Result<Value, Box<EngineError>> {
-    let script = fields.get("script").and_then(Value::as_str).unwrap_or("").to_owned();
-    if script != "RusticQuery.java" {
-        return Ok(json!({"output": "user script ran\n", "mode": "contained", "truncated": false}));
+/// The request of a `query` command: inline, or in the file it names.
+pub fn query_request(fields: &Value) -> Value {
+    match fields.get("requestFile").and_then(Value::as_str) {
+        Some(path) => std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(json!({})),
+        None => fields.get("request").cloned().unwrap_or(json!({})),
     }
+}
+
+fn query_impl(engine: &mut FakeEngine, daemon: &mut Daemon, fields: &Value) -> Result<Value, Box<EngineError>> {
     let program_key = fields.get("program").and_then(Value::as_str).unwrap_or("").to_owned();
-    let args: Vec<Value> = fields.get("args").and_then(Value::as_array).cloned().unwrap_or_default();
-    let mut body = args.first().and_then(Value::as_str).unwrap_or("").to_owned();
-    if let Some(rest) = body.strip_prefix('@') {
-        body = std::fs::read_to_string(rest).unwrap_or_default();
-    }
-    let request: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+    let request = query_request(fields);
     let entry = FakeEngine::program(daemon, &program_key)?.clone();
     let owner = engine.writable.contains(&program_key);
     let view = if owner || !entry["live"].is_null() { FakeEngine::view(&entry).clone() } else { entry["saved"].clone() };
@@ -1124,8 +1120,7 @@ impl Engine for IsolatingEngine {
     fn call(&mut self, command: &str, fields: Value) -> Result<Value, Box<EngineError>> {
         if command == "script" {
             let isolation = fields.get("isolation").and_then(Value::as_str).map(str::to_owned);
-            let script = fields.get("script").and_then(Value::as_str).unwrap_or("");
-            if script != "RusticQuery.java" && isolation.is_some() {
+            if isolation.is_some() {
                 // python's `call` records every command and pops `fail_next` before dispatching; the
                 // isolation interception happens inside `_script`, after both — so an isolated run is
                 // recorded exactly like any other command.
@@ -1335,13 +1330,12 @@ mod tests {
         .unwrap();
         let reply = engine
             .call(
-                "script",
+                "query",
                 json!({
-                    "script": "RusticQuery.java",
                     "program": key,
-                    "args": [serde_json::to_string(&json!({
+                    "request": {
                         "id": "q1", "action": "apply_overlays", "edits_file": edits.to_string_lossy(),
-                    })).unwrap()],
+                    },
                 }),
             )
             .unwrap();

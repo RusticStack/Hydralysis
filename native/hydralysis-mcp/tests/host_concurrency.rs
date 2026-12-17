@@ -4,7 +4,7 @@
 //! same view must then go through, with the killed edit recording nothing.
 //!
 //! The file's `AgentsTogether` class drives the real engine from a cold start; it is ported below
-//! (it skips in CI for want of the engine).
+//! (it skips where `HYDRALYSIS_ORCH_REAL` is not set).
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -14,27 +14,6 @@ use serde_json::{json, Value};
 #[path = "query_world.rs"]
 mod query_world;
 use query_world::RunWorld;
-
-/// `script_action`: the RusticQuery action a `script` call to the engine carries, or None.
-fn script_action(fields: &Value) -> Option<String> {
-    if fields.get("script").and_then(Value::as_str) != Some("RusticQuery.java") {
-        return None;
-    }
-    let args = fields.get("args").and_then(Value::as_array)?;
-    let body = args.first().and_then(Value::as_str)?;
-    let owned;
-    let body = if let Some(path) = body.strip_prefix('@') {
-        owned = std::fs::read_to_string(path).ok()?;
-        &owned
-    } else {
-        body
-    };
-    serde_json::from_str::<Value>(body)
-        .ok()?
-        .get("action")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-}
 
 type Flag = Arc<(Mutex<bool>, Condvar)>;
 
@@ -75,8 +54,9 @@ fn a_host_killed_holding_the_views_lock_mid_edit_does_not_block_the_next_edit() 
     {
         let held = held.clone();
         let release = release.clone();
-        world.wire.before("script", move |fields| {
-            if script_action(fields).as_deref() == Some("apply_overlays")
+        world.wire.before("query", move |fields| {
+            if hy_test_harness::fakehydra::query_request(fields)["action"]
+                == json!("apply_overlays")
                 && !*release.0.lock().unwrap()
             {
                 set(&held);

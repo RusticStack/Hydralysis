@@ -1,4 +1,4 @@
-//! `crossbuild.run`: the body of a `ghidra_query action=diff` job. Each build is fingerprinted once by `RusticQuery.java` (cached
+//! `crossbuild.run`: the body of a `ghidra_query action=diff` job. Each build is fingerprinted once by the engine's `query` (cached
 //! by program SHA-256, view key, fingerprint code and overlay state), matched by `hy_query::crossbuild::match_builds`, and the
 //! report, the names to transfer, the review export of the source's overlays and the prologue candidates are written as the
 //! Python writes them.
@@ -17,14 +17,15 @@ use hy_views::locks::locked;
 use hy_views::store::{Target, load_store, state_of, with_view};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::copies::engine_err;
 use crate::host::NativeHost;
 use crate::run::program_for;
 use crate::targets;
 
-static RUSTIC_QUERY: &str = include_str!("../../../../native/hydralysis-mcp/resources/scripts/RusticQuery.java");
+/// Names the engine's fingerprint method in the cache file names: change it when `QueryScript` of the engine computes
+/// fingerprints differently. It is the digest the method's source had when Hydralysis still carried it, so caches stay valid.
+const FINGERPRINT_CODE: &str = "93ccfdca868c235b";
 
 /// `crossbuild.CONFIDENCE`.
 fn base_confidence(method: &str) -> f64 {
@@ -134,16 +135,6 @@ fn confidence(method: &str, function: &Function) -> f64 {
     if method == "exact" && function.row.size < 64 { value.min(0.85) } else { value }
 }
 
-/// `fingerprint_code`: the fingerprint method's own source, so other edits to the script keep the cache. `read_text` reads the
-/// file with universal newlines.
-fn fingerprint_code() -> String {
-    let script = RUSTIC_QUERY.replace("\r\n", "\n").replace('\r', "\n");
-    let start = script.find("// ---- per-function fingerprints").unwrap_or(0);
-    let end = script[start..].find("// ---- bulk types from a corpus").map_or(script.len(), |at| start + at);
-    let digest = Sha256::digest(&script.as_bytes()[start..end]);
-    digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// `fingerprints`: the target's fingerprint file, computed once per build, fingerprint code and overlay state.
 fn fingerprints(settings: &Settings, name: &str, view: &str) -> Result<PathBuf> {
     let selected = with_view(&targets::resolve(settings, name)?, view)?;
@@ -160,7 +151,7 @@ fn fingerprints(settings: &Settings, name: &str, view: &str) -> Result<PathBuf> 
         "{}-{}-{}-{revision}-{}.jsonl",
         &sha[..sha.len().min(16)],
         text(&selected, "key"),
-        fingerprint_code(),
+        FINGERPRINT_CODE,
         &ids[..ids.len().min(16)]
     );
     let path = directory.join(file);
@@ -694,15 +685,6 @@ fn transfer_checks(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_fingerprint_code_is_sixteen_hex_digits_of_the_method_alone() {
-        let code = fingerprint_code();
-        assert_eq!(code.len(), 16, "{code}");
-        assert!(code.bytes().all(|b| b.is_ascii_hexdigit()));
-        assert!(RUSTIC_QUERY.contains("// ---- per-function fingerprints"));
-        assert!(RUSTIC_QUERY.contains("// ---- bulk types from a corpus"));
-    }
 
     #[test]
     fn overlay_addresses_read_as_int_base_16() {

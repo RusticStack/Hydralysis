@@ -9,14 +9,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use hy_engine::hydra::{ErrorParts, engine_error_text, idempotent_command, query_reads, read_action, script_action};
+use hy_engine::hydra::{ErrorParts, engine_error_text, idempotent_command, query_reads};
 use hy_query::session::{Engine, EngineError};
 use hy_views::layout::{Settings, root_path};
 use hydra_client::{ConnectOptions, Endpoint, Error as ClientError, Session};
 use serde_json::{Map, Value, json};
 
 /// `hydra.RELEASE`, `PROTOCOL`, `PROTOCOL_MIN`, `INSTANCE`, `ATTRIBUTION`. `tests/test_native_host.py` holds them equal.
-pub const RELEASE: &str = "12.3-hydra.7";
+pub const RELEASE: &str = "12.3-hydra.8";
 pub const PROTOCOL: i64 = 3;
 pub const PROTOCOL_MIN: i64 = 2;
 pub const INSTANCE: &str = "rusticre";
@@ -27,9 +27,6 @@ const HELLO_DEADLINE_S: f64 = 5.0;
 pub const NOT_CONNECTED: &str = "_not_connected";
 /// As [`NOT_CONNECTED`], where Python raises `OSError`: the words are the file system's.
 pub const NOT_CONNECTED_OS: &str = "_not_connected_os";
-
-static RUSTIC_QUERY: &[u8] = include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticQuery.java");
-static RUSTIC_SETUP: &[u8] = include_bytes!("../../../../native/hydralysis-mcp/resources/scripts/RusticSetup.java");
 
 #[derive(Default)]
 struct Shared {
@@ -73,25 +70,10 @@ pub fn state_dir(settings: &Settings) -> PathBuf {
     root_path(settings).join("hydra").join("state")
 }
 
-/// `hydra.script_dirs`: Hydralysis's own scripts, then the staged user scripts.
+/// The folder the user's scripts are staged in: the engine's one script folder.
 #[must_use]
-pub fn script_dirs(settings: &Settings) -> [PathBuf; 2] {
-    let base = root_path(settings).join("hydra");
-    [base.join("scripts"), base.join("user-scripts")]
-}
-
-/// `hydra.sync_scripts`: the engine only loads scripts from its script path, and Hydralysis's live under its root.
-pub fn sync_scripts(settings: &Settings) -> std::io::Result<()> {
-    let [own, user] = script_dirs(settings);
-    std::fs::create_dir_all(&own)?;
-    std::fs::create_dir_all(&user)?;
-    for (name, data) in [("RusticQuery.java", RUSTIC_QUERY), ("RusticSetup.java", RUSTIC_SETUP)] {
-        let destination = own.join(name);
-        if std::fs::read(&destination).ok().as_deref() != Some(data) {
-            write_atomically(&destination, data)?;
-        }
-    }
-    Ok(())
+pub fn user_scripts(settings: &Settings) -> PathBuf {
+    root_path(settings).join("hydra").join("user-scripts")
 }
 
 /// `hydra.write_daemon_config`: read by the engine's launcher, so plain JSON and never sealed.
@@ -251,7 +233,7 @@ fn launch(_settings: &Settings, command: &str) -> Result<Session, EngineError> {
 pub fn start_daemon(settings: &Settings, command: &str) -> Result<(), EngineError> {
     refuse_after_stop(settings, command)?;
     write_daemon_config(settings).map_err(|e| not_connected(command, e))?;
-    sync_scripts(settings).map_err(|e| not_connected(command, e.to_string()))?;
+    std::fs::create_dir_all(user_scripts(settings)).map_err(|e| not_connected(command, e.to_string()))?;
     launch(settings, command)?.close_ref();
     Ok(())
 }
@@ -321,11 +303,11 @@ impl Link {
                 }
                 refuse_after_stop(&self.settings, command)?;
                 write_daemon_config(&self.settings).map_err(|e| not_connected(command, e))?;
-                sync_scripts(&self.settings).map_err(|e| not_connected(command, e.to_string()))?;
+                std::fs::create_dir_all(user_scripts(&self.settings)).map_err(|e| not_connected(command, e.to_string()))?;
                 launch(&self.settings, command)?
             }
         };
-        sync_scripts(&self.settings).map_err(|e| not_connected(command, e.to_string()))?;
+        std::fs::create_dir_all(user_scripts(&self.settings)).map_err(|e| not_connected(command, e.to_string()))?;
         let hello = session.hello();
         let version = hello.get("hydraVersion").and_then(Value::as_str);
         let unpinned = self.settings.get("hydra_allow_unpinned").is_some_and(hy_views::records::truthy);
@@ -424,9 +406,7 @@ impl Link {
         if command != "script" {
             return idempotent_command(command);
         }
-        let first = fields.get("args").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str);
-        let script = fields.get("script").and_then(Value::as_str);
-        script == Some("RusticQuery.java") && first.and_then(|f| script_action(f).ok().flatten()).is_some_and(|action| read_action(&action))
+        false // a user's script may change the program
     }
 
     /// `Engine._probe`: ping a connection that was idle for `STALE_S` before a call that may mutate; reconnect if it is dead.
@@ -623,13 +603,4 @@ impl Engine for Link {
         }
         info.get("capabilities").and_then(Value::as_object).and_then(|found| found.get(name)).is_some_and(|value| value.as_i64().is_some())
     }
-}
-
-/// [`hy_core::fsio::atomic_write`] as an `io::Error`: a unique temporary per writer, so writers in several processes (or threads)
-/// never truncate each other's temporary or rename it away from under each other.
-fn write_atomically(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
-    hy_core::fsio::atomic_write(path, data).map_err(|error| match error {
-        hy_core::Error::Io(error) => error,
-        other => std::io::Error::other(other.to_string()),
-    })
 }

@@ -143,21 +143,13 @@ impl Engine for CallerEngine {
             }
             return Ok(out);
         }
-        if command == "script" {
-            let script = fields
-                .get("script")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
+        if command == "query" {
             let program = fields
                 .get("program")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
             let mut result = self.inner.call(command, fields)?;
-            if script != "RusticQuery.java" {
-                return Ok(result);
-            }
             let output = result["output"].as_str().unwrap_or("");
             let mut out: Value = serde_json::from_str(output.trim_end()).unwrap_or(json!({}));
             if let Some(address) = out
@@ -1087,7 +1079,7 @@ fn a_program_the_engine_closed_under_the_reader_is_opened_again() {
         let shared = fakehydra::daemon();
         let mut daemon = shared.lock().unwrap();
         daemon.fail_next.insert(
-            "script".to_owned(),
+            "query".to_owned(),
             EngineError::new("no_program", "closed by the cap"),
         );
     }

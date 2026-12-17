@@ -74,3 +74,10 @@ place where such an integer could matter is handled one by one:
 - **A binding-table script name that starts with NUL** (`hy-trace` `action_reports::dict_key`): a non-text key is held
   as text with a NUL prefix, so such a name could collide with a number key. Script names come from the engine's
   binding table and never start with NUL.
+
+## Hydralysis has no engine scripts of its own
+
+Python copied `RusticQuery.java` and `RusticSetup.java` into `<root>/hydra/scripts` and had the engine compile them. The
+engine now has that code as its `query` and `create_project` commands, so the daemon configuration lists only
+`hydra/user-scripts`, and a recorded `script` command of a query is a `query` command. Tests: `daemon_config_of_random_settings`,
+`exe_daemon_config_of_unusual_settings`, `compare_queries` (`query_native.rs`).

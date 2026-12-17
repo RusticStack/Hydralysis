@@ -25,7 +25,7 @@ pub const READER_LANES: i64 = 1;
 pub const FALLBACK_TIMEOUT_S: i64 = 3600;
 /// `hydra.PATIENCE_S` in milliseconds.
 pub const PATIENCE_MS: i64 = 25_000;
-/// (RusticQuery option name, engine field name).
+/// (query option name, engine field name).
 /// `query.PURE_ACTIONS`.
 pub const PURE_ACTIONS: [&str; 16] = [
     "decompile",
@@ -631,7 +631,7 @@ pub enum ScriptError {
     #[error("{0}")]
     Engine(#[from] EngineError),
     /// Python `RuntimeError`.
-    #[error("RusticQuery returned no complete answer (truncated={truncated}): {tail}")]
+    #[error("the query returned no complete answer (truncated={truncated}): {tail}")]
     Incomplete { truncated: String, tail: String },
     /// Python `json.JSONDecodeError` (a `ValueError`).
     #[error("{0}")]
@@ -645,7 +645,14 @@ fn unique_hex() -> String {
     format!("{:016x}{:08x}{:08x}", nanos as u64, std::process::id(), REQUESTS.fetch_add(1, Ordering::Relaxed))
 }
 
-/// `run_script`: one RusticQuery run. Large requests travel as a file, not a command argument.
+/// The engine has no `query` command: what the user can do about it.
+fn too_old(error: &EngineError) -> EngineError {
+    let message =
+        "this Hydra Engine is too old for Hydralysis: it has no `query` command. Run `backend action=install`, then `backend action=stop`";
+    EngineError::new(&error.code, message, error.details.clone(), &error.command)
+}
+
+/// `run_script`: one `query` of the engine. Large requests travel as a file, not a command argument.
 pub fn run_script(
     engine: &dyn Engine,
     program_key: &str,
@@ -655,8 +662,6 @@ pub fn run_script(
     wait_ms: i64,
     deadline_s: Option<f64>,
 ) -> Result<(Value, Value), ScriptError> {
-    // an engine with the `query` command has the query code built in; the others compile RusticQuery.java
-    let native = engine.supports("query");
     let body = py_dumps_string(request);
     let mut path = None;
     if body.chars().count() > 256 * 1024 {
@@ -668,13 +673,9 @@ pub fn run_script(
     }
     let mut fields = Map::new();
     fields.insert("program".into(), json!(program_key));
-    match (native, &path) {
-        (true, Some(file)) => fields.insert("requestFile".into(), json!(file.to_string_lossy())),
-        (true, None) => fields.insert("request".into(), request.clone()),
-        (false, file) => {
-            fields.insert("script".into(), json!("RusticQuery.java"));
-            fields.insert("args".into(), json!([file.as_ref().map_or(body, |file| format!("@{}", file.display()))]))
-        }
+    match &path {
+        Some(file) => fields.insert("requestFile".into(), json!(file.to_string_lossy())),
+        None => fields.insert("request".into(), request.clone()),
     };
     fields.insert("maxChars".into(), json!(MAX_CHARS));
     fields.insert("timeout".into(), json!(timeout_s.saturating_add(5)));
@@ -683,18 +684,18 @@ pub fn run_script(
         fields.insert("lane".into(), json!("quick"));
     }
     if path.is_none() && request.get("action").and_then(Value::as_str).is_some_and(|action| PURE_ACTIONS.contains(&action)) {
-        // the output is a function of the script, the request and the program's state: the engine may answer a repeat on an
+        // the output is a function of the request and the program's state: the engine may answer a repeat on an
         // unchanged program from the output of an earlier run
         fields.insert("pure".into(), json!(true));
     }
     if let Some(d) = deadline_s {
         fields.insert("deadline".into(), json!(d));
     }
-    let result = engine.call(if native { "query" } else { "script" }, &fields);
+    let result = engine.call("query", &fields);
     if let Some(p) = path {
         let _ = std::fs::remove_file(p);
     }
-    let result = result?;
+    let result = result.map_err(|error| if error.code == "unknown_command" { too_old(&error) } else { error })?;
     let output = result.get("output").map_or_else(String::new, |v| if v.is_null() { "None".into() } else { py_str(v) });
     let line = py_splitlines(&output).into_iter().rfind(|l| l.starts_with('{')).map(str::to_string);
     let truncated = result.get("truncated").is_some_and(truthy);

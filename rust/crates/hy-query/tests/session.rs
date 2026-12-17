@@ -541,14 +541,14 @@ fn run_script_takes_the_last_json_line_and_sends_the_quick_lane() {
     assert_eq!(seen["wait"], json!(180_000));
     assert_eq!(seen["maxChars"], json!(16_000_000));
     assert_eq!(seen["deadline"], json!(1.5));
-    assert_eq!(seen["args"], json!(["{\"action\": \"x\"}"]));
+    assert_eq!(seen["request"], json!({"action": "x"}));
 }
 
 #[test]
 fn run_script_refuses_an_incomplete_answer_and_a_large_request_without_a_directory() {
     let truncated = Script { output: json!({"output": "{\"ok\": true}", "truncated": true}), seen: Mutex::new(None), lane: false };
     let err = run_script(&truncated, "k", &json!({}), 5, None, 7, None).unwrap_err();
-    assert!(err.to_string().starts_with("RusticQuery returned no complete answer (truncated=True): "));
+    assert!(err.to_string().starts_with("the query returned no complete answer (truncated=True): "));
     assert_eq!(truncated.seen.lock().unwrap().as_ref().unwrap()["wait"], json!(7));
     let none = Script { output: json!({"output": "no json"}), seen: Mutex::new(None), lane: false };
     let err = run_script(&none, "k", &json!({}), 5, None, 0, None).unwrap_err();
@@ -563,8 +563,8 @@ fn a_large_request_travels_as_a_file_that_is_removed_after() {
     let engine = Script { output: json!({"output": "{\"ok\": true}"}), seen: Mutex::new(None), lane: false };
     let big = json!({"pad": "x".repeat(300_000)});
     run_script(&engine, "k", &big, 5, Some(&dir), 0, None).unwrap();
-    let arg = engine.seen.lock().unwrap().clone().unwrap()["args"][0].as_str().unwrap().to_string();
-    assert!(arg.starts_with('@') && arg.contains("request-"));
+    let arg = engine.seen.lock().unwrap().clone().unwrap()["requestFile"].as_str().unwrap().to_string();
+    assert!(arg.contains("request-"));
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -604,15 +604,11 @@ fn max_characters_is_converted_like_python_int() {
     assert!(matches!(py_int(&json!("\u{663}")), Ok(3)));
 }
 
-/// An engine with the `query` command.
 struct Native(Mutex<Vec<(String, Map<String, Value>)>>);
 
 impl Engine for Native {
     fn key(&self) -> &str {
         "n"
-    }
-    fn supports(&self, name: &str) -> bool {
-        name == "query"
     }
     fn call(&self, command: &str, fields: &Map<String, Value>) -> Result<Value, EngineError> {
         self.0.lock().unwrap().push((command.to_string(), fields.clone()));
@@ -621,7 +617,7 @@ impl Engine for Native {
 }
 
 #[test]
-fn an_engine_with_the_query_command_is_asked_without_a_script() {
+fn a_query_carries_its_request_or_the_file_holding_it() {
     let engine = Native(Mutex::new(Vec::new()));
     let dir = std::env::temp_dir().join(format!("hyq-native-{}", std::process::id()));
     run_script(&engine, "k", &json!({"action": "decompile"}), 30, None, 0, None).unwrap();
@@ -636,4 +632,21 @@ fn an_engine_with_the_query_command_is_asked_without_a_script() {
     assert!(calls[1].1["requestFile"].as_str().unwrap().contains("request-"));
     assert!(!calls[1].1.contains_key("request") && !calls[1].1.contains_key("pure"));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+struct Old;
+
+impl Engine for Old {
+    fn key(&self) -> &str {
+        "o"
+    }
+    fn call(&self, command: &str, _fields: &Map<String, Value>) -> Result<Value, EngineError> {
+        Err(EngineError::new("unknown_command", &format!("unknown command: {command}"), Map::new(), command))
+    }
+}
+
+#[test]
+fn an_engine_without_the_query_command_is_named_too_old() {
+    let error = run_script(&Old, "k", &json!({"action": "decompile"}), 30, None, 0, None).unwrap_err().to_string();
+    assert!(error.contains("too old") && error.contains("backend action=install"), "{error}");
 }

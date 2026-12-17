@@ -1,8 +1,8 @@
 //! A client of the engine's own wire protocol, as the real engine's `ghidra_session.py` speaks it:
 //! the endpoint file under `<root>/hydra/state` names host, port and token; one JSON line per message,
 //! a `hello` with the token first, then commands answered by matching `id`. The fake wire daemon
-//! (`fakewire`) is the same protocol written backwards, and pins its shape. Test code only: the real
-//! engine is an integration install, so every user of this module is skipped in CI.
+//! (`fakewire`) is the same protocol written backwards, and pins its shape. Test code only: its
+//! users need a real engine and skip without one.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
@@ -81,7 +81,7 @@ impl SocketSession {
             }
             let reply: Value = serde_json::from_str(line.trim()).unwrap_or(json!({}));
             if reply.get("id").and_then(Value::as_u64) == Some(want) {
-                return Ok(reply);
+                return payload(reply);
             }
         }
     }
@@ -95,15 +95,19 @@ impl SocketSession {
                 target.insert(key.clone(), value.clone());
             }
         }
-        let reply = self.roundtrip(&mut message)?;
-        if reply.get("ok").and_then(Value::as_bool) == Some(false) {
-            return Err(SessionError {
-                code: reply["error"]["code"].as_str().unwrap_or("").to_string(),
-                message: reply["error"]["message"].as_str().unwrap_or("").to_string(),
-            });
-        }
-        Ok(reply)
+        self.roundtrip(&mut message)
     }
+}
+
+/// The payload of a reply `{id, ok, result}`, or the refusal of `{id, ok: false, error}`.
+fn payload(mut reply: Value) -> Result<Value, SessionError> {
+    if reply.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(SessionError {
+            code: reply["error"]["code"].as_str().unwrap_or("").to_string(),
+            message: reply["error"]["message"].as_str().unwrap_or("").to_string(),
+        });
+    }
+    Ok(reply["result"].take())
 }
 
 impl Drop for SocketSession {

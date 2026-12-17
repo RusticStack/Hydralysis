@@ -32,7 +32,7 @@ fn types() -> Value {
 static LANDINGS: Mutex<Vec<i64>> = Mutex::new(Vec::new());
 static CALLERS: Mutex<Vec<(i64, Value)>> = Mutex::new(Vec::new());
 
-/// `AnalysisEngine`: the fake engine with `_script` overridden for `RusticQuery` exactly as python's
+/// `AnalysisEngine`: the fake engine with `query` extended exactly as python's
 /// subclass overrides it — the super answer first, then the action's rows.
 struct AnalysisEngine {
     inner: FakeEngine,
@@ -40,26 +40,12 @@ struct AnalysisEngine {
 
 impl Engine for AnalysisEngine {
     fn call(&mut self, command: &str, fields: Value) -> Result<Value, Box<EngineError>> {
-        let is_query = command == "script"
-            && fields.get("script").and_then(Value::as_str) == Some("RusticQuery.java");
+        let is_query = command == "query";
         let reply = self.inner.call(command, fields.clone())?;
         if !is_query {
             return Ok(reply);
         }
-        let args: Vec<Value> = fields
-            .get("args")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let mut body = args
-            .first()
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        if let Some(rest) = body.strip_prefix('@') {
-            body = std::fs::read_to_string(rest).unwrap_or_default();
-        }
-        let request: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+        let request = fakehydra::query_request(&fields);
         let mut out: Value =
             serde_json::from_str(reply["output"].as_str().unwrap_or("{}")).unwrap_or(json!({}));
         if let Value::Object(map) = &mut out {

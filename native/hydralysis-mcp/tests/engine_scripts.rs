@@ -278,26 +278,6 @@ fn a_different_script_of_the_same_name_from_another_folder_is_refused() {
 }
 
 #[test]
-fn the_name_of_a_hydralysis_script_is_refused() {
-    if skip_unless_real() {
-        return;
-    }
-    let Some(mut staging) = Staging::new() else {
-        return;
-    };
-    staging.write("RusticQuery.java", &mark("RusticQuery", "impostor"), None);
-    let caught = staging
-        .run_script("RusticQuery", &[], "scripted")
-        .expect_err("a refusal");
-    assert!(
-        caught.0.contains("one of Hydralysis's own scripts"),
-        "{}",
-        caught.0
-    );
-    staging.world.close();
-}
-
-#[test]
 fn a_compile_error_is_reported_with_the_compiler_text_and_the_daemon_takes_the_next_script() {
     if skip_unless_real() {
         return;

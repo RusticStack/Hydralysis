@@ -368,29 +368,11 @@ fn answer_command(
             let _ = std::fs::remove_file(state.join("rusticre.json"));
             good(message, json!({"stopping": true}))
         }
-        "create_project" => {
-            if mode != "no_create_command" {
-                make_project(
-                    message,
-                    Path::new(message["directory"].as_str().unwrap_or("")),
-                    message["name"].as_str().unwrap_or(""),
-                )
-            } else {
-                bad(
-                    message,
-                    "unknown_command",
-                    "unknown command: create_project",
-                )
-            }
-        }
-        "script" => {
-            let args = message["args"].as_array().cloned().unwrap_or_default();
-            make_project(
-                message,
-                Path::new(args.first().and_then(Value::as_str).unwrap_or("")),
-                args.get(1).and_then(Value::as_str).unwrap_or(""),
-            )
-        }
+        "create_project" => make_project(
+            message,
+            Path::new(message["directory"].as_str().unwrap_or("")),
+            message["name"].as_str().unwrap_or(""),
+        ),
         "open_project" => {
             if mode == "open_fails" {
                 bad(message, "not_found", "no project")
@@ -1402,11 +1384,6 @@ fn prepared(
             for command in &sent {
                 assert!(commands.contains(command), "{command} not in {commands:?}");
             }
-            assert_eq!(
-                sent.iter().any(|c| c == "create_project"),
-                !commands.iter().any(|c| c == "script"),
-                "{commands:?}"
-            );
             let again = session.ask("prepare", &arguments, true);
             let listing = session.ask("job", &json!({}), true);
             (
@@ -1442,20 +1419,6 @@ fn prepare_through_create_project() {
         "replies",
         json!({"target": "named"}),
         "prepare_through_create_project",
-    );
-}
-
-#[test]
-fn prepare_falls_back_to_the_setup_script() {
-    witness_process_environment();
-    prepared(
-        "no_create_command",
-        "done",
-        &["script", "open_project", "import", "info", "close_project"],
-        "",
-        "replies",
-        json!({"target": "named"}),
-        "prepare_falls_back_to_the_setup_script",
     );
 }
 

@@ -163,14 +163,6 @@ fn the_engine_with_the_command() {
     run_on(&new_engine(), None);
 }
 
-#[test]
-fn the_engine_before_the_command_falls_back_to_the_script() {
-    if skip_unless_ready() {
-        return;
-    }
-    run_on(&old_engine_dir(), Some("unknown_command"));
-}
-
 // ---- ManyAgents --------------------------------------------------------------------------------------
 
 #[test]

@@ -191,7 +191,6 @@ These are not Python and outlive it, but they live in the package folder and the
 
 - `trace_schema/event.schema.json` (`hy_trace::action`, `jsonl` tests)
 - `profiles/baseline_fixtures.toml` (`hy_trace::profile`)
-- `scripts/*.java` (the engine's scripts, `hy_host`)
 
 `native/hydralysis-mcp/catalog.json`, `help.json` and `cli_help.json` are generated **by Python** (`tools/gen_mcp_catalog.py`, `gen_mcp_help.py`, `gen_cli_help.py`). When `api.py`, `workflow_help.py` and `cli.py` go, these files become the source and the differential tests that check them stop.
 

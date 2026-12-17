@@ -20,9 +20,7 @@ Counted from `git ls-files` on `main` after the xtask tool ports merged (tracked
 
 | File | Lines | Role | Portability blocker |
 |---|---:|---|---|
-| `native/hydralysis-mcp/resources/scripts/RusticQuery.java` | 2,783 | Engine-side GhidraScript implementing contained analysis queries | Executes inside Ghidra/Hydra JVM and directly uses Ghidra Java APIs; a Rust replacement needs new engine protocol/native API coverage before behavior can move client-side. |
 | `tools/golden/GoldenExport.java` | 205 | Golden harness export GhidraScript | Runs inside stock Ghidra/Hydra for byte-comparable decompiler output; moving it out of Java changes the oracle boundary. |
-| `native/hydralysis-mcp/resources/scripts/RusticSetup.java` | 18 | Fallback project-creation GhidraScript | Small, but same JVM constraint; modern engines already have a native `create_project` command fallback path. |
 
 ## Non-programming tracked formats
 
@@ -48,6 +46,6 @@ Counted from `git ls-files` on `main` after the xtask tool ports merged (tracked
 
 - The production host and most product logic are already Rust. Python is concentrated in the test harness (about 15.6k lines), not the shipped executable. Porting it means rewriting the test orchestration itself while preserving Windows-only end-to-end coverage.
 
-- Java is small in file count but architecturally load-bearing: `RusticQuery.java` runs inside the Hydra/Ghidra JVM. Deleting Java literally is not just translation work; it requires engine protocol capabilities or engine-side Rust embedding that do not exist in this repository today.
+- No shipped Java remains. The query and project-creation code is in the engine (`query`, `create_project`) and moves to Rust with it. `GoldenExport.java` stays as a test oracle, because it must also run under stock Ghidra.
 
 - The two open GitHub issues (#8 IDA backend, #9 IDA/Hydra fact consistency) are large product features. This VM currently has neither `idat` nor the Python `idapro`/`ida_domain` modules, so real acceptance testing is externally blocked unless an IDA-equipped Windows analysis host or credentials/image is provided.
