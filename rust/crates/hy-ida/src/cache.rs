@@ -1,7 +1,7 @@
 //! SHA-256 keyed IDA analysis and decompile cache, in sealed files.
 
 use crate::error::{IdaError, Result};
-use hy_core::sealed::{ReadOptions, read_sealed_info, write_sealed_default};
+use hy_core::sealed::{ReadOptions, dumps_sealed, read_sealed_info, write_sealed_default};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -110,6 +110,10 @@ impl AnalysisCache {
         let mut stored = meta.clone();
         stored.sha256 = norm;
         let value = serde_json::to_value(&stored).map_err(|err| IdaError::Config(format!("failed to serialize cache meta: {err}")))?;
+        // every open saves the record again, mostly unchanged: a write that changes no byte would only wait for the disk
+        if std::fs::read(&path).is_ok_and(|saved| dumps_sealed(&value, Some(2)).is_ok_and(|record| record == saved)) {
+            return Ok(());
+        }
         write_sealed_default(&path, &value)?;
         Ok(())
     }
@@ -158,5 +162,60 @@ impl AnalysisCache {
             }
         }
         Ok(removed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta(dir: &Path, functions: u64) -> CacheMeta {
+        CacheMeta {
+            sha256: "A".repeat(64),
+            pe_timestamp: 1,
+            pe_size: 2,
+            image_base: 0x1000,
+            bits: 64,
+            engine_version: "9.5".into(),
+            idb_path: dir.join("x.i64"),
+            function_count: functions,
+            revision: 1,
+        }
+    }
+
+    #[test]
+    fn meta_is_written_when_it_changes_and_only_then() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = AnalysisCache::new(dir.path());
+        let path = cache.meta_path(&"a".repeat(64)).unwrap();
+        let read = || read_sealed_info(&path, &ReadOptions::default(), None).unwrap().0;
+        let plain = |meta: &CacheMeta| {
+            let mut value = serde_json::to_value(meta).unwrap();
+            value["sha256"] = serde_json::json!("a".repeat(64));
+            value
+        };
+
+        let backup = hy_core::sealed::backup_path(&path);
+        cache.save_meta(&meta(dir.path(), 10)).unwrap();
+        let written = std::fs::read(&path).unwrap();
+        assert_eq!(read(), plain(&meta(dir.path(), 10)));
+        assert!(!backup.exists());
+        cache.save_meta(&meta(dir.path(), 10)).unwrap();
+        assert!(!backup.exists(), "an unchanged record is not written again, so no previous version is kept");
+        assert_eq!(std::fs::read(&path).unwrap(), written);
+        // the same content in other bytes is written again
+        let spaced = String::from_utf8(written.clone()).unwrap().replacen('{', "{ ", 1);
+        std::fs::write(&path, &spaced).unwrap();
+        assert_eq!(read(), plain(&meta(dir.path(), 10)));
+        cache.save_meta(&meta(dir.path(), 10)).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), written);
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), spaced);
+
+        cache.save_meta(&meta(dir.path(), 11)).unwrap();
+        assert_eq!(read(), plain(&meta(dir.path(), 11)));
+        std::fs::write(&path, b"{ damaged").unwrap();
+        cache.save_meta(&meta(dir.path(), 11)).unwrap();
+        assert_eq!(read(), plain(&meta(dir.path(), 11)));
+        assert_eq!(std::fs::read(&path).unwrap(), dumps_sealed(&plain(&meta(dir.path(), 11)), Some(2)).unwrap());
     }
 }
