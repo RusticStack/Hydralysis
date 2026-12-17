@@ -632,6 +632,13 @@ pub fn merge(
         }
         let sync = host.sync(settings, destination, &theirs, timeout_s, Some(&added), true)?;
         let effects = sync.get("effects").cloned().unwrap_or_else(|| json!({}));
+        let mut taken = |list: &str| match theirs.get_mut(list).map(Value::take) {
+            Some(Value::Array(items)) => items,
+            _ => Vec::new(),
+        };
+        let (mut edits, mut journal) = (taken("edits"), taken("journal"));
+        let mut revision = revision_of(&theirs);
+        let mut max_seq = edits.iter().map(seq).max().unwrap_or(0);
         for item in &mut added {
             let ident = id_of(item);
             let cleaned = revisions::clean_effects(effects.get(&ident))?;
@@ -639,19 +646,16 @@ pub fn merge(
             if cleaned.is_none() {
                 item["before_unknown"] = json!(true);
             }
-            let revision = revision_of(&theirs) + 1;
-            theirs.insert("revision".into(), json!(revision));
-            let max_seq = theirs["edits"].as_array().into_iter().flatten().map(seq).max().unwrap_or(0);
-            item["seq"] = json!(revision.max(max_seq + 1));
-            let mut edits = theirs["edits"].as_array().cloned().unwrap_or_default();
+            revision += 1;
+            max_seq = revision.max(max_seq + 1);
+            item["seq"] = json!(max_seq);
             edits.push(item.clone());
-            theirs.insert("edits".into(), Value::Array(edits));
             let subj = revisions::subjects_of(item["address"].as_str().unwrap_or_default(), &item["options"]);
-            let journal = revisions::append(
-                theirs["journal"].as_array().map_or(&[][..], Vec::as_slice),
-                revisions::journal_entry(revision, "merge", &subj, Some(&who), now),
-            );
-            theirs.insert("journal".into(), Value::Array(journal));
+            journal.push(revisions::journal_entry(revision, "merge", &subj, Some(&who), now));
+        }
+        let journal = revisions::cut(journal);
+        for (field, value) in [("revision", json!(revision)), ("edits", Value::Array(edits)), ("journal", Value::Array(journal))] {
+            theirs.insert(field.into(), value);
         }
         save_store(settings, destination, &theirs)?;
         point("after_merge_destination")?;

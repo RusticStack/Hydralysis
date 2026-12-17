@@ -70,8 +70,13 @@ pub fn journal_entry(revision: i64, op: &str, subjects: &[String], by: Option<&V
 pub fn append(journal: &[Value], entry: Value) -> Vec<Value> {
     let mut all: Vec<Value> = journal.to_vec();
     all.push(entry);
-    let skip = all.len().saturating_sub(MAX_JOURNAL);
-    all.split_off(skip)
+    cut(all)
+}
+
+/// The last `MAX_JOURNAL` entries.
+pub fn cut(mut journal: Vec<Value>) -> Vec<Value> {
+    let skip = journal.len().saturating_sub(MAX_JOURNAL);
+    journal.split_off(skip)
 }
 
 /// A stored journal as entries; anything malformed is dropped.
@@ -356,6 +361,7 @@ mod tests {
             j = append(&j, journal_entry(r, "edit", &[], None, 1.0));
         }
         assert_eq!(j.len(), MAX_JOURNAL);
+        assert_eq!(cut((0..(MAX_JOURNAL as i64 + 5)).map(|r| journal_entry(r, "edit", &[], None, 1.0)).collect()), j);
         assert_eq!(j[0]["revision"], 5);
         assert_eq!(j[0]["subjects"], json!(["*"]));
         let raw =
