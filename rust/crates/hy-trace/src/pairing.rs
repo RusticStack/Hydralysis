@@ -10,6 +10,7 @@
 
 use crate::{Error, Result};
 use serde_json::{Map, Number, Value};
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -228,14 +229,14 @@ impl Key {
     }
 
     /// Python's `str(x)`.
-    fn py_str(&self) -> String {
+    fn py_str(&self) -> Cow<'_, str> {
         match self {
             Key::Null => "None".into(),
-            Key::Int(v) => v.to_string(),
-            Key::Big(v) => v.to_string(),
+            Key::Int(v) => v.to_string().into(),
+            Key::Big(v) => v.to_string().into(),
             Key::Bool(flag) => if *flag { "True" } else { "False" }.into(),
-            Key::Float(v) => crate::pyfmt::float_repr(*v),
-            Key::Str(text) => text.to_string(),
+            Key::Float(v) => crate::pyfmt::float_repr(*v).into(),
+            Key::Str(text) => Cow::Borrowed(text),
         }
     }
 }
@@ -570,6 +571,18 @@ fn sort_by_time<'a>(events: &[&'a PairEvent]) -> Result<Vec<&'a PairEvent>> {
     Ok(keyed.into_iter().map(|(_, e)| e).collect())
 }
 
+/// An object on the owner: the event that shows it first (its creation before any truth) and its truths in their order.
+struct OwnerSide<'e> {
+    first: &'e PairEvent,
+    truths: Vec<&'e PairEvent>,
+}
+
+impl<'e> OwnerSide<'e> {
+    fn first_seen(first: &'e PairEvent) -> OwnerSide<'e> {
+        OwnerSide { first, truths: Vec::new() }
+    }
+}
+
 /// Owner and replica sessions captured at the same time, compared per correlated object. `spec` has its defaults already
 /// merged in.
 ///
@@ -613,67 +626,59 @@ pub fn pair_report(owner_events: &[PairEvent], replica_events: &[PairEvent], spe
     let mirrors = selected(replica_events, spec.mirror.as_deref());
     let extrapolated = selected(replica_events, spec.extrapolated.as_deref());
 
-    let object_id = |event: &PairEvent| -> String { event.object.py_str() };
-    let mut on_owner = std::collections::HashSet::new();
-    for event in truths.iter().chain(&creates) {
-        on_owner.insert(object_id(event));
+    // What each side says of an object, by the object's text. The keys `1` and `"1"` are one object here.
+    let mut on_owner: HashMap<Cow<'_, str>, OwnerSide<'_>> = HashMap::new();
+    for event in &creates {
+        on_owner.entry(event.object.py_str()).or_insert_with(|| OwnerSide::first_seen(event));
     }
-    let mut on_replica = std::collections::HashSet::new();
-    for event in mirrors.iter().chain(&extrapolated) {
-        on_replica.insert(object_id(event));
-    }
-    let mut ids: Vec<&String> = on_owner.union(&on_replica).collect();
-    ids.sort_by(|a, b| a.chars().count().cmp(&b.chars().count()).then_with(|| a.cmp(b)));
-
-    // The events of each object, once, in their original order.
-    let mut truths_by: HashMap<String, Vec<&PairEvent>> = HashMap::new();
     for event in &truths {
-        truths_by.entry(object_id(event)).or_default().push(event);
+        on_owner.entry(event.object.py_str()).or_insert_with(|| OwnerSide::first_seen(event)).truths.push(event);
     }
-    let mut mirrors_by: HashMap<String, Vec<&PairEvent>> = HashMap::new();
+    let mut on_replica: HashMap<Cow<'_, str>, Vec<&PairEvent>> = HashMap::new();
     for event in &mirrors {
-        mirrors_by.entry(object_id(event)).or_default().push(event);
+        on_replica.entry(event.object.py_str()).or_default().push(event);
     }
+    for event in &extrapolated {
+        on_replica.entry(event.object.py_str()).or_default();
+    }
+    let mut ids: Vec<(usize, &str)> =
+        on_owner.keys().chain(on_replica.keys().filter(|id| !on_owner.contains_key(*id))).map(|id| (id.chars().count(), &**id)).collect();
+    ids.sort_unstable();
 
     let mut objects = Map::new();
     let mut owner_only = Vec::new();
     let mut replica_only = Vec::new();
-    for id in ids {
+    for (_, id) in ids {
         let mut entry = Map::new();
-        let there_owner = on_owner.contains(id);
-        let there_replica = on_replica.contains(id);
+        let (owned, mirrored) = (on_owner.get(id), on_replica.get(id));
         let mut present: Vec<Value> = Vec::new();
-        if there_owner {
+        if owned.is_some() {
             present.push("owner".into());
         }
-        if there_replica {
+        if mirrored.is_some() {
             present.push("replica".into());
         }
         entry.insert("present_on".into(), Value::Array(present));
-        if !there_replica {
-            entry.insert("status".into(), "owner_only".into());
-            let mut first = None;
-            for event in creates.iter().chain(&truths) {
-                if object_id(event) == *id {
-                    first = Some(event_id(event)?);
-                    break;
-                }
+        let (owned, mirrored) = match (owned, mirrored) {
+            (Some(owned), Some(mirrored)) => (owned, mirrored),
+            (Some(owned), None) => {
+                entry.insert("status".into(), "owner_only".into());
+                entry.insert("first_event".into(), event_id(owned.first)?);
+                owner_only.push(Value::from(id));
+                objects.insert(id.to_owned(), Value::Object(entry));
+                continue;
             }
-            entry.insert("first_event".into(), first.unwrap_or(Value::Null));
-            owner_only.push(Value::String(id.clone()));
-            objects.insert(id.clone(), Value::Object(entry));
-            continue;
-        }
-        if !there_owner {
-            entry.insert("status".into(), "replica_only".into());
-            replica_only.push(Value::String(id.clone()));
-            objects.insert(id.clone(), Value::Object(entry));
-            continue;
-        }
-        let own = sort_by_time(truths_by.get(id).map_or(&[][..], Vec::as_slice))?;
-        let rep = sort_by_time(mirrors_by.get(id).map_or(&[][..], Vec::as_slice))?;
+            (None, _) => {
+                entry.insert("status".into(), "replica_only".into());
+                replica_only.push(Value::from(id));
+                objects.insert(id.to_owned(), Value::Object(entry));
+                continue;
+            }
+        };
+        let own = sort_by_time(&owned.truths)?;
+        let rep = sort_by_time(mirrored)?;
         fill_paired(&mut entry, &own, &rep, &calibration, &spec, uncertainty)?;
-        objects.insert(id.clone(), Value::Object(entry));
+        objects.insert(id.to_owned(), Value::Object(entry));
     }
 
     out.insert("usable".into(), Value::Bool(true));
@@ -948,6 +953,73 @@ mod tests {
         assert!(matches!(PairEvent::from_value(&bad, "n", "obj", "seq", "value"), Err(Error::Unsupported(_))));
         let not_object = json!([1]);
         assert!(matches!(PairEvent::from_value(&not_object, "n", "obj", "seq", "value"), Err(Error::Unsupported(_))));
+    }
+
+    /// The objects of a report against a scan of every event for each of them.
+    #[test]
+    fn every_object_has_the_status_and_the_first_event_a_scan_finds() {
+        let spec = json!({"owner_sync": "s", "replica_sync": "r", "sync_key": "n", "truth": "t", "mirror": "m", "extrapolated": "x",
+            "create": "c", "key": "obj", "seq": "seq", "value": "value", "gap_factor": 5, "min_gap_ns": 1, "max_error": null,
+            "latency_allowance_ns": 0});
+        let names = [
+            json!(1),
+            json!("1"),
+            json!(1.0),
+            json!(true),
+            json!("True"),
+            json!(null),
+            json!("None"),
+            json!(22),
+            json!("\u{e9}\u{e9}"),
+            json!("zzz"),
+            json!(u64::MAX),
+            json!(-3),
+        ];
+        let mut state = 7_u64;
+        let mut next = |bound: usize| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            usize::try_from(state >> 33).expect("31 bits") % bound
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for round in 0..200 {
+            let mut side = |prefix: &str, sync: &str, kinds: &[&str], count: usize| -> Vec<PairEvent> {
+                let marks = (0..3_i64)
+                    .map(|n| json!({"event_id": format!("{prefix}s{n}"), "kind": sync, "t_mono_ns": n * 10, "payload": {"n": n}}));
+                let events = (0..count).map(|n| {
+                    let payload = json!({"obj": names[next(names.len())], "seq": n, "value": n});
+                    json!({"event_id": format!("{prefix}{n}"), "kind": kinds[next(kinds.len())], "t_mono_ns": 100 + next(50), "payload": payload})
+                });
+                let events: Vec<Value> = marks.chain(events).collect();
+                events.iter().map(|e| PairEvent::from_value(e, "n", "obj", "seq", "value").expect("modelled")).collect()
+            };
+            let owner = side("o", "s", &["t", "c", "other"], round % 13);
+            let replica = side("p", "r", &["m", "x", "other"], round % 11);
+            let report = pair_report(&owner, &replica, &spec).expect("modelled");
+            let of = |events: &'_ [PairEvent], kinds: [&str; 2]| -> Vec<(String, Option<Value>)> {
+                let kind = |wanted: &str| events.iter().filter(move |e| e.kind.as_deref() == Some(wanted)).collect::<Vec<_>>();
+                kinds.iter().flat_map(|wanted| kind(wanted)).map(|e| (e.object.py_str().into_owned(), e.event_id.value())).collect()
+            };
+            let (owned, mirrored) = (of(&owner, ["c", "t"]), of(&replica, ["m", "x"]));
+            let mut ids: Vec<&String> = owned.iter().chain(&mirrored).map(|(id, _)| id).collect();
+            ids.sort_by(|a, b| a.chars().count().cmp(&b.chars().count()).then_with(|| a.cmp(b)));
+            ids.dedup();
+            let objects = report["objects"].as_object().expect("objects");
+            assert_eq!(objects.keys().collect::<Vec<_>>(), ids);
+            for (id, entry) in objects {
+                let first = owned.iter().find(|(known, _)| known == id);
+                let status = match (first, mirrored.iter().any(|(known, _)| known == id)) {
+                    (Some(_), true) => "paired",
+                    (Some(_), false) => "owner_only",
+                    _ => "replica_only",
+                };
+                assert_eq!(entry["status"], status, "{id} in {report}");
+                if status == "owner_only" {
+                    assert_eq!(Some(&entry["first_event"]), first.and_then(|(_, event)| event.as_ref()));
+                }
+                seen.insert(status);
+            }
+        }
+        assert_eq!(seen.len(), 3);
     }
 
     #[test]
