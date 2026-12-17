@@ -1,8 +1,7 @@
 //! Build fingerprint and the `# ...` header every tool answer starts with.
 
-use sha2::{Digest, Sha256};
-
 use crate::Image;
+use crate::digest::sha256;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fingerprint {
@@ -43,60 +42,65 @@ fn entropy(raw: &[u8]) -> f64 {
 
 impl Image {
     pub fn fingerprint(&self) -> &Fingerprint {
-        self.fingerprint.get_or_init(|| {
-            let entry = u64::from(self.entry_point_rva);
-            let mut warnings = Vec::new();
-            let mut entry_section = None;
-            for (i, s) in self.sections.iter().enumerate() {
-                let start = u64::from(s.virtual_address);
-                if start <= entry && entry < start + u64::from(s.virtual_size.max(s.size_of_raw_data)) {
-                    entry_section = Some(i);
-                }
-                if PACKER_SECTIONS.contains(&s.name.to_lowercase().as_str()) {
-                    warnings.push(format!("section {} is a known wrapper/packer indicator", s.name));
-                }
+        if let Some(known) = self.fingerprint.get() {
+            return known;
+        }
+        // Made outside the cell: the digest waits on rayon, and a thread that waits there may take up a job that asks for this
+        // same fingerprint, which inside the cell would wait for itself.
+        let made = self.read_fingerprint();
+        self.fingerprint.get_or_init(|| made)
+    }
+
+    fn read_fingerprint(&self) -> Fingerprint {
+        let entry = u64::from(self.entry_point_rva);
+        let mut warnings = Vec::new();
+        let mut entry_section = None;
+        for (i, s) in self.sections.iter().enumerate() {
+            let start = u64::from(s.virtual_address);
+            if start <= entry && entry < start + u64::from(s.virtual_size.max(s.size_of_raw_data)) {
+                entry_section = Some(i);
             }
-            match entry_section {
-                None => warnings.push("entry point is outside the section table".to_string()),
-                Some(i) => {
-                    let s = &self.sections[i];
-                    if s.characteristics & 0x2000_0000 == 0 {
-                        warnings.push("entry point is in a non-executable section".to_string());
+            if PACKER_SECTIONS.contains(&s.name.to_lowercase().as_str()) {
+                warnings.push(format!("section {} is a known wrapper/packer indicator", s.name));
+            }
+        }
+        match entry_section {
+            None => warnings.push("entry point is outside the section table".to_string()),
+            Some(i) => {
+                let s = &self.sections[i];
+                if s.characteristics & 0x2000_0000 == 0 {
+                    warnings.push("entry point is in a non-executable section".to_string());
+                }
+                let data = self.section_data(s);
+                let raw = &data[..data.len().min(65536)];
+                if !raw.is_empty() {
+                    let e = entropy(raw);
+                    if e >= 7.5 {
+                        warnings.push(format!(
+                            "entry section entropy {:.2} bits/byte in first {} raw bytes; compressed/encrypted data is possible",
+                            e,
+                            raw.len()
+                        ));
                     }
-                    let data = self.section_data(s);
-                    let raw = &data[..data.len().min(65536)];
-                    if !raw.is_empty() {
-                        let e = entropy(raw);
-                        if e >= 7.5 {
-                            warnings.push(format!(
-                                "entry section entropy {:.2} bits/byte in first {} raw bytes; compressed/encrypted data is possible",
-                                e,
-                                raw.len()
-                            ));
-                        }
-                    }
                 }
             }
-            let packing_status = if warnings.is_empty() {
-                "no obvious indicators; not proof of unpacked code"
-            } else {
-                "suspected; indicators are not proof"
-            };
-            Fingerprint {
-                exe: self.file_name().to_string(),
-                size: self.data().len(),
-                time_date_stamp: format!("{:#x}", self.time_date_stamp),
-                sha256: hex(&Sha256::digest(self.data())),
-                image_base: format!("{:#x}", self.base),
-                machine: format!("{:#x}", self.machine),
-                bits: self.bits,
-                entry_point_rva: format!("{:#x}", self.entry_point_rva),
-                file_version: self.version_text().filter(|v| !v.is_empty()),
-                entry_point_section: entry_section.map(|i| self.sections[i].name.clone()),
-                analysis_warnings: warnings,
-                packing_status: packing_status.to_string(),
-            }
-        })
+        }
+        let packing_status =
+            if warnings.is_empty() { "no obvious indicators; not proof of unpacked code" } else { "suspected; indicators are not proof" };
+        Fingerprint {
+            exe: self.file_name().to_string(),
+            size: self.data().len(),
+            time_date_stamp: format!("{:#x}", self.time_date_stamp),
+            sha256: hex(&sha256(self.data())),
+            image_base: format!("{:#x}", self.base),
+            machine: format!("{:#x}", self.machine),
+            bits: self.bits,
+            entry_point_rva: format!("{:#x}", self.entry_point_rva),
+            file_version: self.version_text().filter(|v| !v.is_empty()),
+            entry_point_section: entry_section.map(|i| self.sections[i].name.clone()),
+            analysis_warnings: warnings,
+            packing_status: packing_status.to_string(),
+        }
     }
 
     /// The `# exe ...` provenance header.

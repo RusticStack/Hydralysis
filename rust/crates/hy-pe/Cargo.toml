@@ -7,5 +7,6 @@ description = "Zero-copy PE32/PE32+ reader for Hydralysis (replaces pefile)"
 
 [dependencies]
 memmap2.workspace = true
+rayon.workspace = true
 sha2.workspace = true
 thiserror.workspace = true

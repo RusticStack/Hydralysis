@@ -3,6 +3,7 @@
 //! The file is memory-mapped (or borrowed from a `Vec`) and every accessor slices it in place. The recorded tool text pins the
 //! rules: first-matching-section RVA lookup, file-backed reads only, clamped raw slices.
 
+mod digest;
 mod fingerprint;
 mod imports;
 mod ordlookup;
