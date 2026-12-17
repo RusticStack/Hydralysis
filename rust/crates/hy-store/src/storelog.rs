@@ -61,7 +61,7 @@ fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// [`apply_row`] for a row the caller gives up: its values are moved into the record, not copied.
+/// Applies one row of the log to the record. The row's values are moved in, not copied.
 pub fn apply_row_owned(record: &mut Value, row: Value) {
     let (Some(map), Value::Object(mut row)) = (record.as_object_mut(), row) else { return };
     if let Some(Value::Object(set)) = row.remove("set") {

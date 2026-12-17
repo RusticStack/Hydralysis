@@ -660,7 +660,7 @@ fn install(settings: &Value, cancelled: Cancelled<'_>, fetch: &dyn Fetch) -> Res
 /// The settings with engine paths, installing when INSTALL says so, one installer at a time.
 ///
 /// # Errors
-/// `ValueError` when nothing usable is there and no install was asked for; see [`install`].
+/// `ValueError` when nothing usable is there and no install was asked for; see `install`.
 pub fn ensure(settings: &Value, wanted: Install, cancelled: Cancelled<'_>, fetch: &dyn Fetch) -> Res<Value> {
     let report = inspect(settings)?;
     let root = PathBuf::from(report["root"].as_str().unwrap_or_default());
@@ -729,7 +729,7 @@ pub enum Install {
 /// wire, which negotiates down.
 ///
 /// # Errors
-/// [`Fail::Delegate`] with no library named, what [`check_client`] raises.
+/// [`Fail::Delegate`] with no library named, what `check_client` raises.
 pub fn require_native_client(settings: &Value) -> Res<()> {
     let Some(path) = settings.get("hydra_client").and_then(Value::as_str) else {
         return Err(Fail::delegate("no client library named"));

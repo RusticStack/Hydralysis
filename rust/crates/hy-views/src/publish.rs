@@ -1,7 +1,7 @@
 //! The publish leader and the publish job.
 //!
 //! The one step that needs the engine, building the candidate generation (fork, replay, save, manifest, verification, seal
-//! and the `CURRENT.log` line), is [`Host::publish_candidate`](crate::views::Host::publish_candidate).
+//! and the `CURRENT.log` line), is [`crate::views::Host::publish_candidate`].
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};

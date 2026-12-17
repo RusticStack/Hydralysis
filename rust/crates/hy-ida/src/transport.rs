@@ -6,8 +6,13 @@ use crate::protocol::{WorkerRequest, decode_response, encode_request};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// How often a waiting call looks at its cancellation.
+const POLL: Duration = Duration::from_millis(50);
 
 pub trait IdaWorkerHandle: Send + Sync {
     /// The `result` of one request.
@@ -31,8 +36,18 @@ pub struct ExternalCommandTransport;
 struct ProcessState {
     child: Child,
     stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
+    /// The lines the worker prints, read by a thread of their own so a call can stop waiting. Closed when its output ends.
+    lines: Receiver<std::io::Result<String>>,
     dead: bool,
+}
+
+impl ProcessState {
+    /// A worker that owes a reply cannot be asked again: the late reply would answer the next request.
+    fn stop(&mut self) {
+        self.dead = true;
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 struct ExternalWorkerHandle {
@@ -60,10 +75,16 @@ impl IdaTransport for ExternalCommandTransport {
         let pid = child.id();
         let stdin = child.stdin.take().ok_or_else(|| IdaError::WorkerDead("external IDA worker stdin unavailable".into()))?;
         let stdout = child.stdout.take().ok_or_else(|| IdaError::WorkerDead("external IDA worker stdout unavailable".into()))?;
-        Ok(Arc::new(ExternalWorkerHandle {
-            pid,
-            state: Mutex::new(ProcessState { child, stdin, stdout: BufReader::new(stdout), dead: false }),
-        }))
+        let (sender, lines) = channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let failed = line.is_err();
+                if sender.send(line).is_err() || failed {
+                    return;
+                }
+            }
+        });
+        Ok(Arc::new(ExternalWorkerHandle { pid, state: Mutex::new(ProcessState { child, stdin, lines, dead: false }) }))
     }
 }
 
@@ -82,18 +103,38 @@ impl IdaWorkerHandle for ExternalWorkerHandle {
             return Err(IdaError::WorkerDead(format!("failed writing to worker stdin: {err}")));
         }
 
-        let mut line = String::new();
-        let read = guard.stdout.read_line(&mut line).map_err(|err| {
-            guard.dead = true;
-            IdaError::WorkerDead(format!("failed reading from worker stdout: {err}"))
-        })?;
-        if read == 0 {
-            guard.dead = true;
-            return Err(IdaError::WorkerDead("worker closed stdout unexpectedly".into()));
-        }
-        if cancel.is_some_and(|c| c()) {
-            return Err(IdaError::Cancelled(format!("request {} cancelled", req.method)));
-        }
+        let limit = Duration::from_millis(req.timeout_ms);
+        let end = Instant::now() + limit;
+        let line = loop {
+            match guard.lines.recv_timeout(POLL.min(end.saturating_duration_since(Instant::now()))) {
+                Ok(Ok(line)) => break line,
+                Ok(Err(err)) => {
+                    guard.dead = true;
+                    return Err(IdaError::WorkerDead(format!("failed reading from worker stdout: {err}")));
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    guard.dead = true;
+                    return Err(IdaError::WorkerDead("worker closed stdout unexpectedly".into()));
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            if cancel.is_some_and(|c| c()) {
+                guard.stop();
+                return Err(IdaError::Cancelled(format!("request {} cancelled; the worker was stopped", req.method)));
+            }
+            if Instant::now() >= end {
+                guard.stop();
+                return Err(IdaError::WorkerFailed {
+                    code: "timeout".into(),
+                    message: format!(
+                        "the IDA worker did not answer {} within {} s and was stopped; changes since the last save are lost",
+                        req.method,
+                        limit.as_secs()
+                    ),
+                    details: Default::default(),
+                });
+            }
+        };
         let response = decode_response(&line)?;
         if response.id != req.id {
             return Err(IdaError::WorkerProtocol(format!("response id mismatch: expected {}, got {}", req.id, response.id)));
@@ -130,9 +171,7 @@ impl IdaWorkerHandle for ExternalWorkerHandle {
 
     fn terminate(&self) -> Result<()> {
         let mut guard = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.dead = true;
-        let _ = guard.child.kill();
-        let _ = guard.child.wait();
+        guard.stop();
         Ok(())
     }
 }

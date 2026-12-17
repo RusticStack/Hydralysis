@@ -223,7 +223,7 @@ pub fn deprecations() -> Vec<Value> {
     RECORDS.lock().map(|r| r.iter().map(|(_, v)| v.clone()).collect()).unwrap_or_default()
 }
 
-/// HYDRALYSIS_<name>, else RUSTICRE_<name> (recorded as deprecated). Empty counts as unset.
+/// `HYDRALYSIS_<name>`, else `RUSTICRE_<name>` (recorded as deprecated). Empty counts as unset.
 pub fn env(name: &str) -> Option<String> {
     env_from(name, &|key| std::env::var(key).ok())
 }

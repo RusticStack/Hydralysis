@@ -5,5 +5,6 @@ pub mod capture;
 pub mod classify;
 pub mod diff;
 pub mod difflib;
+pub mod export;
 pub mod normalise;
 pub mod trees;

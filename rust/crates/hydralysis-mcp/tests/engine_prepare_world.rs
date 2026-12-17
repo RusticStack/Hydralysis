@@ -22,7 +22,7 @@ pub fn system32() -> PathBuf {
 }
 
 pub fn new_engine() -> PathBuf {
-    PathBuf::from(env_var("ORCH_ENGINE").unwrap_or_else(|| r"C:\dev-overflow\hydra-engines\h8-launcher\ghidra_12.3_DEV".to_string()))
+    PathBuf::from(env_var("ORCH_ENGINE").unwrap_or_default())
 }
 
 pub fn quick_exe() -> PathBuf {

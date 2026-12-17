@@ -202,7 +202,7 @@ fn work(path: &Path, record: &Map<String, Value>, settings: &Value, cancelled: &
     let kind = record.get("kind").and_then(Value::as_str);
     if kind == Some("install") && record.get("component").and_then(Value::as_str) == Some("runtime") {
         // the host answers the runtime component's install itself: no such job is started
-        return Err(Fail::runtime("the runtime setup runs in the Python worker"));
+        return Err(Fail::runtime("the runtime component is part of the program: there is nothing to install"));
     }
     let wanted = if record.get("install").is_some_and(py_truthy) { Install::Yes } else { Install::No };
     let settings = ensure(settings, wanted, cancelled, fetch)?;

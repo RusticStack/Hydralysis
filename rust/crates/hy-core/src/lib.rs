@@ -12,6 +12,7 @@ pub mod pyint;
 pub mod pyjson;
 pub mod sealed;
 pub mod stat;
+pub mod systext;
 pub mod watch;
 
 pub use error::{Error, Result};

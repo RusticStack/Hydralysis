@@ -1,4 +1,5 @@
 //! A small Rust target the live tests drive. Modes (first argument):
+//! ```text
 //!   info              print the RVA and first bytes of `fx_hit` and the RVA of the data cell
 //!   churn N           N short-lived threads, each calling `fx_hit` three times (thread-exit ring reuse)
 //!   pause             call `fx_hit(7)` once on the main thread (breakpoint tests)
@@ -18,6 +19,7 @@
 //! 32-bit only, the calling conventions and the prologues a hook has to handle (`x86`):
 //!   conv N            N rounds of a call by every convention, each answer checked; DONE, or exit 3
 //!   prologues N       N rounds of a call of every prologue kind, each answer checked; DONE, or exit 3
+//! ```
 //!   frames N          N rounds of nested calls through frames with and without a frame pointer; DONE
 //!   writefile         DONE, written with `WriteFile` itself (the standard library goes around it, to `NtWriteFile`)
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -498,7 +500,7 @@ fn main() {
                 fx_hit(i);
                 std::thread::sleep(Duration::from_millis(5));
             }
-            std::thread::sleep(Duration::from_secs(120));
+            std::thread::sleep(Duration::from_secs(600));
         }
         "loadlib" => {
             use windows_sys::Win32::Foundation::FreeLibrary;
@@ -553,7 +555,7 @@ fn main() {
                 fx_spare(i);
                 std::thread::sleep(Duration::from_millis(5));
             }
-            std::thread::sleep(Duration::from_secs(120));
+            std::thread::sleep(Duration::from_secs(600));
         }
         "calls" => {
             let n: usize = args[2].parse().unwrap();
@@ -648,7 +650,7 @@ fn main() {
             let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
             let line = [cwd, var("RRE_PROOF"), var("HYDRALYSIS_TARGET_ENV_RESTORE"), var("PYTHONPATH"), var("TEMP")].join("|");
             std::fs::write(&args[2], line).expect("write the proof file");
-            std::thread::sleep(Duration::from_secs(120));
+            std::thread::sleep(Duration::from_secs(600));
         }
         other => {
             eprintln!("unknown mode {other}");

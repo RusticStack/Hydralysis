@@ -18,7 +18,6 @@ use hy_test_harness::pyjson::py_dumps;
 const SAMPLE_S: u64 = 15;
 const CALL_TIMEOUT_S: u64 = 600;
 const SUBJECTS: usize = 2;
-const GOLDEN: &str = "D:/Projects/Hydra/_golden";
 
 const PS: &str = "Get-CimInstance Win32_Process -Filter \"Name='hydralysis.exe' or Name='java.exe' or Name like 'hy-fixture%'\" | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,PrivatePageCount,WorkingSetSize,HandleCount | ConvertTo-Json -Compress";
 
@@ -662,13 +661,12 @@ fn sampler(run: Arc<Run>, stop: Arc<Mutex<bool>>) {
     loop {
         let taken = *run.samples_taken.lock().unwrap();
         let wait = if taken == 0 { 0 } else { SAMPLE_S };
-        let mut elapsed = 0u64;
-        while elapsed < wait {
+        let due = Instant::now() + Duration::from_secs(wait);
+        while Instant::now() < due {
             if *stop.lock().unwrap() {
                 return;
             }
             std::thread::sleep(Duration::from_millis(200));
-            elapsed += 1;
         }
         if *stop.lock().unwrap() {
             return;
@@ -1054,7 +1052,7 @@ struct Options {
 }
 
 fn usage() -> &'static str {
-    "cargo xtask soak --exe hydralysis.exe --engine <install> --out DIR [--work DIR] [--label soak] [--agents 16] [--minutes 30] \\\n     [--client ghidra_session.py] [--java-home DIR] --fixture hy-fixture.exe [--project <analysed .gpr folder>] [--project-exe EXE]"
+    "cargo xtask soak --exe hydralysis.exe --engine <install> --out DIR [--work DIR] [--label soak] [--agents 16] [--minutes 30] \\\n     [--client ghidra_session.py] [--java-home DIR] --fixture hy-fixture.exe --project <analysed .gpr folder> --project-exe EXE"
 }
 
 fn parse_args(argv: &[String]) -> Result<Options, String> {
@@ -1062,15 +1060,15 @@ fn parse_args(argv: &[String]) -> Result<Options, String> {
         exe: String::new(),
         engine: String::new(),
         out: String::new(),
-        work: "D:/Projects/Hydra/_data/soak".to_string(),
+        work: std::env::temp_dir().join("hydralysis-soak").to_string_lossy().into_owned(),
         label: "soak".to_string(),
         agents: 16,
         minutes: 30.0,
         client: String::new(),
-        java_home: std::env::var("JAVA_HOME").unwrap_or_else(|_| "C:/dev-overflow/jdk/jdk-25.0.5+8".to_string()),
+        java_home: std::env::var("JAVA_HOME").unwrap_or_default(),
         fixture: String::new(),
-        project: format!("{GOLDEN}/projects/fixtures/fx-x64-diff1"),
-        project_exe: format!("{GOLDEN}/fixtures-build/x64/diff1.exe"),
+        project: String::new(),
+        project_exe: String::new(),
     };
     let mut index = 0;
     while index < argv.len() {

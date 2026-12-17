@@ -203,8 +203,8 @@ fn build_rows(fixtures_dir: &Path, root: &Path, rows: &[BuildRow], arches: &[(&s
         if !result.status.success() {
             let stdout = String::from_utf8_lossy(&result.stdout);
             let stderr = String::from_utf8_lossy(&result.stderr);
-            let out_tail = &stdout[stdout.len().saturating_sub(3000)..];
-            let err_tail = &stderr[stderr.len().saturating_sub(3000)..];
+            let out_tail = super::tail(&stdout, 3000);
+            let err_tail = super::tail(&stderr, 3000);
             return Err(format!("build for {arch} failed ({}):\n{out_tail}\n{err_tail}", result.status));
         }
 

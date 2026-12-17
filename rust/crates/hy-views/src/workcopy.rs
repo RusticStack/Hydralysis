@@ -918,6 +918,19 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn the_rebase_folder_is_being_built_for_every_thread_but_the_one_that_rebases() {
+        let root = tempfile::tempdir().unwrap();
+        let settings = json!({"root": root.path().to_string_lossy()}).as_object().unwrap().clone();
+        let target = json!({"key": "k1"}).as_object().unwrap().clone();
+        let folder = view_folders(&settings, &target).remove(1);
+        let lane = rebase_lane(&settings, &target).unwrap();
+        assert!(!rebase_building(&folder), "the rebase's own sweep must list its copies");
+        assert!(std::thread::scope(|scope| scope.spawn(|| rebase_building(&folder)).join().unwrap()));
+        drop(lane);
+        assert!(!rebase_building(&folder));
+    }
+
     fn base_store(n: usize) -> Store {
         let mut s = empty_store(&"ab".repeat(32));
         s.insert("revision".into(), json!(n));

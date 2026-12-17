@@ -22,8 +22,8 @@ Only needed when a Python answer itself has to change, which should not happen n
 Re-recording needs that history:
 
 ```
-git worktree add E:\Projects\Hydra\wt\pyref b8dd152
-cd E:\Projects\Hydra\wt\pyref
+git worktree add ../pyref b8dd152
+cd ../pyref
 python tools/build_native.py --offline          # the extension the recorders import
 python tools/record_python_parity.py            # every fixture
 python tools/record_python_parity.py --only NAME   # one fixture (repeatable)

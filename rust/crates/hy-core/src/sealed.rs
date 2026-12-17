@@ -269,8 +269,8 @@ pub fn path_key(path: &Path) -> String {
 /// seal check. A record that was read from its file (not its `.bak`) is kept with the file's size and write time from
 /// before the read, and given again while one `stat` shows both unchanged; any other outcome reads the files as before.
 /// A file written within [`crate::stat::RACY_NS`] of the `stat` is not kept: a later write in the same instant could leave the size
-/// and time as they were (racy git). Only absolute paths and records of at most [`MAX_KEPT_BYTES`] are kept, at most
-/// [`MAX_KEPT`] of them.
+/// and time as they were (racy git). Only absolute paths and records of at most `MAX_KEPT_BYTES` are kept, at most
+/// `MAX_KEPT` of them.
 mod recent {
     use super::ReadOptions;
     use serde_json::Value;

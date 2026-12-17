@@ -178,3 +178,8 @@ fn write_indent1(value: &serde_json::Value, depth: usize, out: &mut String) -> R
         }
     }
 }
+
+/// The last COUNT characters of TEXT.
+pub fn tail(text: &str, count: usize) -> &str {
+    text.char_indices().rev().nth(count.saturating_sub(1)).map_or(text, |(at, _)| &text[at..])
+}

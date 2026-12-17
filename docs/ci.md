@@ -11,7 +11,7 @@ The `engine` job installs Python only for the pinned engine's own client (`ghidr
 
 | Job | Runs | Needs | Does not need |
 | --- | --- | --- | --- |
-| `rust` | `cargo fmt --check`, `cargo clippy -D warnings`, the workspace build, `cargo xtask dev --fixtures`, `cargo nextest run` (the vendored ghidra-fmt crates excepted) | a Rust toolchain with the `i686-pc-windows-msvc` target, MSVC (on the image), JDK 25 (recordings of `backend inspect` include the JDK it finds) | an engine, game data |
+| `rust` | `cargo fmt --check`, `cargo clippy -D warnings`, the workspace build, `cargo xtask dev --fixtures`, `cargo nextest run` (the vendored ghidra-fmt crates excepted) | the Rust toolchain of `rust-toolchain.toml`, MSVC (on the image), JDK 25 (recordings of `backend inspect` include the JDK it finds) | an engine, game data |
 | `engine` | `cargo xtask dev --fixtures`; the pinned engine installed through `hydralysis backend install`; then the executable on the real engine: `cargo test -p hydralysis-mcp --release --test engine_prepare_native --test cold_session_native --test host_concurrency` | JDK 25 (Temurin, `actions/setup-java`), Python 3.13 (the engine client's runtime), the pinned engine and client archives | game data, a stock Ghidra |
 
 Each engine-backed test uses its own private data root and daemon and stops it at the end.

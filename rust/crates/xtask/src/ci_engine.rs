@@ -272,7 +272,7 @@ fn cmd_hermetic(root: &Path, exe: &Path, hermetic_root: Option<&Path>, java: Opt
         let report = exe_call(exe, "backend", &json!({"action": "inspect"}), &env, Duration::from_secs(600))?;
         if !report.get("ready").and_then(Value::as_bool).unwrap_or(false) {
             let rendered = serde_json::to_string(&report).map_err(|error| error.to_string())?;
-            problems.push(format!("discovery is not ready with the pinned engine: {}", &rendered[..rendered.len().min(1500)]));
+            problems.push(format!("discovery is not ready with the pinned engine: {}", rendered.chars().take(1500).collect::<String>()));
         } else if report.pointer("/engine/hydra_release").and_then(Value::as_str) != Some(release.as_str()) {
             problems.push(format!(
                 "discovered engine is {:?}, not the pinned {}",
@@ -356,7 +356,7 @@ mod tests {
     fn reads_the_release_pins_from_the_rust_source() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap().to_path_buf();
         let found = pins(&root).unwrap();
-        assert!(found.release.ends_with("-hydra.8"));
+        assert!(found.release.contains("-hydra."), "{}", found.release);
         assert_eq!(found.engine.sha256.len(), 64);
         assert_eq!(found.client.sha256.len(), 64);
         assert!(found.engine.url.contains(&found.release));

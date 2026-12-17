@@ -173,7 +173,7 @@ The full list, with the reasons, is in [the reference](docs/reference.md#limits)
 
 ## Development
 
-Building needs [Rust](https://rustup.rs) with the Visual C++ build tools, and once `rustup target add i686-pc-windows-msvc`.
+Building needs [Rust](https://rustup.rs) with the Visual C++ build tools. `rust-toolchain.toml` selects the compiler, and `rustup` installs it.
 
 ```sh
 cargo xtask dist                        # the release executable, in target/dist

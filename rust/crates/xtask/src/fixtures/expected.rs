@@ -749,7 +749,7 @@ fn fnv_names_doc() -> Value {
     json!({
         "fixture": "fnv_names",
         "spec": ["15.6"],
-        "sources": ["fnv_names.c", "gen_fnv_names.py", "find_fnv_collision.c", "trace_common.h"],
+        "sources": ["fnv_names.c", "find_fnv_collision.c", "trace_common.h"],
         "outputs": ["fnv_names.exe"],
         "functions": {"hash": "fx_fnv1a64", "dispatch": "fx_dispatch_record"},
         "data": {"names": "g_names"},

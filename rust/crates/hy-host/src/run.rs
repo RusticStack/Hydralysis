@@ -86,7 +86,7 @@ pub(crate) fn heavy(store: &hy_views::store::Store) -> bool {
 /// The working copy, synchronized with the store, opened read-only for queries. A replay of bulk overlays runs as a job, and the
 /// reader is told which one.
 fn reader(settings: &Settings, link: &Link, target: &Target) -> Result<Row> {
-    hy_views::lifecycle::heal(settings, target)?;
+    crate::copies::Copies::default().heal(settings, target)?;
     let store = load_store(settings, target)?;
     let wanted = state_text(&state_of(&store));
     let mut state = working_state(settings, target)?;

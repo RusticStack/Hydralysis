@@ -814,7 +814,7 @@ impl Runner {
             return Err(Error::value("use a numeric VA or hexadecimal row cursor, not a symbol name").into());
         }
         if context.mode != Mode::Master && action != "stop" {
-            if lifecycle::heal(&self.settings, &selected)? {
+            if self.host.copies().heal(&self.settings, &selected)? {
                 context.store = None; // the heal wrote the store: the copy read above the run is old
             }
             copies::close_superseded_readers(&self.settings, &selected, self.host.copies());
@@ -1558,7 +1558,7 @@ fn analysed_name(runner: &Runner, target: &str, selector: &str, options: Option<
 /// Any [`Stop`]; `export` is [`Stop::NotNative`], being a job of its own.
 pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>) -> std::result::Result<String, Stop> {
     if call.action == "export" {
-        return Err(Stop::NotNative("export runs a Python worker"));
+        return Err(Stop::NotNative("export is a job of its own"));
     }
     let runner = Runner::new(settings).cancelled_by(cancelled.clone());
     if call.action == "address_map" {

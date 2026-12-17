@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use hy_golden::capture::{CaptureWriter, canonical_entry, read_capture, sha256_text, size_bucket};
 use hy_golden::diff::{DiffOptions, diff_captures, percentile, render_timing, timing_table};
+use hy_golden::export::{Origin, import_export};
 use hy_golden::normalise::normalise;
 use hy_golden::trees::{project_copy, tree_hash};
 use serde_json::{Map, Value, json};
@@ -380,4 +381,85 @@ fn tree_hash_detects_any_change_and_copy_proves_identity() {
     assert_ne!(tree_hash(&source)["tree_sha256"], before["tree_sha256"]);
     // never overwrites
     assert!(project_copy(&source, &work.path().join("dst")).is_err());
+}
+
+#[test]
+fn rows_without_a_normalised_hash_are_changed_not_identical() {
+    let row = |c: &str| json!({"status": "ok", "c_sha256": c}).as_object().unwrap().clone();
+    assert_eq!(hy_golden::diff::classify(Some(&row("a")), Some(&row("b"))), "changed");
+    assert_eq!(hy_golden::diff::classify(Some(&row("a")), Some(&row("a"))), "identical");
+    let bare = json!({"status": "ok"}).as_object().unwrap().clone();
+    assert_eq!(hy_golden::diff::classify(Some(&bare), Some(&bare)), "changed");
+}
+
+/// Over 200 lines the popular ones are left out of the index, and still extend a match beside them, as in CPython.
+#[test]
+fn popular_lines_extend_a_match_they_touch() {
+    let text = |middle: &str| -> Vec<String> {
+        let mut lines = vec!["}".to_string(); 100];
+        lines.extend(["only here".to_string(), middle.to_string()]);
+        lines.extend(vec!["}".to_string(); 100]);
+        lines
+    };
+    let (a, b) = (text("old"), text("new"));
+    let blocks = hy_golden::difflib::SequenceMatcher::new(&a, &b).get_matching_blocks();
+    assert_eq!(blocks[0], (0, 0, 101));
+}
+
+const EXPORT_HEADER: &str = r#"{"type":"header","path":"explicit","program":"demo.exe","program_sha256":"aa","options_mode":"fixed","timeout_s":120,"function_count_total":2,"function_count_internal":2,"function_count_thunks":1,"language":"x86:LE:32:default","options":{"b":"2","a":"1"}}"#;
+
+fn export_file(root: &Path, name: &str, c: &str, footer: &str) -> PathBuf {
+    let rows = [
+        EXPORT_HEADER.to_string(),
+        json!({"type": "function", "entry": "0x00401000", "name": "demo", "size": 10, "thunk": false, "status": "ok", "ms": 1.5, "c": c}).to_string(),
+        json!({"type": "function", "entry": "0x00401010", "name": "bad", "size": 4, "thunk": true, "status": "failed", "ms": 2, "error": "refused"})
+            .to_string(),
+        footer.to_string(),
+    ];
+    let path = root.join(name);
+    std::fs::write(&path, rows.join("\n")).unwrap();
+    path
+}
+
+#[test]
+fn an_export_becomes_a_capture_that_diff_accepts() {
+    let root = Scratch::new("export");
+    let engine = root.path().join("engine");
+    std::fs::create_dir_all(engine.join("Ghidra")).unwrap();
+    std::fs::write(engine.join("Ghidra").join("application.properties"), "# made\napplication.version=12.3\n").unwrap();
+    let footer = r#"{"type":"footer","rows":2,"failed":1,"seconds":3.5}"#;
+    let mut captures = Vec::new();
+    for (name, c) in [("a", BASE.to_string()), ("b", renumbered()), ("c", BASE.replace("+ 1", "+ 2"))] {
+        let raw = export_file(root.path(), &format!("{name}.jsonl"), &c, footer);
+        let out = root.path().join(name);
+        let origin = Origin { label: Some(name.to_string()), engine: Some(engine.clone()) };
+        let header = import_export(&raw, &out, "standard", &origin).unwrap();
+        assert_eq!(header["engine"]["ghidra_version"], "12.3");
+        assert_eq!(header["options_sha256"], sha256_text(r#"{"a": "1", "b": "2"}"#));
+        assert_eq!((&header["function_rows"], &header["seconds"], &header["program_sha256"]), (&json!(2), &json!(3.5), &json!("aa")));
+        captures.push(out);
+    }
+    let (_, rows, texts) = read_capture(&captures[0], true).unwrap();
+    assert_eq!(texts["0x401000"], BASE);
+    assert_eq!((&rows["0x401010"]["error"], &rows["0x401010"]["thunk"]), (&json!("refused"), &json!(true)));
+    let counts = |b: &Path| diff_captures(&captures[0], b, &DiffOptions::default()).unwrap()["counts"].clone();
+    let same = counts(&captures[1]);
+    assert_eq!((&same["identical_after_normalisation"], &same["failed_in_both"]), (&json!(1), &json!(1)), "{same}");
+    let other = counts(&captures[2]);
+    assert_eq!(other["changed"], json!(1), "{other}");
+}
+
+#[test]
+fn an_export_that_was_cut_off_is_refused() {
+    let root = Scratch::new("export-cut");
+    for (name, footer, want) in [
+        ("none", "", "no header or footer"),
+        ("short", r#"{"type":"footer","rows":3,"seconds":1}"#, "its footer counts 3 rows and it holds 2"),
+    ] {
+        let raw = export_file(root.path(), name, BASE, footer);
+        let out = root.path().join(format!("{name}-capture"));
+        let error = import_export(&raw, &out, "standard", &Origin::default()).unwrap_err();
+        assert!(error.contains(want), "{error}");
+        assert!(!out.join("rows.jsonl").exists(), "{name}");
+    }
 }

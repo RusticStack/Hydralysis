@@ -19,7 +19,7 @@ pub const TRACE_PIN_FORMAT: &str = "hydralysis.trace-pin/1";
 /// Files whose bytes may differ between two exports of the same claims.
 pub const VOLATILE_FILES: &[&str] = &["manifest.json", "environment.json", "evidence.jsonl"];
 /// The version recorded in environment.json by default.
-pub const HYDRALYSIS_VERSION: &str = "0.10.0";
+pub const HYDRALYSIS_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// A bundle that cannot be written, read or trusted, with a stable code.
 #[derive(Debug, Clone)]

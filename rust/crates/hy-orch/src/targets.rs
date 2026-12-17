@@ -50,7 +50,8 @@ pub fn registry(settings: &Value) -> Res<Map<String, Value>> {
     }
 }
 
-/// Registered targets, overridden by explicit configuration.
+/// Registered targets, overridden by explicit configuration. A configured row keeps the registry's `lineage` link when the link
+/// was made for its project and program: the first edit or publish of a target writes it in the registry alone.
 ///
 /// # Errors
 /// A record that cannot be read.
@@ -59,10 +60,28 @@ pub fn configured(settings: &Value) -> Res<Map<String, Value>> {
     let explicit = ["targets", "projects"].iter().filter_map(|key| settings.get(*key)).find(|value| py_truthy(value));
     match explicit {
         None => {}
-        Some(Value::Object(found)) => all.extend(found.iter().map(|(key, value)| (key.clone(), value.clone()))),
+        Some(Value::Object(found)) => {
+            for (name, entry) in found {
+                let mut entry = entry.clone();
+                if let (Some(row), Some(link)) = (entry.as_object_mut(), all.get(name).and_then(|registered| registered.get("lineage")))
+                    && linked_here(row, link)
+                {
+                    row.insert("lineage".to_owned(), link.clone());
+                }
+                all.insert(name.clone(), entry);
+            }
+        }
         Some(_) => return Err(Fail::delegate("configured targets that are not an object")),
     }
     Ok(all)
+}
+
+fn linked_here(row: &Map<String, Value>, link: &Value) -> bool {
+    let program = row.get("program").and_then(Value::as_str).unwrap_or_default();
+    let origin = link.get("origin_key").and_then(Value::as_str).filter(|key| !key.is_empty());
+    !program.is_empty()
+        && link.get("id").and_then(Value::as_str).is_some_and(|id| !id.is_empty())
+        && origin.is_some_and(|origin| gpr_of(&Value::Object(row.clone())).is_ok_and(|gpr| target_key(&gpr, program) == origin))
 }
 
 /// NAMES now name the build in RECORD. A name of another build is refused and nothing changes.

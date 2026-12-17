@@ -410,6 +410,9 @@ fn side(root: &std::path::Path, rows: &[Vec<String>]) -> Vec<Answer> {
         .collect();
     env.insert("HYDRALYSIS_ROOT".into(), root.join("data").as_os_str().to_owned());
     env.insert("HYDRALYSIS_CONFIG".into(), root.join("home").join("hydralysis.local.json").as_os_str().to_owned());
+    if let Some(java) = hy_test_harness::workspace::java_home() {
+        env.insert("JAVA_HOME".into(), java.into_os_string());
+    }
     env.insert("NO_COLOR".into(), "1".into());
     env.insert("COLUMNS".into(), "80".into());
     let mut answers = Vec::new();

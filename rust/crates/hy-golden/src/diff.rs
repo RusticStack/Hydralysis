@@ -27,10 +27,12 @@ pub fn classify(a: Option<&Map<String, Value>>, b: Option<&Map<String, Value>>) 
     let a_ok = a.get("status").and_then(Value::as_str) == Some("ok");
     let b_ok = b.get("status").and_then(Value::as_str) == Some("ok");
     if a_ok && b_ok {
-        if a.get("c_sha256") == b.get("c_sha256") {
+        // a hash neither row has says nothing about the functions
+        let same = |key: &str| a.get(key).is_some_and(|hash| !hash.is_null() && b.get(key) == Some(hash));
+        if same("c_sha256") {
             return "identical";
         }
-        if a.get("normalized_c_sha256") == b.get("normalized_c_sha256") {
+        if same("normalized_c_sha256") {
             return "identical_after_normalisation";
         }
         return "changed";

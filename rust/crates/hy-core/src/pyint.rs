@@ -48,7 +48,7 @@ const DIGIT_ONLY: [(u32, u32); 20] = [
     (0x1F100, 0x1F10A),
 ];
 
-/// `c.isdigit()` in Python: a decimal digit of any script, or one of [`DIGIT_ONLY`].
+/// `c.isdigit()` in Python: a decimal digit of any script, or one of `DIGIT_ONLY`.
 #[must_use]
 pub fn is_digit(c: char) -> bool {
     let code = u32::from(c);

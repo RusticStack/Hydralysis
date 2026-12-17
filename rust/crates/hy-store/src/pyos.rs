@@ -18,8 +18,11 @@ fn quoted(path: &str) -> String {
     py_repr(&Value::String(path.to_string()))
 }
 
-/// The system's words: Python cuts the trailing period and space, Rust adds its own suffix.
+/// The system's words without the trailing period; in the display language only for a code with no English text.
 fn words(failure: &std::io::Error) -> String {
+    if let Some(text) = failure.raw_os_error().and_then(hy_core::systext::english) {
+        return text;
+    }
     let full = failure.to_string();
     let cut = full.rfind(" (os error ").map_or(full.as_str(), |at| &full[..at]);
     cut.trim_end_matches(['.', ' ']).to_string()

@@ -75,7 +75,7 @@ fn main() {
         #[cfg(windows)]
         Some("--preparation-worker") => {
             let Some(job) = std::env::args_os().nth(2) else {
-                eprintln!("usage: hydralysis-mcp --preparation-worker <job.json>");
+                eprintln!("usage: hydralysis --preparation-worker <job.json>");
                 hy_core::process::exit(2);
             };
             if let Err(failure) = hy_orch::worker::run(std::path::Path::new(&job)) {

@@ -18,9 +18,6 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
-/// An optional extra image: `HYDRALYSIS_PARITY_EXTRA`, this default otherwise.
-const EXTRA_DEFAULT: &str = "D:/Projects/Hydra/_data/scratch/jvmfix-di/diff1.exe";
-
 /// The most fallbacks per image. The synthetic images are layouts `pefile_exact` refuses (a virtual .text tail that would
 /// alias .data on disk): every call is one. The 32-bit system images fall back twice: `xrefs` of a negative call target.
 const MAX_FALLBACKS: &[(&str, usize)] = &[
@@ -219,7 +216,8 @@ fn report(mismatches: Vec<String>) {
 fn system_images() {
     let value = fixture();
     let root = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:/Windows".into()));
-    let extra = PathBuf::from(std::env::var("HYDRALYSIS_PARITY_EXTRA").unwrap_or_else(|_| EXTRA_DEFAULT.into()));
+    // an optional extra image
+    let extra = PathBuf::from(std::env::var("HYDRALYSIS_PARITY_EXTRA").unwrap_or_default());
     let (mut matched, mut all) = (0, Vec::new());
     for entry in value["system"].as_array().expect("system") {
         let relative = entry["path"].as_str().expect("path");

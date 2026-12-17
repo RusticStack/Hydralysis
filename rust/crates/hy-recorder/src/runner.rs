@@ -1,5 +1,5 @@
 //! The client side of a runtime session: spawn and attach a worker, forward everything else to the session's worker. What needs the
-//! host answers `NotNative`: `setup`, and with no [`Analysis`](crate::writers::Analysis) `writers` and a read or snapshot region that
+//! host answers `NotNative`: `setup`, and with no [`crate::writers::Analysis`] `writers` and a read or snapshot region that
 //! names a type.
 
 use crate::capture;
@@ -173,7 +173,7 @@ impl Runner {
             return Err(RunnerError::value(format!("runtime action must be one of: {}", ACTION_NAMES.join(", "))));
         }
         if action == "setup" {
-            return Err(not_native("setup installs the optional Python backend"));
+            return Err(not_native("setup is answered by the host: the runtime needs no installation"));
         }
         if action == "processes" {
             return processes(&args);
@@ -441,10 +441,7 @@ impl Runner {
             }
             if let Ok(Some(status)) = process.try_wait() {
                 let code = status.code().map_or_else(|| "None".to_owned(), |c| c.to_string());
-                return Err(RunnerError::runtime(format!(
-                    "runtime worker exited {code}; install optional backend with action=setup; log={}",
-                    log.display()
-                )));
+                return Err(RunnerError::runtime(format!("runtime worker exited {code}; log={}", log.display())));
             }
             std::thread::sleep(Duration::from_millis(50));
         }

@@ -7,7 +7,8 @@ use crate::memory::{Gate, MemError};
 use crate::session::Session;
 use hy_agent_proto as proto;
 use std::collections::HashSet;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::System::Diagnostics::Debug::*;
 use windows_sys::Win32::System::Threading::*;
@@ -15,6 +16,8 @@ use windows_sys::Win32::System::Threading::*;
 pub const SLOTS: usize = proto::MAX_WATCH;
 pub const DISARM_ATTEMPTS: usize = 5;
 pub const DISARM_PAUSE: Duration = Duration::from_millis(20);
+/// How long the agent may take to finish the pass over the threads it is in.
+const HOLD_WAIT: Duration = Duration::from_secs(2);
 const CONTEXT_DEBUG_REGISTERS_AMD64: CONTEXT_FLAGS = 0x0010_0010;
 const WOW64_CONTEXT_DEBUG_REGISTERS: u32 = 0x0001_0010;
 
@@ -186,6 +189,27 @@ fn read_thread_dr7(tid: u32, wow64: bool) -> Option<u64> {
 }
 
 impl Session {
+    /// Runs CHANGE while the agent's own programming of the threads stands still, so neither undoes the other's registers. `None`
+    /// when the agent did not finish its pass in time.
+    fn with_watch_hold<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> Option<T> {
+        let (hold, busy) = (self.shared_u32(proto::H_WATCH_HOLD), self.shared_u32(proto::H_WATCH_BUSY));
+        hold.store(1, Ordering::SeqCst);
+        let deadline = Instant::now() + HOLD_WAIT;
+        while busy.load(Ordering::SeqCst) != 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // a target that ended in the middle of a pass has no thread left to change
+        let still = busy.load(Ordering::SeqCst) == 0 || self.threads().is_empty();
+        let done = still.then(|| change(self));
+        self.shared_u32(proto::H_WATCH_HOLD).store(0, Ordering::SeqCst);
+        done
+    }
+
+    fn shared_u32<'a>(&self, offset: usize) -> &'a AtomicU32 {
+        // SAFETY: an aligned u32 of the header.
+        unsafe { &*(self.view.add(offset) as *const AtomicU32) }
+    }
+
     /// Arm a hardware watch. Needs the policy gate; size 1/2/4/8, naturally aligned, data memory only.
     pub fn arm_watch(&mut self, gate: &Gate, address: u64, size: u32, kind: Kind, limit: u32) -> Result<usize, MemError> {
         if ![1, 2, 4, 8].contains(&size) || !address.is_multiple_of(size as u64) {
@@ -200,6 +224,11 @@ impl Session {
         let slot = (0..SLOTS)
             .find(|&i| self.watch.slots[i].as_ref().is_none_or(|w| w.phase == Phase::Clear))
             .ok_or_else(|| MemError::BadRequest("all four debug-register slots are in use".into()))?;
+        self.with_watch_hold(|session| session.arm_slot(slot, address, size, kind, limit))
+            .unwrap_or_else(|| Err(MemError::BadRequest("arming failed: the agent did not finish its pass over the threads".into())))
+    }
+
+    fn arm_slot(&mut self, slot: usize, address: u64, size: u32, kind: Kind, limit: u32) -> Result<usize, MemError> {
         self.watch.slots[slot] = Some(WatchSlot { address, size, kind, phase: Phase::Arming, threads: HashSet::new() });
         // The agent's handler owns every single-step from now on; publish the slot before any register is set.
         let w = proto::watch_offset(slot);
@@ -223,7 +252,7 @@ impl Session {
                         Err(e) => format!("thread {tid}: {e}"),
                         Ok(None) => unreachable!(),
                     };
-                    let _ = self.disarm_watch(slot);
+                    let _ = self.disarm_slot(slot);
                     return Err(MemError::BadRequest(format!("arming failed: {why}")));
                 }
             }
@@ -234,6 +263,12 @@ impl Session {
 
     /// Program the armed slots into threads created since the last call (the agent cannot, so the host polls).
     pub fn sync_watch_threads(&mut self) {
+        if self.watch.slots.iter().flatten().any(|w| w.phase == Phase::Armed) {
+            let _ = self.with_watch_hold(Self::sync_slots);
+        }
+    }
+
+    fn sync_slots(&mut self) {
         let tids = self.threads();
         for slot in 0..SLOTS {
             let Some(w) = self.watch.slots[slot].as_ref().filter(|w| w.phase == Phase::Armed) else {
@@ -253,6 +288,11 @@ impl Session {
     /// Disarm a slot. `Clear` only after a DR7 readback of every live thread shows the slot off; otherwise `Tainted`
     /// (a tainted target must not be detached: an armed register with no handler kills the thread with 0x80000004).
     pub fn disarm_watch(&mut self, slot: usize) -> Result<Phase, MemError> {
+        self.with_watch_hold(|session| session.disarm_slot(slot))
+            .unwrap_or_else(|| Err(MemError::BadRequest("disarming failed: the agent did not finish its pass over the threads".into())))
+    }
+
+    fn disarm_slot(&mut self, slot: usize) -> Result<Phase, MemError> {
         let Some(w) = self.watch.slots.get_mut(slot).and_then(|w| w.as_mut()) else {
             return Err(MemError::BadRequest(format!("slot {slot} is not in use")));
         };
@@ -260,6 +300,8 @@ impl Session {
             return Err(MemError::BadRequest(format!("slot {slot} is {:?}", w.phase)));
         }
         w.phase = Phase::Disarming;
+        // also when the slot ends up tainted: the agent must not give a new thread a watch that is on its way out
+        self.wr32(proto::watch_offset(slot) + proto::W_ARMED, 0);
         let mask = dr7_mask(slot);
         let mut clean = false;
         for attempt in 0..DISARM_ATTEMPTS {
@@ -280,9 +322,6 @@ impl Session {
         }
         let phase = if clean { Phase::Clear } else { Phase::Tainted };
         self.watch.slots[slot].as_mut().unwrap().phase = phase;
-        if clean {
-            self.wr32(proto::watch_offset(slot) + proto::W_ARMED, 0);
-        }
         Ok(phase)
     }
 

@@ -4,6 +4,30 @@ Hydralysis follows the version policy in [docs/versioning.md](docs/versioning.md
 engine, what 0.x means, and how to roll back a pin. Every release states only the claims whose tests pass.
 Nothing here is a tag: a release is tagged by the owner.
 
+## Unreleased
+
+### Fixed
+
+- **A publish that was cut short is finished again.** After a crash between the new generation and its log line, the next repair settles the
+  publish before it reads the project, as 0.8.0 did. 0.9.0 and 0.10.0 left that step out.
+- **`ghidra_query action=type_edit` checks the options of a recorded edit again** before it writes the record.
+- **A view rebase takes the lane lock, and rebase, merge and seal record who asked for them.**
+- **Windows error texts are English on every Windows**, as they were before 0.9.0. They followed the display language.
+- **An external IDA worker that stops answering is ended** at the time limit or when the call is cancelled. The call used to wait on.
+- **A target that names its predecessor keeps that link** in `lineage` when it is configured again.
+- **Instruction lengths.** A VEX instruction behind a prefix and a REX byte behind a legacy prefix were measured wrongly, so a prologue check
+  could cut such an instruction in two.
+- **A removed memory watch could stay armed on a thread.** The agent re-armed it from a list it had read before the removal, while the answer said
+  the watch was clear; a detach after that could end the target. The two now take turns.
+- **Recorder.** A memory watch that is removed delivers its pending hits first, and signed 8-bit and 64-bit samples keep their sign.
+- The evidence bundle names the version that wrote it, and messages no longer name a Python worker.
+
+### For contributors
+
+- `cargo xtask golden capture` turns the file `GoldenExport.java` writes into a capture directory, which `golden diff` needs.
+- `rust-toolchain.toml` selects the compiler CI uses, so a plain `cargo` builds and tests with it.
+- `cargo xtask run-tests` is gone: it drove the Python suite. Use `cargo nextest run`.
+
 ## 0.10.0
 
 Released 2026-12-17. This release (0.10.0) pins Hydra Engine `12.3-hydra.8` (protocol 3), as 0.9.0 does. The tool list is unchanged (catalog epoch

@@ -6,6 +6,27 @@ use std::path::PathBuf;
 
 use crate::pe;
 
+/// The oldest JDK the pinned engine runs on: an older `JAVA_HOME` is passed over, as the product does.
+const JAVA_MIN: u32 = 25;
+
+/// The JDK the recordings name: `JAVA_HOME` when the engine can use it, else the first one installed under
+/// `Eclipse Adoptium` that it can. Without either, `JAVA_HOME` as it is.
+pub fn java_home() -> Option<PathBuf> {
+    let usable = |home: &PathBuf| {
+        let version = crate::recordings::jdk_version(home)?;
+        version.split(|c: char| !c.is_ascii_digit()).next()?.parse::<u32>().ok().filter(|major| *major >= JAVA_MIN)
+    };
+    let named = std::env::var_os("JAVA_HOME").filter(|value| !value.is_empty()).map(PathBuf::from);
+    if named.as_ref().is_some_and(|home| usable(home).is_some()) {
+        return named;
+    }
+    let installed = std::env::var_os("ProgramFiles").map(|root| PathBuf::from(root).join("Eclipse Adoptium"));
+    let mut homes: Vec<PathBuf> =
+        installed.and_then(|folder| std::fs::read_dir(folder).ok()).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+    homes.sort();
+    homes.into_iter().find(|home| usable(home).is_some()).or(named)
+}
+
 /// Fixed paths under one temp folder, rebuilt for each server, so paths in replies are equal.
 pub struct Workspace {
     pub root: PathBuf,
@@ -96,6 +117,9 @@ impl Workspace {
         set(&mut env, "HYDRALYSIS_CONFIG", home.join("hydralysis.local.json"));
         for key in ["APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME"] {
             set(&mut env, key, home.clone());
+        }
+        if let Some(java) = java_home() {
+            env.insert(OsString::from("JAVA_HOME"), java.into_os_string());
         }
         env
     }

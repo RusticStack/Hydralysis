@@ -92,17 +92,7 @@ pub fn decompile(engine: &Link, program: &str, address: &str) -> Result<String> 
 
 /// Up to `VERIFY_PARALLEL` requests in flight; the first failure in the caller's order is raised.
 pub fn decompile_many(engine: &Link, program: &str, addresses: &[String]) -> Result<Vec<String>> {
-    if addresses.len() <= 1 {
-        return addresses.iter().map(|address| decompile(engine, program, address)).collect();
-    }
-    let answers: Vec<Result<String>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = addresses
-            .chunks(VERIFY_PARALLEL)
-            .flat_map(|window| window.iter().map(|address| scope.spawn(move || decompile(engine, program, address))).collect::<Vec<_>>())
-            .collect();
-        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(Error::Runtime("a decompile thread panicked".into())))).collect()
-    });
-    answers.into_iter().collect()
+    decompile_each(engine, program, addresses).into_iter().collect()
 }
 
 /// The answer of every address's [`decompile`], in the caller's order, with at most `VERIFY_PARALLEL` requests in flight. Each

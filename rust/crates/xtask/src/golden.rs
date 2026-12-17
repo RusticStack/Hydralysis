@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use hy_golden::capture::{indent_json_pub, read_capture};
 use hy_golden::classify;
 use hy_golden::diff::{DiffOptions, diff_captures, render_report, render_timing, timing_table};
+use hy_golden::export::{Origin, import_export};
 use hy_golden::trees::{project_copy, tree_hash};
 use serde_json::Value;
 
@@ -29,9 +30,10 @@ fn positional(argv: &[String]) -> Vec<&String> {
         "--excerpt-lines",
         "--out",
         "--field",
-        "--json",
         "--markdown",
         "--unpinned",
+        "--label",
+        "--engine",
     ];
     let mut out = Vec::new();
     let mut skip = false;
@@ -58,7 +60,7 @@ fn dump(value: &Value) -> String {
 
 pub fn main(argv: &[String]) -> ExitCode {
     if argv.is_empty() {
-        eprintln!("golden: a command (diff|timing|treehash|project-copy|classify|fixtures) is required");
+        eprintln!("golden: a command (capture|diff|timing|treehash|project-copy|classify|fixtures) is required");
         return ExitCode::from(2);
     }
     let command = argv[0].as_str();
@@ -70,6 +72,24 @@ pub fn main(argv: &[String]) -> ExitCode {
             let mut forwarded: Vec<String> = vec![command.to_string()];
             forwarded.extend(rest.iter().cloned());
             ExitCode::from(classify::main(&forwarded) as u8)
+        }
+        "capture" => {
+            if pos.len() < 2 {
+                eprintln!("golden: capture needs the file GoldenExport.java wrote and the capture directory to write");
+                return ExitCode::from(2);
+            }
+            let level = flag_value(rest, "--level").unwrap_or_else(|| "standard".to_string());
+            let origin = Origin { label: flag_value(rest, "--label"), engine: flag_value(rest, "--engine").map(Into::into) };
+            match import_export(Path::new(pos[0]), Path::new(pos[1]), &level, &origin) {
+                Ok(header) => {
+                    println!("{} functions {} -> {}", header["function_rows"], header["status_counts"], pos[1]);
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("golden: {error}");
+                    ExitCode::from(2)
+                }
+            }
         }
         "diff" => {
             if pos.len() < 2 {

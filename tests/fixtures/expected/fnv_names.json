@@ -5,7 +5,6 @@
  ],
  "sources": [
   "fnv_names.c",
-  "gen_fnv_names.py",
   "find_fnv_collision.c",
   "trace_common.h"
  ],

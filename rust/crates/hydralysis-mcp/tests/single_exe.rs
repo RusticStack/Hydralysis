@@ -18,9 +18,7 @@ fn fixtures() -> Option<PathBuf> {
 }
 
 fn work() -> PathBuf {
-    std::env::var("HYDRALYSIS_SINGLE_EXE_WORK")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(r"C:\dev-overflow\hydralysis-int\exe-empty"))
+    std::env::var("HYDRALYSIS_SINGLE_EXE_WORK").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir().join("hydralysis-single-exe"))
 }
 
 fn version() -> String {
@@ -456,7 +454,7 @@ fn the_mcp_server_initializes_lists_and_answers_a_native_tool_with_no_child() {
     let listed = ask(&mut stdin, &mut stdout, 2, "tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().cloned().unwrap_or_default();
     let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
-    assert_eq!(names.len(), 21, "{names:?}");
+    assert_eq!(names.len(), 22, "{names:?}");
     let called =
         ask(&mut stdin, &mut stdout, 3, "tools/call", json!({"name": "fingerprint", "arguments": {"exe": fixture.to_string_lossy()}}));
     assert!(!called["result"]["isError"].as_bool().unwrap_or(false), "{called}");

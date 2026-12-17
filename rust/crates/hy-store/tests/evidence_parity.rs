@@ -13,9 +13,7 @@ use std::process::{Command, Stdio};
 const REVISION: &str = "f196ebf80665107aedc16892af25a1e1f9f26f43";
 
 fn reference() -> PathBuf {
-    std::env::var_os("HYDRALYSIS_REA_REFERENCE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"D:\Projects\Hydra\_data\ref-repos\rusticre-rea-reference"))
+    std::env::var_os("HYDRALYSIS_REA_REFERENCE").map(PathBuf::from).unwrap_or_default()
 }
 
 fn reference_revision(root: &std::path::Path) -> String {
@@ -31,7 +29,7 @@ fn reference_revision(root: &std::path::Path) -> String {
 fn skip_reason() -> Option<String> {
     let root = reference();
     if !root.is_dir() {
-        return Some(format!("no reference checkout at {}", root.display()));
+        return Some("HYDRALYSIS_REA_REFERENCE names no reference checkout".to_owned());
     }
     let found = reference_revision(&root);
     if !found.is_empty() && found != REVISION {

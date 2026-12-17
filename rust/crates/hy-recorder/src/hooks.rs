@@ -253,6 +253,14 @@ fn sampled_value(hexed: &str, kind: &str) -> Option<(f64, Value)> {
             let v = f64::from_bits(word(8)?);
             (v, json!(v))
         }
+        "i64" => {
+            let v = word(8)? as i64;
+            (v as f64, json!(v))
+        }
+        "i8" => {
+            let v = word(1)? as u8 as i8;
+            (f64::from(v), json!(v))
+        }
         "i32" => {
             let v = word(4)? as u32 as i32;
             (f64::from(v), json!(v))

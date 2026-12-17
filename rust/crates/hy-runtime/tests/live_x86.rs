@@ -44,8 +44,10 @@ fn built() -> &'static (PathBuf, PathBuf) {
     BUILT.get_or_init(|| {
         targets_end_with_this_run();
         let exe = std::env::current_exe().unwrap();
-        let root = exe.parent().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
         let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
+        // the folder above the profile's, however deep this toolchain puts a test in it
+        let built = exe.ancestors().find(|folder| folder.file_name().is_some_and(|name| name == profile)).unwrap().to_path_buf();
+        let root = built.parent().unwrap().to_path_buf();
         let mut cmd = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
         cmd.args(["build", "--jobs", "2", "--target", TARGET, "-p", "hy-agent-dll", "-p", "hy-fixture32"])
             .current_dir(env!("CARGO_MANIFEST_DIR"));
@@ -252,7 +254,9 @@ fn the_wrong_library_is_refused_before_anything_is_written() {
         cmd.arg("--release");
     }
     assert!(cmd.status().unwrap().success(), "building the 64-bit agent failed");
-    let agent64 = exe.parent().unwrap().parent().unwrap().join("hy_agent_dll.dll");
+    let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
+    let folder = exe.ancestors().find(|folder| folder.file_name().is_some_and(|name| name == profile)).unwrap();
+    let agent64 = folder.join("hy_agent_dll.dll");
 
     let out = work("wrong").join("out.txt");
     let mut s = Session::spawn_with(fixture(), &strings(&["calls", "1"]), &[], Some(&out)).unwrap();
@@ -843,6 +847,14 @@ fn disarm_reads_back_every_thread_and_clears() {
     assert_eq!(s.disarm_watch(armed).unwrap(), Phase::Clear);
     let (rows, _) = s.read_dr7();
     assert!(rows.iter().all(|&(_, dr7)| dr7 & (0b11 << (2 * armed)) == 0));
+    // the agent programs the armed slots into the threads by itself: a disarm must not be undone by a pass it had already begun
+    for round in 0..40 {
+        let slot = s.arm_watch(&Gate::Fixture, addr, 8, Kind::Write, 10).unwrap();
+        std::thread::sleep(Duration::from_millis(round % 13));
+        assert_eq!(s.disarm_watch(slot).unwrap(), Phase::Clear, "round {round}");
+        let (rows, _) = s.read_dr7();
+        assert!(rows.iter().all(|&(_, dr7)| dr7 & (0b11 << (2 * slot)) == 0), "round {round}: {rows:x?}");
+    }
     s.write_cas(&Gate::Fixture, addr, &0x1111u64.to_le_bytes(), &0x3333u64.to_le_bytes(), "let the target finish").unwrap();
     wait_exit(&mut s, Duration::from_secs(20), |_| {});
     assert_eq!(s.exit_code(), Some(0));

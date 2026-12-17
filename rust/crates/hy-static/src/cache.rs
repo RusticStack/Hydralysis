@@ -2,7 +2,7 @@
 //!
 //! Rebuilding the function index on every call would make `function` and `functions` slower than the warm engine. The
 //! cache keeps, per program, the [`Meta`] (identity, memory blocks, file-bytes ids) and, once a function question
-//! was asked, the [`FunctionData`] rows. Both are plain memory: **no file handle is kept**, so Windows can rename,
+//! was asked, the `FunctionData` rows. Both are plain memory: **no file handle is kept**, so Windows can rename,
 //! replace or delete the project at any time (the next call finds the files different and starts over).
 //!
 //! * Key: the canonical project path and the program path.

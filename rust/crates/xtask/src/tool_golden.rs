@@ -17,8 +17,6 @@ pub const FORMAT: &str = "hydralysis-tool-golden/1";
 pub const PROTOCOL: &str = "2025-11-25";
 pub const CATALOG_EPOCH: i64 = 8;
 pub const CATALOG_BUDGET: usize = 13312;
-pub const DEFAULT_ENGINE: &str = "C:/dev-overflow/hydra-engines/v12.3-hydra.6-published/install/ghidra_12.3_DEV";
-pub const DEFAULT_DATA: &str = "D:/Projects/Hydra/_data/h7-toolgolden";
 pub const JOB_PREFIXES: [&str; 5] = ["prepare-", "decompile-", "export-", "overlay-", "job-"];
 pub const ACTIVE_STATES: [&str; 4] = ["queued", "running", "cancelling", "starting"];
 pub const STEP_TIMEOUT_S: u64 = 150;
@@ -329,8 +327,8 @@ impl Wire {
                 continue;
             }
             let text = String::from_utf8_lossy(&line).to_string();
-            let message: Value =
-                serde_json::from_str(&text).map_err(|_| harness(format!("stdout is not JSON: {:?}", &text[..200.min(text.len())])))?;
+            let message: Value = serde_json::from_str(&text)
+                .map_err(|_| harness(format!("stdout is not JSON: {:?}", text.chars().take(200).collect::<String>())))?;
             if message["id"] == json!(ident) && (message.get("result").is_some() || message.get("error").is_some()) {
                 return Ok(message);
             }
@@ -358,7 +356,7 @@ impl Wire {
     }
 }
 
-/// Placeholders ({NAME}) and step references ($ref:<step>.<key>) in a declared value.
+/// Placeholders (`{NAME}`) and step references (`$ref:<step>.<key>`) in a declared value.
 pub fn resolve(
     value: &Value,
     refs: &std::collections::HashMap<String, Value>,
@@ -544,7 +542,7 @@ pub fn record(
             if root_reported.is_empty() { run.join("root").to_string_lossy().into_owned() } else { root_reported },
         ));
         tokens.push(("<CLIENT>".to_string(), client.unwrap_or_default().to_string()));
-        let server_dir = if !server.is_empty() && server[0] != std::env::var("PYTHON").unwrap_or_default() {
+        let server_dir = if !server.is_empty() {
             Path::new(&server[0])
                 .canonicalize()
                 .unwrap_or_else(|_| PathBuf::from(&server[0]))
@@ -671,7 +669,7 @@ pub fn record(
         let stopped_ok = stopped.as_ref().map(|s| s["stopped"] == json!(true)).unwrap_or(false);
         if stop_result["isError"].as_bool().unwrap_or(false) || stopped.is_none() || !stopped_ok {
             let face = if stop_text.is_empty() { serde_json::to_string(&stop["error"]).unwrap_or_default() } else { stop_text.to_string() };
-            failures.push(format!("backend stop did not stop the engine: {}", &face[..500.min(face.len())]));
+            failures.push(format!("backend stop did not stop the engine: {}", face.chars().take(500).collect::<String>()));
         }
         Ok(())
     })();
@@ -790,6 +788,14 @@ pub fn main(args: &[String], repo: &Path) -> i64 {
     let option = |name: &str, default: &str| -> String {
         args.windows(2).find(|pair| pair[0] == name).map(|pair| pair[1].clone()).unwrap_or_else(|| default.to_string())
     };
+    if matches!(command, "record" | "selfcheck") {
+        for (name, variable) in [("--data", "HYDRALYSIS_GOLDEN_DATA"), ("--engine", "HYDRALYSIS_HYDRA_DIR")] {
+            if option(name, &std::env::var(variable).unwrap_or_default()).is_empty() {
+                eprintln!("{command} needs {name} DIR (or {variable})");
+                return 2;
+            }
+        }
+    }
     let result = match command {
         "record" => {
             let out = option("--out", "");
@@ -797,8 +803,8 @@ pub fn main(args: &[String], repo: &Path) -> i64 {
                 eprintln!("record needs --out");
                 return 2;
             }
-            let data = option("--data", &std::env::var("HYDRALYSIS_GOLDEN_DATA").unwrap_or_else(|_| DEFAULT_DATA.to_string()));
-            let engine = option("--engine", &std::env::var("HYDRALYSIS_HYDRA_DIR").unwrap_or_else(|_| DEFAULT_ENGINE.to_string()));
+            let data = option("--data", &std::env::var("HYDRALYSIS_GOLDEN_DATA").unwrap_or_default());
+            let engine = option("--engine", &std::env::var("HYDRALYSIS_HYDRA_DIR").unwrap_or_default());
             let client = option("--client", &std::env::var("HYDRALYSIS_GOLDEN_CLIENT").unwrap_or_default());
             let keep = args.iter().any(|arg| arg == "--keep");
             let server: Vec<String> = args.iter().skip_while(|arg| *arg != "--").skip(1).cloned().collect();
@@ -821,8 +827,8 @@ pub fn main(args: &[String], repo: &Path) -> i64 {
             Ok(compare(Path::new(positional[0]), Path::new(positional[1])))
         }
         "selfcheck" => {
-            let data = option("--data", &std::env::var("HYDRALYSIS_GOLDEN_DATA").unwrap_or_else(|_| DEFAULT_DATA.to_string()));
-            let engine = option("--engine", &std::env::var("HYDRALYSIS_HYDRA_DIR").unwrap_or_else(|_| DEFAULT_ENGINE.to_string()));
+            let data = option("--data", &std::env::var("HYDRALYSIS_GOLDEN_DATA").unwrap_or_default());
+            let engine = option("--engine", &std::env::var("HYDRALYSIS_HYDRA_DIR").unwrap_or_default());
             let client = option("--client", &std::env::var("HYDRALYSIS_GOLDEN_CLIENT").unwrap_or_default());
             selfcheck(Path::new(&data), &engine, if client.is_empty() { None } else { Some(client.as_str()) }, repo)
         }

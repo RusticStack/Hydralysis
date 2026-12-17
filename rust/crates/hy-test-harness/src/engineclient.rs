@@ -27,7 +27,8 @@ pub struct SocketSession {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
     next: u64,
-    /// The hello answer: the engine's capabilities and the protocol it speaks.
+    /// The hello answer: the engine's capabilities and the protocol it speaks. The engine lists its capabilities only to a client
+    /// that says it speaks protocol 3.
     pub hello: Value,
 }
 
@@ -46,7 +47,7 @@ impl SocketSession {
         let reader =
             BufReader::new(writer.try_clone().map_err(|error| SessionError { code: "connect".to_string(), message: error.to_string() })?);
         let mut session = Self { reader, writer, next: 0, hello: json!({}) };
-        let mut hello = json!({"cmd": "hello", "client": client, "harness": harness, "token": token});
+        let mut hello = json!({"cmd": "hello", "client": client, "harness": harness, "token": token, "protocol": 3});
         let reply = session.roundtrip(&mut hello)?;
         if reply.get("protocol").and_then(Value::as_i64).is_none() {
             return Err(SessionError { code: "protocol".to_string(), message: format!("the daemon answers no protocol: {reply}") });

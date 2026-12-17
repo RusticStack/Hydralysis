@@ -680,6 +680,11 @@ impl Agent {
             }
             std::thread::sleep(DISARM_PAUSE);
         }
+        if error.is_empty()
+            && let Ok(control) = self.control()
+        {
+            self.memory_events(&control); // hits from before the disarm still count for this watch
+        }
         let mut verified = evidence;
         verified.insert("at_ms".into(), json!(now_ms()));
         let verified = Value::Object(verified);
@@ -689,6 +694,10 @@ impl Agent {
                 watch["verified"] = verified.clone();
             }
             self.move_watch(&mut memory, id, if error.is_empty() { "clear" } else { "tainted" })?;
+            if error.is_empty() {
+                // the runtime gives the slot to the next watch, whose hits are not this one's
+                memory.armed.remove(id);
+            }
             if let Some(watch) = memory.watch_mut(id).and_then(Value::as_object_mut) {
                 if error.is_empty() {
                     watch.retain(|key, _| key != "error"); // `Map::remove` would move the last key into its place

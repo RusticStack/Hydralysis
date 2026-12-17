@@ -150,8 +150,7 @@ fn ops_spans(line: &str) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut i = 0usize;
     while i < bytes.len() {
-        let two = if i + 1 < bytes.len() { &line[i..i + 2] } else { "" };
-        if two == "==" || two == "!=" || two == "<=" || two == ">=" {
+        if matches!(bytes.get(i..i + 2), Some(b"==" | b"!=" | b"<=" | b">=")) {
             spans.push((i, i + 2));
             i += 2;
             continue;

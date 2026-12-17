@@ -34,7 +34,7 @@ fn call_tool(exe: &Path, tool: &str, arguments: &Value) -> Result<Value, String>
     let output = output.map_err(|e| format!("cannot start {}: {e}", exe.display()))?;
     let envelope: Value = serde_json::from_slice(&output.stdout).map_err(|_| {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let tail = &stderr[stderr.len().saturating_sub(800)..];
+        let tail = super::tail(&stderr, 800);
         format!("hydralysis call {tool} printed no envelope ({}): {tail}", output.status)
     })?;
     if !envelope.get("ok").and_then(Value::as_bool).unwrap_or(false) {

@@ -156,7 +156,6 @@ fn token_hex_16() -> String {
     digest[..16].iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-type Hooks = Arc<Mutex<HashMap<String, Box<dyn FnOnce() + Send>>>>;
 type Before = Arc<Mutex<HashMap<String, Arc<dyn Fn(&mut Value) + Send + Sync>>>>;
 type Rewrites = Arc<Mutex<HashMap<String, Arc<dyn Fn(&Value, Value) -> Result<Value, Box<EngineError>> + Send + Sync>>>>;
 type HelloOf = Arc<Mutex<Box<dyn FnMut(&Value) -> Result<Value, Box<EngineError>> + Send>>>;
@@ -173,13 +172,12 @@ struct Shared {
 }
 
 /// What the fake install claims to be, over one JSON line per message: an endpoint file under
-/// `<root>/hydra/state`, a held lock file, and one engine per connection. Hooks fire once before
-/// the first such command, `before` before each, `rewrites` post-process the result.
+/// `<root>/hydra/state`, a held lock file, and one engine per connection. `before` runs
+/// before each command it names, `rewrites` post-process the result.
 pub struct WireDaemon {
     pub token: String,
     pub port: u16,
     shared: Arc<Mutex<Shared>>,
-    hooks: Hooks,
     before: Before,
     rewrites: Rewrites,
     hello: HelloOf,
@@ -225,7 +223,6 @@ impl WireDaemon {
             token: token.clone(),
             port,
             shared: shared.clone(),
-            hooks: Arc::new(Mutex::new(HashMap::new())),
             before: Arc::new(Mutex::new(HashMap::new())),
             rewrites: Arc::new(Mutex::new(HashMap::new())),
             hello: Arc::new(Mutex::new(Box::new({
@@ -244,7 +241,7 @@ impl WireDaemon {
         // One thread per connection, each with its own engine.
         let accept_shared = shared.clone();
         let accept_streams = daemon.streams.clone();
-        let (hooks, before, rewrites, hello) = (daemon.hooks.clone(), daemon.before.clone(), daemon.rewrites.clone(), daemon.hello.clone());
+        let (before, rewrites, hello) = (daemon.before.clone(), daemon.rewrites.clone(), daemon.hello.clone());
         thread::spawn(move || {
             loop {
                 if accept_shared.lock().unwrap().closing {
@@ -253,9 +250,9 @@ impl WireDaemon {
                 match listener.accept() {
                     Ok((connection, _)) => {
                         accept_streams.lock().unwrap().push(connection.try_clone().unwrap());
-                        let (shared, hooks, before, rewrites, hello, make_engine) =
-                            (accept_shared.clone(), hooks.clone(), before.clone(), rewrites.clone(), hello.clone(), make_engine.clone());
-                        thread::spawn(move || serve(connection, shared, hooks, before, rewrites, hello, make_engine));
+                        let (shared, before, rewrites, hello, make_engine) =
+                            (accept_shared.clone(), before.clone(), rewrites.clone(), hello.clone(), make_engine.clone());
+                        thread::spawn(move || serve(connection, shared, before, rewrites, hello, make_engine));
                     }
                     Err(_) => {
                         thread::sleep(std::time::Duration::from_millis(2));
@@ -362,7 +359,6 @@ impl CloseHandle {
 fn serve(
     connection: TcpStream,
     shared: Arc<Mutex<Shared>>,
-    hooks: Hooks,
     before: Before,
     rewrites: Rewrites,
     hello: HelloOf,
@@ -399,11 +395,8 @@ fn serve(
             client = name.to_owned();
         }
         shared.lock().unwrap().commands.push((client.clone(), command.clone()));
-        let outcome: Result<Value, Box<EngineError>> = (|| {
-            let once = hooks.lock().unwrap().remove(&command);
-            if let Some(hook) = once {
-                hook();
-            }
+        // a fake's bug must reach the test as a failed call, not as a hung client
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Value, Box<EngineError>> {
             if command == "hello" {
                 let reply = (hello.lock().unwrap())(&message);
                 if reply.is_ok() {
@@ -439,10 +432,8 @@ fn serve(
                 return rewrite(&fields, result);
             }
             Ok(result)
-        })();
-        // a fake's bug must reach the test as a failed call, not as a hung client: panics land in
-        // the fake_bug envelope
-        let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| outcome)) {
+        }));
+        let outcome = match outcome {
             Ok(outcome) => outcome,
             Err(_) => {
                 answer(&message, json!({"ok": false, "error": {"code": "fake_bug", "message": "panic in the fake engine", "details": {}}}));

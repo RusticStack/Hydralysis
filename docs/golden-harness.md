@@ -44,15 +44,16 @@ The options change the output (calling conventions printed on the signature, `in
 
 ## Running it
 
-The commands of `cargo xtask golden` are `diff`, `timing`, `treehash`, `project-copy`, `classify` and `fixtures`. The C text comes
-from `tools/golden/GoldenExport.java`, run in the engine to be recorded, stock Ghidra included. The script writes one JSONL file
-with the C text inline. **No command turns that file into a capture directory**, and none drives the production path. Do not pass
-the file off as `rows.jsonl`: its rows have no `normalized_c_sha256`, and without `c.jsonl.gz` `diff` then counts every changed
-function as `identical_after_normalisation`.
+The C text comes from `tools/golden/GoldenExport.java`, run in the engine to be recorded, stock Ghidra included. The script writes
+one JSONL file with the C text inline, and `cargo xtask golden capture` turns that file into a capture directory. Give it the install the
+script ran in (`--engine`), so that the header names the engine and the hashes of its decompiler. No command drives the production path.
 
 ```text
 rem A COPY of the analysed project, proven identical, source proven untouched:
 cargo xtask golden project-copy <project> <copy>
+
+rem In the engine, on the copy: GoldenExport.java <out.jsonl> [timeout seconds] [entries file or -] [fixed or program]
+cargo xtask golden capture <out.jsonl> <new capture> --engine <install> --label <name>
 
 cargo xtask golden diff <baseline capture> <new capture> --profile corpus --report report.json
 cargo xtask golden timing <capture>

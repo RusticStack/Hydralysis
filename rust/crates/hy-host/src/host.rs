@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use hy_query::session::OpenOptions;
 use hy_views::classify::Pair;
-use hy_views::error::Result;
+use hy_views::error::{Error, Result};
 use hy_views::layout::Settings;
 use hy_views::publish::{Built, CandidateRequest, PublishError, Settle, Warm};
 use hy_views::queue::JobLookup;
@@ -39,6 +39,7 @@ impl JobLookup for JobStore {
 impl NativeHost {
     #[must_use]
     pub fn new(settings: &Settings) -> Self {
+        hy_views::store::set_validator(record_options);
         Self { settings: settings.clone(), copies: Copies::default(), link: Link::reader(settings), jobs: JobStore, who: None }
     }
 
@@ -60,9 +61,22 @@ impl NativeHost {
     }
 }
 
+/// The check of a stored record's options: the one `type_edit` makes, with the fields only a record may hold.
+fn record_options(options: &Value) -> Result<Value> {
+    let options = match options {
+        Value::Object(found) => Some(found),
+        Value::Null => None,
+        _ => return Err(Error::value("options must be an object")),
+    };
+    hy_query::analysis::validate_options("type_edit", options, true).map_err(|refused| match refused {
+        hy_query::analysis::Invalid::Value(message) => Error::value(message),
+        raised @ hy_query::analysis::Invalid::Raise { .. } => Error::Runtime(raised.to_string()),
+    })
+}
+
 impl Host for NativeHost {
     fn heal(&self, settings: &Settings, target: &Target) -> Result<bool> {
-        hy_views::lifecycle::heal(settings, target)
+        self.copies.heal(settings, target)
     }
 
     /// A lineage that already exists, with its generation 0 registered, is read without any lock. A stale or damaged row falls

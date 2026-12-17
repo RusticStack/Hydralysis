@@ -1202,24 +1202,32 @@ fn check_exit_point(agents: &mut AgentsWorld, point: &str) {
     }
     assert!(!pid.is_some_and(alive), "the faulted worker did not end");
     let first = job_in(&mut faulty, &sealed, 180.0);
+    let mut want = vec![vec![sealed["csid"].as_str().unwrap_or_default().to_string()]];
     if point == "after_done" {
         // the generation is committed and its done record written before the worker exited: the job is done (not
         // `interrupted`), and reading it settles the view, so nothing is left to seal again
         assert_eq!(first.get("state").and_then(Value::as_str), Some("done"), "{first}");
         assert_eq!(first.get("result").and_then(|r| r.get("outcome")).and_then(Value::as_str), Some("applied"), "{first}");
+    } else if point == "after_append" {
+        // the generation is committed but the leader died before it finalized the view: the next use of the view settles it, so
+        // nothing is left to seal again
+        assert_ne!(first.get("state").and_then(Value::as_str), Some("done"), "{first}");
+        let revision = agents.world.revision("one");
+        let fields = json!({"kind": "publish", "confirm_one_way_upgrade": true, "view": "one", "expect_revision": revision});
+        let (refused, again) = call_in(&mut agents.world.host, None, "type_edit", "", "owned", fields);
+        assert!(refused, "{again}");
+        assert_eq!(again["error"], json!("nothing_to_commit"), "{again}");
+        // the changeset is still in the queue: the next leader, here of another view, records its outcome and applies it no second time
+        agents.world.edit("Other", B, "two", json!({}));
+        let other = agents.world.seal("two", json!({}));
+        assert_eq!(agents.world.job(&other, 180)["result"]["outcome"], json!("applied"));
+        want.push(vec![other["csid"].as_str().unwrap_or_default().to_string()]);
     } else {
         assert_ne!(first.get("state").and_then(Value::as_str), Some("done"), "({point}, {first})");
         let again = agents.world.seal("one", json!({})); // the next leader: a host without the fault
         let result = agents.world.job(&again, 180).get("result").cloned().unwrap_or(json!({}));
-        if again["csid"] == sealed["csid"] {
-            assert_eq!(result.get("outcome").and_then(Value::as_str), Some("applied"), "({point}, {result})");
-        } else {
-            // the first leader decided the changeset before it exited, but did not finalize the view: its records are still
-            // pending, sealed again as a new changeset, which the next leader finds already in the master (by record id) and skips
-            assert_eq!(point, "after_append", "({point}, {result})");
-            assert_eq!(result.get("outcome").and_then(Value::as_str), Some("skipped"), "({point}, {result})");
-            assert!(result.get("generation").is_none_or(Value::is_null), "({point}, {result})");
-        }
+        assert_eq!(again["csid"], sealed["csid"], "{point}");
+        assert_eq!(result.get("outcome").and_then(Value::as_str), Some("applied"), "({point}, {result})");
     }
     let rows: Vec<Vec<String>> = agents
         .rows()
@@ -1229,7 +1237,7 @@ fn check_exit_point(agents: &mut AgentsWorld, point: &str) {
             row["changesets"].as_array().into_iter().flatten().filter_map(|item| item["csid"].as_str().map(str::to_string)).collect()
         })
         .collect();
-    assert_eq!(rows, vec![vec![sealed["csid"].as_str().unwrap_or_default().to_string()]], "{point}");
+    assert_eq!(rows, want, "{point}");
     assert_eq!(agents.outcome("one", sealed["csid"].as_str().unwrap_or_default()).as_deref(), Some("applied"), "{point}");
     assert_eq!(agents.world.name_of(A, "shared"), "Mine");
     assert_eq!(agents.world.pending("one"), Vec::<String>::new());

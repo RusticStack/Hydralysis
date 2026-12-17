@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 pub const FORMAT: u64 = 1;
 
 const TAGS: [&str; 4] = ["$bytes", "$b64", "$tuple", "$dict"];
-const ENVIRONMENT_VARS: [&str; 4] = ["HYDRALYSIS_ROOT", "HYDRALYSIS_CONFIG", "HYDRALYSIS_TEST_ROOT", "JAVA_HOME"];
+const ENVIRONMENT_VARS: [&str; 3] = ["HYDRALYSIS_ROOT", "HYDRALYSIS_CONFIG", "HYDRALYSIS_TEST_ROOT"];
 const SYSTEM_IMAGES: [&str; 1] = ["kernel32.dll"];
 
 pub fn recordings_dir() -> PathBuf {
@@ -399,11 +399,11 @@ pub fn environment_values() -> BTreeMap<String, String> {
             out.insert(name.to_owned(), normalize_path_str(&value));
         }
     }
-    if let Ok(java_home) = std::env::var("JAVA_HOME")
-        && let Some(version) = jdk_version(Path::new(&java_home))
-        && version.chars().count() >= 4
-    {
-        out.insert("JDK_VERSION".to_owned(), version);
+    if let Some(java_home) = crate::workspace::java_home() {
+        if let Some(version) = jdk_version(&java_home).filter(|version| version.chars().count() >= 4) {
+            out.insert("JDK_VERSION".to_owned(), version);
+        }
+        out.insert("JAVA_HOME".to_owned(), normalize_path_str(&java_home.to_string_lossy()));
     }
     out.extend(system_image_values());
     out
@@ -609,7 +609,7 @@ impl Recording {
             return Ok(());
         }
         if !self.path.is_file() {
-            return Err(format!("no recording {} (recorded at b8dd152, see tests/recordings.py)", self.path.display()));
+            return Err(format!("no recording {} (recorded at b8dd152)", self.path.display()));
         }
         let text = std::fs::read_to_string(&self.path).map_err(|error| format!("cannot read {}: {error}", self.path.display()))?;
         let doc: Value = serde_json::from_str(&text).map_err(|error| format!("cannot parse {}: {error}", self.path.display()))?;

@@ -39,6 +39,8 @@ pub const H_WATCH_SEEN: usize = 68; // u32 nonzero once any watch was ever armed
 pub const H_VEH_FOREIGN: usize = 72; // u32 single-steps seen while no watch was armed
 pub const H_STALL_BUDGET: usize = 80; // u64 how long a hit may wait for a full ring, in the record clock's ticks
 pub const H_WATCH_THREADS: usize = 88; // u32 agent: threads currently programmed for watches
+pub const H_WATCH_HOLD: usize = 92; // u32 host: nonzero while it changes debug registers; the agent starts no pass over the threads
+pub const H_WATCH_BUSY: usize = 96; // u32 agent: nonzero while a pass over the threads runs; the host waits for it after H_WATCH_HOLD
 
 pub const SITES_OFF: usize = 0x100;
 pub const MAX_SITES: usize = 64;

@@ -1,5 +1,5 @@
 //! Live tests: real processes (the repo's frameloop fixture and the Rust `hy-fixture` target), the real agent DLL.
-//! Fixtures come from HY_FIXTURES (default E:\Projects\Hydra\_logs\r\hy-runtime\fx).
+//! `HY_FIXTURES` names the folder `cargo xtask fixtures build --arch x64` put the frameloop fixture in.
 #![cfg(windows)]
 
 use hy_runtime::authorize::{Authorization, normalize};
@@ -19,7 +19,9 @@ fn agent_dll() -> PathBuf {
     BUILT
         .get_or_init(|| {
             let exe = std::env::current_exe().unwrap();
-            let dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
+            // the folder of the profile, however deep this toolchain puts a test in it
+            let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
+            let dir = exe.ancestors().find(|folder| folder.file_name().is_some_and(|name| name == profile)).unwrap().to_path_buf();
             let mut cmd = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
             cmd.args(["build", "-p", "hy-agent-dll"]).current_dir(env!("CARGO_MANIFEST_DIR"));
             if !cfg!(debug_assertions) {
@@ -34,7 +36,7 @@ fn agent_dll() -> PathBuf {
 }
 
 fn fixtures() -> PathBuf {
-    std::env::var_os("HY_FIXTURES").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"E:\Projects\Hydra\_logs\r\hy-runtime\fx"))
+    PathBuf::from(std::env::var_os("HY_FIXTURES").expect("HY_FIXTURES names the built x64 fixtures (cargo xtask fixtures build)"))
 }
 
 fn work(name: &str) -> PathBuf {
@@ -481,6 +483,14 @@ fn disarm_reads_back_every_thread_and_clears() {
     // the slot is reusable after a clear
     let again = s.arm_watch(&Gate::Fixture, addr, 4, Kind::Write, 10).unwrap();
     assert_eq!(s.disarm_watch(again).unwrap(), Phase::Clear);
+    // the agent programs the armed slots into the threads by itself: a disarm must not be undone by a pass it had already begun
+    for round in 0..40 {
+        let slot = s.arm_watch(&Gate::Fixture, addr, 8, Kind::Write, 10).unwrap();
+        std::thread::sleep(Duration::from_millis(round % 13));
+        assert_eq!(s.disarm_watch(slot).unwrap(), Phase::Clear, "round {round}");
+        let (rows, _) = s.read_dr7();
+        assert!(rows.iter().all(|&(_, dr7)| dr7 & (0b11 << (2 * slot)) == 0), "round {round}: {rows:x?}");
+    }
     s.write_cas(&Gate::Fixture, addr, &0x1111u64.to_le_bytes(), &0x3333u64.to_le_bytes(), "let the target finish").unwrap();
     wait_exit(&mut s, Duration::from_secs(20), |_| {});
     assert_eq!(s.exit_code(), Some(0));

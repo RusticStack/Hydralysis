@@ -191,10 +191,7 @@ impl Live {
             Err(error) => panic!("the executable did not start a daemon: {error}"),
         };
         let capabilities = hello["capabilities"].as_object().cloned().unwrap_or_default();
-        if !capabilities.contains_key("trace") || hello["protocol"].as_i64().unwrap_or(0) < 3 {
-            eprintln!("this engine does not advertise the trace capability; skipping as python does");
-            return None;
-        }
+        assert!(capabilities.contains_key("trace"), "the engine does not advertise the trace capability: {hello}");
         let mut server = hy_test_harness::host::Pipe::spawn(&exe_path()?, &["mcp"], Some(&environment_of(&workspace)), &root).ok()?;
         let answer = server.ask(INITIALIZE, Duration::from_secs(60)).ok()??;
         assert!(String::from_utf8_lossy(&answer).contains("\"result\""));

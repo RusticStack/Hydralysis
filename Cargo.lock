@@ -1267,7 +1267,6 @@ version = "0.1.0"
 dependencies = [
  "hy-golden",
  "hy-test-harness",
- "libc",
  "regex",
  "serde_json",
  "sha2",

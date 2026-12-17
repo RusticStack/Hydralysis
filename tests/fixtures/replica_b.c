@@ -67,7 +67,7 @@ int main(int argc, char **argv) {
             fx_mirror_apply(message->obj, message->seq, message->value);
             last_seq = message->seq; last_value = message->value; last_applied_ms = now; ++applied; ++head;
         }
-        if (now >= next_tick) {
+        while (now >= next_tick) { /* a busy machine wakes this loop late; every tick still counts */
             next_tick += TICK_MS;
             if (last_seq >= 0 && now - last_applied_ms > 60 && !ended) {
                 fx_mirror_extrapolate(1, last_seq, last_value + (int)((now - last_applied_ms) / TICK_MS) * 7);

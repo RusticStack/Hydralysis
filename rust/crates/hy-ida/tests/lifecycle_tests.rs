@@ -348,3 +348,28 @@ fn an_idle_database_is_handed_to_another_process_that_waits_for_it() {
         .collect();
     assert!(left.is_empty(), "{left:?}");
 }
+
+#[cfg(windows)]
+#[test]
+fn an_external_worker_that_does_not_answer_is_stopped_at_its_limit_or_when_cancelled() {
+    use hy_ida::protocol::WorkerRequest;
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = sample_config(dir.path());
+    // reads nothing and prints nothing for a minute
+    cfg.worker_command = ["cmd.exe", "/d", "/c", "ping -n 60 127.0.0.1 >nul"].map(str::to_owned).to_vec();
+    let request = |timeout_ms| WorkerRequest { id: 1, method: "functions".into(), params: Map::new(), timeout_ms };
+
+    let worker = ExternalCommandTransport.spawn(&cfg, &dir.path().join("x.i64")).unwrap();
+    let began = std::time::Instant::now();
+    let slow = worker.call(&request(300), None).unwrap_err();
+    assert!(matches!(&slow, IdaError::WorkerFailed { code, .. } if code == "timeout"), "{slow:?}");
+    assert!(began.elapsed() < Duration::from_secs(20), "the limit did not hold");
+    assert!(!worker.is_alive());
+
+    let worker = ExternalCommandTransport.spawn(&cfg, &dir.path().join("y.i64")).unwrap();
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    let cancel = || asked.fetch_add(1, Ordering::SeqCst) > 2;
+    let cancelled = worker.call(&request(60_000), Some(&cancel)).unwrap_err();
+    assert!(matches!(cancelled, IdaError::Cancelled(_)), "{cancelled:?}");
+    assert!(!worker.is_alive());
+}

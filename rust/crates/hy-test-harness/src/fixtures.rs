@@ -44,7 +44,7 @@ pub const TRACE_BUILDS: [(&str, &str, &[&str]); 16] = [
     ("field_writers.exe", "field_writers.c", &[]),
 ];
 
-/// Fixture name (the expected/<name>.json file) -> the outputs it needs.
+/// Fixture name (the `expected/<name>.json` file) -> the outputs it needs.
 pub fn trace_groups(name: &str) -> &'static [&'static str] {
     match name {
         "trace_app" => &["trace_app.exe", "trace_plugin_1.dll", "trace_plugin_2.dll"],
@@ -316,8 +316,8 @@ fn repr(value: &str) -> String {
     }
 }
 
-/// Plain entries are exact, "<regex>..." entries are regular
-/// expressions that must match the whole line, "<optional>..." entries may be absent.
+/// Plain entries are exact, `<regex>...` entries are regular
+/// expressions that must match the whole line, `<optional>...` entries may be absent.
 pub fn match_lines(actual: &[String], wanted: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut position = 0usize;

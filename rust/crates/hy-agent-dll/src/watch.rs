@@ -164,6 +164,14 @@ unsafe fn program_thread(thread_id: u32, slots: &[(u64, u64); p::MAX_WATCH]) -> 
     }
 }
 
+/// Says a pass over the threads runs, and stops saying so on every way out of it.
+struct Pass(*mut u8);
+impl Drop for Pass {
+    fn drop(&mut self) {
+        a32(self.0, p::H_WATCH_BUSY).store(0, Ordering::SeqCst);
+    }
+}
+
 /// Program newly-created threads of this process with the currently armed watch slots.
 ///
 /// Threads are remembered because suspending every thread continuously would be needlessly disruptive; when no watch is active
@@ -174,6 +182,13 @@ pub unsafe fn service_watch_threads() {
         if sec.is_null() || a32(sec, p::H_STATUS).load(Ordering::Acquire) != 1 {
             return;
         }
+        // The host changes the same registers. Either it sees this pass and waits for its end, or the pass sees the hold and
+        // leaves; without that a disarmed slot came back from the list read below.
+        a32(sec, p::H_WATCH_BUSY).store(1, Ordering::SeqCst);
+        let _pass = Pass(sec);
+        if a32(sec, p::H_WATCH_HOLD).load(Ordering::SeqCst) != 0 {
+            return;
+        }
         if !watches_active() {
             let mut programmed = programmed_threads();
             programmed.clear();
@@ -182,7 +197,7 @@ pub unsafe fn service_watch_threads() {
         }
         let slots = armed_slots(sec);
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-        if snapshot.is_null() {
+        if snapshot == INVALID_HANDLE_VALUE {
             return;
         }
         let mut entry: THREADENTRY32 = core::mem::zeroed();

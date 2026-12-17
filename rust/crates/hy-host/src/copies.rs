@@ -724,6 +724,14 @@ pub struct Copies {
 }
 
 impl Copies {
+    /// Settle, before the view is used, a publish whose leader died before it finalized the view, and a commit or revert that
+    /// died before its store write. Returns whether the store was written.
+    pub fn heal(&self, settings: &Settings, target: &Target) -> Result<bool> {
+        let retire = || self.retire_copies(settings, target, &[]).map(|_| ());
+        let settled = hy_views::settle::settle(settings, target, Some(&retire))?;
+        Ok(hy_views::lifecycle::heal(settings, target)? || settled)
+    }
+
     fn close_reader_rows(&self, settings: &Settings, wanted: &[String]) {
         if let Some(hook) = &self.readers {
             hook(wanted);
@@ -1089,7 +1097,7 @@ impl Copies {
 
     /// Re-sync the working copy from the store, whatever its program holds now.
     pub fn repair(&self, settings: &Settings, target: &Target, timeout_s: i64) -> Result<Value> {
-        hy_views::lifecycle::heal(settings, target)?;
+        self.heal(settings, target)?;
         let _lock = view_lock(settings, target, None)?;
         let store = load_store(settings, target)?;
         self.sync(settings, target, &store, timeout_s, None, true)

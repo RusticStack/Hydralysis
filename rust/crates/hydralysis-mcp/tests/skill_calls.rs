@@ -440,7 +440,7 @@ fn the_runtime_examples_run_on_a_live_session() {
     // an x64 build, so a shown `expect` is not the bytes of this build: an observe is refused for
     // its bytes, never for its form.
     let Some(trace) = trace_app() else {
-        eprintln!("HY_FIXTURES_X86 names no built trace_app.exe (tests/fixtures/build_fixtures.py)");
+        eprintln!("HY_FIXTURES_X86 names no built trace_app.exe (cargo xtask fixtures build --arch x86)");
         return;
     };
     let digest = sha256_hex(&std::fs::read(&trace).unwrap());

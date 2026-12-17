@@ -59,8 +59,15 @@ impl<'a> SequenceMatcher<'a> {
             }
             j2len = newj2len;
         }
-        // CPython strips junk elements from the ends; junk only exists when autojunk fired, and the
-        // golden harness never reaches it — kept as-is for exactness with the no-junk case.
+        // the popular lines left out of b2j still extend a match they touch
+        while besti > alo && bestj > blo && self.a[besti - 1] == self.b[bestj - 1] {
+            besti -= 1;
+            bestj -= 1;
+            bestsize += 1;
+        }
+        while besti + bestsize < ahi && bestj + bestsize < bhi && self.a[besti + bestsize] == self.b[bestj + bestsize] {
+            bestsize += 1;
+        }
         (besti, bestj, bestsize)
     }
 

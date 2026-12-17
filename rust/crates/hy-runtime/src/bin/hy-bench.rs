@@ -1,7 +1,9 @@
 //! The recorder's overhead alone (no TRACE-1 encoder, no worker): frameloop with capture off versus capture on, interleaved rounds, the
 //! fixture timing its own frames.
 //!
-//!   hy-bench <agent.dll> <fixtures-dir> [--rounds N] [--workloads tight,paced] [--hooks N]
+//! ```text
+//! hy-bench <agent.dll> <fixtures-dir> [--rounds N] [--workloads tight,paced] [--hooks N]
+//! ```
 //!
 //! The "on" run spawns the fixture suspended, injects the agent, arms the baseline-style hooks (one argument
 //! captured each, exact counting, no sampling) and drains the rings every 2 ms while it runs.

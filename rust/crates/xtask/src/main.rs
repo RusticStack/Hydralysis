@@ -17,7 +17,6 @@ mod ci_engine;
 mod fixtures;
 mod golden;
 mod pgo;
-mod run_tests;
 mod soak;
 mod surfaces;
 mod tool_golden;
@@ -40,12 +39,12 @@ const USAGE: &str = "usage: cargo xtask dist [--out DIR] [--jobs N] [--offline]
        cargo xtask surfaces [--check] [--ghidramcp PATH] [--rea-metadata PATH] [--output PATH]
        cargo xtask ci-engine [--exe PATH] pins|install ROOT|hermetic [ROOT] [--java JDK]
        cargo xtask bump-hydra --release RELEASE (--dist DIR | --engine-zip ZIP --client-zip ZIP) [--root ROOT] [--site-root ROOT] [--write|--check]
-       cargo xtask run-tests [-j N] [--root DIR] [-k TEXT] [--record] [--list] [--strict]
        cargo xtask fixtures build <out_dir> [--arch x64|x86] [--only NAME[,NAME...]]
        cargo xtask fixtures gen-fnv-names [--output PATH]
        cargo xtask fixtures make-trace-expected [--out-dir DIR]
        cargo xtask fixtures prepare <out_dir> [--exe PATH]
-       cargo xtask golden <diff|timing|treehash|project-copy|classify|fixtures> ...\n       cargo xtask tool-golden record --out FILE [--data DIR] [--engine DIR] [--client FILE] [--keep] [-- SERVER...] | compare BASELINE CANDIDATE | selfcheck [--data DIR] [--engine DIR] [--client FILE]";
+       cargo xtask golden <diff|timing|treehash|project-copy|classify|fixtures> ...\n       cargo xtask tool-golden record --out FILE [--data DIR] [--engine DIR] [--client FILE] [--keep] [-- SERVER...] | compare BASELINE CANDIDATE | selfcheck [--data DIR] [--engine DIR] [--client FILE]
+       cargo xtask soak --exe EXE --engine DIR --out DIR --fixture EXE --project DIR --project-exe EXE [--work DIR] [--label TEXT] [--agents N] [--minutes N] [--client FILE] [--java-home DIR]";
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
@@ -101,22 +100,6 @@ fn main() -> ExitCode {
             }
         };
     }
-    if task == "run-tests" {
-        let options = match run_tests::parse(args) {
-            Ok(options) => options,
-            Err(message) => {
-                eprintln!("{message}");
-                return ExitCode::from(2);
-            }
-        };
-        return match run_tests::run(&workspace(), &options) {
-            Ok(code) => ExitCode::from(code as u8),
-            Err(message) => {
-                eprintln!("xtask run-tests: {message}");
-                ExitCode::FAILURE
-            }
-        };
-    }
     if task == "ci-engine" {
         let options = match ci_engine::parse(args, &workspace()) {
             Ok(options) => options,
@@ -151,7 +134,7 @@ fn main() -> ExitCode {
     }
     if task != "dist" && task != "dev" {
         eprintln!(
-            "unknown task {task}; the tasks are dist, dev, surfaces, ci-engine, fixtures, bump-hydra and run-tests
+            "unknown task {task}; the tasks are dist, dev, surfaces, ci-engine, bump-hydra, fixtures, golden, tool-golden and soak
 {USAGE}"
         );
         return ExitCode::from(2);

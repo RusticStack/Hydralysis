@@ -469,3 +469,9 @@ fn fixtures_command() {
     assert_eq!(names, ["f1", "f2"]);
     assert_eq!(report["totals"], json!({"compared": 4, "identical": 3, "changed": 1}));
 }
+
+#[test]
+fn text_that_is_not_ascii_is_compared_like_any_other() {
+    let found = flipped("if (a == 0) { s = \"caf\u{e9} \u{4e16}\"; }", "if (a != 0) { s = \"caf\u{e9} \u{4e16}\"; }");
+    assert!(found);
+}

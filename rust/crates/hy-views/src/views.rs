@@ -17,7 +17,7 @@ use crate::options::{FORMAT, validate};
 use crate::queue::{self, JobLookup, MAX_HISTORY_BYTES, NoJobs, outstanding, pending_info};
 use crate::records::{self, truthy};
 use crate::revisions;
-use crate::settle::{attribution, py_dumps, view_lock};
+use crate::settle::{py_dumps, view_lock};
 use crate::store::{
     self, MAX_OVERLAYS, Store, Target, committed_ids, digest_of, edit_of, lineage_binding, load_store, pending_of, rebase_next, save_store,
     stale_reason, with_view,
@@ -347,7 +347,7 @@ pub fn rebase(host: &dyn Host, settings: &Settings, selected: &Target, options: 
     let binding = lineage_binding(selected);
     // The engine round trips run OUTSIDE the view's `.view.lock`; the rebase lane (the shadow directory's own lock) keeps one
     // rebase per view at a time. The switch takes the view lock and is a compare-and-swap on the store decided on.
-    let _lane = view_lock(settings, &shadow(selected), None)?;
+    let _lane = crate::workcopy::rebase_lane(settings, selected)?;
     let store = load_store(settings, selected)?;
     let expect = options["expect_revision"].as_i64().unwrap_or(0);
     let _decision = reconcile(&store, expect, &[WILDCARD.to_string()])?;
@@ -438,7 +438,7 @@ pub fn rebase(host: &dyn Host, settings: &Settings, selected: &Target, options: 
             None => edits.push(record.clone()),
         }
     }
-    let who = attribution();
+    let who = host.attribution();
     let now = now_f64();
     let subjects: BTreeSet<String> = pending
         .iter()
@@ -610,7 +610,7 @@ pub fn merge(
             accepted.push(record);
         }
     }
-    let who = attribution();
+    let who = host.attribution();
     let now = now_f64();
     let mut added: Vec<Value> = Vec::new();
     for record in &accepted {
@@ -766,7 +766,7 @@ pub fn seal_changeset(host: &dyn Host, settings: &Settings, selected: &Target, o
     let body = json!({
         "format": FORMAT, "csid": csid, "lineage": lineage_id, "view": view_of(&selected), "view_key": key,
         "target": {"name": selected.get("name"), "program": selected.get("program"), "sha256": selected.get("sha256"), "origin_key": origin},
-        "agent": attribution(), "base": st.get("base"), "store_revision": st["revision"], "head_generation": head["gen"],
+        "agent": host.attribution(), "base": st.get("base"), "store_revision": st["revision"], "head_generation": head["gen"],
         "ids": pending.iter().map(|r| r["id"].clone()).collect::<Vec<_>>(), "ids_sha256": ids_sha, "records": pending,
         "options": kept_options, "sealed_at": now_iso(),
     });

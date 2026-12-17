@@ -19,13 +19,18 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
         match b {
             0x66 => {
                 op66 = true;
+                rex_w = false;
                 i += 1;
             }
             0x67 => {
                 ad67 = true;
+                rex_w = false;
                 i += 1;
             }
-            0x2e | 0x36 | 0x3e | 0x26 | 0x64 | 0x65 | 0xf0 | 0xf2 | 0xf3 => i += 1,
+            0x2e | 0x36 | 0x3e | 0x26 | 0x64 | 0x65 | 0xf0 | 0xf2 | 0xf3 => {
+                rex_w = false;
+                i += 1;
+            }
             0x40..=0x4f => {
                 rex_w = b & 8 != 0;
                 i += 1;
@@ -67,7 +72,7 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
                     // sub counts the synthesised escape bytes: one for the 0f map, two for
                     // the 0f38/0f3a forms.
                     let escape_len = if map_sel == 1 { 1 } else { 2 };
-                    used += sub - escape_len;
+                    used += i + sub - escape_len;
                     if bytes.len() < used || used > 15 {
                         return None;
                     }
@@ -335,4 +340,22 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
         return None;
     }
     Some(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::instruction_len;
+
+    #[test]
+    fn a_prefix_before_vex_counts() {
+        assert_eq!(instruction_len(&[0xc5, 0xf8, 0x10, 0x00]), Some(4)); // vmovups xmm0, [rax]
+        assert_eq!(instruction_len(&[0x64, 0xc5, 0xf8, 0x10, 0x00]), Some(5)); // vmovups xmm0, fs:[rax]
+        assert_eq!(instruction_len(&[0x67, 0xc4, 0xe2, 0x79, 0x18, 0x00]), Some(6)); // vbroadcastss xmm0, [eax]
+    }
+
+    #[test]
+    fn a_rex_that_a_legacy_prefix_follows_is_ignored() {
+        assert_eq!(instruction_len(&[0x48, 0xb8, 1, 2, 3, 4, 5, 6, 7, 8]), Some(10)); // mov rax, imm64
+        assert_eq!(instruction_len(&[0x48, 0x66, 0xb8, 1, 2]), Some(5)); // mov ax, imm16
+    }
 }

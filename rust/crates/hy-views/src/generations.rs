@@ -260,7 +260,7 @@ pub fn next_generation(settings: &Settings, lineage_id: &str) -> Result<i64> {
 
 /// Published generations whose folder no longer matches its manifest.
 ///
-/// Every file of every generation is hashed in one parallel pass ([`hash_all`]), then each generation is checked as
+/// Every file of every generation is hashed in one parallel pass (`hash_all`), then each generation is checked as
 /// [`verify_manifest`] checks it: the same answer, with the hashing spread over the cores instead of one file at a time.
 pub fn tampered(settings: &Settings, lineage_id: &str) -> Result<Vec<Value>> {
     let mut seen = BTreeSet::new();

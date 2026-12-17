@@ -174,7 +174,7 @@ fn write_object(out: &mut impl Sink, map: &serde_json::Map<String, Value>, extra
     out.byte(b'}');
 }
 
-/// `dumps` of the object MAP with one more entry, KEY: EXTRA, last (see [`write_object`]; keys are not sorted).
+/// `dumps` of the object MAP with one more entry, KEY: EXTRA, last (see `write_object`; keys are not sorted).
 pub fn dumps_object_with(map: &serde_json::Map<String, Value>, key: &str, extra: &Value, options: Options) -> Vec<u8> {
     let mut out = Vec::with_capacity(128);
     write_object(&mut out, map, Some((key, extra)), Options { sort_keys: false, ..options }, 0);

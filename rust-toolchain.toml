@@ -1,0 +1,5 @@
+# The compiler of CI and the releases. The live tests compare with recordings of programs built by it: another one lays them out
+# differently. Change the version here and in .github/workflows together.
+[toolchain]
+channel = "1.99.1"
+targets = ["i686-pc-windows-msvc"]

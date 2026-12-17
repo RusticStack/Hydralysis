@@ -23,7 +23,7 @@ fn refused(result: Result<(), Failure>) -> String {
 fn the_table_matches_its_epoch_so_a_change_needs_a_new_epoch() {
     assert_eq!(api::catalog().epoch, 8);
     assert_eq!(api::default_catalog_hash(), EPOCH_8);
-    assert_eq!(api::catalog().hash, EPOCH_8, "catalog.json is stale: run tools/gen_mcp_catalog.py");
+    assert_eq!(api::catalog().hash, EPOCH_8, "catalog.json changed: raise the epoch and pin its new hash here");
 }
 
 #[test]

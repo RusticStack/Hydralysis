@@ -308,9 +308,15 @@ pub fn processes_of_this_test(root: &Path) -> Vec<(u32, u32, String)> {
             if row.2.to_lowercase() != "fixture.exe" {
                 return true;
             }
-            match processes::image_of(row.0) {
-                None => !processes::gone(row.0),
-                Some(image) => normcase_realpath(Path::new(&image)).starts_with(&inside),
+            // the image of a process that is ending cannot be read for a moment: whose it was shows only once it is gone
+            let end = Instant::now() + Duration::from_secs(10);
+            loop {
+                match processes::image_of(row.0) {
+                    Some(image) => return normcase_realpath(Path::new(&image)).starts_with(&inside),
+                    None if processes::gone(row.0) => return false,
+                    None if Instant::now() >= end => return true,
+                    None => std::thread::sleep(Duration::from_millis(20)),
+                }
             }
         })
         .collect()
@@ -417,7 +423,7 @@ impl Root {
     }
 
     pub fn clear_stamp(&self) {
-        let _ = std::fs::remove_file(self.root.join("data").join("watch-stamps").join("x64.json"));
+        let _ = std::fs::remove_file(self.root.join("data").join("watch-stamps").join(format!("{}.json", self.stamp_arch)));
     }
 }
 
@@ -426,8 +432,20 @@ pub fn hex_sha256(bytes: &[u8]) -> String {
     format!("{:x}", sha2::Sha256::digest(bytes))
 }
 
-pub fn run_capture(exe: &Path, args: &[&str], _timeout_s: u64) -> String {
-    let output = std::process::Command::new(exe).args(args).stdin(std::process::Stdio::null()).output().unwrap();
+/// What EXE prints: a few lines, which the pipe holds whole until it is read.
+pub fn run_capture(exe: &Path, args: &[&str], timeout_s: u64) -> String {
+    let mut child =
+        std::process::Command::new(exe).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let end = Instant::now() + Duration::from_secs(timeout_s);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= end {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{} {args:?} did not end within {timeout_s} s", exe.display());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().unwrap();
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
@@ -502,6 +520,20 @@ impl Script {
         self.pids.insert(started["pid"].as_i64().unwrap() as u32);
         self.owned.push((started["session"].as_str().unwrap().to_string(), started["owner"].as_str().unwrap().to_string()));
         started["session"].as_str().unwrap().to_string()
+    }
+
+    /// Waits until the resumed target has written to its own data: the range that holds CELL has then the recorded two pages.
+    pub fn started(&mut self, cell: &Value) {
+        let end = Instant::now() + Duration::from_secs(20);
+        let mut options = cell.clone();
+        options["size"] = json!(8);
+        while Instant::now() < end {
+            let (_, reply) = self.quiet("read", options.clone());
+            if reply["range"]["size"] == json!(8192) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Waits until the worker has answered its detach and exited.
@@ -845,6 +877,7 @@ pub fn memory_writes(s: &mut Script, root: &Root) {
         }
         Value::Object(map)
     };
+    s.started(&cell);
     let before = s.call("read the cell", "read", merged_cell(json!({"size": 8})), &[])["bytes"].as_str().unwrap().to_string();
     let other = "11 22 33 44 55 66 77 88";
     let change = merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": other}));
@@ -944,6 +977,7 @@ pub fn authorized_targets(s: &mut Script, root: &Root) {
         }
         Value::Object(map)
     };
+    s.started(&cell);
     let before = s.call("read the cell", "read", merged_cell(json!({"size": 8})), &[])["bytes"].as_str().unwrap().to_string();
     let change = merged_cell(json!({"reason": "a test changes this cell", "expect": before, "bytes": before}));
     s.call("listed but not marked", "write", change.clone(), &[]);
@@ -985,7 +1019,7 @@ pub fn watches(s: &mut Script, root: &Root) {
     let name = root.marked.file_name().unwrap().to_string_lossy().into_owned();
     let digest = root.digest.clone();
     root.settings(json!({"runtime_fixture_sha256": [digest]}));
-    let argv: Vec<String> = vec!["watch".into(), "4000".into()];
+    let argv: Vec<String> = vec!["watch".into(), "120000".into()];
     let session = s.spawn("spawn for a watch", &root.marked.clone(), &digest.clone(), &argv);
     let arm = json!({"session": session, "module": name, "rva": hexu(root.cell_rva), "op": "arm", "reason": "watching this cell", "size": 8, "limit": 3});
     let merged_arm = |extra: Value| {
