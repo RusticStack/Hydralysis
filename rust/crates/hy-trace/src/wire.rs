@@ -134,6 +134,143 @@ fn canon_write(value: &Value, out: &mut Vec<u8>) -> Result<(), String> {
     Ok(())
 }
 
+/// A member's value, borrowed where the record or the site has it.
+#[derive(Debug, Clone)]
+enum Item<'a> {
+    Null,
+    Bool(bool),
+    Number(u64),
+    Text(&'a str),
+    Numbers(&'a [u64]),
+    Shared(&'a Value),
+    Owned(Value),
+    Object(Payload<'a>),
+}
+
+impl From<bool> for Item<'_> {
+    fn from(flag: bool) -> Self {
+        Item::Bool(flag)
+    }
+}
+
+impl From<u64> for Item<'_> {
+    fn from(number: u64) -> Self {
+        Item::Number(number)
+    }
+}
+
+impl From<u32> for Item<'_> {
+    fn from(number: u32) -> Self {
+        Item::Number(number.into())
+    }
+}
+
+impl<'a> From<&'a str> for Item<'a> {
+    fn from(text: &'a str) -> Self {
+        Item::Text(text)
+    }
+}
+
+impl<'a> From<&'a [u64]> for Item<'a> {
+    fn from(numbers: &'a [u64]) -> Self {
+        Item::Numbers(numbers)
+    }
+}
+
+impl<'a> From<&'a Value> for Item<'a> {
+    fn from(value: &'a Value) -> Self {
+        Item::Shared(value)
+    }
+}
+
+impl From<Value> for Item<'_> {
+    fn from(value: Value) -> Self {
+        Item::Owned(value)
+    }
+}
+
+impl<'a> From<Payload<'a>> for Item<'a> {
+    fn from(payload: Payload<'a>) -> Self {
+        Item::Object(payload)
+    }
+}
+
+impl<'a, T: Into<Item<'a>>> From<Option<T>> for Item<'a> {
+    fn from(value: Option<T>) -> Self {
+        value.map_or(Item::Null, Into::into)
+    }
+}
+
+impl Item<'_> {
+    /// The bytes `canon_write` gives for the same value.
+    fn write(self, out: &mut Vec<u8>) -> Result<(), String> {
+        let mut digits = itoa::Buffer::new();
+        match self {
+            Item::Null => out.extend_from_slice(b"null"),
+            Item::Bool(flag) => out.extend_from_slice(if flag { b"true" } else { b"false" }),
+            Item::Number(number) => out.extend_from_slice(digits.format(number).as_bytes()),
+            Item::Text(text) => canon_string(text, out),
+            Item::Numbers(numbers) => {
+                out.push(b'[');
+                for (i, number) in numbers.iter().enumerate() {
+                    if i > 0 {
+                        out.push(b',');
+                    }
+                    out.extend_from_slice(digits.format(*number).as_bytes());
+                }
+                out.push(b']');
+            }
+            Item::Shared(value) => canon_write(value, out)?,
+            Item::Owned(value) => canon_write(&value, out)?,
+            Item::Object(payload) => payload.write(out)?,
+        }
+        Ok(())
+    }
+}
+
+/// The payload of one event: the object a `Map` would be, without its allocations. One is made for every record.
+#[derive(Debug, Clone, Default)]
+struct Payload<'a>(Vec<(&'a str, Item<'a>)>);
+
+impl<'a> Payload<'a> {
+    fn of<const N: usize>(members: [(&'a str, Item<'a>); N]) -> Self {
+        let mut payload = Payload(Vec::with_capacity(N + 4));
+        for (key, item) in members {
+            payload.set(key, item);
+        }
+        payload
+    }
+
+    fn with(mut self, key: &'a str, item: impl Into<Item<'a>>) -> Self {
+        self.set(key, item);
+        self
+    }
+
+    /// A key set again has the later value.
+    fn set(&mut self, key: &'a str, item: impl Into<Item<'a>>) {
+        let item = item.into();
+        match self.0.iter_mut().find(|(known, _)| *known == key) {
+            Some((_, slot)) => *slot = item,
+            None => self.0.push((key, item)),
+        }
+    }
+
+    fn write(mut self, out: &mut Vec<u8>) -> Result<(), String> {
+        self.0.sort_unstable_by_key(|(key, _)| *key);
+        out.push(b'{');
+        for (i, (key, item)) in self.0.into_iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            canon_string(key, out);
+            out.push(b':');
+            item.write(out)?;
+        }
+        out.push(b'}');
+        Ok(())
+    }
+}
+
 pub fn canon_bytes(value: &Value) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(256);
     canon_write(value, &mut out)?;
@@ -172,7 +309,7 @@ impl Chain {
         kind: &str,
         t_ns: u64,
         tid: Option<u32>,
-        payload: &Value,
+        payload: Item<'_>,
         va: u64,
         callstack: &[u64],
         module: Option<&str>,
@@ -211,7 +348,7 @@ impl Chain {
         out.extend_from_slice(b",\"n\":");
         out.extend_from_slice(num.format(self.n).as_bytes());
         out.extend_from_slice(b",\"payload\":");
-        canon_write(payload, out)?;
+        payload.write(out)?;
         out.extend_from_slice(b",\"prev\":\"");
         out.extend_from_slice(self.head.as_bytes());
         out.extend_from_slice(b"\",\"process_id\":");
@@ -614,7 +751,7 @@ impl SegmentEncoder {
         module: Option<&str>,
     ) -> Result<Vec<u8>, String> {
         let mut out = Vec::new();
-        self.event_into(&mut out, kind, t_ns, tid, payload, va, callstack, module)?;
+        self.event_into(&mut out, kind, t_ns, tid, Item::Owned(payload), va, callstack, module)?;
         Ok(out)
     }
 
@@ -626,7 +763,7 @@ impl SegmentEncoder {
         kind: &str,
         t_ns: u64,
         tid: Option<u32>,
-        payload: Value,
+        payload: Item<'_>,
         va: u64,
         callstack: &[u64],
         module: Option<&str>,
@@ -634,7 +771,7 @@ impl SegmentEncoder {
         let seq = self.source_seq;
         self.source_seq += 1;
         self.stat("events", 1);
-        self.chain.push_event(out, &self.envelope, seq, kind, t_ns, tid, &payload, va, callstack, module, self.sampled_now)
+        self.chain.push_event(out, &self.envelope, seq, kind, t_ns, tid, payload, va, callstack, module, self.sampled_now)
     }
 
     fn buffer(&mut self, site: &Site, r: &Rec, artifacts: &mut BTreeMap<String, Vec<u8>>) -> Option<Value> {
@@ -674,39 +811,39 @@ impl SegmentEncoder {
         Some(Value::Object(entry))
     }
 
-    fn field(&self, ftype: &str, source: &str, r: &Rec, site: &Site, buf: Option<&Value>) -> Value {
+    fn field<'b>(&self, ftype: &str, source: &str, r: &Rec, site: &Site, buf: Option<&'b Value>) -> Item<'b> {
         let value = if source == "ret" {
             if r.flags & F_RET == 0 {
-                return Value::Null;
+                return Item::Null;
             }
             r.retval
         } else {
             let Ok(index) = source.parse::<usize>() else {
-                return Value::Null;
+                return Item::Null;
             };
             match r.args.get(index) {
                 Some(v) => *v,
-                None => return Value::Null,
+                None => return Item::Null,
             }
         };
         let is_buf = source != "ret" && source.parse::<i64>().ok() == Some(site.buf_arg);
         match ftype {
             "string" | "bytes" => match buf {
-                Some(b) if is_buf => b.clone(),
-                _ => Value::Null,
+                Some(b) if is_buf => b.into(),
+                _ => Item::Null,
             },
             "key" => match buf {
-                Some(b) if is_buf => b.get("id").cloned().unwrap_or(Value::Null),
-                _ => keyed(&self.key, &value.to_le_bytes()).into(),
+                Some(b) if is_buf => b.get("id").into(),
+                _ => Value::from(keyed(&self.key, &value.to_le_bytes())).into(),
             },
-            "bool" => Value::from((value & 0xFFFF_FFFF) != 0),
-            "u8" => Value::from(value & 0xFF),
-            "u16" => Value::from(value & 0xFFFF),
-            "u32" => Value::from(value & 0xFFFF_FFFF),
-            "i32" => Value::from(i64::from(i32::from_le_bytes((value as u32).to_le_bytes()))),
-            "i64" => Value::from(i64::from_le_bytes(value.to_le_bytes())),
-            "hex" => Value::from(format!("0x{value:x}")),
-            _ => Value::from(value),
+            "bool" => ((value & 0xFFFF_FFFF) != 0).into(),
+            "u8" => (value & 0xFF).into(),
+            "u16" => (value & 0xFFFF).into(),
+            "u32" => (value & 0xFFFF_FFFF).into(),
+            "i32" => Value::from(i64::from(i32::from_le_bytes((value as u32).to_le_bytes()))).into(),
+            "i64" => Value::from(i64::from_le_bytes(value.to_le_bytes())).into(),
+            "hex" => Value::from(format!("0x{value:x}")).into(),
+            _ => value.into(),
         }
     }
 
@@ -721,28 +858,35 @@ impl SegmentEncoder {
     fn call_events(&mut self, out: &mut Vec<u8>, r: &Rec, artifacts: &mut BTreeMap<String, Vec<u8>>) -> Result<(), String> {
         let t0 = tick_ns(r.qpc, self.freq);
         let Some(site) = self.sites.get(&r.site).map(Arc::clone) else {
-            return self.event_into(out, "core.error", t0, Some(r.tid), json!({"error": "unknown-site", "site": r.site}), 0, &[], None);
+            return self.event_into(
+                out,
+                "core.error",
+                t0,
+                Some(r.tid),
+                Item::Owned(json!({"error": "unknown-site", "site": r.site})),
+                0,
+                &[],
+                None,
+            );
         };
         *self.hits.entry(r.site).or_insert(0) += 1;
         let call = format!("{}:{}", r.ring, r.ring_seq);
-        let stack: Vec<u64> = if !r.stack.is_empty() {
-            r.stack.clone()
+        let stack: &[u64] = if !r.stack.is_empty() {
+            &r.stack
         } else if r.ret_addr != 0 {
-            vec![r.ret_addr]
+            std::slice::from_ref(&r.ret_addr)
         } else {
-            vec![]
+            &[]
         };
         let has_ret = r.flags & F_RET != 0;
         let buf = self.buffer(&site, r, artifacts);
         let t_end = tick_ns(if r.qpc_end != 0 { r.qpc_end } else { r.qpc }, self.freq);
         let arg = |i: usize| r.args.get(i).copied();
-        let with_call = |mut v: Value| {
-            if let Value::Object(m) = &mut v {
-                m.insert("call".into(), call.clone().into());
-            }
-            v
-        };
+        let with_call = |payload| Item::Object(Payload::with(payload, "call", &*call));
         let module = site.module.as_deref();
+        let api = Item::from(site.name.as_str());
+        let ret = Item::from(has_ret.then_some(r.retval));
+        let last_error = Item::from(r.last_error);
         match site.kind.as_str() {
             "open" => {
                 let path: &[u8] = if r.flags & F_READ_FAILED != 0 { &[] } else { &r.buf };
@@ -751,27 +895,32 @@ impl SegmentEncoder {
                 let device = is_device_path(path);
                 let ok = has_ret && r.retval != u64::MAX && r.retval != 0;
                 let rid = if r.flags & F_READ_FAILED != 0 { None } else { Some(keyed(&self.key, &norm)) };
-                let payload = json!({
-                    "api": site.name, "resource_kind": if device { "device" } else { "file" }, "resource_id": rid,
-                    "path_len": norm.len(), "truncated": r.flags & F_TRUNCATED != 0,
-                    "access": arg(1).map(|v| v & 0xFFFF_FFFF), "share": arg(2).map(|v| v & 0xFFFF_FFFF),
-                    "disposition": arg(4).map(|v| v & 0xFFFF_FFFF),
-                    "handle": if has_ret { Some(r.retval) } else { None }, "ok": ok, "last_error": r.last_error,
-                    "read_failed": r.flags & F_READ_FAILED != 0, "buf_addr": r.buf_addr});
-                let mut payload = payload;
-                if let (Some(Value::Object(b)), Value::Object(m)) = (&buf, &mut payload)
-                    && let Some(pv) = b.get("preview")
-                {
-                    m.insert("preview".into(), pv.clone());
-                    m.insert("redacted".into(), b.get("redacted").cloned().unwrap_or(Value::Null));
+                let mut payload = Payload::of([
+                    ("api", api.clone()),
+                    ("resource_kind", if device { "device" } else { "file" }.into()),
+                    ("resource_id", rid.as_deref().into()),
+                    ("path_len", (norm.len() as u64).into()),
+                    ("truncated", (r.flags & F_TRUNCATED != 0).into()),
+                    ("access", arg(1).map(|v| v & 0xFFFF_FFFF).into()),
+                    ("share", arg(2).map(|v| v & 0xFFFF_FFFF).into()),
+                    ("disposition", arg(4).map(|v| v & 0xFFFF_FFFF).into()),
+                    ("handle", ret.clone()),
+                    ("ok", ok.into()),
+                    ("last_error", last_error.clone()),
+                    ("read_failed", (r.flags & F_READ_FAILED != 0).into()),
+                    ("buf_addr", r.buf_addr.into()),
+                ]);
+                if let Some(preview) = buf.as_ref().and_then(|b| b.get("preview")) {
+                    payload.set("preview", preview);
+                    payload.set("redacted", buf.as_ref().and_then(|b| b.get("redacted")));
                 }
                 if ok {
                     self.handles.insert(r.retval, (rid.clone(), device));
                 }
-                self.event_into(out, "core.resource.open", t_end, Some(r.tid), with_call(payload), site.va, &stack, module)?;
+                self.event_into(out, "core.resource.open", t_end, Some(r.tid), with_call(payload), site.va, stack, module)?;
                 if device {
-                    let p = json!({"api": site.name, "resource_id": rid, "handle": if has_ret { Some(r.retval) } else { None }, "ok": ok});
-                    self.event_into(out, "driver.device_open", t_end, Some(r.tid), with_call(p), site.va, &stack, module)?;
+                    let p = Payload::of([("api", api), ("resource_id", rid.as_deref().into()), ("handle", ret), ("ok", ok.into())]);
+                    self.event_into(out, "driver.device_open", t_end, Some(r.tid), with_call(p), site.va, stack, module)?;
                 }
             }
             "ioctl" => {
@@ -780,74 +929,104 @@ impl SegmentEncoder {
                 let known = self.handles.get(&handle).cloned();
                 let ok = has_ret && (r.retval & 0xFFFF_FFFF) != 0;
                 let rid = known.as_ref().and_then(|k| k.0.clone());
-                let unresolved = if known.is_some() { Value::Null } else { Value::from("lifetime-unresolved") };
+                let rid = Item::from(rid.as_deref());
+                let unresolved = Item::from(known.is_none().then_some("lifetime-unresolved"));
                 let in_size = arg(3).map_or(0, |v| v & 0xFFFF_FFFF);
                 let out_size = arg(5).map_or(0, |v| v & 0xFFFF_FFFF);
-                let ok_v = if has_ret { Value::from(ok) } else { Value::Null };
-                let p = json!({"api": site.name, "handle": handle, "resource_id": rid, "resource_unresolved": unresolved,
-                    "op": "ioctl", "bytes_in": in_size, "bytes_out": out_size, "ok": ok_v});
-                self.event_into(out, "core.resource.write", t0, Some(r.tid), with_call(p), site.va, &stack, module)?;
-                let mut p = json!({"api": site.name, "handle": handle, "resource_id": rid, "resource_unresolved": unresolved,
-                    "in_size": in_size, "out_size": out_size, "code": code, "device_type": code >> 16,
-                    "access": (code >> 14) & 3, "function": (code >> 2) & 0xFFF, "method": code & 3, "ok": ok_v,
-                    "last_error": r.last_error, "end_ns": t_end});
-                if let (Some(b), Value::Object(m)) = (buf, &mut p) {
-                    m.insert("in_buffer".into(), b);
+                let ok_v = Item::from(has_ret.then_some(ok));
+                let p = Payload::of([
+                    ("api", api.clone()),
+                    ("handle", handle.into()),
+                    ("resource_id", rid.clone()),
+                    ("resource_unresolved", unresolved.clone()),
+                    ("op", "ioctl".into()),
+                    ("bytes_in", in_size.into()),
+                    ("bytes_out", out_size.into()),
+                    ("ok", ok_v.clone()),
+                ]);
+                self.event_into(out, "core.resource.write", t0, Some(r.tid), with_call(p), site.va, stack, module)?;
+                let mut p = Payload::of([
+                    ("api", api),
+                    ("handle", handle.into()),
+                    ("resource_id", rid),
+                    ("resource_unresolved", unresolved),
+                    ("in_size", in_size.into()),
+                    ("out_size", out_size.into()),
+                    ("code", code.into()),
+                    ("device_type", (code >> 16).into()),
+                    ("access", ((code >> 14) & 3).into()),
+                    ("function", ((code >> 2) & 0xFFF).into()),
+                    ("method", (code & 3).into()),
+                    ("ok", ok_v),
+                    ("last_error", last_error),
+                    ("end_ns", t_end.into()),
+                ]);
+                if let Some(b) = buf {
+                    p.set("in_buffer", b);
                 }
-                self.event_into(out, "driver.ioctl", t0, Some(r.tid), with_call(p), site.va, &stack, module)?;
+                self.event_into(out, "driver.ioctl", t0, Some(r.tid), with_call(p), site.va, stack, module)?;
             }
             "close" => {
                 let handle = arg(0).unwrap_or(0);
                 if let Some(known) = self.handles.remove(&handle) {
                     let ok = has_ret && (r.retval & 0xFFFF_FFFF) != 0;
-                    let ok_v = if has_ret { Value::from(ok) } else { Value::Null };
-                    let p = json!({"api": site.name, "handle": handle, "resource_id": known.0, "device": known.1,
-                        "ok": ok_v, "last_error": r.last_error});
-                    self.event_into(out, "core.resource.close", t_end, Some(r.tid), with_call(p), site.va, &stack, module)?;
+                    let p = Payload::of([
+                        ("api", api),
+                        ("handle", handle.into()),
+                        ("resource_id", known.0.as_deref().into()),
+                        ("device", known.1.into()),
+                        ("ok", has_ret.then_some(ok).into()),
+                        ("last_error", last_error),
+                    ]);
+                    self.event_into(out, "core.resource.close", t_end, Some(r.tid), with_call(p), site.va, stack, module)?;
                 } else {
                     self.stat("close_unknown", 1);
                 }
             }
             "event" => {
-                let mut m = Map::new();
-                m.insert("site".into(), site.name.clone().into());
-                m.insert("hook".into(), site.hook.clone().unwrap_or_else(|| site.name.clone()).into());
+                let mut p = Payload(Vec::with_capacity(5 + site.fields.len() + site.consts.len()));
+                p.set("site", api);
+                p.set("hook", site.hook.as_deref().unwrap_or(&site.name));
                 for (fname, ftype, source) in &site.fields {
-                    m.insert(fname.clone(), self.field(ftype, source, r, &site, buf.as_ref()));
+                    p.set(fname, self.field(ftype, source, r, &site, buf.as_ref()));
                 }
                 for (cname, cvalue) in &site.consts {
-                    m.insert(cname.clone(), cvalue.clone());
+                    p.set(cname, cvalue);
                 }
                 if has_ret {
-                    m.insert("end_ns".into(), t_end.into());
-                    m.insert("last_error".into(), r.last_error.into());
+                    p.set("end_ns", t_end);
+                    p.set("last_error", last_error);
                 }
-                let kind = site.event.clone().unwrap_or_else(|| "core.function.enter".into());
-                self.event_into(out, &kind, t0, Some(r.tid), with_call(Value::Object(m)), site.va, &stack, module)?;
+                let kind = site.event.as_deref().unwrap_or("core.function.enter");
+                self.event_into(out, kind, t0, Some(r.tid), with_call(p), site.va, stack, module)?;
             }
             "devquery" => {
                 let family = if site.name.to_lowercase().starts_with("cm_") { "driver.cfgmgr" } else { "driver.setupapi" };
-                let ret = if has_ret { Value::from(r.retval) } else { Value::Null };
-                let mut p =
-                    json!({"api": site.name, "resource_kind": "device-enum", "ret": ret, "last_error": r.last_error, "args": r.args});
-                let query_id = buf.as_ref().and_then(|b| b.get("id")).cloned().unwrap_or(Value::Null);
-                if let (Some(b), Value::Object(m)) = (&buf, &mut p) {
-                    m.insert("query".into(), b.clone());
-                    m.insert("resource_id".into(), query_id.clone());
+                let mut p = Payload::of([
+                    ("api", api.clone()),
+                    ("resource_kind", "device-enum".into()),
+                    ("ret", ret.clone()),
+                    ("last_error", last_error.clone()),
+                    ("args", r.args.as_slice().into()),
+                ]);
+                let query_id = Item::from(buf.as_ref().and_then(|b| b.get("id")));
+                if let Some(b) = &buf {
+                    p.set("query", b);
+                    p.set("resource_id", query_id.clone());
                 }
-                self.event_into(out, "core.resource.open", t0, Some(r.tid), with_call(p), site.va, &stack, module)?;
-                let p = json!({"api": site.name, "ret": ret, "last_error": r.last_error, "query_id": query_id});
-                self.event_into(out, family, t0, Some(r.tid), with_call(p), site.va, &stack, module)?;
+                self.event_into(out, "core.resource.open", t0, Some(r.tid), with_call(p), site.va, stack, module)?;
+                let p = Payload::of([("api", api), ("ret", ret), ("last_error", last_error), ("query_id", query_id)]);
+                self.event_into(out, family, t0, Some(r.tid), with_call(p), site.va, stack, module)?;
             }
             _ => {
-                let mut p = json!({"site": site.name, "args": r.args});
-                if let (Some(b), Value::Object(m)) = (buf, &mut p) {
-                    m.insert("buf".into(), b);
+                let mut p = Payload::of([("site", api.clone()), ("args", r.args.as_slice().into())]);
+                if let Some(b) = buf {
+                    p.set("buf", b);
                 }
-                self.event_into(out, "core.function.enter", t0, Some(r.tid), with_call(p), site.va, &stack, module)?;
+                self.event_into(out, "core.function.enter", t0, Some(r.tid), with_call(p), site.va, stack, module)?;
                 if has_ret {
-                    let p = json!({"site": site.name, "ret": r.retval, "last_error": r.last_error});
-                    self.event_into(out, "core.function.exit", t_end, Some(r.tid), with_call(p), site.va, &stack, module)?;
+                    let p = Payload::of([("site", api), ("ret", ret), ("last_error", last_error)]);
+                    self.event_into(out, "core.function.exit", t_end, Some(r.tid), with_call(p), site.va, stack, module)?;
                 }
             }
         }
@@ -877,7 +1056,7 @@ impl SegmentEncoder {
             self.stat("transport_gaps", 1);
             self.stat("gaps", 1);
             let p = json!({"reason": "producer-lost", "hop": "transport", "batches_missing": lost, "first_missing_batch": next, "out_of_band": false});
-            self.event_into(&mut out, "core.capture.gap", t_flush, None, p, 0, &[], None)?;
+            self.event_into(&mut out, "core.capture.gap", t_flush, None, Item::Owned(p), 0, &[], None)?;
         }
         self.batch_next = Some(header.batch_seq.wrapping_add(1));
         self.stat("batches", 1);
@@ -917,7 +1096,7 @@ impl SegmentEncoder {
                 let p = json!({"reason": reason, "dropped": missing, "ring": r.ring, "out_of_band": false,
                     "first_missing_source_seq": first, "last_missing_source_seq": first + u64::from(missing) - 1,
                     "attributed_to_overflow": ring_part});
-                self.event_into(&mut out, "core.capture.gap", tick_ns(r.qpc, self.freq), Some(r.tid), p, 0, &[], None)?;
+                self.event_into(&mut out, "core.capture.gap", tick_ns(r.qpc, self.freq), Some(r.tid), Item::Owned(p), 0, &[], None)?;
             }
             self.call(&mut out, r, artifacts)?;
         }
@@ -1022,6 +1201,60 @@ impl SegmentEncoder {
 /// The chain's start for one segment.
 pub fn genesis_hash(segment: &str) -> String {
     Chain::new(segment).head
+}
+
+#[cfg(test)]
+mod payload_tests {
+    use super::*;
+
+    #[test]
+    fn a_payload_is_written_as_the_map_of_the_same_members() {
+        let nested = json!({"z": [1, {"b": null, "a": "\u{e9}"}], "len": 3});
+        let numbers = [0, 7, u64::MAX];
+        let items = || -> Vec<(Item<'_>, Value)> {
+            vec![
+                (Item::Null, Value::Null),
+                (true.into(), json!(true)),
+                (false.into(), json!(false)),
+                (0_u64.into(), json!(0)),
+                (u64::MAX.into(), json!(u64::MAX)),
+                (u32::MAX.into(), json!(u32::MAX)),
+                ("a\"\\\n\u{1f600}".into(), json!("a\"\\\n\u{1f600}")),
+                (numbers[..].into(), json!(numbers)),
+                (numbers[..0].into(), json!([])),
+                ((&nested).into(), nested.clone()),
+                (nested.clone().into(), nested.clone()),
+                (Value::from(-5).into(), json!(-5)),
+                (Some("x").into(), json!("x")),
+                (None::<u64>.into(), Value::Null),
+                (Payload::of([("b", 1_u64.into()), ("a", Item::Null)]).into(), json!({"b": 1, "a": null})),
+                (Payload::default().into(), json!({})),
+            ]
+        };
+        // a member set again keeps the later value, wherever it stands
+        let keys = ["site", "hook", "call", "ok", "a b", "\u{e9}", "", "site", "Z", "call"];
+        let count = items().len();
+        for start in 0..count {
+            for length in 0..=keys.len() {
+                let (mut payload, mut map) = (Payload::default(), Map::new());
+                for (at, key) in keys[..length].iter().enumerate() {
+                    let (item, value) = items().swap_remove((start + 5 * at) % count);
+                    payload.set(key, item);
+                    map.insert((*key).to_owned(), value);
+                }
+                let mut written = b"before".to_vec();
+                Item::Object(payload).write(&mut written).expect("canonical");
+                assert_eq!(written.strip_prefix(b"before"), Some(&canon_bytes(&Value::Object(map)).expect("canonical")[..]));
+            }
+        }
+    }
+
+    #[test]
+    fn a_member_without_a_canonical_form_is_refused_as_in_a_map() {
+        let float = json!({"deep": [1.5]});
+        let refused = Payload::of([("a", (&float).into())]).write(&mut Vec::new());
+        assert_eq!(refused, canon_bytes(&json!({"a": float})).map(drop));
+    }
 }
 
 #[cfg(test)]
