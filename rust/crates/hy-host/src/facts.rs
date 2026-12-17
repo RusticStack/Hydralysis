@@ -206,9 +206,9 @@ fn simple_vtable_class(label: &str) -> String {
         .to_owned()
 }
 
-fn upsert_vtable_merged(store: &mut FactStore, fact: &VtableFact) -> Result<()> {
+fn upsert_vtable_merged(store: &mut FactStore, fact: &VtableFact) -> hy_facts::error::Result<()> {
     let mut merged = fact.clone();
-    if let Some(existing) = store.vtable_at(fact.vtable_rva, fact.source_engine).map_err(fact_error)? {
+    if let Some(existing) = store.vtable_at(fact.vtable_rva, fact.source_engine)? {
         merged.slot_count = merged.slot_count.max(existing.slot_count);
         for slot in existing.slots {
             if !merged.slots.iter().any(|known| known.slot_index == slot.slot_index) {
@@ -217,7 +217,7 @@ fn upsert_vtable_merged(store: &mut FactStore, fact: &VtableFact) -> Result<()> 
         }
     }
     merged.slots.sort_by_key(|slot| slot.slot_index);
-    store.upsert_vtable(&merged).map_err(fact_error)
+    store.upsert_vtable(&merged)
 }
 
 pub fn ingest_typed_reply(store: &mut FactStore, action: &str, reply: &Value, image: Option<&Image>) -> Result<usize> {
@@ -310,31 +310,22 @@ pub fn ingest_typed_reply(store: &mut FactStore, action: &str, reply: &Value, im
             });
         }
     }
-    let mut count = 0;
-    for fact in functions {
-        store.upsert_function(&fact).map_err(fact_error)?;
-        count += 1;
+    let count = functions.len() + names.len() + xrefs.len() + decompiles.len() + type_facts.len() + vtables.len();
+    if count == 0 {
+        return Ok(0);
     }
-    for fact in names {
-        store.upsert_name(&fact).map_err(fact_error)?;
-        count += 1;
-    }
-    if !xrefs.is_empty() {
-        count += xrefs.len();
-        store.upsert_xrefs(&xrefs).map_err(fact_error)?;
-    }
-    for fact in decompiles {
-        store.upsert_decompile(&fact).map_err(fact_error)?;
-        count += 1;
-    }
-    for fact in type_facts {
-        store.upsert_type(&fact).map_err(fact_error)?;
-        count += 1;
-    }
-    for fact in vtables {
-        upsert_vtable_merged(store, &fact)?;
-        count += 1;
-    }
+    store
+        .batch(|store| {
+            functions.iter().try_for_each(|fact| store.upsert_function(fact))?;
+            names.iter().try_for_each(|fact| store.upsert_name(fact))?;
+            if !xrefs.is_empty() {
+                store.upsert_xrefs(&xrefs)?;
+            }
+            decompiles.iter().try_for_each(|fact| store.upsert_decompile(fact))?;
+            type_facts.iter().try_for_each(|fact| store.upsert_type(fact))?;
+            vtables.iter().try_for_each(|fact| upsert_vtable_merged(store, fact))
+        })
+        .map_err(fact_error)?;
     Ok(count)
 }
 

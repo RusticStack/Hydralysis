@@ -219,6 +219,21 @@ impl FactStore {
         &self.fingerprint
     }
 
+    /// Run BODY's writes as one transaction. A failure of BODY keeps the writes made before it, as separate writes would, and
+    /// is returned. The write lock is taken first, so what BODY reads is still so when it writes.
+    pub fn batch<T>(&mut self, body: impl FnOnce(&mut FactStore) -> Result<T>) -> Result<T> {
+        self.connection.execute_batch("BEGIN IMMEDIATE")?;
+        let outcome = body(self);
+        // SQLite itself ends the transaction on some failures (a full disk): then there is none to commit.
+        let ended = if self.connection.is_autocommit() { Ok(()) } else { self.connection.execute_batch("COMMIT") };
+        if ended.is_err() {
+            let _ = self.connection.execute_batch("ROLLBACK");
+        }
+        let value = outcome?;
+        ended?;
+        Ok(value)
+    }
+
     fn check_build(&self, sha256: &str) -> Result<()> {
         check_sha256(sha256)?;
         if sha256 != self.fingerprint.sha256 {
@@ -230,10 +245,12 @@ impl FactStore {
     pub fn upsert_function(&mut self, fact: &FunctionFact) -> Result<()> {
         self.check_build(&fact.sha256)?;
         let chunks = serde_json::to_string(&fact.chunks)?;
-        self.connection.execute(
-            "INSERT OR REPLACE INTO functions (sha256, rva, source_engine, end_rva, size, chunks_json, prologue_hex, updated_at)
+        self.connection
+            .prepare_cached(
+                "INSERT OR REPLACE INTO functions (sha256, rva, source_engine, end_rva, size, chunks_json, prologue_hex, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
+            )?
+            .execute(params![
                 fact.sha256,
                 i64_u32(fact.rva),
                 fact.source_engine.as_str(),
@@ -242,8 +259,7 @@ impl FactStore {
                 chunks,
                 fact.prologue_hex,
                 hy_store::evidence::now()
-            ],
-        )?;
+            ])?;
         Ok(())
     }
 
@@ -282,10 +298,12 @@ impl FactStore {
 
     pub fn upsert_name(&mut self, fact: &NameFact) -> Result<()> {
         self.check_build(&fact.sha256)?;
-        self.connection.execute(
-            "INSERT OR REPLACE INTO names (sha256, rva, source_engine, name_source, name, demangled, updated_at)
+        self.connection
+            .prepare_cached(
+                "INSERT OR REPLACE INTO names (sha256, rva, source_engine, name_source, name, demangled, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
+            )?
+            .execute(params![
                 fact.sha256,
                 i64_u32(fact.rva),
                 fact.source_engine.as_str(),
@@ -293,8 +311,7 @@ impl FactStore {
                 fact.name,
                 fact.demangled,
                 hy_store::evidence::now()
-            ],
-        )?;
+            ])?;
         Ok(())
     }
 
@@ -323,10 +340,12 @@ impl FactStore {
     pub fn upsert_type(&mut self, fact: &TypeFact) -> Result<()> {
         self.check_build(&fact.sha256)?;
         let definition = serde_json::to_string(&fact.definition)?;
-        self.connection.execute(
-            "INSERT OR REPLACE INTO types (sha256, type_name, source_engine, kind, size, alignment, definition_json, updated_at)
+        self.connection
+            .prepare_cached(
+                "INSERT OR REPLACE INTO types (sha256, type_name, source_engine, kind, size, alignment, definition_json, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
+            )?
+            .execute(params![
                 fact.sha256,
                 fact.definition.name,
                 fact.source_engine.as_str(),
@@ -335,8 +354,7 @@ impl FactStore {
                 i64_u32(fact.definition.alignment),
                 definition,
                 hy_store::evidence::now()
-            ],
-        )?;
+            ])?;
         Ok(())
     }
 
@@ -361,15 +379,18 @@ impl FactStore {
     }
 
     pub fn upsert_xrefs(&mut self, facts: &[XrefFact]) -> Result<()> {
-        let transaction = self.connection.transaction()?;
+        // A savepoint is a transaction of its own outside a batch and a part of the batch inside one.
+        let transaction = self.connection.savepoint()?;
         for fact in facts {
             if fact.sha256 != self.fingerprint.sha256 {
                 return Err(FactError::value("xref is keyed by a different build sha256"));
             }
-            transaction.execute(
-                "INSERT OR REPLACE INTO xrefs (sha256, from_rva, to_rva, source_engine, kind, is_indirect, resolved_via, updated_at)
+            transaction
+                .prepare_cached(
+                    "INSERT OR REPLACE INTO xrefs (sha256, from_rva, to_rva, source_engine, kind, is_indirect, resolved_via, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
+                )?
+                .execute(params![
                     fact.sha256,
                     i64_u32(fact.from_rva),
                     i64_u32(fact.to_rva),
@@ -378,8 +399,7 @@ impl FactStore {
                     fact.is_indirect,
                     fact.resolved_via,
                     hy_store::evidence::now()
-                ],
-            )?;
+                ])?;
         }
         transaction.commit()?;
         Ok(())
@@ -447,10 +467,12 @@ impl FactStore {
             )));
         }
         let slots = serde_json::to_string(&serde_json::json!({"slot_count": fact.slot_count, "slots": fact.slots}))?;
-        self.connection.execute(
-            "INSERT OR REPLACE INTO vtables (sha256, vtable_rva, source_engine, class_name, name_source, slots_json, updated_at)
+        self.connection
+            .prepare_cached(
+                "INSERT OR REPLACE INTO vtables (sha256, vtable_rva, source_engine, class_name, name_source, slots_json, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
+            )?
+            .execute(params![
                 fact.sha256,
                 i64_u32(fact.vtable_rva),
                 fact.source_engine.as_str(),
@@ -458,8 +480,7 @@ impl FactStore {
                 fact.name_source.as_str(),
                 slots,
                 hy_store::evidence::now()
-            ],
-        )?;
+            ])?;
         Ok(())
     }
 
@@ -517,10 +538,12 @@ impl FactStore {
 
     pub fn upsert_decompile(&mut self, fact: &DecompileFact) -> Result<()> {
         self.check_build(&fact.sha256)?;
-        self.connection.execute(
-            "INSERT OR REPLACE INTO decompiles (sha256, rva, source_engine, signature, pseudocode, truncated, revision, updated_at)
+        self.connection
+            .prepare_cached(
+                "INSERT OR REPLACE INTO decompiles (sha256, rva, source_engine, signature, pseudocode, truncated, revision, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
+            )?
+            .execute(params![
                 fact.sha256,
                 i64_u32(fact.rva),
                 fact.source_engine.as_str(),
@@ -529,8 +552,7 @@ impl FactStore {
                 fact.truncated,
                 i64_u64(fact.revision, "decompile revision")?,
                 hy_store::evidence::now()
-            ],
-        )?;
+            ])?;
         Ok(())
     }
 
