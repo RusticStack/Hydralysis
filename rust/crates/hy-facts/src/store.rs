@@ -232,6 +232,16 @@ impl FactStore {
         .transpose()
     }
 
+    /// Records the one name ENGINE shows at an address now, and forgets the ones it showed there before.
+    pub fn set_name(&mut self, fact: &NameFact) -> Result<()> {
+        self.check_build(&fact.sha256)?;
+        self.connection.execute(
+            "DELETE FROM names WHERE sha256 = ?1 AND rva = ?2 AND source_engine = ?3 AND name <> ?4",
+            params![fact.sha256, i64_u32(fact.rva), fact.source_engine.as_str(), fact.name],
+        )?;
+        self.upsert_name(fact)
+    }
+
     pub fn upsert_name(&mut self, fact: &NameFact) -> Result<()> {
         self.check_build(&fact.sha256)?;
         self.connection.execute(

@@ -73,7 +73,8 @@ fn name_source(text: Option<String>) -> NameSource {
     text.and_then(|text| NameSource::parse(&text).ok()).unwrap_or(NameSource::Auto)
 }
 
-/// Function rows of `ida.functions`: start/end are RVAs, with `end_rva` exclusive in the worker protocol.
+/// Function rows of `ida.functions`: start/end are RVAs. `end_rva` is exclusive in the worker protocol and, as every stored
+/// boundary is, the last byte in the store.
 pub fn ingest_functions(store: &mut FactStore, rows: &[Value]) -> Result<usize> {
     let sha256 = store.fingerprint().sha256.clone();
     let mut count = 0;
@@ -94,6 +95,9 @@ pub fn ingest_functions(store: &mut FactStore, rows: &[Value]) -> Result<usize> 
             })
             .filter(|chunks| !chunks.is_empty())
             .unwrap_or_else(|| vec![CodeChunk { start_rva: rva, end_rva }]);
+        let last = |chunk: CodeChunk| CodeChunk { end_rva: chunk.end_rva.saturating_sub(1).max(chunk.start_rva), ..chunk };
+        let chunks = chunks.into_iter().map(last).collect();
+        let end_rva = end_rva.saturating_sub(1).max(rva);
         let prologue_hex = text(row, "prologue_hex").or_else(|| text(row, "prologue")).unwrap_or_default();
         store
             .upsert_function(&FunctionFact {
@@ -108,7 +112,7 @@ pub fn ingest_functions(store: &mut FactStore, rows: &[Value]) -> Result<usize> 
             .map_err(facts)?;
         if let Some(name) = text(row, "name") {
             store
-                .upsert_name(&NameFact {
+                .set_name(&NameFact {
                     sha256: sha256.clone(),
                     rva,
                     source_engine: EngineSource::Ida,
@@ -142,7 +146,7 @@ pub fn ingest_decompile(store: &mut FactStore, entry: &CachedDecompile) -> Resul
         .map_err(facts)?;
     if !entry.name.is_empty() {
         store
-            .upsert_name(&NameFact {
+            .set_name(&NameFact {
                 sha256,
                 rva,
                 source_engine: EngineSource::Ida,

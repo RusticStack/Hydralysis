@@ -1,15 +1,16 @@
 //! The `ida` MCP tool: one catalog entry for the cross-platform IDA worker pool in `hy-ida`.
 //!
-//! IDA stays a separate backend, not a Python shim and not a second analysis engine embedded in this host. The public tool
-//! only speaks to the configured external worker command; without IDA it refuses before pretending to analyze anything.
+//! IDA is optional and stays a separate backend. With an IDA Pro 9 on the machine the tool starts it on the first call and keeps
+//! one worker per database; without one it refuses with a reason, and every other tool works as before.
 
 use hy_engine::pytext::{self, Dumps};
 use hy_ida::config::{self, save_ida_config, IdaConfig};
 use hy_ida::error::IdaError;
+use hy_ida::idat::IdatTransport;
 use hy_ida::lifecycle::{IdaPool, OpenIdbRequest, PoolConfig};
 use hy_ida::sandbox::SandboxPolicy;
 use hy_ida::tools::IdaContext;
-use hy_ida::transport::ExternalCommandTransport;
+use hy_ida::transport::{ExternalCommandTransport, IdaTransport};
 use hy_store::config::{self as store_config, py_str, py_truthy};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -46,7 +47,7 @@ fn context() -> Result<Arc<IdaContext>, Stop> {
     let root = PathBuf::from(py_str(&loaded["root"]));
     let Some(cfg) = config::resolve_ida_config(&loaded, &root).map_err(ida_error)? else {
         return Err(value_error(
-            "IDA backend is not configured; install it with ida action=install options={\"ida_dir\":\"<IDA install directory>\"}",
+            "no IDA Pro installation found; use ghidra_query instead, or name IDA's folder with ida action=install options={\"ida_dir\":\"<folder>\"}",
         ));
     };
     if cfg.seal.as_deref().is_some_and(|seal| seal != config::compute_seal(&cfg)) {
@@ -64,7 +65,10 @@ fn context() -> Result<Arc<IdaContext>, Stop> {
     if let Some((_, previous)) = guard.take() {
         let _ = previous.pool.close_all();
     }
-    let pool = Arc::new(IdaPool::new(cfg, PoolConfig::default(), Arc::new(ExternalCommandTransport)));
+    let transport: Arc<dyn IdaTransport> =
+        if cfg.worker_command.is_empty() { Arc::new(IdatTransport::new(&root)) } else { Arc::new(ExternalCommandTransport) };
+    let pool = Arc::new(IdaPool::new(cfg, PoolConfig::default(), transport));
+    pool.share();
     let evidence = store_config::evidence_path("").ok();
     let context = Arc::new(IdaContext::new(pool, &root, SandboxPolicy::default(), evidence));
     *guard = Some((fingerprint, Arc::clone(&context)));
@@ -132,20 +136,54 @@ fn usize_field(args: &Map<String, Value>, opts: &Map<String, Value>, key: &str, 
     usize::try_from(integer_field(args, opts, key, default)?).map_err(|_| value_error(format!("ida {key} must be non-negative")))
 }
 
-fn idb_path(args: &Map<String, Value>, opts: &Map<String, Value>) -> Result<PathBuf, Stop> {
-    let idb = string_field(args, opts, "idb");
+/// The program a call is about: its executable, when the call names one, and its database.
+struct Subject {
+    exe: Option<PathBuf>,
+    idb: PathBuf,
+    /// The registered target, or the file's name.
+    target: String,
+}
+
+/// The database is `idb`, or the one beside the executable when somebody made it there already, or one in Hydralysis's data
+/// folder, named by the program's SHA-256.
+fn subject(args: &Map<String, Value>, opts: &Map<String, Value>) -> Result<Subject, Stop> {
+    let (idb, target) = (string_field(args, opts, "idb"), string_field(args, opts, "target"));
+    let mut exe = string_field(args, opts, "exe");
+    let named = |path: &Path| path.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "ida".into());
     if !idb.is_empty() {
-        return Ok(PathBuf::from(idb));
+        let idb = PathBuf::from(idb);
+        let target = if target.is_empty() { named(&idb) } else { target };
+        return Ok(Subject { exe: (!exe.is_empty()).then(|| PathBuf::from(exe)), idb, target });
     }
-    let exe = string_field(args, opts, "exe");
+    if exe.is_empty() && target.is_empty() {
+        return Err(value_error("ida needs exe, idb or a registered target"));
+    }
+    let loaded = store_config::load().map_err(|error| Stop::Refused(error.to_string()))?;
+    let root = PathBuf::from(py_str(&loaded["root"]));
+    let settings = loaded.as_object().cloned().unwrap_or_default();
     if exe.is_empty() {
-        return Err(value_error("ida idb is required (or exe for action=open)"));
+        let registered = hy_host::targets::configured(&settings).map_err(value_error)?;
+        exe = registered.get(&target).and_then(|row| row.get("exe")).and_then(Value::as_str).unwrap_or_default().to_owned();
+        if exe.is_empty() {
+            return Err(value_error(format!("target {target:?} is not registered with an executable; name exe or idb")));
+        }
     }
     let path = PathBuf::from(&exe);
-    let image = hy_pe::Image::open(&path)
-        .map_err(|error| value_error(format!("cannot read {exe} as a PE to choose its IDA database suffix: {error}")))?;
-    Ok(path.with_extension(if image.bits == 64 { "i64" } else { "idb" }))
+    let beside = [path.with_extension("i64"), path.with_extension("idb")].into_iter().find(|file| file.is_file());
+    let idb = match beside {
+        Some(idb) => idb,
+        None => {
+            let digest =
+                hy_host::targets::exe_sha256(&settings, &exe).map_err(|error| value_error(format!("cannot read {exe}: {error}")))?;
+            IdatTransport::databases(&root).join(&digest[..16]).join(format!("{}.i64", named(&path)))
+        }
+    };
+    let target = if target.is_empty() { named(&path) } else { target };
+    Ok(Subject { exe: Some(path), idb, target })
 }
+
+/// How long an MCP call waits for the first analysis before it answers `analyzing`; a terminal call waits until it is done.
+const FIRST_WAIT_S: u64 = 45;
 
 fn strings_field(args: &Map<String, Value>, opts: &Map<String, Value>, key: &str) -> Result<Vec<String>, Stop> {
     match field(args, opts, key) {
@@ -162,7 +200,15 @@ fn strings_field(args: &Map<String, Value>, opts: &Map<String, Value>, key: &str
 fn install(args: &Map<String, Value>, opts: &Map<String, Value>) -> Result<Value, Stop> {
     let loaded = store_config::load().map_err(|error| Stop::Refused(error.to_string()))?;
     let root = PathBuf::from(py_str(&loaded["root"]));
-    let ida_dir = required_string(args, opts, "ida_dir")?;
+    let mut ida_dir = string_field(args, opts, "ida_dir");
+    if ida_dir.is_empty() {
+        let found = hy_ida::idat::discover();
+        ida_dir =
+            found.ok_or_else(|| value_error("no IDA Pro installation found; name its folder in options.ida_dir"))?.display().to_string();
+    }
+    if !Path::new(&ida_dir).is_dir() {
+        return Err(value_error(format!("ida_dir {ida_dir} is not a folder")));
+    }
     let idat_path = string_field(args, opts, "idat_path");
     let worker_command = strings_field(args, opts, "worker_command")?;
     let engine_version = string_field(args, opts, "engine_version");
@@ -198,39 +244,35 @@ pub fn call(args: &Map<String, Value>, cancelled: Option<hy_host::link::Cancel>)
             "ida action must be install, status, open, close, functions, decompile, disasm, xrefs, strings, types or script",
         ));
     }
-    let idb = idb_path(args, &opts)?;
+    let Subject { exe, idb, target } = subject(args, &opts)?;
     let context = context()?;
-    match action.as_str() {
-        "open" => {
-            let exe_text = string_field(args, &opts, "exe");
-            let sha = string_field(args, &opts, "sha256");
-            let timeout = timeout_field(args, &opts, "timeout_s")?;
-            let target = {
-                let named = string_field(args, &opts, "target");
-                if !named.is_empty() {
-                    named
-                } else if !exe_text.is_empty() {
-                    Path::new(&exe_text).file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| exe_text.clone())
-                } else {
-                    idb.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "ida".into())
-                }
-            };
-            let request = OpenIdbRequest {
-                exe: (!exe_text.is_empty()).then_some(PathBuf::from(exe_text)),
-                idb,
-                expected_sha256: (!sha.is_empty()).then_some(sha),
-                reanalyze: bool_field(args, &opts, "reanalyze", false)?,
-                timeout_s: timeout,
-            };
-            let cancel_check;
-            let cancel = if let Some(flag) = &cancelled {
-                cancel_check = || (**flag)();
-                Some(&cancel_check as &dyn Fn() -> bool)
-            } else {
-                None
-            };
-            context.open_with_cancel(&target, &request, bool_field(args, &opts, "evidence", true)?, cancel).map_err(ida_error)
+    let open = |reanalyze: bool, evidence: bool| {
+        let sha = string_field(args, &opts, "sha256");
+        let request = OpenIdbRequest {
+            exe: exe.clone(),
+            idb: idb.clone(),
+            expected_sha256: (!sha.is_empty()).then_some(sha),
+            reanalyze,
+            timeout_s: match if action == "open" { timeout_field(args, &opts, "timeout_s")? } else { None } {
+                None if cancelled.is_some() => Some(FIRST_WAIT_S),
+                given => given,
+            },
+        };
+        let check = cancelled.as_ref().map(|flag| move || (**flag)());
+        let cancel = check.as_ref().map(|check| check as &dyn Fn() -> bool);
+        context.open_with_cancel(&target, &request, evidence, cancel).map_err(ida_error)
+    };
+    if action == "open" {
+        return open(bool_field(args, &opts, "reanalyze", false)?, bool_field(args, &opts, "evidence", true)?);
+    }
+    // any other action opens the database it needs, and waits for an analysis that is still going on
+    if action != "close" && context.pool.worker_metadata(&idb).is_none_or(|meta| meta.analyzing) {
+        let opened = open(false, false)?;
+        if opened["state"] == "analyzing" {
+            return Ok(opened);
         }
+    }
+    match action.as_str() {
         "close" => context.close(&idb).map_err(ida_error),
         "functions" => {
             let limit = usize_field(args, &opts, "limit", 100)?;
@@ -252,12 +294,6 @@ pub fn call(args: &Map<String, Value>, cancelled: Option<hy_host::link::Cancel>)
                     .map(|row| row.as_str().map(str::to_owned).ok_or_else(|| value_error("ida addresses must be strings")))
                     .collect::<Result<Vec<_>, _>>()?,
                 _ => vec![required_string(args, &opts, "address")?],
-            };
-            let target = string_field(args, &opts, "target");
-            let target = if target.is_empty() {
-                idb.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "ida".into())
-            } else {
-                target
             };
             context
                 .decompile(
@@ -300,6 +336,7 @@ pub fn call(args: &Map<String, Value>, cancelled: Option<hy_host::link::Cancel>)
             let name = string_field(args, &opts, "name");
             let declaration = string_field(args, &opts, "declaration");
             let address = string_field(args, &opts, "address");
+            let (contains, cursor) = (string_field(args, &opts, "contains"), string_field(args, &opts, "cursor"));
             context
                 .types(
                     &idb,
@@ -307,7 +344,7 @@ pub fn call(args: &Map<String, Value>, cancelled: Option<hy_host::link::Cancel>)
                     (!name.is_empty()).then_some(name.as_str()),
                     (!declaration.is_empty()).then_some(declaration.as_str()),
                     (!address.is_empty()).then_some(address.as_str()),
-                    usize_field(args, &opts, "limit", 100)?,
+                    (Some(contains.as_str()), Some(cursor.as_str()), usize_field(args, &opts, "limit", 100)?),
                 )
                 .map_err(ida_error)
         }
@@ -345,9 +382,9 @@ mod tests {
     }
 
     #[test]
-    fn a_database_action_requires_idb_before_any_backend_lookup() {
+    fn a_database_action_names_its_program_before_any_backend_lookup() {
         let args = object(json!({"action":"functions"}));
-        assert_eq!(refused(call(&args, None)), "ValueError: ida idb is required (or exe for action=open)");
+        assert_eq!(refused(call(&args, None)), "ValueError: ida needs exe, idb or a registered target");
     }
 
     #[test]

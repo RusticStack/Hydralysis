@@ -71,6 +71,7 @@ A listing that says `truncated=true` continues by repeating the call with `curso
 | Raw bytes | `bytes address= size=` | file contents, not live memory |
 | Find or check bytes | `sigscan pattern=`, `prologue address= expect=` | see the hooks skill |
 | C, analysed callers, types | `ghidra_query` after `prepare` | see the ghidra-project skill |
+| The same question to an installed IDA Pro 9 | `ida action=decompile target= address=` | optional; `state: analyzing` means call again; use it to check a doubtful decompile |
 | What it did when it ran | `runtime`, `trace` | see the trace skill |
 
 Addresses are `rva:0x1000`, `va:0x140001000` or `name:<export>`. On `ghidra_query`, `name:` also finds analysed function names and a bare number is a VA; on the file tools an ambiguous bare number is refused. A timeout, a truncated page or a byte-scan candidate is not a proved result.

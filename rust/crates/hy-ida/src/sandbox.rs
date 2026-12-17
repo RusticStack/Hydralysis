@@ -27,7 +27,7 @@ impl Default for SandboxPolicy {
             default_timeout_s: DEFAULT_TIMEOUT_S,
             max_timeout_s: DEFAULT_MAX_TIMEOUT_S,
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
-            readonly: false,
+            readonly: true,
             denied_patterns: vec!["subprocess.".into(), "os.system".into(), "shutil.rmtree".into()],
         }
     }
@@ -87,7 +87,9 @@ impl SandboxPolicy {
         if effective_readonly {
             for token in READONLY_MUTATING_TOKENS {
                 if code.contains(token) {
-                    return Err(IdaError::SandboxRefused(format!("readonly script cannot call mutating API `{token}`")));
+                    return Err(IdaError::SandboxRefused(format!(
+                        "a readonly script cannot call `{token}`; give options.readonly=false to change the database"
+                    )));
                 }
             }
         }

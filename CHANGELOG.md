@@ -4,6 +4,28 @@ Hydralysis follows the version policy in [docs/versioning.md](docs/versioning.md
 engine, what 0.x means, and how to roll back a pin. Every release states only the claims whose tests pass.
 Nothing here is a tag: a release is tagged by the owner.
 
+## 0.10.0
+
+Released 2026-12-17. This release (0.10.0) pins Hydra Engine `12.3-hydra.8` (protocol 3), as 0.9.0 does. The tool list is unchanged (catalog epoch
+8): replace `hydralysis.exe` and restart your MCP client.
+
+### Changes in 0.10.0
+
+- **`ida` works with an installed IDA Pro 9, with nothing to set up.** The worker it needed is now part of the executable and runs inside
+  `idat`. Hydralysis finds IDA itself, opens the database at the first question, keeps one IDA per database and saves it when it ends.
+  Checked against IDA Pro 9.5: functions, decompile, disassembly, references, strings, types and scripts. IDA stays optional: every other
+  tool works without it.
+- **Long analyses.** An `ida` call answers `state: analyzing` after 45 seconds instead of failing, and the same call again waits on. A started
+  analysis is finished and saved even when the client ends.
+- **Several agents on one database.** An idle IDA is closed when another agent asks for the same database.
+- **`ida` takes a `target`**, `options.exe` or `options.idb`, and a script no longer keeps IDA busy after its time limit.
+
+### Fixed in 0.10.0
+
+- `ghidra_query action=diff` between Hydra and IDA reported a disagreement for functions both describe alike: the two count a function's end
+  differently, cut short prologues differently and name their sources differently. Names an engine makes up from the address are no longer
+  compared, and callers only one engine was asked for are reported as missing, not as a count.
+
 ## 0.9.0
 
 Released 2026-12-17. This release (0.9.0) pins Hydra Engine `12.3-hydra.8` (protocol 3). Hydralysis is now one Windows executable written

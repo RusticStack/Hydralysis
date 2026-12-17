@@ -309,9 +309,8 @@ fn backend_config_save_resolve_and_seal_verification() {
     assert_eq!(resolved.engine_version, "9.5.0");
 
     let report = inspect_ida_backend(&json!({}), dir.path()).unwrap();
-    assert!(!report.ready, "idat alone cannot speak the newline-JSON worker protocol: {report:?}");
+    assert!(report.ready, "idat runs the worker that ships with Hydralysis: {report:?}");
     assert!(report.seal_ok);
-    assert!(report.reason.as_deref().is_some_and(|reason| reason.contains("worker_command")));
 
     let mut configured = resolve_ida_config(&json!({}), dir.path()).unwrap().unwrap();
     configured.worker_command = vec!["worker".into()];
@@ -325,4 +324,33 @@ fn backend_config_save_resolve_and_seal_verification() {
     let report = inspect_ida_backend(&json!({}), dir.path()).unwrap();
     assert!(!report.ready);
     assert!(!report.seal_ok);
+}
+
+#[test]
+fn an_idle_database_is_handed_to_another_process_that_waits_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let sha = "3".repeat(64);
+    let pool = || {
+        let fake = FakeIdaTransport::new(&sha);
+        Arc::new(IdaPool::new(sample_config(dir.path()), PoolConfig::default(), Arc::new(SharedFakeTransport(fake))))
+    };
+    let (holder, other) = (pool(), pool());
+    let request = OpenIdbRequest {
+        exe: None,
+        idb: dir.path().join("shared.i64"),
+        expected_sha256: Some(sha.clone()),
+        reanalyze: false,
+        timeout_s: None,
+    };
+    holder.open(&request, None).unwrap();
+    holder.share();
+
+    other.open(&request, None).expect("the holder gives the idle database up");
+    assert_eq!((holder.active_count(), other.active_count()), (0, 1));
+    let left: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".wanted"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
 }
