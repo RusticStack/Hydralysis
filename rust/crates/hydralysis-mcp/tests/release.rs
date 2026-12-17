@@ -203,7 +203,7 @@ fn policy_sections() {
         "Upgrade and backup policy",
         "bump-hydra",
         "confirm_one_way_upgrade",
-        "private",
+        "The owner decides whether to tag and whether to publish",
     ] {
         assert!(text.contains(needle), "{needle}");
     }
