@@ -45,20 +45,12 @@ pub fn slow_exe() -> PathBuf {
 
 pub const CLIENT_SUFFIX: &str = "Ghidra/Features/HeadlessSession/support/ghidra_session.py";
 
-/// python's needs_engines: NEW and OLD are dirs, QUICK and SLOW files, and HYDRALYSIS_ORCH_REAL set.
+/// The engine is a dir, QUICK and SLOW are files, and HYDRALYSIS_ORCH_REAL is set.
 pub fn have_engines() -> bool {
     new_engine().is_dir()
-        && old_engine_dir().is_dir()
         && quick_exe().is_file()
         && slow_exe().is_file()
         && std::env::var("HYDRALYSIS_ORCH_REAL").is_ok()
-}
-
-pub fn old_engine_dir() -> PathBuf {
-    PathBuf::from(
-        env_var("ORCH_OLD_ENGINE")
-            .unwrap_or_else(|| r"C:\dev-overflow\hydra-engines\h7-jvm\ghidra_12.3_DEV".to_string()),
-    )
 }
 
 #[macro_export]
@@ -215,7 +207,10 @@ pub struct Root {
 
 impl Root {
     pub fn new(engine: &Path) -> Self {
-        let temp = std::env::temp_dir().join(format!("hyorch-real-{}", std::process::id()));
+        // the tests of one binary run at the same time: a folder each
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let index = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let temp = std::env::temp_dir().join(format!("hyorch-real-{}-{index}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp);
         std::fs::create_dir_all(&temp).unwrap();
         let client = env_var("ORCH_CLIENT")

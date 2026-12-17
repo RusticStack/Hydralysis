@@ -16,7 +16,7 @@ use hydra_client::{ConnectOptions, Endpoint, Error as ClientError, Session};
 use serde_json::{Map, Value, json};
 
 /// `hydra.RELEASE`, `PROTOCOL`, `PROTOCOL_MIN`, `INSTANCE`, `ATTRIBUTION`. `tests/test_native_host.py` holds them equal.
-pub const RELEASE: &str = "12.3-hydra.7";
+pub const RELEASE: &str = "12.3-hydra.8";
 pub const PROTOCOL: i64 = 3;
 pub const PROTOCOL_MIN: i64 = 2;
 pub const INSTANCE: &str = "rusticre";

@@ -356,7 +356,7 @@ mod tests {
     fn reads_the_release_pins_from_the_rust_source() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap().to_path_buf();
         let found = pins(&root).unwrap();
-        assert!(found.release.ends_with("-hydra.7"));
+        assert!(found.release.ends_with("-hydra.8"));
         assert_eq!(found.engine.sha256.len(), 64);
         assert_eq!(found.client.sha256.len(), 64);
         assert!(found.engine.url.contains(&found.release));

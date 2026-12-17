@@ -194,7 +194,7 @@ fn a_whole_session_starts_no_python() {
             "ghidra_query",
             &json!({"target": "quick", "action": action, "address": first, "limit": 3}),
         );
-        assert!(!error_face.is_match(&reply), "{action}");
+        assert!(!error_face.is_match(&reply), "{action}: {reply}");
     }
     cold.ask(
         "ghidra_query",

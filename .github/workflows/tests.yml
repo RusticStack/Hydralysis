@@ -109,6 +109,7 @@ jobs:
         env:
           HYDRALYSIS_REQUIRE_BINARIES: "1"
           HYDRALYSIS_ORCH_REAL: "1"
+          HYDRALYSIS_ORCH_ENGINE: ${{ runner.temp }}\hydra-root\backends\hydra-${{ steps.pins.outputs.release }}
           HYDRALYSIS_INTEGRATION_JAVA: ${{ env.JAVA_HOME }}
           HYDRALYSIS_TEST_ROOT: ${{ runner.temp }}\hydralysis-tests
         run: cargo test -p hydralysis-mcp --release --test engine_prepare_native --test cold_session_native --test host_concurrency -- --test-threads=4

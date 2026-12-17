@@ -4,7 +4,7 @@
 //! same view must then go through, with the killed edit recording nothing.
 //!
 //! The file's `AgentsTogether` class drives the real engine from a cold start; it is ported below
-//! (it skips in CI for want of the engine).
+//! (it skips where `HYDRALYSIS_ORCH_REAL` is not set).
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};

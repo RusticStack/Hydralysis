@@ -107,7 +107,7 @@ impl Daemon {
             ids: 0,
             calls: Vec::new(),
             fail_next: BTreeMap::new(),
-            release: json!({"hydraVersion": "12.3-hydra.7", "ghidraVersion": "12.3"}),
+            release: json!({"hydraVersion": "12.3-hydra.8", "ghidraVersion": "12.3"}),
             fork_copy_ms: 7,
             drops: Vec::new(),
             replies: BTreeMap::new(),

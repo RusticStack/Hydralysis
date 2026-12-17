@@ -106,7 +106,7 @@ fn sha256_of(path: &Path) -> Result<(String, u64)> {
     let mut file = fs::File::open(path).map_err(|e| bad(format!("cannot read {}: {e}", path.display())))?;
     let mut digest = Sha256::new();
     let mut size = 0u64;
-    let mut block = [0u8; 1 << 20];
+    let mut block = vec![0u8; 1 << 20]; // not on the stack: a Windows main thread has 1 MiB
     loop {
         let n = file.read(&mut block).map_err(|e| bad(format!("cannot read {}: {e}", path.display())))?;
         if n == 0 {
