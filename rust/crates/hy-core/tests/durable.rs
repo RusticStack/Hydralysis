@@ -1,4 +1,4 @@
-//! Rust twins of the white-box cases of tests/test_durable.py (see rust/crates/hy-store/TESTMAP.md).
+//! Rust twins of the white-box cases of tests/test_durable.py.
 //! Crash cases run a child process (this test binary re-invoked with `HY_CHILD=<case>`), as the Python tests do.
 
 use hy_core::appendlog::{self, AppendLog, frame, scan_bytes};

@@ -1,0 +1,43 @@
+[package]
+name = "hydralysis-mcp"
+version = "0.8.0"
+edition = "2021"
+license = "MIT"
+description = "The hydralysis executable: the command line, the stdio MCP server, the job workers and the embedded agents, with no Python"
+publish = false
+
+[[bin]]
+name = "hydralysis"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
+hy-core = { path = "../hy-core" }
+hy-engine = { path = "../hy-engine" }
+hy-pe = { path = "../hy-pe" }
+hy-query = { path = "../hy-query" }
+hy-store = { path = "../hy-store" }
+hy-host = { path = "../hy-host" }
+hy-ida = { path = "../hy-ida" }
+hy-trace = { path = "../hy-trace" }
+hy-views = { path = "../hy-views" }
+hydra-client = { path = "../../vendor/hydra-client" }
+
+[build-dependencies]
+sha2 = "0.10"
+
+[dev-dependencies]
+sha2 = "0.10"
+rusqlite.workspace = true
+crc32fast.workspace = true
+regex.workspace = true
+uuid.workspace = true
+hy-test-harness = { path = "../hy-test-harness" }
+
+[target.'cfg(windows)'.dependencies]
+hy-recorder = { path = "../hy-recorder" }
+hy-orch = { path = "../hy-orch" }
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -6,7 +6,7 @@
 //! final newline, `\Z` is the end of the text, `\b` in a set is a backspace, `{,n}` is `{0,n}`, `\0` and three octal digits are
 //! characters. What `re` refuses is refused in `re`'s words, with its character positions.
 //!
-//! Not modelled, each recorded in the host's `PORTING.md`: `\N{name}` (refused here), the `a` flag (ignored: `\w` stays
+//! Not modelled: `\N{name}` (refused here), the `a` flag (ignored: `\w` stays
 //! Unicode), the `look-behind requires fixed-width pattern` refusal (a variable lookbehind compiles here), and the words of an
 //! error only the `fancy_regex` compiler finds.
 

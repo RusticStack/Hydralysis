@@ -820,7 +820,7 @@ fn fallback_census() {
 
 // ---- the fallback inputs on the exe's path ------------------------------------------------------------------------
 //
-// With Python gone there is no fallback: the exe (native/hydralysis-mcp and the crates it calls) answers every input itself.
+// With Python gone there is no fallback: the exe (rust/crates/hydralysis-mcp and the crates it calls) answers every input itself.
 // The tests below feed exactly the inputs the binding declined to the functions the exe calls, the way the exe calls them
 // (JSON parsed by plain `serde_json`, as `wire.rs` and `hy_store::config::read_settings` do, so an integer past 64 bits
 // arrives as a float), and compare with Python's recorded answer. The exe must give Python's answer; the only differences
@@ -907,7 +907,7 @@ fn exe_daemon_config_of_unusual_settings() {
     assert_eq!((same + decided, decided > 0), (500, true), "{same} same, {decided} decided");
 }
 
-/// `argument_check` (native/hydralysis-mcp tools.rs): the call as `wire.rs` parsed it, the tool's own name as the catalog.
+/// `argument_check` (rust/crates/hydralysis-mcp tools.rs): the call as `wire.rs` parsed it, the tool's own name as the catalog.
 fn exe_check_call(args: &str) -> Got {
     // server.rs refuses a name outside the catalog (`ValueError: unknown tool ...`) before `argument_check` runs
     let list = arguments_as_exe(args);

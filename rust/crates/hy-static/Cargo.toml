@@ -8,12 +8,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-ghidra-progdb = { path = "../../../native/vendor/ghidra-fmt/ghidra-progdb" }
-ghidra-lang = { path = "../../../native/vendor/ghidra-fmt/ghidra-lang" }
-ghidra-fmt-gbf = { path = "../../../native/vendor/ghidra-fmt/ghidra-fmt-gbf" }
-ghidra-fmt-chain = { path = "../../../native/vendor/ghidra-fmt/ghidra-fmt-chain" }
-ghidra-fmt-field = { path = "../../../native/vendor/ghidra-fmt/ghidra-fmt-field" }
-ghidra-fmt-db = { path = "../../../native/vendor/ghidra-fmt/ghidra-fmt-db" }
+ghidra-progdb = { path = "../../vendor/ghidra-fmt/ghidra-progdb" }
+ghidra-lang = { path = "../../vendor/ghidra-fmt/ghidra-lang" }
+ghidra-fmt-gbf = { path = "../../vendor/ghidra-fmt/ghidra-fmt-gbf" }
+ghidra-fmt-chain = { path = "../../vendor/ghidra-fmt/ghidra-fmt-chain" }
+ghidra-fmt-field = { path = "../../vendor/ghidra-fmt/ghidra-fmt-field" }
+ghidra-fmt-db = { path = "../../vendor/ghidra-fmt/ghidra-fmt-db" }
 serde_json.workspace = true
 hy-core = { path = "../hy-core" }
 capstone.workspace = true

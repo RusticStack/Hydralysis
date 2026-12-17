@@ -12,7 +12,7 @@
 //! A fallback is allowed (the Python test accepted it); a different answer is not. The number of fallbacks may not grow.
 //!
 //! Without Python there is no fallback, so every fallback case is also checked against what the exe
-//! (`native/hydralysis-mcp/src/tools.rs`) does with it, with Python's answer as the reference:
+//! (`rust/crates/hydralysis-mcp/src/tools.rs`) does with it, with Python's answer as the reference:
 //!
 //! * an image `pefile_exact` refuses: `image_of` opens it with `Image::open_checked`, and on `OpenError::Unsure` with
 //!   `Image::open`, then calls the same `hy_query::tools` functions. The test writes the image to a file under its recorded

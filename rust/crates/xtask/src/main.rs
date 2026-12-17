@@ -4,7 +4,7 @@
 //!
 //! 1. Both agent libraries (`hy-agent-dll` for x64 and for `i686-pc-windows-msvc`), profile `exe`.
 //! 2. `hydralysis.exe` (crate `hydralysis-mcp`), profile `exe`, with `HYDRALYSIS_EMBED_AGENTS` naming the two libraries so that
-//!    `native/hydralysis-mcp/build.rs` embeds them, and `/PDBALTPATH:%_PDB%` so that the image names its PDB without a build path.
+//!    `rust/crates/hydralysis-mcp/build.rs` embeds them, and `/PDBALTPATH:%_PDB%` so that the image names its PDB without a build path.
 //! 3. `hydralysis.exe`, `hydralysis.pdb` and `hydralysis.exe.sha256` in the output folder (default `<target>/dist`).
 //!
 //! `cargo xtask dist --pgo --engine DIR [--client FILE] [--java-home DIR] [--pgo-binaries A B]`: the same executable built with

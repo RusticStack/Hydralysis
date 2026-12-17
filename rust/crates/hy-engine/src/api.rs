@@ -1,7 +1,7 @@
 //! The pure parts of `hydralysis/api.py`: the advertised catalog (tool table, epoch hash, instructions, the
 //! `not_available` reply), the argument validation of `call`, and the shaping of the tool answers that need no engine.
 //!
-//! The tool table is `native/hydralysis-mcp/catalog.json`, which `tools/gen_mcp_catalog.py` writes from `api.py` (the
+//! The tool table is `rust/crates/hydralysis-mcp/catalog.json`, which `tools/gen_mcp_catalog.py` writes from `api.py` (the
 //! native MCP host answers `tools/list` from it); `tests/test_mcp_native.py` fails when it is stale. The tool handlers
 //! themselves (PE reads, the engine, jobs, evidence) are not ported: they call modules that are other lanes' work.
 
@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::failure::{Failure, Res};
 use crate::pytext::{self, Dumps, py_int_value, py_strip};
 
-const RAW_CATALOG: &str = include_str!("../../../../native/hydralysis-mcp/catalog.json");
+const RAW_CATALOG: &str = include_str!("../../../../rust/crates/hydralysis-mcp/catalog.json");
 
 /// The checked-in catalog (`catalog.json`).
 pub struct Catalog {

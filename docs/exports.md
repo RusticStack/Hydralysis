@@ -18,9 +18,7 @@ hydralysis job export-0123456789ab
 hydralysis job export-0123456789ab --action cancel --owner <owner_token>
 ```
 
-The Python API is `exporting.start(settings, target, options)`;
-`exporting.status(settings, id)` and `exporting.cancel(settings, id)` operate
-on the returned `export-...` identity. Modes are `decompile`, `functions` and
+Modes are `decompile`, `functions` and
 `types`. Options accept `limit` (1–100,000 records, default 100,000), optional
 literal name/path `contains` or `regex`, inclusive function VA `start`/`end`,
 an absolute `.jsonl` output path `out`, per-query `timeout_s` (1–300, default 30),

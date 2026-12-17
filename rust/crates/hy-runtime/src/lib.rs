@@ -1,4 +1,4 @@
-//! Host side of the Frida-free runtime. See DESIGN.md.
+//! Host side of the Frida-free runtime.
 pub mod authorize;
 pub mod clock;
 pub mod decode;

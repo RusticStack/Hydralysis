@@ -1,4 +1,4 @@
-//! The `trace` tool's report path, as the single exe serves it (`native/hydralysis-mcp/src/trace_tool.rs` ->
+//! The `trace` tool's report path, as the single exe serves it (`rust/crates/hydralysis-mcp/src/trace_tool.rs` ->
 //! [`hy_trace::action::Tool::handle`] -> `action_reports.rs`), against Python's `trace.handle_action` on the same engine rows
 //! (`rust/tests-data/python-parity/trace_reports_exe.json`, recorded by `tools/python_parity/trace_reports_exe.py`).
 //!

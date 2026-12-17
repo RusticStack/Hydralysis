@@ -1,5 +1,5 @@
 //! Rust twins of the test_durable.py cases that patch Python internals (os.fsync, os.replace, _move_file_ex, _sleep,
-//! the `_VERIFIED` memo, `scan_file`). See rust/crates/hy-store/TESTMAP.md.
+//! the `_VERIFIED` memo, `scan_file`).
 
 use hy_core::appendlog::{self, AppendLog, frame};
 use hy_core::error::Error;

@@ -545,7 +545,7 @@ mod tests {
         assert_eq!(reply["outcome"], json!("missing"));
     }
 
-    // test_trace.test_the_tool_verbs_need_the_engine_install no longer applies: the verbs run in-process (PORTING.md).
+    // test_trace.test_the_tool_verbs_need_the_engine_install no longer applies: the verbs run in-process.
     #[test]
     fn a_verb_that_is_not_one_is_refused() {
         let failed = run("status", Some(&json!("s1")), &Map::new(), &json!({})).unwrap_err();

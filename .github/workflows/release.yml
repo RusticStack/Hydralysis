@@ -86,7 +86,7 @@ jobs:
       - name: Tag matches the executable's version
         shell: bash
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' native/hydralysis-mcp/Cargo.toml | head -1)
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/crates/hydralysis-mcp/Cargo.toml | head -1)
           echo "executable version: $version"
           if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
             echo "tag ${GITHUB_REF_NAME} differs from version ${version}"; exit 1

@@ -58,7 +58,7 @@ const TRACE_CAPTURE_KEYS: [&str; 18] = [
 const FILTER_KEYS: [&str; 4] = ["resource_key", "state_key", "corr", "process_gen"];
 const MAX_IMPORT_EVENTS: usize = 100_000;
 const MAX_IMPORT_BYTES: usize = 64 * 1024 * 1024;
-const EVENT_SCHEMA: &str = include_str!("../../../../native/hydralysis-mcp/resources/trace_schema/event.schema.json");
+const EVENT_SCHEMA: &str = include_str!("../../../../rust/crates/hydralysis-mcp/resources/trace_schema/event.schema.json");
 
 #[path = "action_offline.rs"]
 mod offline;

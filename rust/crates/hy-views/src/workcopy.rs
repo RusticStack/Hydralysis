@@ -6,7 +6,7 @@
 //! Engine-bound functions stay in Python and are reached through [`Host`]: `heal` and `_sync` (and `_attribution`, which
 //! names the calling client). Not ported: `release`, `retire_copies`, `close_superseded_readers`, `discard_forks`,
 //! `_apply`, `probe`, `_fork`, `_build_base`, `_base`, `warm_base`, `_marker`, `_sync`, `reader`, `repair`, `refresh`,
-//! `rebuilding`, `engine_release`. See `PORTING.md`.
+//! `rebuilding`, `engine_release`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
