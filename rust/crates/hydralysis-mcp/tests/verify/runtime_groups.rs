@@ -1,6 +1,6 @@
 //! The runtime/hook/export verification groups of verify_fixtures (items 2-14, C1/C2, Z10, K2/K5):
-//! the live-process checks and the diff/vftable/static analysis groups, transcribed 1:1 from the
-//! python original. Dormant exactly like it: needs prepared MSVC fixtures, never runs in CI.
+//! the live-process checks and the diff/vftable/static analysis groups. Dormant: needs prepared
+//! MSVC fixtures and never runs in CI.
 #![allow(dead_code)]
 #![allow(unused_assignments, unused_variables, unused_mut, unused_imports, dead_code, clippy::all)]
 use serde_json::{json, Value};

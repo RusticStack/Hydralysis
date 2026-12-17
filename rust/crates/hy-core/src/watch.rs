@@ -95,7 +95,6 @@ mod windows {
 
     /// `MAXIMUM_WAIT_OBJECTS`: the most handles one wait takes.
     pub(super) const MAX_HANDLES: usize = 64;
-    /// `DRIVE_FIXED`.
     const DRIVE_FIXED: u32 = 3;
     const CHANGES: u32 = FILE_NOTIFY_CHANGE_FILE_NAME
         | FILE_NOTIFY_CHANGE_DIR_NAME

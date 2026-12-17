@@ -3,8 +3,6 @@
 //! Records are sealed JSON, each written once by an atomic replace: `pending/<csid>.json` (a sealed changeset),
 //! `done/<csid>.json` (a changeset the log names), `declined/<csid>.json` (a decided changeset that made no generation).
 //! The order of the queue is the order of the changeset ids.
-//!
-//! The Python read memo (`_RECORDS`) is a pure CPU optimisation and is not ported yet; answers are identical.
 
 use std::collections::BTreeSet;
 use std::path::Path;

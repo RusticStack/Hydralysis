@@ -15,8 +15,6 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-// ---------------------------------------------------------------- helpers
-
 fn agent_dll() -> PathBuf {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
     BUILT
@@ -139,8 +137,6 @@ fn wait_for(path: &Path, needle: &str, timeout: Duration) -> String {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
-
-// ---------------------------------------------------------------- capture / probe parity (frameloop)
 
 #[test]
 fn args_and_return_capture() {
@@ -296,8 +292,6 @@ fn arm_and_retire_while_threads_run() {
     assert!(text(&out).contains("callback_sum=4498500"), "{}", text(&out)); // 3000*2999/2: the hooked code computed correctly
 }
 
-// ---------------------------------------------------------------- rings, breakpoints
-
 #[test]
 fn thread_exit_frees_the_ring_for_reuse() {
     let (rva, bytes, _) = fixture_info();
@@ -364,8 +358,6 @@ fn watchdog_releases_a_parked_thread() {
     assert!(text(&out).contains("AFTER"));
     assert_eq!(s.exit_code(), Some(0));
 }
-
-// ---------------------------------------------------------------- memory write and watch
 
 fn auth_for(module: &str, rva_start: u64, rva_end: u64, actions: &[&str]) -> Authorization {
     normalize(&json!({"sha256": "0".repeat(64), "actions": actions, "max_size": 8,
@@ -495,8 +487,6 @@ fn disarm_reads_back_every_thread_and_clears() {
     assert_eq!(s.exit_code(), Some(0));
 }
 
-// ---------------------------------------------------------------- modules
-
 fn event_name(data: &[u64; 5]) -> String {
     let mut bytes = Vec::new();
     for w in &data[2..5] {
@@ -523,8 +513,6 @@ fn the_loader_reports_a_module_loaded_and_unloaded_while_the_agent_is_in() {
     assert!(loaded[0].data[1] > 0, "the size of the image is reported");
     assert!(loaded[0].tsc < unloaded[0].tsc, "in the order they happened");
 }
-
-// ---------------------------------------------------------------- tail calls between hooked functions
 
 fn fixture_rvas() -> std::collections::HashMap<String, u64> {
     let out = std::process::Command::new(hy_fixture()).arg("info").output().unwrap();
@@ -575,8 +563,6 @@ fn a_thunk_hooked_with_its_target_returns_to_the_true_caller() {
 fn a_tail_call_between_hooked_functions_returns_to_the_true_caller() {
     tail_call_with_both_hooked("TAIL");
 }
-
-// ---------------------------------------------------------------- a target that has gone
 
 /// Every thread of the process stopped: the agent's control thread cannot answer, whatever the timing. A process that ended is the only thing
 /// that can end a wait on it, so these tests need no race to be lost.
@@ -697,8 +683,6 @@ fn a_silent_agent_in_a_running_target_still_times_out() {
     assert!(started.elapsed() >= Duration::from_secs(5), "{:?}", started.elapsed());
     assert!(s.running());
 }
-
-// ---------------------------------------------------------------- identity
 
 #[test]
 fn identity_follows_the_process() {

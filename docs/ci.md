@@ -11,7 +11,7 @@ The `engine` job installs Python only for the pinned engine's own client (`ghidr
 
 | Job | Runs | Needs | Does not need |
 | --- | --- | --- | --- |
-| `rust` | `cargo fmt --check`, `cargo clippy -D warnings`, the workspace build, `cargo xtask dev --fixtures`, `cargo test --workspace` | a Rust toolchain with the `i686-pc-windows-msvc` target, MSVC (on the image) | an engine, a JDK, game data |
+| `rust` | `cargo fmt --check`, `cargo clippy -D warnings`, the workspace build, `cargo xtask dev --fixtures`, `cargo nextest run` (the vendored ghidra-fmt crates excepted) | a Rust toolchain with the `i686-pc-windows-msvc` target, MSVC (on the image) | an engine, a JDK, game data |
 | `engine` | `cargo xtask dev --fixtures`; the pinned engine installed through `hydralysis backend install`; then the executable on the real engine: `cargo test -p hydralysis-mcp --release --test engine_prepare_native --test cold_session_native --test host_concurrency` | JDK 25 (Temurin, `actions/setup-java`), Python 3.13 (the engine client's runtime), the pinned engine and client archives | game data, a stock Ghidra |
 
 Each engine-backed test uses its own private data root and daemon and stops it at the end.
@@ -44,7 +44,7 @@ Hydralysis never uses a stock Ghidra. CI proves it in three places:
   backend inspect` must still select the pinned Hydra engine, must report the hook as ignored, and must not have probed the
   bogus path.
 - `rust/crates/hydralysis-mcp/tests/no_stock_ghidra.rs` (in `rust`) scans what the executable is built from (its crate and resources, the source
-  of every library crate), the skills, the documentation and the tools for the stock hooks.
+  of every library crate) and the skills for the stock hooks.
 
 The CI helper is part of `cargo xtask`; it builds the forbidden hook names from fragments so the shipped-source scan still proves that no shipped execution path names them directly.
 

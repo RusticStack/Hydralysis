@@ -46,8 +46,6 @@ fn start_matches(pid: i64, started: i64) -> bool {
     pid > 0 && started > 0 && u32::try_from(pid).is_ok_and(|pid| preparation::process_start_ms(pid) == started)
 }
 
-// ---- export ------------------------------------------------------------------------------------------------------------
-
 fn export_path(settings: &Value, job_id: &str) -> Res<PathBuf> {
     job_file(settings, job_id, "export-", "exports", "export")
 }
@@ -145,8 +143,6 @@ pub fn export_cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<Str
     export_status(settings, job_id)
 }
 
-// ---- overlay -----------------------------------------------------------------------------------------------------------
-
 fn overlay_path(settings: &Value, job_id: &str) -> Res<PathBuf> {
     job_file(settings, job_id, "overlay-", "overlay-jobs", "overlay")
 }
@@ -214,8 +210,6 @@ pub fn overlay_cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<St
     merge_if(&path, &path.with_extension("lock"), "overlay job", is_active, vec![("state", json!("cancelling"))])
 }
 
-// ---- decompile ---------------------------------------------------------------------------------------------------------
-
 struct Records;
 
 impl Store for Records {
@@ -248,7 +242,6 @@ pub fn decompile_status(settings: &Value, job_id: &str) -> Res<Value> {
     })
 }
 
-// ---- the listing -------------------------------------------------------------------------------------------------------
 /// `commits.handle`: `job options.{kind, cid}`, the overlay jobs (commits among them) filtered by kind and by commit id, newest first.
 ///
 /// # Errors

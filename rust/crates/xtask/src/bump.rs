@@ -1,4 +1,4 @@
-//! `cargo xtask bump-hydra`: the port of `tools/bump_hydra.py` (PROTOCOL-3.md section 5).
+//! `cargo xtask bump-hydra` (PROTOCOL-3.md section 5).
 //!
 //! Nothing here tags, pushes or publishes. The command reads the release's engine and client archives, checks their
 //! stamps and checksums, computes every anchored edit first, and only then writes the declared edit set.
@@ -642,7 +642,6 @@ mod tests {
         assert_eq!(catalog["hydra_protocol"], json!(3));
         let fake = fs::read_to_string(sandbox.tree.join(FAKE)).unwrap();
         assert!(fake.contains(&format!("\"hydraVersion\": \"{RELEASE}\"")));
-        // the rust port consolidates python's two hello paths into one
         assert_eq!(fake.matches("\"protocol\": 2").count(), 1);
         let once = sandbox.snapshot(&sandbox.tree);
         run(&options).unwrap();

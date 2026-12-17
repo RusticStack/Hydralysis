@@ -69,10 +69,6 @@ impl FakeEngine {
     pub fn new() -> FakeEngine {
         FakeEngine { calls: Mutex::new(Vec::new()), fail_paths: Vec::new(), after_fork: None, capabilities: None }
     }
-
-    pub fn names(&self) -> Vec<String> {
-        self.calls.lock().unwrap().iter().map(|(n, _)| n.clone()).collect()
-    }
 }
 
 fn copy_tree(from: &Path, to: &Path) {

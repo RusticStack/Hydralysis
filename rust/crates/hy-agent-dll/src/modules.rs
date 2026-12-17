@@ -72,7 +72,7 @@ unsafe extern "system" fn on_notification(reason: u32, data: *const Notification
     }
 }
 
-/// Start reporting. Modules already mapped are not reported (the host lists them itself).
+/// Modules already mapped are not reported (the host lists them itself).
 pub unsafe fn register() {
     unsafe {
         let mut cookie: *mut c_void = core::ptr::null_mut();

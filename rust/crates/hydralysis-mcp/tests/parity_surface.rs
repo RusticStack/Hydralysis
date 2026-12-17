@@ -1,4 +1,4 @@
-//! `tests/test_parity_surface.py` ported 1:1: the surface-parity table of docs/tool-mapping.md.
+//! the surface-parity table of docs/tool-mapping.md.
 //! The table tests ALWAYS run (they are the CI part); the fixture groups stay dormant exactly like
 //! the python original (HYDRALYSIS_FIXTURES + a built hydralysis binary).
 

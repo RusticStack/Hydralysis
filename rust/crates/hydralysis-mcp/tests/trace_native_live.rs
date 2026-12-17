@@ -1,7 +1,6 @@
-//! `tests/test_trace_native_live.py` ported: `trace` over MCP in the native host against the real
-//! engine and a real target, x64 and 32-bit: live events, no Python, no Frida. Runs when
-//! HYDRALYSIS_INTEGRATION_ENGINE/CLIENT name a Hydra install with the trace capability — skipped in
-//! CI exactly as the python original.
+//! `trace` over MCP in the native host against the real engine and a real target, x64 and 32-bit:
+//! live events, no Python, no Frida. Runs when HYDRALYSIS_INTEGRATION_ENGINE/CLIENT name a Hydra
+//! install with the trace capability; skipped in CI.
 
 #[path = "engine_prepare_world.rs"]
 mod prepare;
@@ -140,8 +139,8 @@ group_by = ["kind", "resource.key", "function"]
 align = ["phase", "frame_offset"]
 "#;
 
-/// The class fixture: built frameloop, a workspace on the real engine, a daemon the executable
-/// itself started — verified to advertise the trace capability.
+/// Built frameloop, a workspace on the real engine, and a daemon the executable itself started,
+/// verified to advertise the trace capability.
 struct Live {
     arch: String,
     temp: PathBuf,
@@ -259,8 +258,7 @@ impl Live {
     }
 
     fn profile(&self) -> String {
-        // python's LiveTrace.profile returns "baseline"; LiveTraceX86 overrides it to write the
-        // 32-bit profile and answer its path
+        // the x64 profile is the baseline; the x86 run writes the 32-bit profile and answers its path
         if self.arch == "x86" {
             let path = self.temp.join("frameloop-x86.toml");
             std::fs::write(&path, PROFILE_X86).unwrap();
@@ -272,7 +270,7 @@ impl Live {
     fn stop_workers_and_close(mut self) {
         self.server.close();
         self.workspace.stop_workers();
-        // python's tearDown: backend stop force, then the daemon kill fallback
+        // backend stop force, then the daemon kill fallback
         if let Some(exe) = exe_path() {
             if let Ok(mut server) = hy_test_harness::host::Pipe::spawn(&exe, &["mcp"], Some(&environment_of(&self.workspace)), &self.root) {
                 let _ = server.ask(INITIALIZE, Duration::from_secs(60));
@@ -382,7 +380,7 @@ fn a_bad_start_leaves_no_session_behind_and_no_python() {
         return;
     };
     let launch = json!({"action": "spawn", "exe": live.root.join("gone.exe").to_string_lossy(), "sha256": "0".repeat(64)});
-    // python: self.assertRaises(AssertionError) — the trace call's isError surfaces as the ask failure
+    // the trace call's isError surfaces as the ask failure
     assert!(live.trace("start", Some("bad1"), json!({"launch": launch})).is_err());
     let status = live.trace("status", Some("bad1"), json!({})).expect("status answers");
     assert!(!py_truthy(&status["writer_open"]), "{status}");

@@ -15,7 +15,6 @@ pub enum Fail {
 }
 
 impl Fail {
-    /// A raised exception of CLASS.
     pub fn raise(class: &str, message: impl Into<String>) -> Self {
         Self::Raise { class: class.to_owned(), message: message.into() }
     }

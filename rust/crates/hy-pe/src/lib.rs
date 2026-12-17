@@ -1,6 +1,6 @@
 //! Zero-copy PE32 / PE32+ reader.
 //!
-//! Replaces the `pefile` usage of `hydralysis/pe.py`. The file is memory-mapped (or borrowed from a `Vec`) and
+//! The file is memory-mapped (or borrowed from a `Vec`) and
 //! every accessor slices it in place. Semantics follow the Python `Image` class exactly (first-matching-section
 //! RVA lookup, file-backed reads only, clamped raw slices) so the tool text built on top is byte-identical.
 
@@ -40,8 +40,6 @@ pub(crate) fn value<T>(msg: impl Into<String>) -> Result<T> {
 }
 
 pub const SCN_MEM_EXECUTE: u32 = 0x2000_0000;
-pub const SCN_MEM_READ: u32 = 0x4000_0000;
-pub const SCN_MEM_WRITE: u32 = 0x8000_0000;
 
 enum Bytes {
     Map(Mmap),
@@ -215,7 +213,6 @@ impl Image {
         &self.file_name
     }
 
-    /// The whole file.
     pub fn data(&self) -> &[u8] {
         self.bytes.as_slice()
     }

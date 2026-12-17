@@ -31,7 +31,6 @@ sha2 = "0.10"
 sha2 = "0.10"
 rusqlite.workspace = true
 crc32fast.workspace = true
-regex.workspace = true
 uuid.workspace = true
 hy-test-harness = { path = "../hy-test-harness" }
 

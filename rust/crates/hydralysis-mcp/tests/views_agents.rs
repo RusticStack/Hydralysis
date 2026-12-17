@@ -1,8 +1,7 @@
-//! `tests/test_views_native_agents.py` ported: views through `hydralysis.exe`, part two — the merge
-//! spelled as a publish to a view, MergedFrom, LateRecords, DeadEnds, Storm, Processes, per-agent
-//! views and agents in separate processes. Every caller is a real `hydralysis mcp` process, every
-//! publish runs in the executable's own `publish-job` worker, and what the old tests read with
-//! Python helpers is read here from the files the executable writes under its data root.
+//! Views through `hydralysis.exe`: the merge spelled as a publish to a view, MergedFrom,
+//! LateRecords, DeadEnds, Storm, Processes, per-agent views and agents in separate processes.
+//! Every caller is a real `hydralysis mcp` process, every publish runs in the executable's own
+//! `publish-job` worker, and assertions read the files the executable writes under its data root.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -44,8 +43,6 @@ fn alive(pid: u32) -> bool {
 fn terminate(pid: u32) -> bool {
     terminate_stem(pid, "hydralysis")
 }
-
-// ---- the host trait both Host and ConcurrentHost satisfy (python's duck typing) -------------------------------------------------
 
 #[allow(dead_code)]
 trait McpHost {
@@ -148,7 +145,7 @@ impl ConcurrentHost {
             *counter += 1;
             *counter
         };
-        // python serializes the send under a lock; the stdin mutex is held only for the write
+        // the send is serialized under a lock; the stdin mutex is held only for the write
         let mut message = json!({"jsonrpc": "2.0", "id": ident, "method": method});
         if let Some(params) = params {
             message["params"] = params;
@@ -165,7 +162,6 @@ impl ConcurrentHost {
         let mut replies = lock.lock().unwrap();
         loop {
             if let Some(found) = replies.remove(&ident.to_string()) {
-                // python: json.dumps(self.replies.pop(ident)).encode — the reply re-serialized
                 return Some(hy_test_harness::pyjson::py_dumps(&found).into_bytes());
             }
             let left = deadline.saturating_duration_since(Instant::now());
@@ -185,7 +181,7 @@ impl ConcurrentHost {
         stdin.flush().unwrap();
     }
 
-    /// python's close: the stdin pipe drops, the server exits within 30s or is killed.
+    /// Drops the stdin pipe; the server exits within 30s or is killed.
     fn close(&self) {
         self.stdin.lock().unwrap().take();
         let started = Instant::now();
@@ -257,9 +253,7 @@ impl McpHost for ConcurrentHost {
     }
 }
 
-// ---- AgentsWorld ----------------------------------------------------------------------------------------------------------------
-
-/// `AgentsWorld`: ViewWorld plus what the old tests read from the executable's files, and more host processes.
+/// ViewWorld plus access to files the executable writes, and more host processes.
 struct AgentsWorld {
     world: ViewWorld,
     data: PathBuf,
@@ -345,8 +339,6 @@ impl AgentsWorld {
         host
     }
 
-    // ---- what is on disk ----------------------------------------------------------------------------------------------------
-
     fn lineage(&self) -> PathBuf {
         let mut found: Vec<PathBuf> = std::fs::read_dir(self.data.join("lineages"))
             .into_iter()
@@ -387,16 +379,6 @@ impl AgentsWorld {
         } else {
             body
         }
-    }
-
-    #[allow(dead_code)]
-    fn done(&self, csid: &str) -> Option<Value> {
-        let path = self.lineage().join("done").join(format!("{csid}.json"));
-        if !path.is_file() {
-            return None;
-        }
-        let body: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or(Value::Null);
-        Some(if body.get("outcome").is_none() && body.get("value").is_some_and(|v| v.is_object()) { body["value"].clone() } else { body })
     }
 
     fn outcome(&mut self, view: &str, csid: &str) -> Option<String> {
@@ -486,8 +468,6 @@ fn names(world: &mut ViewWorld, addresses: &[&str], view: &str) -> Vec<String> {
     addresses.iter().map(|address| world.name_of(address, view)).collect()
 }
 
-// ---- MergeToView ----------------------------------------------------------------------------------------------------------------
-
 #[test]
 fn a_publish_to_a_view_is_the_same_merge_in_the_other_direction() {
     let mut agents = agents!();
@@ -499,8 +479,6 @@ fn a_publish_to_a_view_is_the_same_merge_in_the_other_direction() {
     let gens: Vec<i64> = agents.rows().iter().map(|row| row["gen"].as_i64().unwrap_or(-1)).collect();
     assert!(gens.is_empty() || gens == vec![0], "a publish to a view made a generation");
 }
-
-// ---- MergedFrom ----------------------------------------------------------------------------------------------------------------
 
 /// A record is matched by the id it was merged from: view one published X; view two holds Y, merged from X.
 fn setup_merged(agents: &mut AgentsWorld) -> (String, String) {
@@ -542,8 +520,6 @@ fn a_record_merged_from_a_published_one_is_dropped_by_the_rebase() {
     assert_eq!(result["kept"], json!([]));
     assert_eq!(agents.world.pending("two"), Vec::<String>::new());
 }
-
-// ---- LateRecords ----------------------------------------------------------------------------------------------------------------
 
 /// View two seals on A; view one seals on B, then renames A while its changeset waits. The leader
 /// publishes two's changeset as generation 1 and one's as generation 2 (rebased).
@@ -656,8 +632,6 @@ fn a_view_with_nothing_left_still_moves_to_the_generation_it_published() {
     assert!(reply.get("stale").is_none());
 }
 
-// ---- helpers python writes as truthiness ----------------------------------------------------------------------------------------
-
 /// python truthiness of a json value: null, false, 0, "", [] and {} are falsy.
 fn py_truthy(value: &Value) -> bool {
     match value {
@@ -669,8 +643,6 @@ fn py_truthy(value: &Value) -> bool {
         Value::Object(o) => !o.is_empty(),
     }
 }
-
-// ---- DeadEnds ----------------------------------------------------------------------------------------------------------------
 
 /// `with_second_effect`: the first `apply_overlays` that renames something to NAME reports EFFECT as well.
 fn with_second_effect(world: &ViewWorld, name: &str, effect: Value) {
@@ -740,7 +712,7 @@ fn a_chain_conflict_on_an_up_to_date_view_is_listed_and_settled_by_take_mine() {
     let body = agents.world.publish("one", json!({}));
     assert_eq!(body.get("error"), Some(&json!("publish_conflict")), "{body}");
     assert_eq!(body["conflicts"][0]["reason"], json!("chain"));
-    // the view is on the head generation: the old answer here was `up_to_date`, a dead end
+    // the view is on the head generation, so `up_to_date` here would be a dead end
     let (_error, listed) = agents.world.rebase("one", json!({}));
     assert!(!listed["ok"].as_bool().unwrap_or(false), "{listed}"); // a conflict is an answer, not a refused call
     assert_eq!(listed["outcome"], json!("conflict"));
@@ -764,8 +736,6 @@ fn an_up_to_date_view_with_records_that_do_not_conflict_is_still_up_to_date() {
     assert_eq!(agents.world.rebase("one", json!({})).1["outcome"], json!("up_to_date"));
 }
 
-// ---- Storm ---------------------------------------------------------------------------------------------------------------------
-
 const PUBLISHERS: usize = 24;
 const HOSTS: usize = 4;
 
@@ -782,7 +752,7 @@ fn run_publishers(agents: &mut AgentsWorld, plan: &Plan) -> std::collections::BT
 
     std::thread::scope(|scope| {
         let mut handles = Vec::new();
-        // python: hosts = [self.host] + spawned — slot 0 drives the world's own host
+        // slot 0 drives the world's own host
         {
             let share = shares[0].clone();
             let sealed = Arc::clone(&sealed);
@@ -818,7 +788,6 @@ fn run_publishers(agents: &mut AgentsWorld, plan: &Plan) -> std::collections::BT
     let errors = errors.lock().unwrap();
     assert!(errors.is_empty(), "{errors:?}");
     drop(errors);
-    // outcomes: view -> [csid, result]: reshaped into the rust map type
     let outcomes = outcomes.lock().unwrap();
     let mut out = std::collections::BTreeMap::new();
     for (view, pair) in outcomes.iter() {
@@ -1008,7 +977,7 @@ fn storm_a_reader_and_an_unrelated_view_never_wait_for_the_leader() {
     let mut probes = serde_json::Map::new();
     let started = Instant::now();
     let mut elapsed = Duration::from_secs(0);
-    // python's try/finally: the probes run, then `go` is written no matter what
+    // the probes run, then `go` is written no matter what
     let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         probes.insert("master".into(), json!(agents.world.name_of(A, "shared")));
         probes.insert("other".into(), json!(agents.world.name_of(B, "other")));
@@ -1038,8 +1007,6 @@ fn storm_a_reader_and_an_unrelated_view_never_wait_for_the_leader() {
     assert_eq!(agents.world.job(&late, 180)["result"]["generation"], json!(2));
     assert_eq!(agents.world.name_of(A, "shared"), "Publish");
 }
-
-// ---- more disk readers (used by the later classes) -----------------------------------------------------------------------------
 
 impl AgentsWorld {
     fn record_files(&self) -> Vec<PathBuf> {
@@ -1095,9 +1062,6 @@ impl AgentsWorld {
     }
 }
 
-// ---- Processes -----------------------------------------------------------------------------------------------------------------
-
-/// `overlay-jobs/<id>/job.json`'s worker pid, with the value-unwrap idiom.
 fn worker_pid(agents: &AgentsWorld, sealed: &Value) -> Option<u32> {
     let path = agents.data.join("overlay-jobs").join(sealed["id"].as_str().unwrap_or_default()).join("job.json");
     let job: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
@@ -1289,8 +1253,6 @@ exit_point_test!(a_leader_process_that_exits_at_before_append_is_replaced_by_the
 exit_point_test!(a_leader_process_that_exits_at_after_append_is_replaced_by_the_next_one, "after_append");
 exit_point_test!(a_leader_process_that_exits_at_after_done_is_replaced_by_the_next_one, "after_done");
 
-// ---- AgentViews helpers --------------------------------------------------------------------------------------------------------
-
 fn av_ask(host: &mut dyn McpHost, agent: Option<&str>, action: &str, address: &str, options: Value) -> (bool, Value) {
     call_in(host, agent, action, address, "owned", options)
 }
@@ -1349,8 +1311,6 @@ fn overlays_listing(data: &std::path::Path) -> Vec<String> {
     names.sort();
     names
 }
-
-// ---- PerAgentViews -------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn an_edit_names_its_view_and_agent_and_scope_master_reads_the_master() {
@@ -1560,7 +1520,7 @@ fn agents_24_get_24_views_and_none_sees_anothers_tag() {
     let errors: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     std::thread::scope(|scope| {
         let mut handles = Vec::new();
-        // slot 0 works through the world's own host, as python's hosts[0] = self.host
+        // slot 0 works through the world's own host
         {
             let errors = Arc::clone(&errors);
             let world = &mut agents.world;
@@ -1720,11 +1680,10 @@ fn native_tools_without_an_options_bag_read_the_master_and_never_a_view() {
     assert_eq!(after, before, "a native tool touched a view");
 }
 
-// ---- AgentProcesses ------------------------------------------------------------------------------------------------------------
 // Agents in separate `hydralysis mcp` processes: K11 with 12 and 24 agents on 3 projects, a killed
 // agent (K15), one-shot processes, sub-agents of one server, and a restart that adopts or keeps its view.
 
-/// The AgentProcesses setUp: the same build imported as three projects.
+/// The same build imported as three projects.
 fn adopt_extra_projects(agents: &mut AgentsWorld) {
     let digest = {
         use sha2::Digest;
@@ -1765,7 +1724,7 @@ fn k11(agents: &mut AgentsWorld, agent_count: i64, projects: usize) {
                 let me = format!("agent-{index:02}");
                 let own = names[(index as usize) % names.len()];
                 let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    // each agent process is spawned inside its thread, as python does
+                    // each agent process is spawned inside its thread
                     let env: Vec<(String, String)> = [
                         ("HYDRALYSIS_ROOT".to_string(), root),
                         ("HYDRALYSIS_CONFIG".to_string(), config),
@@ -1901,9 +1860,7 @@ fn a_one_shot_cli_process_is_a_fresh_agent_unless_it_sets_an_id() {
     assert_eq!(av_seen(&mut last, Some("scripted"), C, json!({})), "ByAs");
 }
 
-// ---- subagents / restarts ------------------------------------------------------------------------------------------------------
-
-/// python's `both`: run two calls in threads, joined immediately unless together; errors collected.
+/// Run two calls in threads, joined immediately unless together; errors are collected.
 fn both(
     first: impl FnOnce() -> (bool, Value) + Send + 'static,
     second: impl FnOnce() -> (bool, Value) + Send + 'static,

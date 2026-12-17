@@ -1,11 +1,11 @@
 //! The threads that run tool calls, kept between calls.
 //!
-//! Each accepted call used to start a thread of its own. Starting a thread is not free on Windows (every loaded DLL is told
+//! Starting a thread for a call is not free on Windows (every loaded DLL is told
 //! about it, and security software often watches it): on a busy machine it measured 1.6 ms at the median and several ms at
-//! p95, once per call. A thread that has finished a call now waits for the next one instead of ending.
+//! p95. A thread that has finished a call waits for the next one instead of ending.
 //!
-//! The pool grows on demand, so concurrency is exactly what it was (one thread per running call; the lanes still decide how
-//! many run). At most [`MAX_IDLE`] threads are kept waiting, and a waiting thread ends after [`IDLE_FOR`] without work, so an
+//! The pool grows on demand, so concurrency is one thread per running call; the lanes still decide how
+//! many run. At most [`MAX_IDLE`] threads are kept waiting, and a waiting thread ends after [`IDLE_FOR`] without work, so an
 //! idle host goes back to its main thread alone. A waiting thread is blocked on its channel: it uses no CPU.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -31,7 +31,6 @@ struct Waiting {
     next_id: u64,
 }
 
-/// Threads for tool calls; see the module documentation.
 #[derive(Default, Clone)]
 pub struct Pool {
     waiting: Arc<Mutex<Waiting>>,
@@ -100,7 +99,6 @@ impl Pool {
         }
     }
 
-    /// Threads waiting for work now.
     #[cfg(test)]
     fn idle(&self) -> usize {
         self.waiting().idle.len()

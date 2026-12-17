@@ -1,5 +1,5 @@
-//! `tests/test_backend_stop_native.py` ported: `backend action=stop` through `hydralysis.exe`
-//! when the engine refuses because other clients are connected.
+//! `backend action=stop` through `hydralysis.exe` when the engine refuses because other clients
+//! are connected.
 //!
 //! A refused stop must say so: the daemon is still running, who keeps it, and the stop record
 //! that keeps background jobs from starting the daemon again is taken back (nothing was stopped).

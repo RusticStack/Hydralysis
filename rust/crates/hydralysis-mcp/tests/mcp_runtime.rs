@@ -1,4 +1,4 @@
-//! `tests/test_mcp_runtime.py` ported 1:1: the `runtime` tool of `hydralysis.exe mcp` against the
+//! the `runtime` tool of `hydralysis.exe mcp` against the
 //! real fixture and the native agent — explicit behavioral assertions, Windows-only. Python shares
 //! one server per class for speed; the tests are independent of one another, so here each test
 //! owns its workdir, server and targets, which keeps the same assertions parallel-safe.

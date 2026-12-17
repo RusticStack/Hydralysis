@@ -95,8 +95,6 @@ impl ViewWorld {
         self.root.join("analysed").join("Owned").join("Owned.gpr")
     }
 
-    // ---- calls ---------------------------------------------------------------
-
     pub fn query(&mut self, action: &str, address: &str, options: Value) -> (bool, Value) {
         let mut arguments = json!({"target": "owned", "action": action, "timeout_s": 120});
         if !address.is_empty() {

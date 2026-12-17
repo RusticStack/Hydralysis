@@ -6,7 +6,7 @@
 //! handed to the OS when appended and synced every [`SYNC_EVERY`] records and at capture markers.
 
 use crate::config::py_str;
-use hy_core::json::{self, FRAME, Layout, Options};
+use hy_core::json::{self, Layout, Options};
 use hy_core::sealed::sha256_hex;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, VecDeque};
@@ -418,10 +418,6 @@ impl EventLog {
         Value::Object(record)
     }
 
-    pub fn sync(&self) {
-        sync_locked(&mut self.lock());
-    }
-
     pub fn close(&self) {
         let mut state = self.lock();
         sync_locked(&mut state);
@@ -514,15 +510,6 @@ fn sync_locked(state: &mut State) {
 
 /// What writes one framed record in place of the log file's handle; `Err` carries the text for `error` (`Name: message`).
 pub type LineWriter = std::sync::Arc<dyn Fn(&[u8]) -> Result<(), String> + Send + Sync>;
-
-/// `FRAME` re-export check helper for tests: the exact bytes `_frame` produces.
-pub fn frame_bytes(record: &Value) -> Vec<u8> {
-    let body = json::dumps(record, FRAME);
-    let mut out = format!("{:08x} ", crc32fast::hash(&body)).into_bytes();
-    out.extend_from_slice(&body);
-    out.push(b'\n');
-    out
-}
 
 impl EventLog {
     /// Seam for a caller that replaces how a record reaches the file (the Python tests patch `os.write`): while a writer is

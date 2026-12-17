@@ -1,23 +1,10 @@
-//! The build tasks of the workspace. No Python takes part in either; the static C runtime comes from `.cargo/config.toml`.
+//! `cargo xtask dist` builds the single executable: both agent libraries embedded in `hydralysis.exe`, linked with
+//! `/PDBALTPATH:%_PDB%` so that the image names its PDB without a build path. The output folder holds
+//! `hydralysis.exe`, `hydralysis.pdb` and `hydralysis.exe.sha256`.
 //!
-//! `cargo xtask dist [--out DIR] [--jobs N] [--offline]`: the single executable, the product.
-//!
-//! 1. Both agent libraries (`hy-agent-dll` for x64 and for `i686-pc-windows-msvc`), profile `exe`.
-//! 2. `hydralysis.exe` (crate `hydralysis-mcp`), profile `exe`, with `HYDRALYSIS_EMBED_AGENTS` naming the two libraries so that
-//!    `rust/crates/hydralysis-mcp/build.rs` embeds them, and `/PDBALTPATH:%_PDB%` so that the image names its PDB without a build path.
-//! 3. `hydralysis.exe`, `hydralysis.pdb` and `hydralysis.exe.sha256` in the output folder (default `<target>/dist`).
-//!
-//! `cargo xtask dist --pgo --engine DIR [--client FILE] [--java-home DIR] [--pgo-binaries A B]`: the same executable built with
-//! profile-guided optimisation: instrumented, trained against a real engine, rebuilt with the merged profile (see `pgo.rs`).
-//! `cargo xtask dist --pgo-profile FILE`: the profile-use build from a kept profile, without training. Plain `dist` is unchanged.
-//!
-//! `cargo xtask dev [--fixtures] [--jobs N] [--offline]`: the development layout the test suites drive, profile `release`.
-//!
-//! * `<target>/release/hydralysis.exe` with no agent embedded, `hy_agent_dll.dll` beside it as cargo leaves it, and
-//!   `hy_agent_dll32.dll` copied there from the x86 build (a development build finds the libraries beside it).
-//! * `<target>/dev-bin/`: `hydralysis.exe` and both libraries, each with its `<library>.sha256` record, as an installed folder
-//!   holds them (the record is required outside a build tree).
-//! * With `--fixtures`, the runtime test targets: `hy-fixture.exe` and `hy-fixture32.exe` in `<target>/release`.
+//! `cargo xtask dev` produces the development layout the test suites drive: `<target>/release/hydralysis.exe` with
+//! no agent embedded and both agent libraries beside it, plus `<target>/dev-bin/` as an installed folder with each
+//! `<library>.sha256` record.
 
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
@@ -222,7 +209,6 @@ fn path(args: &mut dyn Iterator<Item = OsString>, flag: &str) -> Result<PathBuf,
     args.next().map(PathBuf::from).ok_or(format!("{flag} needs a path"))
 }
 
-/// The workspace root: this crate is `rust/crates/xtask`.
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).expect("rust/crates/xtask has three parents").to_path_buf()
 }
@@ -231,8 +217,8 @@ fn target_dir(root: &Path) -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR").filter(|value| !value.is_empty()).map_or_else(|| root.join("target"), PathBuf::from)
 }
 
-/// `cargo SUBCOMMAND --locked --profile PROFILE` in the workspace, with no compiler wrapper (cc-rs builds capstone and SQLite with
-/// cl.exe, which a wrapper from a machine's cargo configuration cannot take).
+/// No compiler wrapper: cc-rs builds capstone and SQLite with cl.exe,
+/// which a wrapper from a machine's cargo configuration cannot take.
 fn cargo(root: &Path, subcommand: &str, profile: &str, options: &Options) -> Command {
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     command
@@ -308,9 +294,8 @@ fn dist(options: &Options) -> Result<(), String> {
     Ok(())
 }
 
-/// The host with `flag` (`-Cprofile-generate=...` or `-Cprofile-use=...`) on every crate of the target, in its own target folder.
 /// `--target` keeps the flag off the build scripts and proc-macros (they run on the build machine); `--config` adds it to the
-/// target's flags of `.cargo/config.toml` (cargo joins the arrays). Returns the folder that holds `hydralysis.exe` and its PDB.
+/// target's flags of `.cargo/config.toml` (cargo joins the arrays).
 fn host_with(root: &Path, folder: &Path, staged: &Path, options: &Options, flag: &str) -> Result<PathBuf, String> {
     let host_target = "x86_64-pc-windows-msvc";
     let mut host = cargo(root, "rustc", PROFILE, options);
@@ -324,7 +309,6 @@ fn host_with(root: &Path, folder: &Path, staged: &Path, options: &Options, flag:
     Ok(folder.join(host_target).join(PROFILE))
 }
 
-/// `dist --pgo`: instrumented host, training, merged profile, profile-use host; or only the last with `--pgo-profile`.
 fn dist_pgo(root: &Path, target: &Path, staged: &Path, options: &Options, pgo: &pgo::Pgo) -> Result<PathBuf, String> {
     let folder = target.join("pgo");
     let profile = match &pgo.profile {

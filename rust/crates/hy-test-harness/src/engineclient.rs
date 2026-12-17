@@ -24,11 +24,6 @@ impl std::fmt::Display for SessionError {
 
 impl std::error::Error for SessionError {}
 
-pub fn endpoint_of(state_dir: &Path, instance: &str) -> Value {
-    let text = std::fs::read_to_string(state_dir.join(format!("{instance}.json"))).unwrap_or_default();
-    serde_json::from_str(&text).unwrap_or(json!({}))
-}
-
 /// `ghidra_session.SocketSession`: one connection to the running daemon. It starts none; connecting
 /// when nothing answers raises, exactly as the library's connection error does.
 pub struct SocketSession {

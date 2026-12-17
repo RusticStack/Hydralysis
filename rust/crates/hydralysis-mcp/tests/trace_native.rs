@@ -1,4 +1,4 @@
-//! `tests/test_trace_native.py` ported byte-identically: `trace` in `hydralysis.exe` against the
+//! `trace` in `hydralysis.exe` against the
 //! Python server it replaced — the reply bytes and the engine requests must be equal. The case
 //! tables are the mechanically transcribed oracle of the Python constructors (`trace_cases.json`),
 //! run against the sentinel root `/SR` and substituted at runtime.

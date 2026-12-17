@@ -3,8 +3,6 @@
 //! Inert unless `HYDRALYSIS_TEST_MODE=1` and `HYDRALYSIS_IO_TRACE=<folder>` are set; the check is made once per process. Each process
 //! writes `<folder>/<pid>.tsv`, one line per event: wall-clock start in microseconds, duration in microseconds, kind, name. The fault
 //! points of a publish are events too (kind `point`), which gives the stages of a build without any code of their own.
-//!
-//! `benchmarks/publish_trace.py` reads these files.
 
 use std::fs::File;
 use std::io::Write;
@@ -50,7 +48,6 @@ pub fn timed<T>(kind: &str, name: impl AsRef<str>, work: impl FnOnce() -> T) -> 
     result
 }
 
-/// [`timed`] for a path.
 pub fn timed_path<T>(kind: &str, path: &Path, work: impl FnOnce() -> T) -> T {
     if !active() {
         return work();

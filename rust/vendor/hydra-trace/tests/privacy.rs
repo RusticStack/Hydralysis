@@ -666,7 +666,6 @@ fn a_retention_budget_refusal_is_explicit_and_accounts_for_every_event() {
 
 #[test]
 fn partial_results_name_their_limits() {
-    // trace_explain over a bounded budget says it truncated
     let root = scratch("partial");
     let svc = Service::new(&root);
     call(&svc, "trace_open", &json!({"session": "x"}));

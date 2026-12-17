@@ -5,7 +5,7 @@
 
 mod evsupport;
 
-use hy_store::{bundle, evidence};
+use hy_store::evidence;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -101,28 +101,6 @@ fn schema_fields() -> std::collections::BTreeSet<String> {
 }
 
 #[test]
-fn every_reference_field_has_a_counterpart_or_a_stated_gap() {
-    guard!();
-    let fields = schema_fields();
-    assert!(fields.len() >= 16, "the schema parse found too few fields: {fields:?}");
-    assert!(fields.contains("evidence_id"));
-    let mapped: std::collections::BTreeSet<String> = evidence::REA_FIELD_MAP.iter().map(|(k, _)| k.to_string()).collect();
-    let gaps: std::collections::BTreeSet<String> = evidence::REA_FIELD_GAPS.iter().map(|(k, _)| k.to_string()).collect();
-    let known: std::collections::BTreeSet<String> = mapped.union(&gaps).cloned().collect();
-    assert!(fields.difference(&known).next().is_none(), "reference fields with neither a column nor a documented gap");
-    assert!(known.difference(&fields).next().is_none(), "a mapped field the reference no longer has");
-    assert!(mapped.intersection(&gaps).next().is_none());
-    for (field, counterpart) in evidence::REA_FIELD_MAP {
-        for column in counterpart.split(',') {
-            assert!(evidence::FIELDS.contains(&column), "{field} maps to {column}, which is not a column");
-        }
-    }
-    for (field, reason) in evidence::REA_FIELD_GAPS {
-        assert!(!reason.trim().is_empty(), "{field}");
-    }
-}
-
-#[test]
 fn the_vocabularies_are_the_references() {
     guard!();
     let text = read("src/domain/evidence.ts");
@@ -145,36 +123,6 @@ fn the_vocabularies_are_the_references() {
     assert_eq!(states, evidence::COVERAGE_STATES.iter().map(|s| s.to_string()).collect());
     assert!(text.contains("prefixedDigestSchema(\"ev\")"));
     assert!(text.contains("`ev_${")); // the id is `ev_` + the digest, as here
-}
-
-#[test]
-fn the_bundle_fields_have_a_counterpart_or_a_stated_gap() {
-    guard!();
-    let text = read("src/domain/evidenceBundle.ts");
-    let block = &text[text.find("export const evidenceBundleSchema").unwrap()..];
-    let block = &block[..block.find("});").unwrap()];
-    let fields = field_names(block, 2);
-    let expected: std::collections::BTreeSet<String> =
-        ["artifacts", "providers", "environments", "scenarios", "captures", "unknowns", "records"].iter().map(|s| s.to_string()).collect();
-    assert_eq!(fields, expected);
-    let mapped: std::collections::BTreeSet<String> =
-        bundle::REA_BUNDLE_MAP.iter().chain(bundle::REA_BUNDLE_GAPS.iter()).map(|(k, _)| k.to_string()).collect();
-    assert_eq!(fields, mapped);
-    assert!(text.contains("compareUnicodeCodePoints(left.evidence_id, right.evidence_id)")); // records sort by id
-    for (_, target) in bundle::REA_BUNDLE_MAP {
-        assert!(!target.trim().is_empty());
-    }
-}
-
-#[test]
-fn the_reference_commands_exist_for_every_operation_here() {
-    guard!();
-    let commands = read("src/cliEvidenceCommands.ts");
-    for operation in ["evidenceImport", "evidenceExport", "compare"] {
-        assert!(commands.contains(&format!("CLI_COMMANDS.{operation}")), "{operation}");
-    }
-    // The Python half of this case (`python -m hydralysis.evidence_bundle --help` lists export, verify, compare, import)
-    // stays a Python test: the command line is not part of the Rust library.
 }
 
 // ---- IdentityVectors (need node) ---------------------------------------------------------------------------------

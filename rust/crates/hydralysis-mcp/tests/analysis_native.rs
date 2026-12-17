@@ -1,4 +1,4 @@
-//! `tests/test_runtime_analysis_native.py` ported 1:1: the `runtime` calls that read a target's saved analysis —
+//! the `runtime` calls that read a target's saved analysis —
 //! a typed read, a snapshot region naming a type, and `writers` — on `hydralysis.exe` against the Python server's
 //! recorded answers. The target is the live fixture; the analysis is the fake daemon on a real socket.
 

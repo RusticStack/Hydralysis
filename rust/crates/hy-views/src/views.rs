@@ -199,8 +199,6 @@ fn point(name: &str) -> Result<()> {
     Ok(())
 }
 
-// ---- rebase (4.7) ----------------------------------------------------------------------------------------------------
-
 const UNVERSIONED: [&str; 1] = ["published_through"];
 
 fn strip(store: &Store) -> Value {
@@ -507,8 +505,6 @@ pub fn rebase(host: &dyn Host, settings: &Settings, selected: &Target, options: 
     }))
 }
 
-// ---- merge and publish to a view (4.8) ------------------------------------------------------------------------------------
-
 /// Append `source`'s records after its `published_through` to `destination` when their `before` values match what the
 /// destination holds now. `options` are already validated; `expect_revision` is the destination's. Conflicts are returned,
 /// never resolved on their own.
@@ -684,8 +680,6 @@ pub fn merge(
     Ok(Value::Object(out))
 }
 
-// ---- sealing a changeset (the caller's half) -----------------------------------------------------------------------------------
-
 /// `commits._plan_confirmation(options)` without an engine: a one-way upgrade needs the explicit confirmation.
 fn plan_confirmation(options: &Map<String, Value>) -> Result<()> {
     if options.get("confirm_one_way_upgrade").is_some_and(truthy) {
@@ -694,7 +688,7 @@ fn plan_confirmation(options: &Map<String, Value>) -> Result<()> {
     Err(CommitError::new("confirmation_required", CONFIRMATION).with("confirm", json!("confirm_one_way_upgrade")).into())
 }
 
-/// Step 1 of 4.10: seal `pending/<csid>.json` (the view's pending records, their base, the agent) and return at once. No
+/// Seal `pending/<csid>.json` (the view's pending records, their base, the agent) and return at once. No
 /// engine call, no other view and no reader is involved. A second publish of the same pending records while the first waits
 /// returns the first (`reused`).
 pub fn seal_changeset(host: &dyn Host, settings: &Settings, selected: &Target, options: &Value) -> Result<Value> {

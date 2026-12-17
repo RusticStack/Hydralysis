@@ -62,13 +62,6 @@ pub fn marks_of(paths: &[PathBuf]) -> Vec<Mark> {
     paths.iter().map(|p| mark_of(p)).collect()
 }
 
-impl Located {
-    /// The stamp of the file now.
-    pub fn stamp_now(&self) -> Result<Stamp> {
-        stamp_of(&self.gbf)
-    }
-}
-
 fn stamp_of(path: &Path) -> Result<Stamp> {
     let found = hy_core::stat::stat(path)?;
     Ok(Stamp { len: found.len, modified: Some(found.modified) })

@@ -1,8 +1,7 @@
 //! Hydralysis never uses a stock Ghidra: the shipped source and skills do not even name its hooks.
 //!
-//! Port of `tests/test_no_stock_ghidra.py`; see that file's history for the contract. The only place in the shipped
-//! source allowed to name the old stock-Ghidra settings is the notice that tells a user they are ignored
-//! (`ignored` in `rust/crates/hy-orch/src/backends.rs`).
+//! The only place in the shipped source allowed to name the old stock-Ghidra settings is the notice
+//! that tells a user they are ignored (`ignored` in `rust/crates/hy-orch/src/backends.rs`).
 
 use std::path::{Path, PathBuf};
 

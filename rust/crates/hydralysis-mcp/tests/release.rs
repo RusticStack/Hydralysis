@@ -1,4 +1,4 @@
-//! Port of `tests/test_release.py`: release preparation (Z14) — version consistency, the changelog, the policy text and the
+//! release preparation (Z14) — version consistency, the changelog, the policy text and the
 //! release workflow, as plain functions of text. The workflow checks parse release.yml into its steps with the same minimal
 //! YAML reader as the Python original and assert on the commands a step really runs.
 

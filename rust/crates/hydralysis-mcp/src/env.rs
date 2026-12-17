@@ -1,7 +1,7 @@
 //! The `hydralysis/environment` metadata of the initialize reply.
 //!
 //! The report (`environment.describe()`: configuration, data root, engine release, file system) is computed here, once,
-//! when the host starts. Only a configuration that cannot be read goes to the Python worker, which words that error.
+//! when the host starts.
 
 use serde_json::{json, Value};
 use std::sync::{Arc, Condvar, Mutex};

@@ -242,7 +242,6 @@ impl Parser<'_> {
         }
     }
 
-    /// `[...]` at the cursor.
     fn set(&mut self) -> Result<(), ReError> {
         let here = self.at;
         self.at += 1;

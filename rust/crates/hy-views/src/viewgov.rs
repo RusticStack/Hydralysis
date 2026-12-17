@@ -3,7 +3,6 @@
 //!
 //! LRU and `max_views`, idle eviction with a keep-warm exemption, and the pin-or-evict step: "no running request" and
 //! "closing" are decided in one step under one lock, so a view is never closed under a running request.
-//! `delete_idle_folders` (needs the views store and working copies) is not implemented.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
@@ -16,7 +15,6 @@ pub const DELETE_SWEEP_S: f64 = 600.0;
 /// The most a process's exit waits for its views to be closed.
 pub const SESSION_END_S: f64 = 30.0;
 
-/// The governor's limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Limits {
     pub max_views: f64,
@@ -70,7 +68,6 @@ pub struct Capacity {
     pub retry_after_ms: u64,
 }
 
-/// Lifecycle of a governed view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     Open,
@@ -420,12 +417,6 @@ impl Governor {
         let mut rows: Vec<&Entry> = g.entries.values().collect();
         rows.sort_by(|a, b| a.last_used.total_cmp(&b.last_used));
         rows.into_iter().map(|e| e.row(now)).collect()
-    }
-
-    pub fn reset(&self) {
-        let mut g = self.inner.lock().unwrap();
-        g.entries.clear();
-        g.swept.clear();
     }
 
     /// True at most once per `DELETE_SWEEP_S` per lineage.

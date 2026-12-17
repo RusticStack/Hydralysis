@@ -1,12 +1,7 @@
-//! `tests/test_claims.py` ported: the claims ledger (`docs/data/claims.json`) and the wording rule
-//! of the Hydralysis documents.
-//!
-//! The checks are plain functions of (ledger, repository root), as in python. The python-unittest
-//! harness parts of `check_gated`/`gated_result` have no meaning in a rust-only world — every gated
-//! reference is a `.rs` integration test, run through `rust_gated_result` exactly as python ran
-//! them. The planted-violation tests of `TheChecksCanFail` exercise the same checks.
-//!
-//! This suite needs no executable: it runs on every platform, locally included.
+//! Checks of the claims ledger (`docs/data/claims.json`) and the wording rule of the Hydralysis
+//! documents. The checks are plain functions of (ledger, repository root). Every gated reference is
+//! a `.rs` integration test, run through `rust_gated_result`; planted-violation tests exercise the
+//! same checks. This suite needs no executable and runs on every platform.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -38,7 +33,7 @@ fn live_values(root: &Path) -> (u64, u64) {
     (table.as_array().unwrap().len() as u64, hy_test_harness::pyjson::py_dumps(table).len() as u64)
 }
 
-// catalog counts/bytes are the only live values; keyed access keeps the python shape
+// catalog counts/bytes are the only live values
 fn live_key(live: &(u64, u64), key: &str) -> u64 {
     match key {
         "catalog_tools" => live.0,
@@ -47,8 +42,7 @@ fn live_key(live: &(u64, u64), key: &str) -> u64 {
     }
 }
 
-/// The value a ledger number's source gives now. python raises LookupError when the source is
-/// gone; here the Err carries the message.
+/// The value a ledger number's source gives now; a missing source is Err with its message.
 fn source_value(entry: &Value, root: &Path, live: &(u64, u64)) -> Result<Option<u64>, String> {
     let kind = entry["source"].as_str().unwrap_or("");
     match kind {
@@ -108,8 +102,7 @@ fn check_numbers(ledger: &Value, root: &Path, live: &(u64, u64)) -> Vec<String> 
 
 /// Fill {id} and {id:,} placeholders from the live source values, never from the ledger's copy.
 fn render(template: &str, ledger: &Value, live: &(u64, u64), root: &Path) -> Result<String, String> {
-    // Fill {id} and {id:,} placeholders from the live source values, never the ledger's copy:
-    // python's template.format(**values), where only the non-pending numbers are keys.
+    // python's template.format(**values): only the non-pending numbers are keys.
     let mut values: HashMap<String, Option<u64>> = HashMap::new();
     for entry in ledger["numbers"].as_array().unwrap() {
         if entry["source"].as_str() != Some("pending") {
@@ -274,8 +267,7 @@ impl Partition2 for str {
     }
 }
 
-/// python's rust_gated_result: run the one rust test the reference names and require exactly one
-/// pass.
+/// Run the one rust test the reference names and require exactly one pass.
 fn rust_gated_result(claim_id: &str, reference: &str, path: &str, name: &str, root: &Path) -> Vec<String> {
     let relative = Path::new(path);
     let test_dir = Path::new("rust/crates/hydralysis-mcp/tests");
@@ -335,8 +327,6 @@ fn check_gated(ledger: &Value, root: &Path) -> Vec<String> {
             problems.extend(rust_gated_result(id, reference, &path, &name, root));
             continue;
         }
-        // python references name a python test suite the rust world no longer runs: as long as any
-        // remain, they are findings of the port program, not of the ledger
         problems.push(format!("{id}: {reference} is a python test reference in a rust-only ledger check"));
     }
     problems
@@ -422,8 +412,6 @@ fn scan_wording(root: &Path, files: &[&str]) -> Vec<String> {
     found
 }
 
-// ----- the tests ----------------------------------------------------------------------------------
-
 #[test]
 fn every_audit_claim_has_one_well_formed_row() {
     let ledger = load();
@@ -479,8 +467,6 @@ fn gated_claims_have_a_test_that_passes() {
 fn documents_follow_the_wording_rule() {
     assert_eq!(scan_wording(&repository(), &GOVERNED), Vec::<String>::new());
 }
-
-// ---- TheChecksCanFail: plant one violation per check and require the check to report it ----------
 
 #[test]
 fn a_number_that_differs_from_its_source_is_reported() {
@@ -545,9 +531,8 @@ fn a_gated_claim_without_a_passing_test_is_reported() {
     }
 }
 
-/// python's `test_a_failing_and_a_skipped_test_do_not_count_as_passing`: a gated claim counts only
-/// when exactly one test passes — a failing run (cargo's exit is nonzero) and a name that resolves
-/// to nothing (no `1 passed` line) are both reported, a passing one is clean.
+/// A gated claim counts only when exactly one test passes: a failing run (cargo's exit is nonzero)
+/// and a name that resolves to nothing (no `1 passed` line) are both reported, a passing one is clean.
 #[test]
 fn a_failing_and_an_unresolved_test_do_not_count_as_passing() {
     let root = repository();

@@ -3,9 +3,7 @@
 //! A bundle is a folder; everything in it is a file that `manifest.json` lists with its size and SHA-256. Formats,
 //! hashes and error codes equal the Python implementation (`hydralysis.evidence-bundle/1`).
 
-use crate::evidence::{
-    self, Ctx, EvidenceError, EvidenceIntegrityError, Result, canonical_digest, canonical_json, id_like, py_repr_str, py_str, truthy,
-};
+use crate::evidence::{self, Ctx, EvidenceError, Result, canonical_digest, canonical_json, id_like, py_repr_str, py_str, truthy};
 use hy_core::sealed::sha256_hex;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,17 +21,6 @@ pub const TRACE_PIN_FORMAT: &str = "hydralysis.trace-pin/1";
 pub const VOLATILE_FILES: &[&str] = &["manifest.json", "environment.json", "evidence.jsonl"];
 /// The version recorded in environment.json by default (`hydralysis.__version__`).
 pub const HYDRALYSIS_VERSION: &str = "0.10.0";
-
-pub const REA_BUNDLE_MAP: &[(&str, &str)] = &[
-    ("records", "evidence.jsonl"),
-    ("artifacts", "subjects.json"),
-    ("providers", "evidence.jsonl (meta.client, meta.harness: attribution, not identity)"),
-    ("environments", "environment.json (volatile)"),
-    ("scenarios", "replay.json"),
-    ("captures", "captures/"),
-];
-pub const REA_BUNDLE_GAPS: &[(&str, &str)] =
-    &[("unknowns", "not modeled: Hydralysis has no residual-unknown records; a gap is a partial or unknown coverage")];
 
 /// A bundle that cannot be written, read or trusted, with a stable code.
 #[derive(Debug, Clone)]
@@ -315,10 +302,6 @@ pub fn limitations_of(records: &[Value]) -> BTreeMap<String, Vec<String>> {
         ids.sort();
     }
     by_code
-}
-
-fn limitations_value(table: &BTreeMap<String, Vec<String>>) -> Value {
-    Value::Object(table.iter().map(|(k, v)| (k.clone(), json!(v))).collect())
 }
 
 pub fn limitations_md(table: &BTreeMap<String, Vec<String>>) -> Vec<u8> {
@@ -637,17 +620,6 @@ pub struct LoadedBundle {
     pub environment: Value,
     pub dangling_links: Vec<String>,
     pub capture_blobs: BTreeMap<String, Vec<u8>>,
-}
-
-impl LoadedBundle {
-    /// The Python dict `load_bundle` returns.
-    pub fn to_value(&self) -> Value {
-        json!({
-            "bundle_id": self.bundle_id, "manifest": self.manifest, "records": self.records, "subjects": self.subjects,
-            "replay": self.replay, "limitations": limitations_value(&self.limitations), "captures": self.captures,
-            "traces": self.traces, "files": self.files, "environment": self.environment, "dangling_links": self.dangling_links,
-        })
-    }
 }
 
 fn integrity_to_bundle(error: EvidenceError, number: usize) -> EvidenceError {
@@ -988,76 +960,3 @@ pub fn import_bundle(folder: &Path, db_path: &Path, ctx: &Ctx) -> Result<Value> 
 }
 
 // ---- the capability handler ------------------------------------------------------------------------------------------
-
-fn absolute(value: Option<&Value>, what: &str) -> Result<PathBuf> {
-    let text = value.filter(|v| truthy(v)).map(py_str).unwrap_or_default();
-    let path = PathBuf::from(&text);
-    if text.is_empty() || !path.is_absolute() {
-        return fail("path_not_absolute", format!("{what} must be an absolute path"));
-    }
-    Ok(path)
-}
-
-/// `options.op` = export | verify | compare | import, answered as the Python handler does (`json.dumps(indent=2)`).
-/// `evidence_path` resolves the ledger path from the explicit text (`config.evidence_path`).
-pub fn handle(request: &Value, evidence_path: &dyn Fn(&str) -> PathBuf, ctx: &Ctx) -> String {
-    let empty = json!({});
-    let options = request.get("options").filter(|o| truthy(o)).unwrap_or(&empty);
-    let args = request.get("args").filter(|o| truthy(o)).unwrap_or(&empty);
-    let op = options.get("op").map_or_else(|| "verify".to_string(), py_str);
-    let text =
-        |keys: &[&str]| -> String { keys.iter().find_map(|k| options.get(*k).filter(|v| truthy(v)).map(py_str)).unwrap_or_default() };
-    let run = || -> Result<Value> {
-        let explicit =
-            options.get("db").filter(|v| truthy(v)).or_else(|| args.get("db").filter(|v| truthy(v))).map(py_str).unwrap_or_default();
-        let db = evidence_path(&explicit);
-        match op.as_str() {
-            "export" => {
-                let out = absolute(options.get("out"), "options.out")?;
-                let opts = ExportOptions {
-                    game: text(&["target", "game"]),
-                    subsystem: text(&["subsystem"]),
-                    build: text(&["build"]),
-                    captures_dir: match options.get("captures").filter(|v| truthy(v)) {
-                        Some(v) => Some(absolute(Some(v), "options.captures")?),
-                        None => None,
-                    },
-                    traces_dir: match options.get("traces").filter(|v| truthy(v)) {
-                        Some(v) => Some(absolute(Some(v), "options.traces")?),
-                        None => None,
-                    },
-                    overwrite: options.get("overwrite").is_some_and(truthy),
-                    ctx: ctx.clone(),
-                    environment: None,
-                };
-                export_bundle(&db, &out, &opts)
-            }
-            "verify" => verify_bundle(&absolute(options.get("bundle"), "options.bundle")?),
-            "compare" => {
-                compare_bundles(&absolute(options.get("left"), "options.left")?, &absolute(options.get("right"), "options.right")?)
-            }
-            "import" => import_bundle(&absolute(options.get("bundle"), "options.bundle")?, &db, ctx),
-            _ => fail("unknown_op", "options.op must be export, verify, compare or import"),
-        }
-    };
-    let dump = |value: &Value| {
-        let o = hy_core::json::Options { layout: hy_core::json::Layout::Pretty(2), sort_keys: false, ensure_ascii: true };
-        String::from_utf8(hy_core::json::dumps(value, o)).unwrap_or_default()
-    };
-    match run() {
-        Ok(result) => {
-            let mut map = Map::new();
-            map.insert("op".into(), json!(op));
-            if let Value::Object(r) = result {
-                map.extend(r);
-            }
-            dump(&Value::Object(map))
-        }
-        Err(EvidenceError::Bundle(error)) => dump(&error.payload()),
-        Err(EvidenceError::Integrity(error)) => dump(&json!({"error": error.code, "message": error.message})),
-        Err(other) => dump(&json!({"error": "internal", "message": other.to_string()})),
-    }
-}
-
-/// Re-exported for callers that build integrity errors themselves.
-pub type IntegrityError = EvidenceIntegrityError;

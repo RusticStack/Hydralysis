@@ -1143,12 +1143,6 @@ impl Copies {
         }
         Ok(done["projects"].as_array().cloned().unwrap_or_default())
     }
-
-    /// `workcopy.view_folders`, for callers that sweep rows under them.
-    #[must_use]
-    pub fn folders(&self, settings: &Settings, target: &Target) -> Vec<PathBuf> {
-        view_folders(settings, target)
-    }
 }
 
 /// `workcopy._still_open`: the GPRS whose program the daemon still holds after a discard. Unknown counts as held.

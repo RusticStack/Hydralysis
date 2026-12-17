@@ -403,11 +403,6 @@ impl Pump {
         Ok(())
     }
 
-    /// Write what is pending and make it durable.
-    pub fn sync(&mut self) {
-        self.sink.sync();
-    }
-
     /// The end: flush, fsync, write the final sidecar, close the file.
     pub fn close(&mut self) {
         let Self { enc, sink } = self;
@@ -420,17 +415,6 @@ impl Pump {
         }
         sink.file = None;
         sink.pull_sync_errors();
-    }
-
-    /// Write the sidecar now (or only when the notify interval has passed). True when it was written.
-    pub fn notify(&mut self, force: bool) -> bool {
-        let Self { enc, sink } = self;
-        sink.notify(force, (enc.chain.n, &enc.chain.head))
-    }
-
-    /// True once after the sidecar was replaced (the caller then runs its ingester callback).
-    pub fn take_notified(&mut self) -> bool {
-        std::mem::take(&mut self.sink.notified)
     }
 
     /// Test hook: the next N writes fail with an OS error (the lines stay pending and are retried in order).
@@ -463,10 +447,6 @@ impl Pump {
 
     pub fn encoder(&self) -> &SegmentEncoder {
         &self.enc
-    }
-
-    pub fn encoder_mut(&mut self) -> &mut SegmentEncoder {
-        &mut self.enc
     }
 
     pub fn path(&self) -> &Path {

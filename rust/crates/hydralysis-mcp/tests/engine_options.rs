@@ -1,4 +1,4 @@
-//! `tests/test_engine_options.py` ported: the production decompile path (RusticQuery, as
+//! the production decompile path (RusticQuery, as
 //! `hydralysis.exe` runs it) uses the program's own decompiler options. Real engine only, and the
 //! public MSVC fixtures: HYDRALYSIS_INTEGRATION_FIXTURES names the build directory.
 

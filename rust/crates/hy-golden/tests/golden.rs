@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use hy_golden::capture::{CaptureWriter, canonical_entry, read_capture, sha256_text, size_bucket};
-use hy_golden::diff::{DiffOptions, diff_captures, parse_size, percentile, render_timing, stratified_sample, timing_table};
+use hy_golden::diff::{DiffOptions, diff_captures, percentile, render_timing, timing_table};
 use hy_golden::normalise::normalise;
 use hy_golden::trees::{project_copy, tree_hash};
 use serde_json::{Map, Value, json};
@@ -370,38 +370,6 @@ fn size_buckets_and_timing_table() {
     assert!((percentile(&[1.0, 2.0, 3.0, 4.0, 5.0], 0.95) - 4.8).abs() < 1e-9);
     let rendered = render_timing(&table.values().cloned().collect::<Vec<_>>(), "");
     assert!(rendered.contains("| bucket |"));
-}
-
-#[test]
-fn parse_size_ranges() {
-    assert_eq!(parse_size(&["[00401000, 00401004]".to_string(), "[00401010, 0040101f]".to_string()]), Some(21));
-    assert_eq!(parse_size(&["nonsense".to_string()]), None);
-    assert_eq!(parse_size(&[]), None);
-}
-
-#[test]
-fn stratified_sample_is_deterministic_and_covers_buckets() {
-    let rows: Vec<Map<String, Value>> = (0..600u64)
-        .map(|index| {
-            let mut row = Map::new();
-            row.insert("entry".into(), json!(format!("0x{:x}", 0x1000 + index)));
-            let size = if index % 50 == 0 {
-                1
-            } else if index % 3 != 0 {
-                20
-            } else {
-                700
-            };
-            row.insert("size".into(), json!(size));
-            row
-        })
-        .collect();
-    let first = stratified_sample(&rows, 60, 3);
-    assert_eq!(first, stratified_sample(&rows, 60, 3));
-    assert_ne!(first, stratified_sample(&rows, 60, 4));
-    let covered: std::collections::BTreeSet<&str> = first.iter().map(|item| size_bucket(item["size"].as_u64())).collect();
-    assert_eq!(covered, ["1-byte", "small (2-64 B)", "large (>512 B)"].into_iter().collect());
-    assert_eq!(stratified_sample(&rows, 10000, 1), rows);
 }
 
 // ---- Trees -------------------------------------------------------------------------------------

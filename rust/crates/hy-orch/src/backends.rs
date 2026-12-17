@@ -65,7 +65,6 @@ pub fn client_asset() -> Asset {
     }
 }
 
-/// The pins `hy_engine::hydra` takes.
 #[must_use]
 pub fn pins() -> pure::Pins {
     pure::Pins { release: RELEASE.to_owned(), protocol: PROTOCOL, protocol_min: PROTOCOL_MIN, client_version: CLIENT_VERSION.to_owned() }
@@ -288,8 +287,6 @@ fn find_jdk(
     Ok(None)
 }
 
-// ---- resolved, its memo and its stamp --------------------------------------------------------------------------------
-
 /// `RACY_NS`: a file changed this close to the inspection may have changed after it was read (racy git).
 const RACY_NS: i128 = 2_000_000_000;
 
@@ -306,7 +303,6 @@ struct Known {
     stamp: Stamp,
     report: Value,
     answer: Map<String, Value>,
-    /// The paths the stamp was taken of.
     paths: Vec<PathBuf>,
     /// The folders of `paths`, watched since before the stamp was last found equal, and when that was.
     watch: Option<(Arc<Watch>, Instant)>,
@@ -316,7 +312,6 @@ struct Known {
 /// folders do not report (a junction above them retargeted) is seen at the next full comparison.
 const WATCH_TRUST: Duration = Duration::from_secs(2);
 
-/// The variables the stamp reads.
 const STAMPED_ENVIRONMENT: [&str; 5] = ["HYDRALYSIS_HYDRA_DIR", "RUSTICRE_HYDRA_DIR", "JAVA_HOME", "PATH", "ProgramFiles"];
 
 fn environment() -> Vec<Option<String>> {
@@ -328,7 +323,6 @@ fn memo() -> &'static Mutex<HashMap<String, Known>> {
     RESOLVED.get_or_init(Mutex::default)
 }
 
-/// `st_mtime_ns` of a file's metadata.
 pub(crate) fn mtime_ns(metadata: &fs::Metadata) -> i128 {
     metadata
         .modified()
@@ -468,8 +462,6 @@ pub fn resolved(settings: &Value) -> Res<Value> {
     }
     Ok(Value::Object(answer))
 }
-
-// ---- download and extract --------------------------------------------------------------------------------------------
 
 /// What a long step asks between blocks.
 pub type Cancelled<'a> = &'a dyn Fn() -> bool;

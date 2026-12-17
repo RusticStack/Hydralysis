@@ -18,7 +18,6 @@ use windows_sys::Win32::System::Memory::*;
 
 /// Capacity of a record's words: the arguments, then the registers of a site that asks for them.
 pub const ARG_WORDS: usize = p::MAX_ARGS + p::REG_WORDS;
-/// `CONTEXT_CONTROL` for `GetThreadContext`.
 pub const CONTEXT_CONTROL: CONTEXT_FLAGS = 0x0001_0001;
 
 // The stub frame, ascending from `fr`: `pushad`, then `pushfd`, then what the caller pushed.
@@ -93,7 +92,6 @@ pub unsafe fn session_tag(param: *mut core::ffi::c_void) -> u64 {
     unsafe { (param as *const u64).read_unaligned() }
 }
 
-/// The program counter of a thread's context.
 pub fn context_pc(context: &CONTEXT) -> u64 {
     u64::from(context.Eip)
 }
@@ -116,7 +114,6 @@ pub unsafe fn return_slot(fr: *const usize) -> *mut usize {
     unsafe { fr.add(FR_RET) as *mut usize }
 }
 
-/// The calling convention a site's arguments are read by.
 #[inline(always)]
 pub unsafe fn convention(cfg: *const u8) -> u32 {
     // SAFETY: `cfg` is the site's table row.
@@ -142,7 +139,6 @@ unsafe fn stack_word(fr: *const usize, n: usize) -> u64 {
     }
 }
 
-/// Argument `i` of a hit under the site's convention.
 #[inline(always)]
 pub unsafe fn arg(fr: *const usize, i: usize, convention: u32) -> u64 {
     // SAFETY: `fr` is the stub's frame.
@@ -405,7 +401,6 @@ pub unsafe fn walk(
     }
 }
 
-/// The region holding `address` when it is executable.
 fn executable_range(address: usize) -> Option<(usize, usize)> {
     // SAFETY: all-zero is a valid MEMORY_BASIC_INFORMATION; the query only reads the address space.
     unsafe {

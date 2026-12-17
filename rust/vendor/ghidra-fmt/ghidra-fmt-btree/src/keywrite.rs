@@ -30,7 +30,6 @@ const PREV_LEAF: usize = 5;
 const NEXT_LEAF: usize = 9;
 const MAX_DEPTH: usize = 64;
 
-/// How keys compare.
 #[derive(Debug, Clone)]
 enum KeyCmp {
     /// Eight byte big-endian signed long.
@@ -164,8 +163,6 @@ fn new_page<S: BufferStoreMut + ?Sized>(s: &mut S, ty: NodeType) -> Result<Page>
     Ok(p)
 }
 
-// ---- interior node primitives ------------------------------------------------------------
-
 fn max_interior_keys(g: &Geo, p: &Page) -> usize {
     (p.len() - NODE_HEADER) / g.int_entry()
 }
@@ -282,8 +279,6 @@ fn move_keys_left(g: &Geo, left: &mut Page, right: &mut Page, count: usize) -> R
     }
     Ok(())
 }
-
-// ---- leaf primitives ---------------------------------------------------------------------
 
 fn leaf_search(
     g: &Geo,
@@ -676,8 +671,6 @@ impl TreeWriter {
         }
     }
 
-    // ---- leaf level ----
-
     fn put_record<S: BufferStoreMut + ?Sized>(
         &self,
         s: &mut S,
@@ -987,8 +980,6 @@ impl TreeWriter {
             Some((&parent, anc)) => Ok(Some(self.delete_child(s, anc, parent, &key)?)),
         }
     }
-
-    // ---- interior level ----
 
     fn new_root<S: BufferStoreMut + ?Sized>(
         &self,

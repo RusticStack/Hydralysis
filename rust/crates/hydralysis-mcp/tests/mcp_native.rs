@@ -1,6 +1,5 @@
-//! `tests/test_mcp_native.py` ported: the executable's MCP server against the Python server it
-//! replaced: the same wire bytes for the same requests. Python's replies are the ones recorded
-//! at b8dd152 (`tests/recordings`).
+//! The executable's MCP server against the Python server it replaced: the same wire bytes for the
+//! same requests. Python's replies are the ones recorded at b8dd152 (`tests/recordings`).
 
 use std::path::{Path, PathBuf};
 
@@ -54,8 +53,6 @@ macro_rules! host_or_skip {
     }};
 }
 
-// ---- CatalogFile -----------------------------------------------------------------------------------
-
 #[test]
 fn catalog_epoch_and_budget_are_unchanged() {
     let data: Value =
@@ -72,8 +69,6 @@ fn catalog_epoch_and_budget_are_unchanged() {
     // ensure_ascii flavors agree
     assert!(py_dumps(&data["tools"]).len() < 13312, "{}", py_dumps(&data["tools"]).len());
 }
-
-// ---- Wire ------------------------------------------------------------------------------------------
 
 fn apart(raw: &[u8]) -> (Vec<u8>, Option<Value>) {
     // An `initialize` reply as its bytes with the environment report (the last item of `_meta`)
@@ -240,8 +235,6 @@ fn framed_input_gets_a_framed_reply() {
     let _ = process.wait();
 }
 
-// ---- NativeTools -----------------------------------------------------------------------------------
-
 fn tool_cases(exe: &Path) -> Vec<(&'static str, Value)> {
     let e = exe.to_string_lossy().to_string();
     vec![
@@ -382,8 +375,6 @@ fn system_images_match_when_present() {
     }
 }
 
-// ---- ErrorPaths ------------------------------------------------------------------------------------
-
 #[test]
 fn unported_tools_and_error_paths_equal_the_python_replies() {
     host_or_skip!();
@@ -423,8 +414,6 @@ fn unported_tools_and_error_paths_equal_the_python_replies() {
         assert_eq!(reply["isError"].as_bool().unwrap_or(false), !succeeds, "{tool} {arguments}");
     }
 }
-
-// ---- Lanes -----------------------------------------------------------------------------------------
 
 /// The CPU count the server inherits, following the Python implementation's lane sizing.
 fn granted_cpus() -> u64 {
@@ -523,7 +512,7 @@ fn cancelled_calls_are_not_answered() {
     assert_eq!(reply["id"], json!(host.counter)); // the next line is the ping, not 41
     holder.execute_batch("COMMIT").unwrap();
     std::thread::sleep(std::time::Duration::from_secs(2));
-    // no line for 41 arrived even after the ledger was released: python's `host.lines.empty()`
+    // no line for 41 may arrive even after the ledger is released
     assert!(host.line(std::time::Duration::from_millis(100)).is_none(), "a cancelled call was answered");
 }
 

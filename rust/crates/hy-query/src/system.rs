@@ -1,7 +1,4 @@
 //! Filesystem and environment leaves of `hydralysis/backends.py` and `hydralysis/doctor.py`.
-//!
-//! The orchestration around them (engine inspection, install lock, downloads, daemon probes) sits on `hydra`,
-//! `durable` and `locks` of other lanes and stays in Python until those are available as crates.
 
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};

@@ -232,8 +232,7 @@ fn atomic_write_while_readers_hold_the_file_open() {
 
 /// The replace window: on NTFS a replacing rename drops the old name before the new one arrives, for milliseconds when
 /// the rename waits on the disk. Readers that only open and close the file sample the name about every 50 us, so they
-/// catch any such window; before `open_shared` rode it out, about one 3-second run in four on C: (NTFS, Defender on)
-/// saw the name missing. Every open must find the old version or the new one.
+/// catch any such window. Every open must find the old version or the new one.
 #[test]
 fn readers_never_find_the_name_missing_during_a_replace() {
     let tally = stress(

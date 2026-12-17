@@ -1,4 +1,4 @@
-//! `tests/test_mcp_differential.py` ported byte-identically: the same JSON-RPC lines to
+//! the same JSON-RPC lines to
 //! `hydralysis.exe mcp`, replies compared against Python's frozen recorded answers with the
 //! documented normalisation. Case tables are the mechanically transcribed oracle of the Python
 //! case constructors run against the sentinel root `/SR`, substituted at runtime.

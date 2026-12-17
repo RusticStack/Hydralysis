@@ -1,9 +1,8 @@
 //! The view store: `overlays/<key>.json` (version 3, sealed snapshot plus append log) and what is derived from it
-//! (`workcopy.py` lines 420-860: `load_store`, `_save_store`, `pending_of`, `state_of`, `summary`, `changes`).
+//! (`workcopy.py`: `load_store`, `_save_store`, `pending_of`, `state_of`, `summary`, `changes`).
 //!
-//! The snapshot-plus-log mechanics are `hy_store::storelog` (storage lane). `_LOADED` is not ported as such: the clean store a
-//! mutation leaves stays parsed in `storelog`'s cache, see [`OpenStore`]. `analysis.validate_options` is injected (see
-//! [`set_validator`]).
+//! The snapshot-plus-log mechanics are `hy_store::storelog` (storage lane). The clean store a mutation leaves stays parsed in
+//! `storelog`'s cache, see [`OpenStore`]. `analysis.validate_options` is injected (see [`set_validator`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -536,11 +535,6 @@ pub fn save_store_owned(settings: &Settings, target: &Target, store: Store) -> R
     keep_old_format(&path)?;
     hy_store::storelog::save_owned(&path, record, Some(MAX_HISTORY_BYTES as usize), Some(HISTORY_TOO_LARGE))?;
     Ok(())
-}
-
-/// The clean `edits` of the store at PATH as this process last wrote or read them (its cache), `Null` when unknown.
-pub fn known_edits(path: &Path) -> Value {
-    hy_store::storelog::known_edits(path).unwrap_or(Value::Null)
 }
 
 const HISTORY_TOO_LARGE: &str = "overlay history would exceed 20 MiB; existing history preserved";

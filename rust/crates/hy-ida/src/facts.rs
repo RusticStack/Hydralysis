@@ -127,7 +127,6 @@ pub fn ingest_functions(store: &mut FactStore, rows: &[Value]) -> Result<usize> 
     Ok(count)
 }
 
-/// One decompile, whether it came from the worker or the revision-checked cache.
 pub fn ingest_decompile(store: &mut FactStore, entry: &CachedDecompile) -> Result<()> {
     let sha256 = store.fingerprint().sha256.clone();
     let Ok(rva) = u32::try_from(entry.rva) else {

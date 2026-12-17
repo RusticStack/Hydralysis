@@ -1,6 +1,6 @@
 //! Error types. Display strings equal the Python exceptions' `str()` so messages stay identical.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -81,9 +81,4 @@ impl From<serde_json::Error> for Error {
     fn from(error: serde_json::Error) -> Self {
         Error::Json(error.to_string())
     }
-}
-
-/// Convenience: `PathBuf` of a UTF-8 string.
-pub fn p(text: &str) -> PathBuf {
-    PathBuf::from(text)
 }

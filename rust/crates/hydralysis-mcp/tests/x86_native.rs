@@ -1,7 +1,7 @@
-//! `tests/test_runtime_x86.py` ported 1:1: the `runtime` tool of a 32-bit session — the executable, with no
-//! Python and no Frida, on a WOW64 fixture. The reference is the host's own x64 session on the same fixture
-//! source: every scenario runs on `hy-fixture.exe` and on `hy-fixture32.exe`, and every reply must be the same
-//! except for what the table `X86_DIFFERS` names.
+//! The `runtime` tool of a 32-bit session — the executable, with no Python and no Frida, on a WOW64
+//! fixture. The reference is the host's own x64 session on the same fixture source: every scenario runs on
+//! `hy-fixture.exe` and on `hy-fixture32.exe`, and every reply must be the same except for what the table
+//! `X86_DIFFERS` names.
 
 #[path = "runtime_world.rs"]
 mod runtime_world;
@@ -77,7 +77,7 @@ fn mask_hex_pairs(text: &str) -> String {
     out
 }
 
-/// `without_build`: the reply with whatever two builds of one source can never share masked.
+/// The reply with whatever two builds of one source can never share masked.
 fn without_build(value: &Value) -> Value {
     match value {
         Value::Object(map) => Value::Object(
@@ -98,7 +98,7 @@ fn without_build(value: &Value) -> Value {
     }
 }
 
-/// `file_bytes_at`: COUNT bytes of the PE file at RVA, read through its section table.
+/// COUNT bytes of the PE file at RVA, read through its section table.
 fn file_bytes_at(path: &Path, rva: u64, count: usize) -> Vec<u8> {
     let data = std::fs::read(path).unwrap();
     let header = u32::from_le_bytes(data[0x3C..0x40].try_into().unwrap()) as usize;
@@ -130,14 +130,12 @@ fn with_zeroed(value: &Value, keys: &[&str]) -> Value {
     out
 }
 
-/// `named_ia32`: the arch a reply has always carried — Process.arch and Process.pointerSize.
 fn named_ia32(x64: &Value, x86: &Value) -> bool {
     x86["arch"] == json!("ia32")
         && x86["pointer_size"] == json!(4)
         && without_build(&with_zeroed(x64, &["arch", "pointer_size"])) == without_build(&with_zeroed(x86, &["arch", "pointer_size"]))
 }
 
-/// `target_named_ia32`: the same inside the target object.
 fn target_named_ia32(x64: &Value, x86: &Value) -> bool {
     x86["target"]["arch"] == json!("ia32")
         && x86["target"]["pointer_size"] == json!(4)
@@ -189,7 +187,6 @@ fn in_differs_table(label: &str) -> bool {
     )
 }
 
-/// `run_on`: one scenario on one workspace, fresh-built.
 fn run_on_x86(workspace: &mut Root, scenario: fn(&mut Script, &Root)) -> Vec<(String, bool, Value)> {
     workspace.rebuild();
     workspace.settings(json!({}));
@@ -297,8 +294,6 @@ fn test_watches() {
     let _ = std::fs::remove_dir_all(&temp);
 }
 
-// ---- WorkersEnd on the 32-bit target, python's `class WorkersEnd(native_tests.WorkersEnd)` -----------------
-
 #[test]
 fn test_the_harness_ends_what_a_failed_test_left_x86() {
     skip_unless_x86!();
@@ -325,9 +320,6 @@ fn test_the_idle_limit_ends_a_worker_whose_host_has_gone_and_leaves_the_target_r
     idle_host_gone_impl(Root::new32);
 }
 
-// ---- NoPythonNoFrida -----------------------------------------------------------------------------------------------
-
-/// The session helper of `Base`: a host with one script on the rebuilt workspace.
 fn session_on(workspace: &mut Root) -> Script {
     workspace.rebuild();
     workspace.settings(json!({}));
@@ -407,9 +399,6 @@ fn test_the_target_holds_the_32_bit_agent_and_nothing_of_frida() {
     let _ = std::fs::remove_dir_all(&temp);
 }
 
-// ---- ThirtyTwoBitReplies -------------------------------------------------------------------------------------------
-
-/// `rvas`: the fixture's `info` fields as numbers.
 fn rvas_of(marked: &Path) -> std::collections::HashMap<String, u64> {
     let info = run_capture(marked, &["info"], 60);
     info.split_whitespace()
@@ -447,8 +436,7 @@ fn hook(script: &mut Script, x86: &Root, session: &str, name: &str, options: Val
 }
 
 fn events(script: &mut Script, session: &str, hook_id: &str, count: usize) -> Vec<Value> {
-    // python's `script.until("N events of H", enough)` — a direct loop, `until` being unable to
-    // borrow the script both ways in Rust
+    // a direct loop: `until` cannot borrow the script both ways in Rust
     let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         let (_, status) = script.quiet("status", json!({"session": session, "limit": 200}));
@@ -576,8 +564,6 @@ fn test_a_parked_thread_and_threads_show_32_bit_registers() {
     let _ = std::fs::remove_dir_all(&temp);
 }
 
-// ---- Library: the 32-bit library's own hash record -----------------------------------------------------------------
-
 fn library_setup(x86: &mut Root) -> (PathBuf, PathBuf) {
     x86.rebuild();
     x86.settings(json!({}));
@@ -590,7 +576,6 @@ fn library_setup(x86: &mut Root) -> (PathBuf, PathBuf) {
 
 type ProcessRows = Vec<(u32, u32, String)>;
 
-/// `spawn` of the Library class: one ask, refused-or-not, then the process table.
 fn library_spawn(x86: &Root, host: Option<&Path>, extra_env: &[(&str, String)]) -> (bool, Value, Vec<(u32, u32, String)>) {
     let env = env_with(&x86.workspace, &[]);
     let mut env = env;

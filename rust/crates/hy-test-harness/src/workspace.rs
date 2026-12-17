@@ -1,9 +1,8 @@
-//! Byte-identical port of `Workspace` in `tests/test_mcp_differential.py`: fixed paths
-//! under one temp folder, rebuilt for each server, so paths in replies are equal.
+//! Byte-identical port of `Workspace` in `tests/test_mcp_differential.py`.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::pe;
 
@@ -155,7 +154,3 @@ fn opened_process(_pid: u32, _created_ms: i64, _end: bool) -> bool {
 }
 
 pub use crate::pe::{build_pe, build_pe_bytes, mutants, version_resource};
-
-pub fn workspace_in(root: &Path) -> Workspace {
-    Workspace::new(root.to_path_buf())
-}

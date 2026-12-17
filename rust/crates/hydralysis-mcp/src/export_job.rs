@@ -84,8 +84,6 @@ fn clipped(message: &str, limit: usize) -> String {
     message.chars().take(limit).collect()
 }
 
-// ---- start: `exporting` ---------------------------------------------------------------------------------------------
-
 /// `exporting.job_path`.
 fn job_path(settings: &Settings, job_id: &str) -> Res<PathBuf> {
     let valid = job_id
@@ -469,8 +467,6 @@ fn spawn(path: &Path, generation: &str, log: &Path) -> std::io::Result<u32> {
     Ok(child.spawn()?.id())
 }
 
-// ---- the files of a job: `export_worker` ----------------------------------------------------------------------------
-
 /// `output_path`: the job's own file, or the caller's absolute path recorded when the job started.
 fn output_path(path: &Path, record: &Map<String, Value>) -> Res<PathBuf> {
     let options = object(record, "options");
@@ -709,8 +705,6 @@ fn project_of(record: &Map<String, Value>) -> Map<String, Value> {
     let settings = object(record, "settings");
     object(&object(&settings, "targets"), text(record, "target"))
 }
-
-// ---- the worker: `export_worker.run` --------------------------------------------------------------------------------
 
 /// Why the worker stopped before the end: `Paused` keeps the output for a resume; `Raised` is an exception of the original.
 enum Halt {

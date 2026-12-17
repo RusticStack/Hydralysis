@@ -1,7 +1,4 @@
 //! Hydralysis project-mutation machinery, ported from `hydralysis.{locks,jobowner,viewgov,views,...}`.
-//!
-//! Ported so far: [`locks`], [`jobowner`], [`viewgov`], and the stage-1 record formats: [`layout`] (paths, ids),
-//! [`records`] (view records), [`queue`] (changeset queue records and status), [`options`] (option validation).
 
 pub mod classify;
 pub mod commits;

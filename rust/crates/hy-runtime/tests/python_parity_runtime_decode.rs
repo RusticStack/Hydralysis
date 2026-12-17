@@ -1,6 +1,6 @@
 //! `hy_runtime::decode` against the Python implementation's recorded answers
 //! (`rust/tests-data/python-parity/runtime_decode.json`, recorded by `tools/record_python_parity.py` from
-//! `hydralysis.runtime_decode`; replaces the decode half of `tests/test_rust_parity_runtime.py`).
+//! `hydralysis.runtime_decode`).
 //!
 //! The Python test called the pyo3 bindings `decode_normalize`, `decode_value`, `decode_event` and `decode_layout_values`
 //! (`rust/crates/hy-rt-py/src/decode.rs`), which read the Python objects with exact-type checks and build the answer
@@ -24,8 +24,6 @@ fn fixture() -> Value {
     assert_eq!(document["fixture"], "runtime_decode");
     document["value"].clone()
 }
-
-// ---- the Python values of a case -----------------------------------------------------------------------------------------
 
 /// A fixture value as the Python object it stands for (see `tools/python_parity/_tagged.py`).
 enum In<'a> {

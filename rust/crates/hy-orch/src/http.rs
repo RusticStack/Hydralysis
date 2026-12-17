@@ -21,7 +21,6 @@ pub trait Fetch {
     fn open(&self, url: &str) -> Result<Box<dyn Read>, String>;
 }
 
-/// The network, through WinHTTP.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WinHttp;
 

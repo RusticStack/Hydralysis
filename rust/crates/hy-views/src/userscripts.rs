@@ -1,7 +1,4 @@
 //! `ghidra_run` option handling and script staging (`hydralysis.userscripts`).
-//!
-//! Ported: [`check_options`], [`choose`], [`stage`], [`list_scripts`]. Not ported (they drive the engine through
-//! `hydra.Engine` / `QueryRunner`): `run`, `_save_view`, `_level`, `handle` (the contextvar hand-over to `run`).
 
 use std::path::{Path, PathBuf};
 
@@ -58,7 +55,7 @@ pub fn check_options(options: Option<&Value>) -> std::result::Result<Map<String,
     Ok(options.clone())
 }
 
-/// The isolation of one run (7.4); `Ok(None)` is today's contained mode (an engine without the capability).
+/// The isolation of one run (7.4); `Ok(None)` is contained mode (an engine without the capability).
 ///
 /// `level` is the engine's `scriptIsolation` version (0: none), `on_view` whether the program is a view's working copy,
 /// `changed` whether it has unsaved edits (`info.changed`), `asked` the caller's `options.isolation`.
@@ -147,7 +144,7 @@ fn py_suffix(name: &str) -> &str {
 
 /// `userscripts.list_scripts` after the target is resolved: `folder` is `selected.get("scripts")` (empty or `None`: unset).
 ///
-/// `shown` is `str(Path(folder))`, which the caller (Python) normalises; it is only used in the "no scripts" text.
+/// `shown` is `str(Path(folder))`, which the caller normalises; it is only used in the "no scripts" text.
 pub fn list_scripts(target: &str, folder: Option<&str>, shown: &str, name_filter: &str) -> Result<String> {
     let folder = folder.filter(|f| !f.is_empty());
     let dir = folder.map(PathBuf::from).filter(|p| p.is_dir());

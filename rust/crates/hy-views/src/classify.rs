@@ -1,7 +1,7 @@
 //! The one rule of rebase, merge and publish: decide each record against the values live in the program it is going
 //! into (`views.classify` and its helpers). Pure functions over JSON values; differential-tested against Python.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
@@ -161,11 +161,6 @@ pub fn resolution(resolve: Option<&Map<String, Value>>, conflict: &Value) -> Opt
     let subject = s(conflict, "subject");
     let pick = |k: &str| resolve.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
     pick(&subject).or_else(|| pick(&format!("{subject}|{}", s(conflict, "field"))))
-}
-
-/// A set of subject names, sorted (helper for callers building `subjects` lists).
-pub fn sorted_subjects<'a>(subjects: impl IntoIterator<Item = &'a str>) -> Vec<String> {
-    subjects.into_iter().collect::<BTreeSet<_>>().into_iter().map(str::to_string).collect()
 }
 
 #[cfg(test)]

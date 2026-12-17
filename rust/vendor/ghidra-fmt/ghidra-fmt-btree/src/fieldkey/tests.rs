@@ -350,8 +350,6 @@ fn wrong_family_and_corrupt_nodes() {
     ));
 }
 
-// ---- real files ----
-
 fn fixture(dir: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../../Features/HeadlessSession/examples/fixtures")
@@ -442,7 +440,6 @@ fn fixture_every_table_walks_with_the_right_node_family() {
                         if let Some(p) = &prev {
                             assert!(p.compare(&r.key).unwrap().is_lt(), "{ctx} order");
                         }
-                        // every record is found again by key
                         let again = t.get(&r.key).unwrap().unwrap();
                         assert_eq!(again, r, "{ctx}");
                         prev = Some(r.key);

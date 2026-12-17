@@ -12,7 +12,6 @@ use hy_core::fsio::{self, atomic_write_point, file_identity, with_suffix};
 use hy_core::lock;
 use hy_core::sealed::{self, Kind, backup_path, dumps_sealed, path_key, write_sealed};
 use serde_json::{Map, Value, json};
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -55,10 +54,6 @@ fn file_name(path: &Path) -> String {
 
 // ------------------------------------------------------------------------------------------------- reading
 
-pub fn apply_row(record: &mut Value, row: &Value) {
-    apply_row_owned(record, row.clone());
-}
-
 /// [`apply_row`] for a row the caller gives up: its values are moved into the record, not copied.
 pub fn apply_row_owned(record: &mut Value, row: Value) {
     let (Some(map), Value::Object(mut row)) = (record.as_object_mut(), row) else { return };
@@ -91,25 +86,6 @@ pub struct Position {
     pub anchor: Option<String>,
     pub n: u64,
     pub start: Option<String>,
-}
-
-/// Apply to RECORD (a snapshot) the rows that follow it.
-pub fn chain(record: &mut Value, rows: &[Value]) -> Position {
-    chain_rows(record, rows.iter().map(Cow::Borrowed))
-}
-
-/// [`chain`] for rows the caller gives up: each is moved into the record and freed as it is applied, so a log of a few
-/// large rows is not held twice (as rows and as the record they were copied into).
-pub fn chain_owned(record: &mut Value, rows: Vec<Value>) -> Position {
-    chain_rows(record, rows.into_iter().map(Cow::Owned))
-}
-
-fn chain_rows<'a>(record: &mut Value, rows: impl Iterator<Item = Cow<'a, Value>>) -> Position {
-    let Some(mut chainer) = Chainer::of(record) else { return Position { anchor: None, n: 0, start: None } };
-    for row in rows {
-        chainer.feed(record, row.into_owned());
-    }
-    chainer.position()
 }
 
 /// The rows that follow a snapshot, applied one at a time as they arrive.

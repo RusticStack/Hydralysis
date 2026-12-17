@@ -175,10 +175,3 @@ pub struct VtableSlot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fn_name: Option<String>,
 }
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct VtableDef {
-    pub vtable_rva: u32,
-    pub class_name: String,
-    pub slots: Vec<VtableSlot>,
-}

@@ -135,7 +135,6 @@ fn parser(prog: &'static str, args: Vec<Arg>) -> Parser {
     Parser { prog, args: all, exclusive: Vec::new(), commands: Vec::new() }
 }
 
-/// The whole parser.
 pub fn build() -> Parser {
     let exe = || required("exe", EXE);
     let address = || positional("address");

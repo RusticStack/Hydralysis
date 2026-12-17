@@ -3,14 +3,11 @@
 //!
 //! The Python test ran `trace_hashes` twice, once in Python and once routed to the pyo3 binding (`native/src/trace/hashes.rs`),
 //! where the Python module still did the glue around each call: the profile codec's parse, `add_lines` / `add_manifest`, the
-//! number parse of `resolve`, and the shaping of `annotate_constants`, `interpretation`, `interpret_events` and
-//! `find_name_users`. That glue is rebuilt here over the public `hy_trace::hashes` API (the codec parse is
+//! number parse of `resolve`, and the shaping of `interpretation` and `interpret_events`. That glue is rebuilt here over the public `hy_trace::hashes` API (the codec parse is
 //! `Registry::add_codec`, the Rust port of `Registry.add_codec`), and every answer is compared with Python's as JSON text,
 //! so key order and int-versus-text count. A refusal is compared as `[type, HashError code, str(error)]`.
 
-use hy_trace::hashes::{
-    self, CodecError, CrcParams, Dictionary, FnvVariant, Registry, Resolution, SectionBytes, annotate_constants, format_hash, parse_hash,
-};
+use hy_trace::hashes::{self, CodecError, CrcParams, Dictionary, FnvVariant, Registry, Resolution, format_hash, parse_hash};
 use hy_trace::pyfmt::{IntParse, is_py_space, parse_int_base0};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
@@ -215,61 +212,6 @@ impl Dict {
     }
 }
 
-/// `annotate_constants(dictionary, constants, algorithms)`.
-fn annotate(d: &Dict, constants: &[Value], algorithms: Option<&[String]>) -> Answer {
-    let names: Vec<String> = algorithms.map_or_else(|| d.listed.clone(), <[String]>::to_vec);
-    if !constants.is_empty() {
-        // the binding's path: every algorithm known and in the dictionary, every value a hash
-        let declared: Option<Vec<(String, i64)>> =
-            names.iter().map(|name| d.registry.get(name).ok().map(|known| (name.clone(), known.algorithm.bits))).collect();
-        let numbers: Option<Vec<u64>> =
-            constants.iter().map(|constant| constant.get("value").and_then(|value| parse_hash(value).ok())).collect();
-        if let (Some(declared), Some(numbers)) = (declared, numbers)
-            && names.iter().all(|name| d.listed.contains(name))
-        {
-            let notes = annotate_constants(&d.inner, &numbers, &declared)?;
-            let out = notes
-                .iter()
-                .zip(constants)
-                .map(|(note, constant)| {
-                    json!({"value": format_hash(note.value), "where": constant.get("where").cloned().unwrap_or(Value::Null),
-                           "status": note.status, "answers": note.answers.iter().map(Resolution::to_value).collect::<Vec<_>>()})
-                })
-                .collect();
-            return Ok(Value::Array(out));
-        }
-    }
-    // the Python loop, which also words every refusal
-    let mut out = Vec::new();
-    for constant in constants {
-        let value = constant.get("value").ok_or_else(|| PyErr { kind: "KeyError", code: None, message: "'value'".into() })?;
-        let number = parse_hash(value)?;
-        let mut found = Vec::new();
-        for algorithm in &names {
-            let bits = d.registry.get(algorithm)?.algorithm.bits;
-            if bits < 64 && number >> bits != 0 {
-                continue;
-            }
-            let answer = d.resolve(algorithm, &json!(number))?;
-            if answer["status"] != "unknown" {
-                found.push(answer);
-            }
-        }
-        let names: BTreeSet<&str> =
-            found.iter().flat_map(|answer| answer["names"].as_array().unwrap().iter().map(|item| s(&item["name"]))).collect();
-        let status = if names.is_empty() {
-            "unknown"
-        } else if names.len() == 1 && found.iter().all(|answer| answer["status"] == "resolved") {
-            "resolved"
-        } else {
-            "ambiguous"
-        };
-        out.push(json!({"value": format_hash(number), "where": constant.get("where").cloned().unwrap_or(Value::Null),
-                        "status": status, "answers": found}));
-    }
-    Ok(Value::Array(out))
-}
-
 fn revision_value(revision: &hashes::Interpretation, rows: bool) -> Value {
     let mut out: Map<String, Value> = revision.header();
     if rows {
@@ -338,66 +280,6 @@ fn interpret_events(d: &mut Dict, algorithm: &str, events: &[Value], fields: &[S
         })
         .collect();
     Ok(json!({"interpretation": revision_value(&revision, false), "annotations": annotations}))
-}
-
-/// The synthetic image of the Python test: its bytes, sections and what `image._bounds(rva)` answers.
-struct Image {
-    data: Vec<u8>,
-    sections: Vec<(Vec<u8>, u64, usize, usize, u64)>,
-    bounds: HashMap<u64, Option<(u64, u64)>>,
-}
-
-impl Image {
-    fn of(scan: &Value) -> Self {
-        let sections = scan["sections"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|section| {
-                let n = |key: &str| section[key].as_u64().unwrap();
-                (bytes(&section["name"]), n("rva"), n("pointer") as usize, n("size") as usize, n("characteristics"))
-            })
-            .collect();
-        let bounds = scan["bounds"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|row| {
-                let found = match &row[1] {
-                    Value::String(raises) if raises == "raises" => None, // an exception: no function to name
-                    pair => Some((pair[0].as_u64().unwrap(), pair[1].as_u64().unwrap())),
-                };
-                (row[0].as_u64().unwrap(), found)
-            })
-            .collect();
-        Self { data: bytes(&scan["data"]), sections, bounds }
-    }
-
-    /// `scan_constants(image, hashes, limit=, functions=)` as the binding read the image.
-    fn scan(&self, hashes: &[(u64, i64)], limit: usize, functions: Option<&[(u64, u64)]>) -> Answer {
-        let views: Vec<SectionBytes<'_>> = self
-            .sections
-            .iter()
-            .map(|(name, virtual_address, pointer, size, characteristics)| {
-                let start = (*pointer).min(self.data.len());
-                let end = pointer.saturating_add(*size).min(self.data.len());
-                let trimmed = name.iter().rposition(|&b| b != 0).map_or(&name[..0], |last| &name[..=last]);
-                SectionBytes {
-                    name: String::from_utf8_lossy(trimmed).into_owned(),
-                    virtual_address: *virtual_address,
-                    raw: &self.data[start..end],
-                    executable: characteristics & 0x2000_0000 != 0,
-                }
-            })
-            .collect();
-        let mut callback = |rva: u64| self.bounds.get(&rva).copied().flatten();
-        let (hits, _truncated) = hashes::scan_constants(&views, hashes, limit, functions, &mut callback)?;
-        Ok(Value::Array(hits.iter().map(hashes::ConstantHit::to_value).collect()))
-    }
-}
-
-fn pairs(value: &Value) -> Vec<(u64, u64)> {
-    value.as_array().unwrap().iter().map(|pair| (pair[0].as_u64().unwrap(), pair[1].as_u64().unwrap())).collect()
 }
 
 fn codec_registry(fixture: &Value) -> Registry {
@@ -573,97 +455,39 @@ fn a_forced_collision_is_ambiguous_in_both() {
     assert_eq!(d.compute("crc16", s(&section["second"])).unwrap(), value);
     d.add(&section["first"], &json!("list one")).unwrap();
     d.add(&section["second"], &json!("list two")).unwrap();
-    let constants = [json!({"value": value, "where": "rva:0x1000"})];
-    let answer = json!([d.resolve("crc16", &json!(value)).unwrap(), d.collisions(), annotate(&d, &constants, None).unwrap()]);
+    let answer = json!([d.resolve("crc16", &json!(value)).unwrap(), d.collisions()]);
     same(&json!({"ok": section["answer"]}), Ok(answer.clone()), "the collision");
     assert_eq!(answer[0]["status"], "ambiguous");
 }
 
 #[test]
-fn annotation_and_interpretation_agree() {
+fn interpretation_agrees() {
     let fixture = fixture();
     let section = &fixture["annotation"];
     let mut d = test_dictionary(&fixture, strings(&section["algorithms"]));
-    let constants = section["constants"].as_array().unwrap();
     let values = section["values"].as_array().unwrap();
     let events = section["events"].as_array().unwrap();
     let mut out = Map::new();
-    out.insert("annotate".into(), annotate(&d, constants, None).unwrap());
-    out.insert("annotate_named".into(), annotate(&d, constants, Some(&names(&["fnv1a64"]))).unwrap());
     out.insert("interpretation".into(), interpretation(&mut d, "fnv1a64", values, section["parent"].as_str()).unwrap());
     out.insert("events".into(), interpret_events(&mut d, "fnv1a64", events, &strings(&section["fields"])).unwrap());
     out.insert("empty".into(), interpretation(&mut d, "nope", &[], None).unwrap());
     d.add(&section["later"][0], &section["later"][1]).unwrap();
     out.insert("changed".into(), interpret_events(&mut d, "fnv1a64", events, &names(&["record"])).unwrap());
-    same(&json!({"ok": section["answer"]}), Ok(Value::Object(out)), "annotation and interpretation");
+    same(&json!({"ok": section["answer"]}), Ok(Value::Object(out)), "interpretation");
 }
 
 #[test]
-fn annotation_errors_are_the_same() {
+fn interpretation_errors_are_the_same() {
     let fixture = fixture();
     let section = &fixture["annotation_errors"];
     let mut d = test_dictionary(&fixture, strings(&section["algorithms"]));
     for case in section["cases"].as_array().unwrap() {
         let answer = match s(&case["call"]) {
-            "annotate" => {
-                let algorithms = case["algorithms"].as_array().map(|_| strings(&case["algorithms"]));
-                annotate(&d, case["constants"].as_array().unwrap(), algorithms.as_deref())
-            }
             "interpretation" => interpretation(&mut d, s(&case["algorithm"]), case["values"].as_array().unwrap(), None),
             other => panic!("{other}"),
         };
         same(&case["answer"], answer, &case.to_string());
     }
-}
-
-fn scan_hashes(scan: &Value) -> Vec<(u64, i64)> {
-    scan["hashes"].as_array().unwrap().iter().map(|pair| (pair[0].as_u64().unwrap(), pair[1].as_i64().unwrap())).collect()
-}
-
-#[test]
-fn the_constant_scan_agrees() {
-    let fixture = fixture();
-    let scan = &fixture["scan"];
-    let image = Image::of(scan);
-    let hashes = scan_hashes(scan);
-    let cases = scan["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 10);
-    for case in cases {
-        let limit = case["limit"].as_u64().unwrap() as usize;
-        let functions = (!case["functions"].is_null()).then(|| pairs(&case["functions"]));
-        same(&case["answer"], image.scan(&hashes, limit, functions.as_deref()), &format!("limit {limit} functions {functions:?}"));
-    }
-}
-
-#[test]
-fn the_name_search_agrees() {
-    let fixture = fixture();
-    let section = &fixture["name_search"];
-    let image = Image::of(&fixture["scan"]);
-    let mut d = Dict::new(Registry::new(), strings(&section["dictionary"]));
-    d.add(&section["add"][0], &section["add"][1]).unwrap();
-    let name = s(&section["name"]);
-    let mut out = Vec::new();
-    for limit in section["limits"].as_array().unwrap() {
-        let limit = limit.as_u64().unwrap() as usize;
-        // find_name_users
-        let mut per_algorithm: Vec<Value> = Vec::new();
-        let mut unique: Vec<(u64, i64)> = Vec::new();
-        for algorithm in strings(&section["algorithms"]) {
-            let engine = &d.registry.get(&algorithm).unwrap().algorithm;
-            let value = engine.hash_text(name).unwrap();
-            let answer = d.resolve(&algorithm, &json!(value)).unwrap();
-            per_algorithm.push(json!({"algorithm": algorithm, "hash": format_hash(value), "status": answer["status"]}));
-            if !unique.contains(&(value, engine.bits)) {
-                unique.push((value, engine.bits));
-            }
-        }
-        let hits = image.scan(&unique, limit, None).unwrap();
-        let truncated = hits.as_array().unwrap().len() >= limit;
-        out.push(json!({"name": name, "algorithms": per_algorithm, "hits": hits, "truncated": truncated}));
-    }
-    same(&section["answer"], Ok(Value::Array(out.clone())), "find_name_users");
-    assert_eq!(out[0]["hits"].as_array().unwrap().len(), 2);
 }
 
 #[test]

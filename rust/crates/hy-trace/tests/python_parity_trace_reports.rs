@@ -34,8 +34,6 @@ fn dumps(value: &Value) -> String {
     String::from_utf8(json::dumps(value, DUMPS)).expect("ASCII")
 }
 
-// ---- the Python objects the binding saw, from the tagged fixture ------------------------------------------------------
-
 /// The binding declined the input (`TraceFallback`); the Python answers instead.
 #[derive(Debug)]
 struct Fallback;
@@ -165,8 +163,6 @@ fn entry_of(value: &Value) -> Read<Option<i128>> {
     }
     Err(Fallback)
 }
-
-// ---- the binding's reading of event rows ------------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Default)]
 struct Fields {
@@ -356,8 +352,6 @@ fn built(result: hy_trace::Result<Value>) -> Read<Result<Value, String>> {
 }
 
 type Answer = Read<Result<Value, String>>;
-
-// ---- the five builders, as the binding called them ----------------------------------------------------------------------
 
 fn events_of(case: &Value) -> &'static Value {
     static EMPTY: Value = Value::Array(Vec::new());

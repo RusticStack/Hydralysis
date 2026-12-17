@@ -1,4 +1,4 @@
-//! Rust-side cases for decompile.rs and analysis.rs (the Python-vs-Rust fuzz lives in tests/test_rust_parity_logic.py).
+//! Rust-side cases for decompile.rs and analysis.rs.
 
 use hy_query::analysis::{Invalid, validate_options};
 use hy_query::decompile::{coverage, from_error, limitations, merge, py_int0, summarize};

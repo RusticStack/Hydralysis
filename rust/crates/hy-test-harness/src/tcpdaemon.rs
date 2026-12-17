@@ -33,11 +33,6 @@ pub enum WireLine {
 }
 
 impl Daemon {
-    /// The default answer of the Python class: echo the message back as the result.
-    pub fn echo() -> Self {
-        Self::new(|message| vec![WireLine::Json(json!({"id": message["id"], "ok": true, "result": {"echo": message}}))], None)
-    }
-
     pub fn new(answer: impl Fn(&Value) -> Vec<WireLine> + Send + Sync + 'static, hello: Option<Value>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind the daemon socket");
         let port = listener.local_addr().expect("local addr").port();

@@ -118,8 +118,7 @@ fn the_cheap_check_scans_nothing_when_the_log_is_as_this_process_left_it() {
     let log = AppendLog::new(dir.path().join("log"));
     log.append(&json!({"n": 1}), false).unwrap();
     // check_tail on a verified log returns before any scan; the scan counter is process-wide (tests run in parallel),
-    // so prove it through the result and the unchanged verified end, and assert the counter did not move for a
-    // single-threaded reader of it below.
+    // so prove it through the result and the unchanged verified end.
     assert_eq!(log.check_tail().unwrap(), None);
     assert_eq!(log.verified_end(), Some(std::fs::metadata(&log.path).unwrap().len()));
 }

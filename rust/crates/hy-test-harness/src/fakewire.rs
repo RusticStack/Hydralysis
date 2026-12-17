@@ -140,8 +140,6 @@ pub trait Engine {
     fn reset(&mut self);
 }
 
-// ---- the wire daemon ----------------------------------------------------------------------------------------------
-
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -284,11 +282,6 @@ impl WireDaemon {
         self.shared.lock().unwrap().commands.clone()
     }
 
-    /// The client names hello introduced, as Python exposes them on the daemon.
-    pub fn clients(&self) -> Vec<String> {
-        self.shared.lock().unwrap().clients.clone()
-    }
-
     /// Replaces the hello handler — `fakehydra::wire_daemon` installs one that reads the live
     /// daemon release and hello_extra on every call, as python's module-global coupling does.
     pub fn set_hello(&self, handler: impl FnMut(&Value) -> Result<Value, Box<EngineError>> + Send + 'static) {
@@ -325,11 +318,6 @@ impl WireDaemon {
     /// python's `threading.Timer(0.2, wire.close)` does.
     pub fn close_handle(&self) -> CloseHandle {
         CloseHandle { shared: self.shared.clone(), streams: self.streams.clone(), endpoint: self.endpoint.clone(), lock: self.lock.clone() }
-    }
-
-    /// Runs once, before the first command of this name is answered.
-    pub fn hook(&self, command: &str, hook: impl FnOnce() + Send + 'static) {
-        self.hooks.lock().unwrap().insert(command.to_owned(), Box::new(hook));
     }
 
     pub fn close(&self) {

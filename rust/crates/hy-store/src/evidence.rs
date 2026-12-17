@@ -12,7 +12,7 @@
 use rusqlite::{Connection, OptionalExtension, types::ValueRef};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 pub const MODEL: &str = "hydralysis.evidence/2";
@@ -48,23 +48,6 @@ pub const COLUMNS: &[(&str, &str)] = &[
     ("evidence_links", "TEXT NOT NULL DEFAULT ''"),
     ("provenance", "TEXT NOT NULL DEFAULT ''"),
     ("from_trace", "TEXT NOT NULL DEFAULT ''"),
-];
-pub const LEGACY_FIELDS: &[&str] = &[
-    "id",
-    "game",
-    "build",
-    "kind",
-    "name",
-    "address",
-    "prologue",
-    "note",
-    "source",
-    "created",
-    "subsystem",
-    "client",
-    "harness",
-    "supersedes",
-    "superseded_by",
 ];
 pub const FIELDS: &[&str] = &[
     "id",
@@ -127,29 +110,6 @@ pub const CONTENT_KEYS: &[&str] = &[
     "limitations",
     "from_capture",
     "evidence_links",
-];
-
-/// (field, ledger column(s)) of the REA reference record.
-pub const REA_FIELD_MAP: &[(&str, &str)] = &[
-    ("evidence_id", "evidence_id"),
-    ("subject", "subject_sha256"),
-    ("provider", "client,harness"),
-    ("analysis_profile", "build"),
-    ("predicate_type", "kind"),
-    ("parameters", "parameters"),
-    ("normalized_result", "name,address,prologue,note"),
-    ("confidence", "confidence"),
-    ("authority", "authority"),
-    ("limitations", "limitations"),
-    ("relationship_coverage", "coverage"),
-    ("locations", "address"),
-    ("evidence_links", "evidence_links"),
-];
-pub const REA_FIELD_GAPS: &[(&str, &str)] = &[
-    ("operation", "not modeled: `source` names how the claim was obtained and `kind` what it is"),
-    ("raw_result", "deliberately absent: a claim carries no payload bytes; a bounded capture travels in captures/"),
-    ("environment", "not part of the identity: a bundle records the exporting environment in environment.json"),
-    ("caller_input_path", "not applicable: a claim has no caller path"),
 ];
 
 // ---- errors ---------------------------------------------------------------------------------------------------
@@ -1682,11 +1642,6 @@ pub fn export(path: &Path, out: &Path, game: &str, subsystem: &str) -> Result<Va
     Ok(
         json!({"markdown": out.display().to_string(), "jsonl": jsonl.display().to_string(), "current": current.len(), "superseded": old.len()}),
     )
-}
-
-/// Convenience for callers that hold a path as text.
-pub fn path_of(text: &str) -> PathBuf {
-    PathBuf::from(text)
 }
 
 /// The closed catalog of limitation codes: (code, does it bound what the claim covers, what it means).

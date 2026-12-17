@@ -68,7 +68,6 @@ impl Report {
     }
 }
 
-/// What `_daemon` joined: hello, health, status.
 #[derive(Debug, Default)]
 struct Joined {
     hello: Value,

@@ -1,4 +1,4 @@
-//! `tests/test_engine_scripts.py` ported: `ghidra_run` of `hydralysis.exe` on the real engine.
+//! `ghidra_run` of `hydralysis.exe` on the real engine.
 //! The executable stages a script into `<root>/hydra/user-scripts` (with `owners.json`) and the
 //! engine runs it; the job record is `<root>/jobs/job-*.json`.
 

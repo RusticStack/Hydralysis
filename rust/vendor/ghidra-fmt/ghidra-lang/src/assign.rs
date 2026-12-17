@@ -391,7 +391,6 @@ pub fn assign_output_full(
     if !hidden {
         return (code, storage, false);
     }
-    // Convert to pointer-to-type and assign the pointer in the output list.
     let ptrdt = DataTypeSpec::ptr(pointer_size);
     let (_, storage2) = assign_address(output_list, &ptrdt, status, pointer_size);
     (Assign::Success, storage2, true)
@@ -472,8 +471,8 @@ pub fn assign_prototype_full(
         res.push(tstorage);
         extras += 1;
     }
-    // The rest are input parameters in order. Java's assignMap does not continue after
-    // the first FAIL or NO_ASSIGNMENT; remaining positions stay unassigned.
+    // Java's assignMap does not continue after the first FAIL or NO_ASSIGNMENT; remaining
+    // positions stay unassigned.
     for dt in &types[1..] {
         let (code, storage) = assign_address(input_list, dt, &mut input_status, pointer_size);
         if code != Assign::Success {

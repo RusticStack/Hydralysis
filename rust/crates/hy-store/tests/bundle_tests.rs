@@ -662,25 +662,6 @@ fn the_bundle_of_this_suite_holds_only_fixture_text() {
 // ---- Surface ---------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_capability_answers_like_the_python_handler() {
-    let w = World::new();
-    populate(&w.db, &[], "writer");
-    w.export("bundle");
-    let resolve = |_: &str| w.db.clone();
-    let call =
-        |options: Value| -> Value { serde_json::from_str(&bundle::handle(&json!({"options": options}), &resolve, &ctx("w"))).unwrap() };
-    let reply = call(json!({"op": "verify", "bundle": w.root().join("bundle").to_string_lossy()}));
-    assert_eq!(reply["ok"], true);
-    assert_eq!(reply["op"], "verify");
-    assert_eq!(call(json!({"op": "verify", "bundle": "bundle"}))["error"], "path_not_absolute");
-    assert_eq!(call(json!({"op": "burn"}))["error"], "unknown_op");
-    let b = w.root().join("bundle").to_string_lossy().into_owned();
-    assert_eq!(call(json!({"op": "compare", "left": b, "right": b}))["status"], "equal");
-    let raw = bundle::handle(&json!({"options": {"op": "verify", "bundle": b}}), &resolve, &ctx("w"));
-    assert!(raw.starts_with("{\n  \"op\": \"verify\",\n  \"ok\": true"), "{raw}");
-}
-
-#[test]
 fn a_bundle_error_payload_has_the_python_shape() {
     let error = BundleError::new("bundle_file_missing", "x is missing from the bundle").with("file", json!("x"));
     assert_eq!(error.payload(), json!({"error": "bundle_file_missing", "message": "x is missing from the bundle", "file": "x"}));

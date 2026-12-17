@@ -12,18 +12,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-/// Every `reason` a refusal can carry.
-pub const REASONS: [&str; 8] = [
-    "module-unknown",
-    "build-not-listed",
-    "bitness-mismatch",
-    "symbol-not-found",
-    "signature-not-found",
-    "signature-ambiguous",
-    "outside-image",
-    "prologue-mismatch",
-];
-
 /// A required hook did not verify; the session or capability it belongs to is refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{}", self.message())]

@@ -1,7 +1,5 @@
-//! `tests/engine_world.py` ported: a prepared target on the real engine, driven through
-//! `hydralysis.exe` only — the shared world of the real-engine modules (engine_real_native,
-//! engine_scripts, engine_export, engine_options). Integration-gated exactly as python's:
-//! HYDRALYSIS_INTEGRATION_ENGINE names a Hydra install and HYDRALYSIS_INTEGRATION_CLIENT its
+//! A prepared target on the real engine, driven through `hydralysis.exe` only. Integration-gated:
+//! `HYDRALYSIS_INTEGRATION_ENGINE` names a Hydra install and `HYDRALYSIS_INTEGRATION_CLIENT` its
 //! `ghidra_session.py`.
 #![allow(dead_code)]
 
@@ -32,7 +30,6 @@ pub fn fixtures_dir() -> Option<String> {
     env_var("INTEGRATION_FIXTURES")
 }
 
-/// python's READY: the executable exists, ENGINE and CLIENT name a real install.
 pub fn ready() -> bool {
     hy_test_harness::host::exe_path().is_some()
         && engine_dir().is_some()
@@ -51,7 +48,7 @@ pub fn skip_unless_real() -> bool {
 
 pub const ACTIVE: [&str; 4] = ["queued", "starting", "running", "cancelling"];
 
-/// python's Refused: a tool answer with isError; the text is the refusal, payload its JSON object.
+/// A tool answer with isError; the text is the refusal, payload its JSON object.
 #[derive(Debug)]
 pub struct Refused(pub String);
 
@@ -71,8 +68,8 @@ impl std::fmt::Display for Refused {
     }
 }
 
-/// engine_world.Host: one `hydralysis.exe mcp`, as one agent sees it. Unlike prepare_world.Agent,
-/// a refusal RAISES (isError answers come back as Err(Refused)).
+/// One `hydralysis.exe mcp`, as one agent sees it. Unlike prepare_world.Agent, a refusal raises:
+/// isError answers come back as Err(Refused).
 pub struct Host {
     pub server: hy_test_harness::host::Pipe,
     pub next: i64,
@@ -109,8 +106,8 @@ impl Host {
     }
 }
 
-/// python's tree_hash: every file's relative path and bytes, in path order, without what is state
-/// of the engine or of a lock, and with a fork sidecar's lifecycle `state` left out.
+/// Every file's relative path and bytes, in path order, without engine or lock state and with a
+/// fork sidecar's lifecycle `state` left out.
 pub fn tree_hash(folder: &Path) -> String {
     use sha2::Digest;
     const EXCLUDED: [&str; 4] = ["MANIFEST.json", "SEALED.json", "projectState", "backup.json"];
@@ -157,7 +154,7 @@ fn walkdir(folder: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// python's data_section_address: the VA of the first initialised non-code section of a PE.
+/// The VA of the first initialised non-code section of a PE.
 pub fn data_section_address(exe: &Path) -> String {
     let data = std::fs::read(exe).unwrap();
     let header = u32::from_le_bytes(data[0x3C..0x40].try_into().unwrap()) as usize;
@@ -182,7 +179,7 @@ pub fn data_section_address(exe: &Path) -> String {
     panic!("{} has no initialised data section", exe.display())
 }
 
-/// python's entry_bytes: COUNT bytes of the file image at VA, as `AA BB CC`.
+/// COUNT bytes of the file image at VA, as `AA BB CC`.
 pub fn entry_bytes(exe: &Path, va: u64, count: usize) -> String {
     let data = std::fs::read(exe).unwrap();
     let header = u32::from_le_bytes(data[0x3C..0x40].try_into().unwrap()) as usize;
@@ -210,7 +207,7 @@ pub fn entry_bytes(exe: &Path, va: u64, count: usize) -> String {
     panic!("VA {va:#x} is in no section")
 }
 
-/// python's World: SOURCE prepared once as TARGET under a data root of its own.
+/// SOURCE prepared once as TARGET under a data root of its own.
 pub struct World {
     pub root: PathBuf,
     pub target: String,
@@ -283,7 +280,6 @@ impl World {
         })
     }
 
-    /// python's write_config: the settings record, indent 2, back at CONFIG.
     pub fn write_config(&self) {
         std::fs::write(&self.config, hy_test_harness::pyjson::py_dumps_indent(&self.settings, 2)).unwrap();
     }
@@ -296,8 +292,8 @@ impl World {
         Host::spawn(&self.environment(), &self.root).expect("the exe exists")
     }
 
-    /// python's ask: a ghidra_query record; `fields` carries limit/cursor/contains verbatim, options
-    /// when it is not None.
+    /// A ghidra_query record; `fields` carries limit/cursor/contains verbatim, and `options` is
+    /// included when it is not null.
     pub fn ask(&mut self, action: &str, address: &str, target: Option<&str>, timeout_s: i64, fields: Value) -> Value {
         let mut arguments = json!({"target": target.unwrap_or(&self.target), "action": action, "timeout_s": timeout_s});
         if !address.is_empty() {
@@ -314,7 +310,6 @@ impl World {
         self.main.record("ghidra_query", &arguments, Duration::from_secs(600)).expect("the query answers")
     }
 
-    /// python's ask(host=...) form: the same query through another host.
     pub fn ask_on(&mut self, host: &mut Host, action: &str, address: &str, target: Option<&str>, timeout_s: i64, fields: Value) -> Value {
         let mut arguments = json!({"target": target.unwrap_or(&self.target), "action": action, "timeout_s": timeout_s});
         if !address.is_empty() {
@@ -359,7 +354,7 @@ impl World {
     pub fn close(mut self) {
         let _ = self.main.tool("backend", &json!({"action": "stop", "force": true}), Duration::from_secs(180));
         self.main.close();
-        // a daemon that ignored the stop is killed through the engine's own client, as python does
+        // a daemon that ignored the stop is killed through the engine's own client
         if engine_session(&self.settings).is_ok() {
             kill_daemon(&self.settings);
         }
@@ -384,7 +379,7 @@ pub fn environment_of(root: &Path, data: &Path, config: &Path) -> std::collectio
     env
 }
 
-/// python's until_ended: poll the job until its state leaves ACTIVE.
+/// Poll the job until its state leaves ACTIVE.
 pub fn until_ended(host: &mut Host, job_id: &str, timeout_s: f64, _other: Option<()>) -> Value {
     let deadline = Instant::now() + Duration::from_secs_f64(timeout_s);
     loop {
@@ -398,8 +393,7 @@ pub fn until_ended(host: &mut Host, job_id: &str, timeout_s: f64, _other: Option
     }
 }
 
-/// `module.Daemon(ENGINE, state_dir, "rusticre").kill()` — the last-ditch daemon stop of the close:
-/// a `kill` command on the daemon's own endpoint.
+/// The last-ditch daemon stop of the close: a `kill` command on the daemon's own endpoint.
 pub fn kill_daemon(settings: &Value) {
     if let Ok(mut session) = engine_session(settings) {
         let _ = session.call("kill", json!({}));

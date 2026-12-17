@@ -1,8 +1,7 @@
-//! `jobowner.check` as the exe runs it (`hy_views::jobowner::check`, called by hy-orch's cancel paths), against Python's
-//! recorded answers for the job-owner cases of `tests/test_rust_parity_engine.py` (fixture `engine_leaf.json`, group
-//! `owner_check`, recorded by `tools/python_parity/engine_leaf.py`).
+//! `jobowner.check` as the exe runs it (`hy_views::jobowner::check`), against Python's recorded answers in
+//! `rust/tests-data/python-parity/engine_leaf.json` (group `owner_check`).
 //!
-//! The binding behind that Python test (`hy_engine::small::owner_check`) declined 36 of the 90 cases (an owner's client or a
+//! The binding (`hy_engine::small::owner_check`) declined 36 of the 90 cases (an owner's client or a
 //! job id that is not text, a token hash that is not ASCII); the exe does not use it. Here every case runs through the exe's
 //! function. A case gives `token` and the token the process `remembered` for the job; `check` reads a remembered token only
 //! when no token is supplied, and this process remembers none (nothing here calls `issue`), so the remembered token is
@@ -18,7 +17,7 @@ struct Case {
     python: Value,
     exe: Value,
     /// A stored token hash that is not text (Python: owned), or a supplied token compared with a stored hash that is not
-    /// ASCII (Python's `hmac.compare_digest` raises `TypeError`): the cases that were port gaps.
+    /// ASCII (Python's `hmac.compare_digest` raises `TypeError`).
     gap: bool,
 }
 
@@ -58,7 +57,6 @@ fn job_owner_check_on_the_exe_path() {
     assert_eq!(compared, 73);
 }
 
-/// Once a port gap (the exe left a job with a numeric hash open to every client); closed in `jobowner::check`.
 #[test]
 fn job_owner_check_of_odd_token_hashes() {
     for case in cases().iter().filter(|case| case.gap) {

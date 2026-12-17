@@ -1,7 +1,6 @@
-//! `tests/fixtures/exe_client.py` + `prepare_fixtures.py` ported: the tool calls of the fixture
-//! scripts through hydralysis.exe (`hydralysis call <tool> --args-file <json>`), and the target
-//! naming. Compile-only verified: the fixture verification chain runs only where MSVC fixtures are
-//! prepared by hand, exactly as the python original.
+//! Tool calls of the fixture scripts through hydralysis.exe (`hydralysis call <tool> --args-file
+//! <json>`), and target naming. Compile-only verified: the fixture verification chain runs only
+//! where MSVC fixtures are prepared by hand.
 #![allow(dead_code)]
 #![allow(unused_assignments, unused_variables, unused_mut, unused_imports, dead_code, clippy::all)]
 use serde_json::{json, Value};
@@ -57,7 +56,6 @@ impl Client {
         Self { config, exe }
     }
 
-    /// Any tool by its MCP name, with its MCP arguments.
     pub fn call(&self, tool: &str, args: Value) -> Result<Value, RusticError> {
         let mut arguments = json!({});
         if let (Value::Object(target), Value::Object(source)) = (&mut arguments, &args) {
@@ -144,13 +142,6 @@ impl Client {
                 }
             }
         }
-    }
-
-    pub fn fingerprint(&self, exe: &str) -> Result<Value, RusticError> {
-        let text = self.call("fingerprint", json!({"exe": exe}))?;
-        let text = text.as_str().unwrap_or_default();
-        let at = text.find("\n{").map(|at| at + 1).unwrap_or(0);
-        Ok(serde_json::from_str(&text[at..]).unwrap_or(json!({})))
     }
 
     /// File bytes at an rva:/va: address.

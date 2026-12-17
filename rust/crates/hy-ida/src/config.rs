@@ -3,7 +3,7 @@
 use crate::error::{IdaError, Result};
 use hy_store::config::{self, read_json, resolved, write_json};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -222,20 +222,5 @@ pub fn inspect_ida_backend(settings: &Value, root: &Path) -> Result<IdaBackendRe
         mode: cfg.mode,
         seal_ok,
         reason,
-    })
-}
-
-/// Format an `IdaBackendReport` as JSON for `backend action=status|doctor`.
-#[must_use]
-pub fn report_json(report: &IdaBackendReport) -> Value {
-    json!({
-        "ready": report.ready,
-        "ida_dir": report.ida_dir.as_ref().map(|p| p.to_string_lossy().into_owned()),
-        "idat_path": report.idat_path.as_ref().map(|p| p.to_string_lossy().into_owned()),
-        "worker_command": report.worker_command,
-        "engine_version": report.engine_version,
-        "mode": report.mode,
-        "seal_ok": report.seal_ok,
-        "reason": report.reason,
     })
 }

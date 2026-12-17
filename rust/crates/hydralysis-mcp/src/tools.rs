@@ -17,7 +17,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use hy_query::pyre::{self, PyRegex, ReError};
 
-/// What the host does with one call.
 pub enum Outcome {
     Reply(String),
     /// The exception's `Type: message`, as the tool result text.
@@ -82,7 +81,7 @@ impl From<hy_orch::fail::Fail> for Stop {
     }
 }
 
-/// The body in `hy-orch`, where it exists (the launcher is Windows only); anywhere else the worker answers.
+/// The body in `hy-orch`; the launcher is Windows only.
 #[cfg(windows)]
 fn orchestrated(
     harness: Option<&str>,
@@ -255,7 +254,7 @@ fn min_length_of(args: &Map<String, Value>) -> Step<i64> {
 }
 
 /// `address_maps.resolve(_settings(), digest, text)`: the RVA and the evidence for the header. `_settings` comes first, so with no engine
-/// ready the map is not read and the refusal is about the engine. A map that cannot be read at all is the worker's: its words are the store's.
+/// ready the map is not read and the refusal is about the engine. A map that cannot be read at all is delegated: its words are the store's.
 #[cfg(windows)]
 fn mapped_address(digest: &str, text: &str) -> Step<(i64, String)> {
     let resolved = hy_orch::backends::resolved(&settings()?)?;
@@ -383,7 +382,7 @@ fn fingerprint(args: &Map<String, Value>) -> Step<String> {
     }
 }
 
-/// A runtime session's live bytes: `patches` of the recorder. `Err(None)` hands the whole call to the worker.
+/// A runtime session's live bytes: `patches` of the recorder. `Err(None)` delegates the whole call.
 pub type LivePatches<'a> = &'a dyn Fn(&Map<String, Value>) -> Result<Value, Option<String>>;
 
 /// `api._live`: each row's live bytes, and who patched them if they differ.
@@ -790,7 +789,7 @@ fn body(name: &str, args: &Map<String, Value>, harness: Option<&str>, cancelled:
 }
 
 /// `api._settings`: `backends.resolved(load())`, whose refusal names what is missing. The launcher is Windows only, so anywhere
-/// else the worker answers.
+/// else the call is delegated.
 pub(crate) fn engine_settings() -> Step<Map<String, Value>> {
     let loaded = settings()?;
     #[cfg(windows)]

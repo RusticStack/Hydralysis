@@ -1,7 +1,7 @@
-//! `tests/tool_golden.py` ported 1:1: golden replies of the Hydralysis MCP tools, recorded over the
+//! Ported from `tests/tool_golden.py`. Golden replies of the Hydralysis MCP tools, recorded over the
 //! stdio wire. `record` drives tests/data/tool_golden/requests.json against one server process and
 //! writes one masked JSON line per step; `compare` diffs two recordings; `selfcheck` records twice
-//! and compares. Dormant dev tooling exactly like the python original: it needs a real analysis
+//! and compares. Dormant dev tooling: it needs a real analysis
 //! engine on the machine and never runs in CI.
 
 use hy_test_harness::pyjson;
@@ -74,8 +74,6 @@ impl std::fmt::Display for HarnessError {
 pub fn harness(message: impl Into<String>) -> HarnessError {
     HarnessError(message.into())
 }
-
-// ---- masks -------------------------------------------------------------------------------------------------------
 
 /// Literal path tokens: longest first, case-insensitive, both slash directions.
 pub struct Paths {
@@ -195,7 +193,6 @@ pub fn mask(value: &Value, paths: &Paths) -> Value {
     }
 }
 
-/// The parsed JSON value of TEXT when it is a JSON object or array, else None.
 pub fn parsed_json(text: &str) -> Option<Value> {
     let value: Value = serde_json::from_str(text).ok()?;
     if value.is_object() || value.is_array() { Some(value) } else { None }
@@ -251,8 +248,6 @@ pub fn catalog_of(tools: &Value) -> Value {
     let bytes = pyjson::py_dumps(tools).len();
     json!({"hash": hash, "bytes": bytes})
 }
-
-// ---- the wire ---------------------------------------------------------------------------------------------------
 
 /// One MCP server process over stdio json-lines: a pump thread feeds a channel.
 pub struct Wire {
@@ -365,8 +360,6 @@ impl Wire {
         }
     }
 }
-
-// ---- the plan ---------------------------------------------------------------------------------------------------
 
 /// Placeholders ({NAME}) and step references ($ref:<step>.<key>) in a declared value.
 pub fn resolve(
@@ -491,8 +484,6 @@ pub fn run_config(engine: &str, client: Option<&str>) -> Value {
     }
     config
 }
-
-// ---- the commands ------------------------------------------------------------------------------------------------
 
 pub fn record(
     out: &Path,
@@ -744,7 +735,6 @@ pub fn compare(baseline: &Path, candidate: &Path) -> i64 {
         let before = pyjson::py_dumps_indent(a, 2);
         let after = pyjson::py_dumps_indent(b, 2);
         println!("--- baseline {label}\n+++ candidate {label}");
-        // a compact unified-ish diff: the differing lines, as python's difflib shows them
         let before_lines: Vec<&str> = before.lines().collect();
         let after_lines: Vec<&str> = after.lines().collect();
         for line in diff_lines(&before_lines, &after_lines) {

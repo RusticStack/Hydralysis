@@ -22,7 +22,6 @@ pub const RING_HDR: usize = 4096;
 pub const RING_SIZE: usize = RING_HDR + RING_DATA;
 pub const SECTION_SIZE: usize = HEADER_SIZE + MAX_RINGS * RING_SIZE;
 
-// Header.
 pub const H_MAGIC: usize = 0; // u64
 pub const H_STATUS: usize = 8; // u32: 0 starting, 1 ready, 2 failed
 pub const H_ERROR: usize = 12; // u32
@@ -41,7 +40,6 @@ pub const H_VEH_FOREIGN: usize = 72; // u32 single-steps seen while no watch was
 pub const H_STALL_BUDGET: usize = 80; // u64 how long a hit may wait for a full ring, in the record clock's ticks
 pub const H_WATCH_THREADS: usize = 88; // u32 agent high-water count of threads it has programmed for watches
 
-// Site table.
 pub const SITES_OFF: usize = 0x100;
 pub const MAX_SITES: usize = 64;
 pub const SITE_SIZE: usize = 256;
@@ -110,7 +108,6 @@ pub fn object_name(kind: &str, pid: u32, tag: u64) -> String {
     format!("Local\\hy_{kind}_{pid}_{tag:016x}")
 }
 
-// Mailbox.
 pub const MAILBOX_OFF: usize = 0x4400;
 pub const MB_CMD: usize = 0; // u32
 pub const MB_SEQ: usize = 4; // u32 host increments after writing the command
@@ -122,7 +119,6 @@ pub const CMD_ARM_SITE: u32 = 2; // args[0] = site index
 pub const CMD_RETIRE_SITE: u32 = 3; // args[0] = site index
 pub const CMD_DETACH: u32 = 4; // retire every site
 
-// Pause slots.
 pub const PAUSE_OFF: usize = 0x4800;
 pub const MAX_PAUSE: usize = 16;
 pub const PAUSE_SIZE: usize = 512;
@@ -136,7 +132,6 @@ pub const P_FRAME: usize = 64; // [u64; 32]: the stub frame. x64: r11 r10 r9 r8 
 pub const P_FRAME_WORDS: usize = 32;
 pub const PAUSE_HARD_LIMIT_MS: u32 = 120_000;
 
-// Events.
 pub const EVENT_OFF: usize = 0x6800;
 pub const EVENT_SLOTS: usize = 256;
 pub const EVENT_SIZE: usize = 64;
@@ -154,7 +149,6 @@ pub const EV_UNRETURNED: u16 = 4; // shadow entries dropped because the frame wa
 pub const EV_MODULE_LOAD: u16 = 5; // data = [base, size, name x 3]: the first 24 ASCII characters of the base name
 pub const EV_MODULE_UNLOAD: u16 = 6; // same data, sent when the module is unmapped
 
-// Watch table.
 pub const WATCH_OFF: usize = 0xA800;
 pub const MAX_WATCH: usize = 4;
 pub const WATCH_SIZE: usize = 64;
@@ -214,7 +208,6 @@ pub fn watch_offset(i: usize) -> usize {
     WATCH_OFF + i * WATCH_SIZE
 }
 
-/// One decoded hit.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Hit {
     pub site: u16,
@@ -243,7 +236,7 @@ fn rd64(b: &[u8], o: usize) -> u64 {
     u64::from_le_bytes(b[o..o + 8].try_into().unwrap())
 }
 
-/// Encode a record into `out` (cleared first). Used by the test double and the agent's tests; the agent's hot
+/// Encode a record into `out` (cleared first). The agent's hot
 /// path writes the same bytes in place.
 pub fn encode_hit(h: &Hit, out: &mut Vec<u8>) {
     out.clear();
@@ -369,7 +362,6 @@ mod tests {
         assert_ne!(object_name("cmd", 42, 1), object_name("rsp", 42, 1));
     }
 
-    // The layout is checked at compile time.
     const _: () = {
         assert!(SITES_OFF + MAX_SITES * SITE_SIZE <= MAILBOX_OFF);
         assert!(MAILBOX_OFF + 128 <= PAUSE_OFF);

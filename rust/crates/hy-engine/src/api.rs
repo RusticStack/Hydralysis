@@ -70,18 +70,6 @@ pub fn default_catalog_hash() -> &'static str {
     HASH.get_or_init(|| catalog_hash(&catalog().tools))
 }
 
-/// `api.tool_table()` as compact JSON text (the caller parses it into fresh dicts).
-pub fn tool_table_json() -> &'static str {
-    static TEXT: OnceLock<String> = OnceLock::new();
-    TEXT.get_or_init(|| pytext::dumps(&catalog().tools, Dumps::CompactAscii))
-}
-
-/// `api.instructions()` for the package VERSION: the catalog's text, which has one source (`api.py`), under that version.
-pub fn instructions(version: &str) -> String {
-    let catalog = catalog();
-    catalog.instructions.replacen(&format!("Hydralysis {}.", catalog.version), &format!("Hydralysis {version}."), 1)
-}
-
 /// The arguments a next-call hint can quote (`api._HINT_FIELDS`).
 const HINT_FIELDS: [&str; 7] = ["exe", "address", "target", "session", "id", "action", "pattern"];
 
@@ -220,18 +208,6 @@ pub enum JobKind {
     Install,
 }
 
-impl JobKind {
-    pub fn name(self) -> &'static str {
-        match self {
-            JobKind::Export => "export",
-            JobKind::Decompile => "decompile",
-            JobKind::Overlay => "overlay",
-            JobKind::Script => "script",
-            JobKind::Install => "install",
-        }
-    }
-}
-
 /// Which store a job id belongs to, by its prefix. `cancel` knows no `decompile-` records: it treats them as installs.
 pub fn job_kind(job_id: &str) -> JobKind {
     if job_id.starts_with("export-") {
@@ -342,32 +318,6 @@ pub fn options_bag(args: &Map<String, Value>) -> Res<Map<String, Value>> {
         Some(Value::Object(options)) => Ok(options.clone()),
         Some(_) => Err(Failure::value("options must be an object")),
     }
-}
-
-/// `api._script_options` up to the hand-off: what `ghidra_run options` validates before the capability is asked.
-/// `Ok(true)` means "dispatch `scriptIsolation`", `Ok(false)` "run the script as before".
-pub fn script_options_dispatch(options: &Value) -> Res<bool> {
-    let map = match options {
-        Value::Null => return Ok(false),
-        Value::Object(map) => map,
-        _ => return Err(Failure::value("options must be an object")),
-    };
-    if map.is_empty() {
-        return Ok(false);
-    }
-    match map.get("isolation") {
-        None | Some(Value::Null) => {}
-        Some(Value::String(s)) if matches!(s.as_str(), "private" | "shared" | "exclusive") => {}
-        Some(Value::String(_)) => return Err(Failure::value("ghidra_run options.isolation must be private, shared or exclusive")),
-        // a non-string compared against the three names: not equal, not in the tuple
-        Some(_) => return Err(Failure::value("ghidra_run options.isolation must be private, shared or exclusive")),
-    }
-    if let Some(readonly) = map.get("readonly")
-        && !readonly.is_boolean()
-    {
-        return Err(Failure::value("ghidra_run options.readonly must be a boolean"));
-    }
-    Ok(true)
 }
 
 /// `backend action=backups`: `options.op` is list, verify or remove (default list).

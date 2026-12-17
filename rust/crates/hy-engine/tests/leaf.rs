@@ -1,13 +1,12 @@
 //! Ports of the tests that specify the small leaf modules: test_address_maps, test_hydralysis (the address table),
 //! test_integrity (the scan), test_jobowner, test_paths (`forbidden_drives`) and test_localio.
 
-use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
 use hy_engine::address_map::{self, normalise};
 use hy_engine::failure::{Failure, Kind};
-use hy_engine::{integrity, red4ext, small};
+use hy_engine::integrity;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -112,66 +111,6 @@ fn hashes_up_to_thirty_two_digits_and_the_zero_hash_are_normalised() {
     );
 }
 
-// ---- the address table ------------------------------------------------------------------------------------------
-
-fn table(dir: &Path, body: &[u8]) -> std::path::PathBuf {
-    let path = dir.join("table.json");
-    fs::write(&path, body).unwrap();
-    path
-}
-
-const BODY: &[u8] = b"{\"Code constant offset\": \"1000\"}\n{\"hash\": \"10\", \"symbol\": \"Alpha\", \"offset\": \"0001:00001000\"}\n{\"hash\": \"11\", \"symbol\": \"Beta\", \"offset\": \"0002:00000020\"}\n";
-
-#[test]
-fn rows_split_across_chunks_come_out_once_whatever_the_chunk() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = table(dir.path(), BODY);
-    for chunk in [1, 7, 24, 64, 4096, red4ext::CHUNK_SIZE] {
-        let mut hashes = Vec::new();
-        red4ext::for_each_entry(&path, chunk, |row| {
-            hashes.push(row.hash);
-            true
-        })
-        .unwrap();
-        assert_eq!(hashes, [10, 11], "chunk {chunk}");
-    }
-    let found = red4ext::lookup_hashes(&path, &HashSet::from([10]), 24).unwrap();
-    assert_eq!(found, ["10 0xa 0001 0x2000 Alpha"]);
-}
-
-#[test]
-fn the_other_segments_are_not_rvas_and_rvas_are_matched_through_the_constant_offset() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = table(dir.path(), BODY);
-    assert_eq!(red4ext::lookup_hashes(&path, &HashSet::from([11]), 1024).unwrap(), ["11 0xb 0002 0002:20 (not an RVA) Beta"]);
-    assert_eq!(red4ext::lookup_rvas(&path, &HashSet::from([0x2000]), 1024).unwrap(), ["10 0xa 0001 0x2000 Alpha"]);
-    assert!(red4ext::lookup_rvas(&path, &HashSet::from([0x20]), 1024).unwrap().is_empty(), "segment 2 is never matched by an RVA");
-    assert_eq!(red4ext::code_constant_offset(&path).unwrap(), 0x1000);
-    let plain = table(dir.path(), b"{\"hash\": \"1\", \"offset\": \"0001:00000010\"}");
-    assert_eq!(red4ext::code_constant_offset(&plain).unwrap(), 0x1000, "no stated offset: 0x1000");
-    assert_eq!(red4ext::lookup_hashes(&plain, &HashSet::from([1]), 8).unwrap(), ["1 0x1 0001 0x1010 "], "a row without a symbol");
-}
-
-#[test]
-fn optional_fields_whitespace_and_a_secondary_hash_are_all_rows() {
-    let dir = tempfile::tempdir().unwrap();
-    let body = b"{\"hash\":  \"5\" , \"secondary hash\": \"ab\", \"symbol\": \"caf\xc3\xa9 \xff\", \"offset\": \"0001:ff\"}";
-    let path = table(dir.path(), body);
-    // the second spelling has whitespace the pattern does not allow before the comma: not a row
-    assert!(red4ext::lookup_hashes(&path, &HashSet::from([5]), 64).unwrap().is_empty());
-    let ok =
-        table(dir.path(), b"{\"hash\": \"5\",\n \"secondary hash\": \"ab\",  \"symbol\": \"caf\xc3\xa9 \xff\",\t\"offset\":\n\"0001:ff\"}");
-    assert_eq!(red4ext::lookup_hashes(&ok, &HashSet::from([5]), 64).unwrap(), ["5 0x5 0001 0x10ff caf\u{e9} \u{fffd}"]);
-}
-
-#[test]
-fn a_missing_table_is_left_to_the_original_and_a_huge_hash_is_not_modelled() {
-    let dir = tempfile::tempdir().unwrap();
-    assert!(matches!(red4ext::lookup_hashes(&dir.path().join("none.json"), &HashSet::new(), 64), Err(Failure::Fallback(_))));
-    let path = table(dir.path(), format!("{{\"hash\": \"{}\", \"offset\": \"0001:1\"}}", "9".repeat(60)).as_bytes());
-    assert!(matches!(red4ext::lookup_hashes(&path, &HashSet::new(), 64), Err(Failure::Fallback(_))));
-}
-
 // ---- integrity ----------------------------------------------------------------------------------------------------
 
 fn project(folder: &Path, name: &str, versions: &[u32], bad: &[u32], databases: usize) {
@@ -250,79 +189,9 @@ fn nothing_valid_left_makes_the_project_unusable() {
 
 // ---- jobowner ----------------------------------------------------------------------------------------------------
 
-fn hash(token: &str) -> String {
-    Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
-}
-
-#[test]
-fn only_the_starting_client_cancels() {
-    let record = json!({"id": "overlay-1", "owner": {"client": "rusticre:1", "harness": "codex", "token_sha256": hash("secret")}});
-    assert!(small::owner_check(&record, "", "secret").is_ok(), "the process that started it remembers the token");
-    assert!(small::owner_check(&record, "secret", "").is_ok());
-    let denied = small::owner_check(&record, "", "").unwrap_err();
-    match denied {
-        Failure::Raise(raise) => {
-            assert_eq!(raise.kind, Kind::PermissionError);
-            assert_eq!(
-                raise.message,
-                "job overlay-1 belongs to rusticre:1 (codex); every client may read it, cancelling it needs owner, the token its start returned"
-            );
-        }
-        other => panic!("{other:?}"),
-    }
-    assert!(small::owner_check(&record, "not-the-token", "secret").is_err(), "a supplied token wins over the remembered one");
-}
-
-#[test]
-fn jobs_from_before_owners_stay_open() {
-    assert!(small::owner_check(&json!({"id": "old-job"}), "", "").is_ok());
-    assert!(small::owner_check(&json!({"id": "x", "owner": {"client": "c"}}), "", "").is_ok());
-    assert!(small::owner_check(&json!({"id": "x", "owner": "text"}), "", "").is_ok());
-    let by_job_id = json!({"job_id": "prepare-1", "id": "ignored", "owner": {"token_sha256": hash("t")}});
-    match small::owner_check(&by_job_id, "", "") {
-        Err(Failure::Raise(raise)) => assert!(raise.message.starts_with("job prepare-1 belongs to None (None);")),
-        other => panic!("{other:?}"),
-    }
-}
-
 // ---- paths ------------------------------------------------------------------------------------------------------
 
-#[test]
-fn forbidden_drives_come_from_the_setting_or_the_environment() {
-    let drives = |setting: Option<Value>, env: &str| small::forbidden_drives(setting.as_ref(), env);
-    assert_eq!(drives(None, "").unwrap(), Vec::<String>::new());
-    assert_eq!(drives(None, "c:; d:\\ ,E:/").unwrap(), ["C:", "D:", "E:"]);
-    assert_eq!(drives(Some(json!(["c:", " d:\\"])), "X:").unwrap(), ["C:", "D:"]);
-    assert_eq!(drives(Some(Value::Null), "f:").unwrap(), ["F:"], "a null setting falls back to the environment");
-    assert_eq!(drives(Some(json!("g:")), "X:").unwrap(), ["G:"]);
-    for bad in [json!([1]), json!(5), json!({"a": 1})] {
-        match drives(Some(bad.clone()), "") {
-            Err(Failure::Raise(raise)) => {
-                assert_eq!(raise.message, "forbidden_drives must be a list of drive names such as [\"C:\"]", "{bad}")
-            }
-            other => panic!("{bad}: {other:?}"),
-        }
-    }
-    assert!(small::has_dot_component(r"C:\data\.hydralysis\root"));
-    assert!(!small::has_dot_component(r"C:\data\hydra.lysis\root"));
-}
-
 // ---- localio ------------------------------------------------------------------------------------------------------
-
-#[test]
-fn a_bounded_shared_read() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("metadata.json");
-    fs::write(&path, b"abcdef").unwrap();
-    assert_eq!(small::read_bytes(&path, 6).unwrap(), b"abcdef");
-    assert!(message(small::read_bytes(&path, 5)).starts_with("metadata exceeds 5-byte read budget: "));
-    assert_eq!(fs::read(&path).unwrap(), b"abcdef", "a refusal changes nothing");
-    assert!(
-        matches!(small::read_bytes(&dir.path().join("missing.json"), 6), Err(Failure::Fallback(_))),
-        "the native error is the original's"
-    );
-    assert!(matches!(small::read_bytes(dir.path(), 6), Err(Failure::Fallback(_))));
-}
 
 #[test]
 fn the_text_writers_agree_with_the_generic_serialiser_on_awkward_text() {

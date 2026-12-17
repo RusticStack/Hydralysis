@@ -35,8 +35,6 @@ pub const TURN_WAIT_S: f64 = 1.0;
 pub const PROGRESS_HEARTBEAT_S: f64 = 10.0;
 /// Counted candidate failures of one changeset before it ends as `candidate_failed`.
 pub const MAX_ATTEMPTS: i64 = 3;
-/// A status poll of a pending changeset waits at most this long for its decision.
-pub const STATUS_WAIT_S: f64 = 0.5;
 
 /// Why a build produced no generation: a [`PublishFailure`] (counted or not), or any other error (which ends the drain).
 #[derive(Debug)]
@@ -157,7 +155,6 @@ pub struct Warm {
     pub generation: i64,
 }
 
-/// What a drain did.
 #[derive(Debug)]
 pub struct Drained {
     pub led: bool,
@@ -189,8 +186,6 @@ fn batch_max(settings: &Settings) -> usize {
 fn truncate_chars(text: &str, n: usize) -> String {
     text.chars().take(n).collect()
 }
-
-// ---- failures and reconciliation ---------------------------------------------------------------------------------------------
 
 /// A counted failure is held against the changeset that caused it; at [`MAX_ATTEMPTS`] it ends as `candidate_failed`, so one
 /// poisoned changeset cannot hold the queue for ever. The view's records stay pending: nothing is ever dropped.
@@ -295,8 +290,6 @@ fn s_of_value<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or_default()
 }
 
-// ---- deciding a batch ----------------------------------------------------------------------------------------------------
-
 /// `views._leader_target`: the master as a target for the leader.
 pub fn leader_target(first: &Map<String, Value>, head: &Map<String, Value>) -> Target {
     let t = &first["target"];
@@ -369,7 +362,7 @@ pub fn settle_one(
     }
 }
 
-/// Steps 3 to 5 of 4.10 for one batch. A publish and a commit both append generations: they take turns on `.commit.lock`.
+/// A publish and a commit both append generations: they take turns on `.commit.lock`.
 /// The wait is bounded, and a wait that runs out is not a failure of the changeset. The decided changesets are settled in their
 /// views after the commit lock is released.
 pub fn build(
@@ -592,8 +585,6 @@ fn build_locked(
     )
 }
 
-// ---- the leader ------------------------------------------------------------------------------------------------------------
-
 /// Try to become the leader and drain the queue in id order, until it is empty or `stop_after` is decided. Non-blocking: when
 /// another process holds `publish.lock` this returns `led: false` at once. `lock` is `publish.lock` already held by the caller
 /// (a granted [`await_turn`]); the drain releases it.
@@ -669,8 +660,6 @@ pub fn drain(
     }
     Ok(Drained { led: true, built, failure })
 }
-
-// ---- the publish job ---------------------------------------------------------------------------------------------------------
 
 #[cfg(windows)]
 pub use crate::locks::FolderWatch as Watch;

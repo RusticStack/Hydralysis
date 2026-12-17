@@ -24,7 +24,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// What `--pgo` was given.
 #[derive(Default)]
 pub struct Pgo {
     pub engine: Option<PathBuf>,
@@ -34,10 +33,8 @@ pub struct Pgo {
     pub binaries: Option<(PathBuf, PathBuf)>,
 }
 
-/// The publishing agents of the training and the functions each renames.
 const AGENTS: usize = 4;
 const ROUNDS: usize = 2;
-/// Functions the queries look at.
 const SAMPLE: usize = 24;
 
 /// `llvm-profdata` of the toolchain that builds: `<sysroot>/lib/rustlib/<host>/bin`, from `rustup component add llvm-tools`.
@@ -49,7 +46,6 @@ fn profdata_tool() -> Result<PathBuf, String> {
     if tool.is_file() { Ok(tool) } else { Err(format!("{} is missing; run `rustup component add llvm-tools`", tool.display())) }
 }
 
-/// Merges every `.profraw` of `raw` into `profile`.
 pub fn merge(raw: &Path, profile: &Path) -> Result<usize, String> {
     let tool = profdata_tool()?;
     let mut inputs: Vec<PathBuf> = std::fs::read_dir(raw)
@@ -70,7 +66,6 @@ pub fn merge(raw: &Path, profile: &Path) -> Result<usize, String> {
     Ok(inputs.len())
 }
 
-/// The empty `.profraw` folder of a training.
 pub fn fresh_raw(raw: &Path) -> Result<(), String> {
     if raw.exists() {
         std::fs::remove_dir_all(raw).map_err(|error| format!("cannot empty {}: {error}", raw.display()))?;
@@ -199,7 +194,6 @@ fn refusal(text: &str) -> Option<Value> {
     text.find('{').and_then(|start| serde_json::from_str(&text[start..]).ok())
 }
 
-/// A query of `target` through `ghidra_query`.
 fn query(server: &mut Mcp, target: &str, action: &str, address: &str, extra: Value) -> Result<Value, String> {
     let mut arguments = json!({"target": target, "action": action, "limit": 40, "timeout_s": 300});
     if !address.is_empty() {

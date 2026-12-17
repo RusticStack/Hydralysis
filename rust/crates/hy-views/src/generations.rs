@@ -1,9 +1,6 @@
 //! Generation folders and their manifests (`lineage.py`: `tree_files`, `write_manifest`, `verify_manifest`,
 //! `manifest_file_sha256`, `reserved_generations`, `next_generation`, `tampered`) and the number a publish reserves
 //! (`views.reserve_generation`).
-//!
-//! The tamper cache of Python (`tampered_cache_s`, off by default) is not ported: a nonzero setting re-hashes every time,
-//! which is the same answer, only slower.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -72,7 +69,6 @@ fn file_hash(path: &Path, block: &mut [u8]) -> std::io::Result<(u64, String)> {
 /// (size, sha256) of one file, or `None` when it could not be read.
 type Hashed = Option<(u64, String)>;
 
-/// The content files under FOLDER (not the manifest, the seal marker or a lock).
 fn content_files(folder: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     walk(folder, &mut files);
@@ -175,7 +171,6 @@ pub fn manifest_file_sha256(folder: &Path) -> Option<String> {
     std::fs::read(folder.join(MANIFEST)).ok().map(|b| sha256_hex(&b))
 }
 
-/// What [`verify_manifest`] found.
 #[derive(Debug)]
 pub struct Verified {
     pub ok: bool,

@@ -340,60 +340,6 @@ fn python_repr_null(value: Option<&Value>) -> String {
     }
 }
 
-/// `_parse_size`: total length of "[start, end]" hex ranges, or None when any item is malformed.
-pub fn parse_size(body: &[String]) -> Option<u64> {
-    if body.is_empty() {
-        return None;
-    }
-    let re = regex::Regex::new(r"^\[?\s*(?:\w+:)?([0-9A-Fa-f]+)\s*(?:,|-)\s*(?:\w+:)?([0-9A-Fa-f]+)\s*\]?$").unwrap();
-    let mut total = 0u64;
-    for item in body {
-        let hit = re.captures(item.trim())?;
-        let first = u64::from_str_radix(&hit[1], 16).ok()?;
-        let last = u64::from_str_radix(&hit[2], 16).ok()?;
-        total += last - first + 1;
-    }
-    Some(total)
-}
-
-/// `stratified_sample`: deterministic, proportional per bucket, at least a few from each.
-pub fn stratified_sample(rows: &[Map<String, Value>], count: usize, seed: u64) -> Vec<Map<String, Value>> {
-    let mut groups: std::collections::BTreeMap<&str, Vec<Map<String, Value>>> = std::collections::BTreeMap::new();
-    for row in rows {
-        let size = row.get("size").and_then(Value::as_u64);
-        groups.entry(size_bucket(size)).or_default().push(row.clone());
-    }
-    let total = rows.len();
-    if count >= total {
-        return rows.to_vec();
-    }
-    let mut chosen: Vec<Map<String, Value>> = Vec::new();
-    let mut generator = crate::pyrandom::PyRandom::new(seed);
-    for members in groups.values() {
-        let mut members = members.clone();
-        members.sort_by_key(|item| {
-            u64::from_str_radix(item.get("entry").and_then(Value::as_str).unwrap_or("0").trim_start_matches("0x"), 16).unwrap_or(0)
-        });
-        let proportion = (count * members.len()) as f64 / total as f64;
-        let rounded = pyround0(proportion) as usize;
-        let take = members.len().min(members.len().min(10).max(rounded));
-        let sampled = generator.sample(&members, take);
-        chosen.extend(sampled);
-    }
-    chosen.sort_by_key(|item| {
-        u64::from_str_radix(item.get("entry").and_then(Value::as_str).unwrap_or("0").trim_start_matches("0x"), 16).unwrap_or(0)
-    });
-    if chosen.len() > count {
-        chosen.truncate(count);
-    }
-    chosen
-}
-
-/// python round(x) for a non-negative float: ties to even.
-fn pyround0(x: f64) -> f64 {
-    format!("{x:.0}").parse().unwrap()
-}
-
 /// `render_report` — the one-screen text form python printed after a diff.
 pub fn render_report(report: &Map<String, Value>) -> String {
     let get = |key: &str| report.get(key).cloned().unwrap_or(Value::Null);

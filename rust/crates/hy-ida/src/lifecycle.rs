@@ -1,5 +1,3 @@
-//! Per-database IDA worker pool: single-flight open, cross-process `.i64` lease, reuse, crash recovery, and close/resume.
-
 use crate::cache::{normalize_sha256, sha256_file};
 use crate::config::IdaConfig;
 use crate::error::{IdaError, Result};
@@ -17,7 +15,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
-/// Tuning parameters for [`IdaPool`].
 #[derive(Debug, Clone)]
 pub struct PoolConfig {
     /// After this idle period, issue a `ping` before dispatching a call.
@@ -34,7 +31,6 @@ impl Default for PoolConfig {
     }
 }
 
-/// Request to open (or reuse) an IDA worker for one database.
 #[derive(Debug, Clone)]
 pub struct OpenIdbRequest {
     /// Optional source executable path; when given, hashed and verified against the IDB.
@@ -78,7 +74,6 @@ pub struct CloseIdbResult {
     pub closed: bool,
 }
 
-/// Metadata snapshot of a live worker in the pool.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkerMetadata {
     pub idb: PathBuf,
@@ -234,11 +229,6 @@ impl IdaPool {
         Self { config, pool_cfg, transport, state: Mutex::new(PoolState::default()), next_id: AtomicU64::new(1) }
     }
 
-    #[must_use]
-    pub fn config(&self) -> &IdaConfig {
-        &self.config
-    }
-
     fn next_req(&self, method: &str, params: Map<String, Value>, timeout_ms: Option<u64>) -> WorkerRequest {
         WorkerRequest {
             id: self.next_id.fetch_add(1, Ordering::Relaxed),
@@ -248,14 +238,12 @@ impl IdaPool {
         }
     }
 
-    /// Return metadata for a currently open worker, if any.
     #[must_use]
     pub fn worker_metadata(&self, idb: &Path) -> Option<WorkerMetadata> {
         let (_, key) = canonical_key(idb);
         lock_mutex(&self.state).workers.get(&key).map(LiveWorker::metadata)
     }
 
-    /// Number of currently live workers in this pool.
     #[must_use]
     pub fn active_count(&self) -> usize {
         lock_mutex(&self.state).workers.len()
@@ -555,7 +543,6 @@ impl IdaPool {
             let active_handle = if healthy {
                 handle
             } else {
-                // Worker died between calls: evict and transparently resume the IDB with its verified sha256.
                 self.evict(&key);
                 self.open(
                     &OpenIdbRequest {

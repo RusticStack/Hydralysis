@@ -79,8 +79,6 @@ fn list_or_empty(value: Option<&Value>) -> Step<Vec<Value>> {
     }
 }
 
-// ---- from the engine's rows to the builders' events ---------------------------------------------------------------
-
 /// `from_engine_rows`' `NAMES` and its `rename`.
 struct Names(HashMap<i128, Value>);
 
@@ -253,8 +251,6 @@ fn typed_events(events: &[Row], wanted: &[&'static str], rows: &Rows<'_>) -> Ste
     let of_field = matches!(rows, Rows::StateOf(_) | Rows::WritesOf(_));
     events.iter().filter(|event| usable(event, rows)).map(|event| typed(event, wanted, of_field)).collect()
 }
-
-// ---- the builders -------------------------------------------------------------------------------------------------
 
 fn gaps_of(gaps: &[Value]) -> Step<Vec<Gap>> {
     let mut parsed = Vec::new();
@@ -663,8 +659,6 @@ fn discovery(events: &[Row], params: &Row, gaps: Vec<Value>) -> Step<Value> {
     }
     unmodelled(reports::discovery_report(&exercised, &candidates, &gaps))
 }
-
-// ---- the actions --------------------------------------------------------------------------------------------------
 
 /// `trace_pairing.DEFAULT_SPEC`.
 fn default_spec() -> Row {

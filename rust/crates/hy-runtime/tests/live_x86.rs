@@ -176,8 +176,6 @@ fn finished(s: &mut Session, out: &Path) -> Vec<Hit> {
     hits
 }
 
-// ---------------------------------------------------------------- injection
-
 /// The primary thread has not run, so the 32-bit `kernel32` is not in the process yet: the host has to bring it in.
 #[test]
 fn a_suspended_spawn_gets_the_agent_and_every_call_is_recorded() {
@@ -288,8 +286,6 @@ fn modules_are_the_32_bit_ones() {
     s.terminate();
 }
 
-// ---------------------------------------------------------------- calling conventions
-
 /// One record per call, with the arguments the convention puts where the reader looks. The target checks every answer against what the
 /// body computes, so a callee that cleans the stack (`ret N`) under a hook cannot go wrong without an exit 3 or a crash.
 #[test]
@@ -377,8 +373,6 @@ fn the_registers_are_there_when_a_site_asks_for_them() {
     }
 }
 
-// ---------------------------------------------------------------- prologues
-
 /// Each of these starts with code a five-byte jump has to replace with care. The target calls them all and checks every answer.
 #[test]
 fn hooks_at_short_and_relative_prologues_keep_the_function_correct() {
@@ -454,8 +448,6 @@ fn a_tail_call_between_hooked_functions_returns_to_the_true_caller() {
     let c = s.counters();
     assert_eq!((c.sites[0].hits, c.sites[1].hits, c.unreturned), (50, 100, 50));
 }
-
-// ---------------------------------------------------------------- a target that has gone
 
 /// Every thread of the process stopped: the agent's control thread cannot answer, whatever the timing. A process that ended is the only thing
 /// that can end a wait on it, so these tests need no race to be lost. This run's job ends the target if a test fails.
@@ -536,7 +528,7 @@ fn a_target_that_ends_during_a_control_wait_ends_the_wait() {
     freeze_threads(pid);
     // The verb's end is taken in the thread, the exit's moment here: the wait was still on when the target went, and it ended
     // after (not before) that moment. A start taken inside the thread would begin after this thread's sleep began, so a duration
-    // measured there could come out under the sleep on a busy machine though the wait lasted until the exit (498.7 ms, once).
+    // measured there could come out under the sleep on a busy machine though the wait lasted until the exit.
     let waiting = std::thread::spawn(move || {
         let answer = s.detach_sites();
         (answer, Instant::now(), s)
@@ -563,8 +555,6 @@ fn a_silent_agent_in_a_running_target_still_times_out() {
     assert!(s.running());
     s.terminate();
 }
-
-// ---------------------------------------------------------------- the stack walk
 
 /// An unbroken chain of frames is walked to its end: the return addresses are the ones the fixture names.
 #[test]
@@ -627,8 +617,6 @@ fn the_walk_at_every_prologue_of_a_real_program_does_not_fault() {
     assert!(hits.iter().all(|h| !h.stack.is_empty()));
 }
 
-// ---------------------------------------------------------------- concurrency
-
 #[test]
 fn eight_threads_through_a_hook_get_their_own_answers() {
     let fx = Fixture::load();
@@ -680,8 +668,6 @@ fn sampling_counts_every_skip_exactly() {
     assert_eq!(hits.iter().map(|h| h.args[0]).collect::<Vec<u64>>(), (0..200).step_by(4).collect::<Vec<u64>>());
 }
 
-// ---------------------------------------------------------------- taking hooks away
-
 /// Calls are inside the hooked function (it sleeps there) when the site retires: their return addresses still lead to the stub, which
 /// has to stay and to hand each of them back to its caller.
 #[test]
@@ -728,8 +714,6 @@ fn the_agent_shuts_down_with_a_call_in_flight_and_the_target_runs_on() {
     finished(&mut s, &out);
 }
 
-// ---------------------------------------------------------------- breakpoints
-
 #[test]
 fn a_breakpoint_parks_until_continued() {
     let fx = Fixture::load();
@@ -772,8 +756,6 @@ fn the_watchdog_releases_a_parked_thread() {
     assert!(text(&out).contains("AFTER"));
     assert_eq!(s.exit_code(), Some(0));
 }
-
-// ---------------------------------------------------------------- memory and watchpoints
 
 fn auth_for(rva_start: u64, rva_end: u64, actions: &[&str]) -> Authorization {
     normalize(&json!({"sha256": "0".repeat(64), "actions": actions, "max_size": 8,
@@ -866,8 +848,6 @@ fn disarm_reads_back_every_thread_and_clears() {
     assert_eq!(s.exit_code(), Some(0));
 }
 
-// ---------------------------------------------------------------- the rest of the target's life
-
 fn event_name(data: &[u64; 5]) -> String {
     let mut bytes = Vec::new();
     for w in &data[2..5] {
@@ -920,8 +900,6 @@ fn a_system_export_with_a_relocated_prologue_reads_its_stack_arguments_and_the_b
     assert_eq!(done.args[2], 5);
     assert_eq!(done.retval as u32, 1, "WriteFile returned TRUE");
 }
-
-// ---------------------------------------------------------------- real compiler output: the frameloop fixture
 
 /// The x86 frameloop and its map, when `HY_FIXTURES_X86` names the folder (`tests/fixtures/trace_fixtures.py`).
 fn frameloop() -> Option<(PathBuf, Vec<u8>, String)> {

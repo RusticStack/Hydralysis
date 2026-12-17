@@ -1,4 +1,4 @@
-//! `tests/test_native_host.py` ported: `hydralysis.exe` against the Python server it replaced, on
+//! `hydralysis.exe` against the Python server it replaced, on
 //! one world: `ghidra_run` here, `ghidra_query` in `query_native` (which uses this world's shape).
 //!
 //! `fakewire` puts the fake daemon behind the wire `hydra-client` speaks, so what runs is the

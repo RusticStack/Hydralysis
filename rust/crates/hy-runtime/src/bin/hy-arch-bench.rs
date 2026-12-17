@@ -137,7 +137,6 @@ fn main() {
     let targets = [Target::new("x64", &args[1], &args[2], &work), Target::new("x86", &args[3], &args[4], &work)];
     let mut rows: Vec<(usize, [f64; 7])> = Vec::new();
     for round in 0..rounds {
-        // Rotated: x64 first in one round, x86 first in the next.
         let order = if round % 2 == 0 { [0, 1] } else { [1, 0] };
         for at in order {
             let target = &targets[at];

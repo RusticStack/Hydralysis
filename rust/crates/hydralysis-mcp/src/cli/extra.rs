@@ -1,5 +1,5 @@
-//! `hydralysis environment` and `hydralysis evidence-bundle`: `environment.main` and `evidence_bundle.main`, which used to be reached
-//! only as `python -m`. The first is how a new install pins its data root.
+//! `hydralysis environment` and `hydralysis evidence-bundle`: `environment.main` and `evidence_bundle.main`.
+//! The first is how a new install pins its data root.
 
 use super::argparse::{Exit, Parser, Val};
 use super::{print_err, print_out, table};

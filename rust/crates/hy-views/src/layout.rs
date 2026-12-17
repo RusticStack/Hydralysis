@@ -1,7 +1,7 @@
 //! Settings, lineage folder layout and the changeset-queue paths (`lineage.py` layout half, `views.py` queue paths).
 //!
 //! TODO(hy-store): `lineages_root`/`lineage_dir`/`generation_dir` belong to the storage lane's lineage module; the
-//! versions here have the same semantics and are to be switched when it lands.
+//! versions here have the same semantics and are to be switched.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;

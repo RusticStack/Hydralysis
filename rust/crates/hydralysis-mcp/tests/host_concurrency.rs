@@ -1,10 +1,8 @@
-//! `tests/test_host_concurrency.py`'s `KilledMidEdit`: a host killed holding the views lock
-//! mid-edit does not block the next edit. The fake engine holds the edit's engine step — which
-//! runs with the view's lock held — while the host process is killed; a survivor's edit of the
-//! same view must then go through, with the killed edit recording nothing.
-//!
-//! The file's `AgentsTogether` class drives the real engine from a cold start; it is ported below
-//! (it skips where `HYDRALYSIS_ORCH_REAL` is not set).
+//! A host killed holding the views lock mid-edit does not block the next edit. The fake engine
+//! holds the edit's engine step — which runs with the view's lock held — while the host process is
+//! killed; a survivor's edit of the same view must then go through, with the killed edit recording
+//! nothing. The real-engine tests of agents sharing one target skip unless `HYDRALYSIS_ORCH_REAL`
+//! is set.
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -90,8 +88,7 @@ fn a_host_killed_holding_the_views_lock_mid_edit_does_not_block_the_next_edit() 
     survivor.close();
 }
 
-// ---- AgentsTogether: agents sharing one target through their own Rust hosts, on the real engine, ----
-// ---- from a cold start. No host starts Python. ----------------------------------------------------
+// Agents share one target through their own Rust hosts on the real engine, from a cold start; no host starts Python.
 
 #[path = "engine_prepare_world.rs"]
 mod prepare_world;
@@ -122,8 +119,8 @@ fn read_json_sealed(path: &std::path::Path) -> Value {
     value
 }
 
-/// python's together: run each callable on a thread of its own, released at once. Returns their
-/// results; the first exception raised is raised here (a panic in rust).
+/// Run each callable on a thread of its own, released at once. Returns their results; the first
+/// exception raised is raised here (a panic in rust).
 fn together<T: Send + 'static>(work: Vec<Box<dyn FnOnce() -> T + Send>>) -> Vec<T> {
     let count = work.len();
     let gate = Arc::new(Barrier::new(count));

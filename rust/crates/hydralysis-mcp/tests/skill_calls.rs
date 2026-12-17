@@ -1,4 +1,4 @@
-//! `tests/test_skill_calls.py` ported: what an agent sees on `hydralysis.exe` — every call the
+//! what an agent sees on `hydralysis.exe` — every call the
 //! skills show runs, and the agent-facing surface around it (listings that say whether more
 //! exists, refusals that name the next call, descriptions, help topics, the command-line flags
 //! the skills use).

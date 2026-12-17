@@ -119,7 +119,6 @@ pub struct ModuleInfo {
     pub size: u32,
 }
 
-/// Options for `Session::spawn_opts`.
 #[derive(Clone, Debug, Default)]
 pub struct SpawnOpts {
     pub stdout: Option<std::path::PathBuf>,
@@ -190,7 +189,6 @@ impl Drop for OwnedHandle {
     }
 }
 
-/// A mapped view unmapped on drop.
 struct OwnedView(*mut u8);
 
 impl OwnedView {
@@ -372,11 +370,6 @@ impl Session {
         }
     }
 
-    /// Spawn `exe args` suspended with the section ready; sites are requested but not yet installed.
-    pub fn spawn(exe: &Path, args: &[String], sites: &[SiteSpec]) -> io::Result<Session> {
-        Session::spawn_with(exe, args, sites, None)
-    }
-
     /// As `spawn`, with the child's stdout and stderr redirected to `stdout` (created or truncated) when given.
     pub fn spawn_with(exe: &Path, args: &[String], sites: &[SiteSpec], stdout: Option<&Path>) -> io::Result<Session> {
         let opts = SpawnOpts { stdout: stdout.map(Path::to_path_buf), ..Default::default() };
@@ -389,7 +382,6 @@ impl Session {
         use windows_sys::Win32::Storage::FileSystem::CreateFileW;
         let stdout = opts.stdout.as_deref();
         unsafe {
-            // Each argument reaches the child as exactly one argv entry (spaces and quotes are escaped).
             let mut cmdw = wide(&command_line(&exe.display().to_string(), args));
             let mut si: STARTUPINFOEXW = core::mem::zeroed();
             si.StartupInfo.cb = core::mem::size_of::<STARTUPINFOEXW>() as u32;
@@ -929,35 +921,6 @@ impl Session {
         self.thread_ids()
     }
 
-    /// Suspend every thread of the target (process-wide pause). Returns the handles; `resume_all` releases them.
-    pub fn suspend_all(&self) -> Vec<HANDLE> {
-        let mut hs = Vec::new();
-        for tid in self.thread_ids() {
-            unsafe {
-                let h = OpenThread(THREAD_SUSPEND_RESUME, 0, tid);
-                if h.is_null() {
-                    continue;
-                }
-                if SuspendThread(h) == u32::MAX {
-                    CloseHandle(h);
-                    continue;
-                }
-                hs.push(h);
-            }
-        }
-        hs
-    }
-
-    pub fn resume_all(&self, handles: Vec<HANDLE>) {
-        for h in handles {
-            unsafe {
-                ResumeThread(h);
-                CloseHandle(h);
-            }
-        }
-    }
-
-    /// Loaded modules of the target.
     pub fn modules(&self) -> io::Result<Vec<ModuleInfo>> {
         unsafe {
             let snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, self.pid);

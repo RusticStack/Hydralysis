@@ -1,7 +1,7 @@
-//! `tests/test_single_exe.py` ported: the single executable on its own — `hydralysis.exe` copied
-//! alone into an empty folder, run with no Python on PATH, answers the command line and the MCP
-//! server, unpacks its embedded agent libraries, starts no process of its own except the runtime
-//! worker. HYDRALYSIS_SINGLE_EXE names the built file; skipped without it, exactly as python.
+//! The single executable on its own: `hydralysis.exe` copied alone into an empty folder, run with
+//! no Python on PATH, answers the command line and the MCP server, unpacks its embedded agent
+//! libraries, and starts no process of its own except the runtime worker. `HYDRALYSIS_SINGLE_EXE`
+//! names the built file; the suite skips without it.
 
 use serde_json::{json, Value};
 use sha2::Digest;
@@ -24,7 +24,6 @@ fn work() -> PathBuf {
 }
 
 fn version() -> String {
-    // python: tomllib of rust/crates/hydralysis-mcp/Cargo.toml ["package"]["version"]
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
     let text = std::fs::read_to_string(manifest).unwrap_or_default();
     // the first `version = "..."` of the [package] section — the file's own crate version
@@ -99,10 +98,9 @@ pub fn pe_imports(path: &Path) -> Vec<String> {
 }
 
 /// `(pid, parent pid, image name)` of every process — the toolhelp snapshot. Windows-only; the
-/// non-Windows build answers nothing, exactly as the tests never run there.
+/// non-Windows build answers nothing.
 #[cfg(windows)]
 pub fn processes() -> Vec<(u32, u32, String)> {
-    // the toolhelp snapshot, as python's ctypes walk — through the harness's own win32-facing crate
     hy_test_harness::processes::snapshot_processes()
 }
 
@@ -482,7 +480,6 @@ fn runtime_session(empty: &mut EmptyFolder, fixture: &Path) -> Value {
     let mut replies = json!({});
     let (mut server, mut stdin, mut stdout) = empty.spawn_mcp();
     let mut number = 0i64;
-    // initialize handshake first
     stdin
         .write_all(
             serde_json::to_string(&json!({"jsonrpc": "2.0", "id": 0, "method": "initialize",

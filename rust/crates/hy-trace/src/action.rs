@@ -170,8 +170,6 @@ impl State {
     }
 }
 
-// ---- arguments ----------------------------------------------------------------------------------------------------
-
 fn session_chars(text: &str, extra: &[char], longest: usize) -> bool {
     let mut chars = text.chars();
     let Some(first) = chars.next() else {
@@ -251,8 +249,6 @@ fn fields<const N: usize>(pairs: [(&str, Value); N]) -> Map<String, Value> {
 fn text_of(value: &Value) -> Step<String> {
     py_str(value).map_err(|_| Stop::Delegate("str() of a value this port does not model"))
 }
-
-// ---- the tool -----------------------------------------------------------------------------------------------------
 
 /// One call's view of the host: engine connection, runtime, what this process remembers, the settings.
 pub struct Tool<'a> {
@@ -1137,8 +1133,6 @@ pub fn find_tool() -> TraceTool {
         .filter(|path| path.is_file())
         .map_or(TraceTool::Library, TraceTool::Exe)
 }
-
-// ---- compact replies ------------------------------------------------------------------------------------------------
 
 fn scalars(value: Option<&Value>) -> Value {
     let map = value.and_then(Value::as_object);

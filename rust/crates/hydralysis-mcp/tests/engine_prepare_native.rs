@@ -1,6 +1,5 @@
-//! `tests/test_engine_prepare_native.py` ported: the guarantees of a prepare with `hydralysis.exe`
-//! and its worker, against real engines. Skipped everywhere in CI (no real engine install): the
-//! verification of this port is line-by-line fidelity, as the python original was skipped there too.
+//! Guarantees of a prepare with `hydralysis.exe` and its worker, against real engines. Skipped
+//! everywhere in CI because no real engine install is available.
 
 #[path = "engine_prepare_world.rs"]
 mod world;
@@ -19,8 +18,6 @@ fn skip_unless_ready() -> bool {
     }
     false
 }
-
-// ---- CreateProject -----------------------------------------------------------------------------------
 
 fn run_on(engine: &Path, expected: Option<&str>) {
     let root = Root::new(engine);
@@ -107,8 +104,6 @@ fn the_engine_with_the_command() {
     run_on(&new_engine(), None);
 }
 
-// ---- ManyAgents --------------------------------------------------------------------------------------
-
 #[test]
 fn many_processes_preparing_one_target_get_one_job() {
     if skip_unless_ready() {
@@ -170,8 +165,6 @@ fn many_processes_preparing_one_target_get_one_job() {
     }
     root.close();
 }
-
-// ---- Interrupted --------------------------------------------------------------------------------------
 
 fn nothing_left(root: &Root, agent: &mut Agent, job: &Value, target: &str) {
     root.drained(90.0);

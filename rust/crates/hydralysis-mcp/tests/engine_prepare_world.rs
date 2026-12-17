@@ -1,4 +1,4 @@
-//! `tests/test_engine_prepare_native.py`'s shared machinery, ported: a data root of its own with a
+//! a data root of its own with a
 //! real engine behind it, agents as MCP server processes, and the engine's own wire client for what
 //! the test asks the daemon itself. Integration-gated: every suite here skips without real engines.
 //!

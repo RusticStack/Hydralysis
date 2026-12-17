@@ -3,7 +3,7 @@
 //!
 //!   hy-bench <agent.dll> <fixtures-dir> [--rounds N] [--workloads tight,paced] [--hooks N]
 //!
-//! The "on" run spawns the fixture suspended, injects the agent, arms the nine baseline-style hooks (one argument
+//! The "on" run spawns the fixture suspended, injects the agent, arms the baseline-style hooks (one argument
 //! captured each, exact counting, no sampling) and drains the rings every 2 ms while it runs.
 use hy_runtime::pe_exports;
 use hy_runtime::sampling::{Mode, Policy, Sampler};

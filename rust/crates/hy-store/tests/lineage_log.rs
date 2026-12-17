@@ -107,23 +107,11 @@ fn the_registry_mirror_is_written_once_and_only_for_a_registered_target() {
 }
 
 #[test]
-fn generation_numbers_are_never_reused() {
-    let w = World::with_lineage();
-    assert_eq!(lineage::next_generation(&w.settings, &w.lid).unwrap(), 1);
-    fs::create_dir_all(lineage::generation_dir(&w.settings, &w.lid, 1).unwrap()).unwrap(); // an abandoned folder
-    assert_eq!(lineage::next_generation(&w.settings, &w.lid).unwrap(), 2);
-    let log = lineage::intent_log(&w.settings, &w.lid, "c-00000009").unwrap();
-    log.append(&json!({"cid": "c-00000009", "attempt": 1, "step": "CANDIDATE_RESERVED", "gen": 5}), false).unwrap(); // a reservation without a folder
-    assert_eq!(lineage::next_generation(&w.settings, &w.lid).unwrap(), 6);
-}
-
-#[test]
 fn invalid_ids_are_refused() {
     let w = World::new();
     for bad in ["", "L-xyz", "../x", "L-123456789"] {
         assert!(lineage::lineage_dir(&w.settings, bad).is_err(), "{bad:?}");
     }
-    assert!(lineage::intent_log(&w.settings, "L-00000000", "../c").is_err());
     assert_eq!(lineage::lineage_dir(&w.settings, "L-xyz").unwrap_err().to_string(), "invalid lineage id");
 }
 

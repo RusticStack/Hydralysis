@@ -399,7 +399,6 @@ pub fn detect_encoding(raw: &[u8]) -> &'static str {
 /// How `raw.decode(detect_encoding(raw), "surrogatepass")` ends, as `json.loads(bytes)` decodes.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Decoded {
-    /// The text.
     Text(String),
     /// Python decodes RAW to a text holding a lone surrogate, which a Rust string cannot hold.
     LoneSurrogate,

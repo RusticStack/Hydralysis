@@ -1,12 +1,8 @@
-//! `tests/test_view_soak.py` ported: gate 9.17 (soak) on `hydralysis.exe` — a view behind the head
-//! is built from its own base generation (H), a read of such a view with no working copy answers
-//! from that base (G), and publish and rebase cycles leave no superseded working copy open in the
-//! engine (round 2, A). The real-engine halves (`RealEngine*`, `@needs_engines`) are not ported:
-//! they are integration-only and skip in CI in python too.
-//!
-//! Behavioral, not byte-differential: the same calls with the same assertions as the python suite.
-//! Under nextest every test is its own process, so the fakehydra singleton is naturally isolated
-//! the way python's reset-per-test isolated it.
+//! Gate 9.17 (soak) on `hydralysis.exe`: a view behind the head is built from its own base
+//! generation (H), a read of such a view with no working copy answers from that base (G), and
+//! publish and rebase cycles leave no superseded working copy open in the engine (round 2, A).
+//! Behavioral, not byte-differential. Under nextest every test is its own process, so the fakehydra
+//! singleton is isolated per test.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -45,8 +41,6 @@ fn parse(text: &str) -> Value {
     }
 }
 
-// ---- CallerEngine: test_view_soak's caller-aware engine subclass ---------------------------------------------------
-
 fn callee_lines(view: &Value, callees: &[&str]) -> String {
     let mut out = String::new();
     for callee in callees {
@@ -57,10 +51,9 @@ fn callee_lines(view: &Value, callees: &[&str]) -> String {
     out
 }
 
-/// python's CallerEngine (`test_backups.CallerEngine` of b8dd152): CALLEES[address] lists the
-/// functions it calls (its decompile prints their current names) and ROWS replaces the one-row
-/// `functions` listing. Composition over FakeEngine, intercepting decompile and script, as the
-/// python subclass does over super().
+/// CALLEES[address] lists the functions it calls (its decompile prints their current names) and
+/// ROWS replaces the one-row `functions` listing. Composition over FakeEngine intercepts decompile
+/// and script.
 struct CallerEngine {
     inner: FakeEngine,
 }
@@ -80,7 +73,7 @@ impl CallerEngine {
         Arc::new(|role| Box::new(CallerEngine { inner: FakeEngine::new(json!({}), role, "") }) as Box<dyn Engine + Send>)
     }
 
-    /// `_calls` of the python subclass: the callee lines of the view the program shows.
+    /// The callee lines of the view the program shows.
     fn calls_text(&self, program: &str, address: &str) -> Option<String> {
         let (_, callees) = Self::CALLEES.iter().find(|(key, _)| *key == address)?;
         let shared = fakehydra::daemon();
@@ -146,8 +139,6 @@ impl Engine for CallerEngine {
         self.inner.reset();
     }
 }
-
-// ---- the world ------------------------------------------------------------------------------------------------------
 
 /// A target adopted by `hydralysis.exe` on the fake daemon behind the wire: three functions,
 /// effects on, a lineage. `host` is one agent's MCP server for the whole test.
@@ -230,8 +221,6 @@ impl ExeWorld {
     fn gpr(&self) -> PathBuf {
         self.root.join("analysed").join("Owned").join("Owned.gpr")
     }
-
-    // ---- calls ---------------------------------------------------------------------
 
     fn call(&mut self, action: &str, address: &str, options: Value) -> (bool, String) {
         let mut arguments = json!({"target": "owned", "action": action, "options": options});
@@ -325,8 +314,6 @@ impl ExeWorld {
         addresses.iter().map(|address| (address.to_string(), self.name_of(address, view))).collect()
     }
 
-    // ---- the data root ---------------------------------------------------------------
-
     fn data(&self) -> PathBuf {
         PathBuf::from(self.settings["root"].as_str().unwrap())
     }
@@ -416,8 +403,6 @@ impl ExeWorld {
     }
 }
 
-// ---- leak checks ------------------------------------------------------------------------------------------------------
-
 /// The current working copy of every view that held pending records at its last sync.
 fn current_copies(root: &Path) -> Vec<String> {
     let mut found = Vec::new();
@@ -459,8 +444,6 @@ fn check(world: &ExeWorld, note: &str) {
     assert_no_leak(world, &orphans(), note);
 }
 
-// ---- H and G: the Behind fixture --------------------------------------------------------------------------------------
-
 /// View `h` holds an edit on generation 1; view `one` then publishes generations 2 and 3 on the
 /// same function.
 fn behind(world: &mut ExeWorld) {
@@ -491,8 +474,6 @@ fn assert_on_base(world: &mut ExeWorld, note: &str) {
         "{note}"
     );
 }
-
-// ---- ViewBase (H and G) --------------------------------------------------------------------------------------------
 
 #[test]
 fn generations_have_their_own_revision() {
@@ -619,8 +600,6 @@ fn a_view_whose_records_are_all_committed_reads_its_base_not_the_head() {
     }
     assert_eq!(world.names(&[A, B], "h"), HashMap::from([(A.to_owned(), "Gen1".to_owned()), (B.to_owned(), "Mine".to_owned())]));
 }
-
-// ---- FakeViewLeak (A) -----------------------------------------------------------------------------------------------
 
 /// The copy a publish retired is let go when the publish is reported `done` to the process that
 /// reads VIEW: none is left before the next use, and none after it.
@@ -828,8 +807,6 @@ fn a_program_the_engine_closed_under_the_reader_is_opened_again() {
     assert_eq!(world.name_of(A, "one"), "One");
     assert_eq!(world.name_of(A, "shared"), "FUN_140001000");
 }
-
-// ---- the publish spot check and renamed callees ------------------------------------------------------------------------
 
 #[test]
 fn a_rename_of_a_called_function_is_published() {

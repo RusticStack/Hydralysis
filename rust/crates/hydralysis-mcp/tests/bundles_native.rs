@@ -1,5 +1,5 @@
-//! `tests/test_bundles_native.py` ported: annotation bundles (`type_edit kind=export_bundle` /
-//! `import_bundle`) through `hydralysis.exe`, against Python's recorded answers.
+//! Annotation bundles (`type_edit kind=export_bundle` / `import_bundle`) through `hydralysis.exe`,
+//! against Python's recorded answers.
 //!
 //! At b8dd152 the Python package had `annotations.export_bundle` and `annotations.import_bundle`,
 //! but no tool, command or client reached them: `ghidra_query type_edit` validated `options.kind`

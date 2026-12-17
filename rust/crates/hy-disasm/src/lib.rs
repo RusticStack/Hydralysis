@@ -8,7 +8,7 @@ use capstone::arch::BuildsCapstone;
 use capstone::arch::x86::{ArchMode, X86OperandType};
 use capstone::{Capstone, Insn};
 
-/// One decoded instruction (owned, so it outlives the decoder buffer).
+/// Owned, so it outlives the decoder buffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decoded {
     pub address: u64,

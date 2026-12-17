@@ -51,16 +51,6 @@ impl EngineSource {
             EngineSource::User => "user",
         }
     }
-
-    pub fn parse(text: &str) -> Result<EngineSource> {
-        match text {
-            "hydra" => Ok(EngineSource::Hydra),
-            "ida" => Ok(EngineSource::Ida),
-            "pe_static" => Ok(EngineSource::PeStatic),
-            "user" => Ok(EngineSource::User),
-            _ => Err(FactError::value(format!("unknown source engine {text:?}"))),
-        }
-    }
 }
 
 impl std::fmt::Display for EngineSource {

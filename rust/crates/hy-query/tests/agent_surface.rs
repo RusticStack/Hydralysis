@@ -1,6 +1,5 @@
 //! What an agent reads from the PE listings: where they continue, whether more exists, and that the rows do not change with
-//! the page size. `tests/test_rust_parity.py` compares every line to the Python tools; `tests/test_agent_surface.py` is the
-//! Python side of these.
+//! the page size.
 
 use hy_query::{Image, tools};
 use std::path::Path;

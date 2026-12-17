@@ -129,8 +129,6 @@ impl Drop for Host {
     }
 }
 
-// ---- a small PE32+ with code, strings, pdata, imports and (optionally) a version resource ----
-
 fn utf16(text: &str) -> Vec<u8> {
     let mut out: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
     out.extend([0, 0]);
@@ -223,7 +221,7 @@ pub fn build_pe(path: &std::path::Path, version: Option<&str>) {
     if let Some(version) = version {
         let blob = version_resource(version, "(c) caf\u{e9} Corp");
         let mut rsrc = vec![0u8; 0x400];
-        // the resource tree, transcribed field for field
+        // the resource tree
         rsrc[12..14].copy_from_slice(&0u16.to_le_bytes());
         rsrc[14..16].copy_from_slice(&1u16.to_le_bytes());
         rsrc[16..20].copy_from_slice(&16u32.to_le_bytes());

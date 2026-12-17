@@ -251,7 +251,6 @@ pub fn cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<String, Va
     status(settings, job_id)
 }
 
-/// How a worker process is started.
 pub trait Launcher {
     /// `proc.popen([...worker, job], stdout=log, stderr=log, env=...)`: its pid. Detached from the caller's stdio.
     ///
@@ -284,7 +283,7 @@ impl Launcher for SelfWorker {
     }
 }
 
-/// `_launch`: the record, its worker settings, the worker; the worker's own published identity is never overwritten.
+/// `_launch`: the worker's own published identity is never overwritten.
 fn launch(settings: &Value, record: &Map<String, Value>, launcher: &dyn Launcher) -> Res<Map<String, Value>> {
     let job_id = record.get("job_id").map(py_str).unwrap_or_default();
     let path = job_path(settings, &job_id)?;
@@ -395,7 +394,6 @@ fn object(value: Value) -> Map<String, Value> {
     }
 }
 
-/// What `_subject` learns of a build.
 #[derive(Debug)]
 struct Subject {
     source: PathBuf,

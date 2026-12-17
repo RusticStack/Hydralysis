@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use hy_query::session::{Engine, EngineError, Row};
+use hy_query::session::{Engine, Row};
 use hy_store::backups::{self, BackupEngine};
 use hy_store::lineage;
 use hy_views::classify::{ABSENT, WILDCARD};
@@ -14,7 +14,7 @@ use hy_views::layout::Settings;
 use hy_views::revisions::{field_kind, fields_of, subjects_of};
 use serde_json::{Map, Value, json};
 
-use crate::copies::{GONE, drop_row, engine_err};
+use crate::copies::{GONE, drop_row};
 use crate::link::{Link, identity};
 
 /// A `hy_store` failure as the view machinery raises it: `LineageError` and `BackupError` carry their code.
@@ -528,12 +528,6 @@ pub fn force_files(folder: &Path, since: &HashMap<PathBuf, (Option<std::time::Sy
         }
     }
     json!({"forced": forced, "not_forced": skipped, "unchanged": unchanged})
-}
-
-/// An `EngineError` that is not a `CommitError` travels as itself.
-#[must_use]
-pub fn engine_failure(error: EngineError) -> Error {
-    engine_err(error)
 }
 
 #[cfg(test)]

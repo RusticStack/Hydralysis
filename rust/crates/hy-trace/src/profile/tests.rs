@@ -84,8 +84,6 @@ fn replace_once(text: &str, from: &str, to: &str) -> String {
     text.replacen(from, to, 1)
 }
 
-// ---- Loading --------------------------------------------------------------------------------------------------------
-
 #[test]
 fn test_baseline_loads_and_records_its_hash() {
     let profile = load_baseline().unwrap();
@@ -95,7 +93,6 @@ fn test_baseline_loads_and_records_its_hash() {
     assert_eq!(profile.files.keys().collect::<Vec<_>>(), ["baseline_fixtures.toml"]);
     assert_eq!(profile.sha256, load_baseline().unwrap().sha256);
     assert!(profile.kind_names().iter().any(|name| name == "app.feature"));
-    assert_eq!(profile.session_record()["fixtures_only"], true);
     assert_eq!(profile.directory, None);
 }
 
@@ -231,8 +228,6 @@ prologue = "55"
     );
 }
 
-// ---- Codecs ---------------------------------------------------------------------------------------------------------
-
 fn codec(vectors: &str) -> Result<Profile, ProfileError> {
     load(&format!(
         "{BASELINE_TEXT}\n[[codecs]]\nid = \"names64\"\nbase = \"fnv1a\"\nbits = 64\nvectors = {vectors}\napplies_to = [\"app.feature.payload.feature\"]\n"
@@ -256,8 +251,6 @@ fn test_a_layout_codec_records_a_schema_hash() {
     .unwrap();
     assert_eq!(profile.data["codecs"][0]["schema_sha256"].as_str().unwrap().len(), 64);
 }
-
-// ---- Verification ---------------------------------------------------------------------------------------------------
 
 #[test]
 fn test_a_matching_build_verifies_every_hook() {
@@ -355,8 +348,6 @@ fn a_site_past_the_section_is_outside_the_image() {
     assert_eq!(row(&result, "gate")["reason"], "outside-image");
 }
 
-// ---- Probes ---------------------------------------------------------------------------------------------------------
-
 #[test]
 fn probe_specs_hold_the_verified_hooks_only_and_the_fault_policy_is_the_strictest() {
     let image = pe(TEXT, &[("Gate", 0x1000)]);
@@ -381,8 +372,6 @@ fn probe_specs_hold_the_verified_hooks_only_and_the_fault_policy_is_the_strictes
     assert_eq!(host_fault_policy(&profile, &[profile.hook("gate").unwrap().clone()]), "freezes");
     assert_eq!(host_fault_policy(&profile, &[profile.hook("sig").unwrap().clone()]), "tolerant");
 }
-
-// ---- Queries --------------------------------------------------------------------------------------------------------
 
 /// A scratch folder, removed when dropped.
 struct Folder(PathBuf);
@@ -470,7 +459,7 @@ fn test_a_manifest_text_cannot_carry_modules() {
     );
 }
 
-// ---- BaselineAgainstTheRealFixtures, with stand-ins ---------------------------------------------------------------------
+// BaselineAgainstTheRealFixtures, with stand-ins
 //
 // The Python class builds the fixtures with MSVC. These twins stand a synthetic image and a linker map in for
 // `frameloop.exe`, so they exercise the same path (baseline, map beside the image, required and optional hooks).

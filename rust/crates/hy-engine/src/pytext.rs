@@ -83,12 +83,6 @@ pub fn py_int_value(value: &Value) -> Res<i64> {
     hy_query::session::py_int(value).map_err(Failure::from)
 }
 
-/// `repr(text)` for the text that appears in messages: plain printable ASCII without quotes or backslashes.
-/// Anything else is not modelled (`None`).
-pub fn py_repr_simple(text: &str) -> Option<String> {
-    if text.bytes().all(|b| (0x20..0x7f).contains(&b) && !matches!(b, 39 | 34 | 92)) { Some(format!("'{text}'")) } else { None }
-}
-
 /// Parse JSON text that came from Python's `json.dumps`/`json.loads` world. Whatever `serde_json` cannot hold exactly is a
 /// fallback, not an approximation: the constants `NaN`/`Infinity`, lone surrogates and, because serde turns them into
 /// floats without a word, integers beyond 64 bits.

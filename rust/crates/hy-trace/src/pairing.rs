@@ -33,8 +33,6 @@ fn unsupported<T>(what: &str) -> Result<T> {
     Err(Error::unsupported(what))
 }
 
-// ---- Python numbers --------------------------------------------------------------------------------------------------
-
 /// An `int` or a `float`, with the type kept: `max`, `abs`, subtraction and `//` answer differently for each.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Num {
@@ -158,8 +156,6 @@ fn py_floordiv(a: f64, b: f64) -> f64 {
         0.0_f64.copysign(a / b)
     }
 }
-
-// ---- reading events --------------------------------------------------------------------------------------------------
 
 /// A hashable correlation key or sequence number the producers emit.
 ///
@@ -411,8 +407,6 @@ fn has_event_id(event: &PairEvent) -> Result<&PairEvent> {
     if event.event_id == EventId::Missing { unsupported("an event without an event_id") } else { Ok(event) }
 }
 
-// ---- calibration -----------------------------------------------------------------------------------------------------
-
 #[derive(Debug, Clone, PartialEq)]
 struct Calibration {
     ok: bool,
@@ -509,8 +503,6 @@ fn calibrate(pairs: &[(&PairEvent, &PairEvent)]) -> Result<Calibration> {
     let spread = points.iter().map(|&(x, y)| (y - (a + b * x)).abs()).fold(f64::NEG_INFINITY, f64::max);
     Ok(Calibration { ok: true, offset_ns: a, drift: b, uncertainty_ns: spread, markers: n, reason: String::new(), drift_estimated: true })
 }
-
-// ---- the report ------------------------------------------------------------------------------------------------------
 
 /// The `spec` of `pair_report` after the Python merged it over `DEFAULT_SPEC`.
 struct Spec {

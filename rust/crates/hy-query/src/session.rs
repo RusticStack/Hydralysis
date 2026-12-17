@@ -245,8 +245,6 @@ impl Drop for Holding<'_> {
 #[derive(Default)]
 pub struct Registry {
     state: Mutex<State>,
-    /// shared reader key -> lane -> connection key of that lane (`QueryRunner.reader`'s `_lanes`).
-    lanes: Mutex<HashMap<String, std::collections::BTreeMap<i64, String>>>,
 }
 
 impl Registry {
@@ -474,26 +472,6 @@ impl Registry {
                 state.keys.shift_remove(&key);
             }
         }
-    }
-
-    /// `forget_role`: every row of the role, the shared connection's and every pool entry's (`<root>|<role>|`).
-    pub fn forget_role(&self, engine_key: &str) {
-        let prefix = format!("{engine_key}|");
-        lock(&self.state).keys.retain(|k, _| !(k.0 == engine_key || k.0.starts_with(&prefix)));
-    }
-
-    /// `QueryRunner.reader`'s lane table: remember connection KEY as LANE of the shared reader SHARED.
-    pub fn add_lane(&self, shared: &str, lane: i64, key: &str) {
-        lock(&self.lanes).entry(shared.to_string()).or_default().insert(lane, key.to_string());
-    }
-
-    /// `readers`: the shared connection and the lanes made beside it, as connection keys.
-    pub fn readers(&self, engine_key: &str) -> Vec<String> {
-        let mut out = vec![engine_key.to_string()];
-        if let Some(lanes) = lock(&self.lanes).get(engine_key) {
-            out.extend(lanes.values().filter(|k| k.as_str() != engine_key).cloned());
-        }
-        out
     }
 }
 

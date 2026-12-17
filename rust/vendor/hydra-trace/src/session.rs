@@ -860,7 +860,6 @@ pub fn rebuild(root: &Path, id: &str, options: &Options) -> Result<String> {
     purge_readers(&dir);
     let segments = load_segments(&dir)?;
     let manifest = read_manifest(&dir);
-    // Write the new index next to the old and swap.
     let fresh = dir.join("index.db.new");
     for ext in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{ext}", fresh.display()));

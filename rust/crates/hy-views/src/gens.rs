@@ -1,7 +1,7 @@
 //! The generation log as the views need it (`lineage.py`: `current_log`, `head`, `history`, `append_current`,
 //! `read_manifest`) and what the master holds (`views.live_generations`, `master_ids`, `editors_since`).
 //!
-//! TODO(hy-store): the lineage half moves to the storage lane's `hy-store::lineage` when it lands; semantics are the same.
+//! TODO(hy-store): the lineage half moves to the storage lane's `hy-store::lineage`; semantics are the same.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

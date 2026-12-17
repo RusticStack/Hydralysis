@@ -14,7 +14,6 @@ hy-store = { path = "../hy-store" }
 hy-views = { path = "../hy-views" }
 hydra-client = { path = "../../vendor/hydra-client" }
 serde_json = { version = "1", features = ["preserve_order"] }
-regex.workspace = true
 sha2.workspace = true
 uuid.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Networking_WinHttp", "Win32_System_SystemInformation"] }

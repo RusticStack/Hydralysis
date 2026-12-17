@@ -7,7 +7,6 @@ pub mod bundle;
 pub mod config;
 pub mod events;
 pub mod evidence;
-pub mod facts;
 pub mod lineage;
 pub mod paths;
 pub mod pyos;

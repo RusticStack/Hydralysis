@@ -9,14 +9,11 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-/// What [`stat`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stat {
     /// The size in bytes (0 for a folder, as `metadata` says).
     pub len: u64,
-    /// The last write time.
     pub modified: SystemTime,
-    /// A folder.
     pub is_dir: bool,
 }
 

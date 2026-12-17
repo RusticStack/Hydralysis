@@ -50,16 +50,6 @@ impl NativeHost {
         self
     }
 
-    /// The caller's identity (`{client, harness}`), when the process knows better than this crate's own label.
-    #[must_use]
-    pub fn with_attribution(mut self, who: Value) -> Self {
-        if let Some(harness) = who.get("harness").and_then(Value::as_str) {
-            hy_views::records::set_harness(harness);
-        }
-        self.who = Some(who);
-        self
-    }
-
     /// The reader connection.
     #[must_use]
     pub fn link(&self) -> &Link {

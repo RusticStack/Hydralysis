@@ -1,8 +1,8 @@
 //! The parts of Python's `argparse` (3.15) the command line uses, with its parsing order and its words.
 //!
 //! The order of the steps is observable: which error wins, whether `-h` prints before a later bad value, how an abbreviation or a
-//! `--` is read. So this keeps `_parse_known_args`'s shape on purpose. Usage and help texts are not formatted here: they are generated
-//! from the Python parser by tools/gen_cli_help.py (`cli_help.json`).
+//! `--` is read. So this keeps `_parse_known_args`'s shape on purpose. Usage and help texts are not formatted here:
+//! `cli_help.json` holds what the Python parser wrote.
 
 use hy_store::config::py_repr;
 use regex::Regex;
@@ -31,7 +31,6 @@ pub enum Kind {
     Commands,
 }
 
-/// A parsed value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Val {
     None,

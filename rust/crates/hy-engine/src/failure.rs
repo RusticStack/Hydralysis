@@ -50,10 +50,6 @@ impl Failure {
         Failure::Raise(Raise { kind: Kind::TypeError, message: message.into() })
     }
 
-    pub fn permission(message: impl Into<String>) -> Self {
-        Failure::Raise(Raise { kind: Kind::PermissionError, message: message.into() })
-    }
-
     pub fn fallback(why: impl Into<String>) -> Self {
         Failure::Fallback(why.into())
     }

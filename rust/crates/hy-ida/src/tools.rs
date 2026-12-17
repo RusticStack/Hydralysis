@@ -17,7 +17,6 @@ const MAX_LIMIT: usize = 200;
 /// Hex-Rays needs minutes for a few very large functions.
 const DECOMPILE_TIMEOUT_MS: u64 = 300_000;
 
-/// Shared context for executing IDA tools against an [`IdaPool`].
 pub struct IdaContext {
     pub pool: Arc<IdaPool>,
     pub cache: AnalysisCache,

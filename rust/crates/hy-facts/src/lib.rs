@@ -16,4 +16,4 @@ pub use error::{FactError, Result};
 pub use key::{BuildFingerprint, EngineSource, NameSource};
 pub use store::{CodeChunk, DecompileFact, FactStore, FunctionFact, NameFact, TypeFact, VtableFact, XrefFact, XrefKind};
 pub use sync::apply_change;
-pub use types_ir::{FieldDef, TypeDef, TypeKind, VtableDef, VtableSlot, declaration};
+pub use types_ir::{FieldDef, TypeDef, TypeKind, VtableSlot, declaration};

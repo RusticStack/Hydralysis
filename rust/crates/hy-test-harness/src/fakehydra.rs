@@ -34,8 +34,6 @@ fn err_details(code: &str, message: impl Into<String>, details: Value) -> Box<En
     Box::new(error)
 }
 
-// ---- python set helpers over Value arrays --------------------------------------------------------------
-
 fn set_add(set: &mut Value, item: &str) {
     if let Value::Array(items) = set
         && !items.iter().any(|value| value.as_str() == Some(item))
@@ -283,8 +281,6 @@ pub fn busy_with_holder(retry_after_ms: u64, held_ms: u64, running: u64) -> Valu
         "next": {"cmd": "status"},
     })
 }
-
-// ---- FakeEngine ------------------------------------------------------------------------------------------
 
 /// The engine's answers, per connection: `fakewire` serves them on the wire the executable
 /// speaks. One daemon connection per (role, lane): a writer of one view leaving does not release
@@ -835,8 +831,6 @@ fn copy_tree(source: &Path, destination: &Path) {
     }
 }
 
-// ---- the query command -------------------------------------------------------------------------------------
-
 /// The request of a `query` command: inline, or in the file it names.
 pub fn query_request(fields: &Value) -> Value {
     match fields.get("requestFile").and_then(Value::as_str) {
@@ -1092,8 +1086,6 @@ impl Engine for FakeEngine {
     }
 }
 
-// ---- IsolatingEngine -------------------------------------------------------------------------------------
-
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Class-level caps/runs/revisions, as python's class attributes: shared by every instance.
@@ -1109,10 +1101,6 @@ pub struct IsolatingEngine {
 impl IsolatingEngine {
     pub fn new(settings: Value, role: &str, lane: &str, caps: Value, runs: Arc<Mutex<Vec<Value>>>) -> Self {
         Self { inner: FakeEngine::new(settings, role, lane), caps, runs }
-    }
-
-    pub fn capabilities(&self) -> Value {
-        self.caps.clone()
     }
 }
 

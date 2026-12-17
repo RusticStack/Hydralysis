@@ -23,7 +23,6 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-/// The body of `fx_hit`: one multiplier for a word of either width.
 const MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
 
 const fn fx_answer(x: usize) -> usize {
@@ -149,7 +148,6 @@ mod x86 {
         "add eax, 3",
         "pop ebp",
         "ret",
-        // The jump target of the thunk above.
         ".p2align 4, 0xCC",
         ".globl _fxa_target",
         "_fxa_target:",
@@ -176,7 +174,6 @@ mod x86 {
         "cmp eax, 3",
         "jne 2b",
         "ret",
-        // A call as the first instruction.
         ".p2align 4, 0xCC",
         ".globl _fxa_calls",
         "_fxa_calls:",
@@ -402,7 +399,6 @@ mod x64 {
         ]
     }
 
-    /// N rounds of a call through the thunk, through the tail call and direct, each answer checked: exit 3 on a wrong one.
     pub fn tails(rounds: u32) {
         for i in 0..rounds {
             // SAFETY: these functions take one word in `ecx` and only compute from it.
@@ -422,7 +418,6 @@ pub extern "system" fn fx_spare(x: u64) -> u64 {
     std::hint::black_box(x.wrapping_add(0x1234_5678_9ABC_DEF1).rotate_right(7) ^ 0x55)
 }
 
-/// Overwrite the start of `fx_spare` with `jmp rel32` to `fx_hit`.
 fn detour_spare() {
     use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
     let spare = fx_spare as *const () as usize;

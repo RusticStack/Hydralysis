@@ -47,7 +47,6 @@ pub struct Server {
     environment: Arc<EnvSlot>,
     harness: Mutex<Option<String>>,
     trace: TraceHost,
-    /// The threads tool calls run on, kept between calls.
     pool: Pool,
 }
 

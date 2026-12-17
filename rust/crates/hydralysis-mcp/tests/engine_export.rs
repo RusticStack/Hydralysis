@@ -1,4 +1,4 @@
-//! `tests/test_engine_export.py` ported: corpus export of `hydralysis.exe` on the real engine at
+//! corpus export of `hydralysis.exe` on the real engine at
 //! fixture scale: parity against the engine's own count, kill and resume, cancel.
 
 #[path = "engine_real_world.rs"]

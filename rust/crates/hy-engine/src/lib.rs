@@ -11,8 +11,6 @@ pub mod failure;
 pub mod hydra;
 pub mod integrity;
 pub mod pytext;
-pub mod red4ext;
-pub mod small;
 pub mod stops;
 
 pub use failure::{Failure, Kind, Raise, Res};

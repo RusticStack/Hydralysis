@@ -172,21 +172,8 @@ pub fn current_log(settings: &Value, lineage_id: &str) -> Result<AppendLog> {
     Ok(log_with(lineage_dir(settings, lineage_id)?.join("CURRENT.log"), "lineage"))
 }
 
-pub fn intent_log(settings: &Value, lineage_id: &str, cid: &str) -> Result<AppendLog> {
-    let ok =
-        cid.strip_prefix("c-").is_some_and(|h| (4..=16).contains(&h.len()) && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
-    if !ok {
-        return Err(value_err("invalid commit id"));
-    }
-    Ok(log_with(lineage_dir(settings, lineage_id)?.join("commits").join(format!("{cid}.intent.log")), "commit"))
-}
-
 pub fn backups_log(settings: &Value, lineage_id: &str) -> Result<AppendLog> {
     Ok(log_with(lineage_dir(settings, lineage_id)?.join("backups.log"), "backups"))
-}
-
-pub fn commit_lock_path(settings: &Value, lineage_id: &str) -> Result<PathBuf> {
-    Ok(lineage_dir(settings, lineage_id)?.join(".commit.lock"))
 }
 
 // -------------------------------------------------------------------------------------- creation and lookup
@@ -584,10 +571,6 @@ pub fn reserved_generations(settings: &Value, lineage_id: &str) -> Result<BTreeS
         }
     }
     Ok(taken)
-}
-
-pub fn next_generation(settings: &Value, lineage_id: &str) -> Result<i64> {
-    Ok(reserved_generations(settings, lineage_id)?.into_iter().max().unwrap_or(0).max(0) + 1)
 }
 
 /// The head generation's manifest verifies (generation 0 has none: it is the adopted project, never written).

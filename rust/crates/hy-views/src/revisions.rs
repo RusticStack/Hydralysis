@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value, json};
 
-use crate::classify::{ABSENT, WILDCARD};
+use crate::classify::WILDCARD;
 use crate::error::{Error, Result};
 
 pub const MAX_JOURNAL: usize = 1024;
@@ -334,9 +334,6 @@ pub fn dependents(records: &[Value], selected: &BTreeSet<String>, committed: &BT
     found.sort_by_key(|id| chain.iter().find(|r| as_str(r, "id") == id).map_or(0, |r| seq(r)));
     found
 }
-
-/// `ABSENT` as text (kept here so callers need not import `classify`).
-pub const ABSENT_TEXT: &str = ABSENT;
 
 #[cfg(test)]
 mod tests {

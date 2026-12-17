@@ -17,10 +17,6 @@ use std::path::{Path, PathBuf};
 /// Recording format version written into every `tests/recordings/**/*.json` file.
 pub const FORMAT: u64 = 1;
 
-/// Environment variables that the recording runs held set (their presence alone
-/// affects `backend inspect` and `doctor` output).
-pub const RECORDED_ENVIRONMENT: [(&str, &str); 1] = [(concat!("GHIDRA", "_INSTALL_DIR"), r"C:\stock-ghidra-the-recordings-saw-set")];
-
 const TAGS: [&str; 4] = ["$bytes", "$b64", "$tuple", "$dict"];
 const ENVIRONMENT_VARS: [&str; 4] = ["HYDRALYSIS_ROOT", "HYDRALYSIS_CONFIG", "HYDRALYSIS_TEST_ROOT", "JAVA_HOME"];
 const SYSTEM_IMAGES: [&str; 1] = ["kernel32.dll"];
@@ -44,8 +40,6 @@ pub fn constant(name: &str) -> Result<RecordedValue, String> {
     let entry = json.get(name).ok_or_else(|| format!("no recorded constant {name:?} in {}", path.display()))?;
     decode(entry)
 }
-
-// ---- Value codec --------------------------------------------------------------------------------------------------
 
 /// Lossless representation of a decoded Python recording value.
 #[derive(Debug, Clone, PartialEq)]
@@ -283,8 +277,6 @@ fn hashable_key(value: RecordedValue) -> RecordedValue {
         other => other,
     }
 }
-
-// ---- Relocation ---------------------------------------------------------------------------------------------------
 
 fn json_escape_times(value: &str, times: usize) -> String {
     let mut text = value.to_owned();
@@ -589,10 +581,6 @@ impl Recording {
         Ok(Self { path, relocation, loaded: None })
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
     pub fn relocate(&mut self, name: impl Into<String>, value: impl Into<String>) -> Result<(), String> {
         self.relocation.insert(name, value)
     }
@@ -642,8 +630,6 @@ impl Recording {
         Ok(())
     }
 }
-
-// ---- Minimal RFC 4648 Base64 codec --------------------------------------------------------------------------------
 
 const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 

@@ -3,8 +3,6 @@
 //! A target is registered by prepare (a fresh analysis) or adopt (an analysed project that already exists). Adopting opens the
 //! project in place through the engine's read-only view: nothing is copied, imported or written, and the program's recorded
 //! SHA-256 must match the expected build before it is named. Older configuration entries (`{dir, name, program}`) keep working.
-//!
-//! [`resolve`], [`configured`] and [`target_key`] are what the query runner calls.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

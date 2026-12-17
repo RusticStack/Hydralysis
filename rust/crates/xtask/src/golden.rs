@@ -1,8 +1,5 @@
-//! `cargo xtask golden` — the CLI surface of the deleted `tools/golden.py` over the ported hy-golden
-//! machinery: `diff`, `timing`, `treehash`, `project-copy` (and `classify`/`fixtures` of the deleted
-//! `tools/golden_classify.py`). The stock-Ghidra `capture` is not portable: the source scan forbids even
-//! naming the stock hooks in the crates; that command stays a historical record (b8dd152), as
-//! docs/golden-harness.md already frames it.
+//! The stock-Ghidra `capture` is not portable: the source scan forbids even
+//! naming the stock hooks in the crates.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -71,7 +68,7 @@ pub fn main(argv: &[String]) -> ExitCode {
     let pos = positional(rest);
     match command {
         "classify" | "fixtures" => {
-            // the classify CLI keeps its own parser; pass the command through as python did
+            // the classify CLI keeps its own parser; pass the command through
             let mut forwarded: Vec<String> = vec![command.to_string()];
             forwarded.extend(rest.iter().cloned());
             ExitCode::from(classify::main(&forwarded) as u8)

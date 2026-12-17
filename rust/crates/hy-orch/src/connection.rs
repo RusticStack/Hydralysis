@@ -75,7 +75,6 @@ pub fn identity() -> Value {
     json!({"client": found.client, "harness": found.harness})
 }
 
-/// One live connection and what `Engine.call` keeps beside it.
 struct Link {
     session: Arc<Session>,
     used: Instant,
@@ -266,12 +265,6 @@ impl Engine {
         let session = self.open()?;
         lock(shared()).links.insert(self.key.clone(), Link { session: session.clone(), used: Instant::now() });
         Ok(session)
-    }
-
-    /// `Engine.connected`: asking never connects, so it never starts a daemon.
-    #[must_use]
-    pub fn connected(&self) -> bool {
-        lock(shared()).links.get(&self.key).is_some_and(|link| !link.session.is_closed())
     }
 
     /// `Engine.reset`: drop the shared connection.
@@ -541,7 +534,6 @@ fn wait_exit(pid: u32, timeout: Duration) -> bool {
     ended
 }
 
-/// The labels of a request.
 fn labels() -> Map<String, Value> {
     let identity = lock(identity_cell()).clone();
     let mut fields = Map::new();

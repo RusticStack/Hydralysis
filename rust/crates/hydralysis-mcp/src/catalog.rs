@@ -1,4 +1,4 @@
-//! The advertised catalog, generated from api.py and mcp.py by tools/gen_mcp_catalog.py (catalog.json).
+//! The advertised catalog (`catalog.json`), edited by hand; its `hash` is the SHA-256 of its canonical tool table.
 
 use serde_json::Value;
 use std::collections::HashSet;

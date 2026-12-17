@@ -1,7 +1,5 @@
-//! `tests/test_runtime_native.py` ported 1:1: the `runtime` tool of an x64 session — `hydralysis.exe` against
-//! the Python server's recorded answers, and proof the executable starts no Python. Windows-only: skipped
-//! elsewhere exactly as Python's `READY` gate skips. The machinery lives in `runtime_world.rs` as python's
-//! `test_runtime_native` module shares it.
+//! The `runtime` tool of an x64 session: `hydralysis.exe` against the Python server's recorded
+//! answers, and proof the executable starts no Python. Windows-only; skipped elsewhere.
 
 #[path = "runtime_world.rs"]
 mod runtime_world;

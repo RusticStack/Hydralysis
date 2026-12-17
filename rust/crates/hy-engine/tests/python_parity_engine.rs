@@ -11,7 +11,6 @@
 //! test, every group asserts that at least 60% of its inputs were answered. Files a case needs are rebuilt from the fixture
 //! under this test's temporary folder; the root placeholders of the recorder (`{root}`, `{root2}`, `{rootp}`) are put back.
 
-use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -20,7 +19,7 @@ use hy_engine::api;
 use hy_engine::failure::{Failure, Res};
 use hy_engine::hydra::{self, ErrorParts, Pins};
 use hy_engine::pytext::{self, Dumps};
-use hy_engine::{address_map, integrity, red4ext, small};
+use hy_engine::{address_map, integrity};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -220,16 +219,7 @@ fn dispatch(name: &str, args: &[Value]) -> Res<Value> {
         "prologue_sha256" => Ok(Value::String(api::prologue_sha256(args.first().unwrap_or(&null))?)),
         "prologue_image_base" => Ok(Value::String(api::prologue_image_base(args.first().unwrap_or(&null))?.to_string())),
         "export_path_ok" => Ok(Value::Bool(api::export_path_ok(text(args, 0)?)?)),
-        "owner_check" => {
-            small::owner_check(args.first().unwrap_or(&null), text(args, 1)?, text(args, 2)?)?;
-            Ok(Value::Null)
-        }
         "integrity_scan" => integrity::scan(Path::new(text(args, 0)?)),
-        "forbidden_drives" => {
-            let setting = args.first().filter(|v| !v.is_null());
-            Ok(Value::from(small::forbidden_drives(setting, text(args, 1)?)?))
-        }
-        "dot_component" => Ok(Value::Bool(small::has_dot_component(text(args, 0)?))),
         "parse_address" => {
             let base = u64::try_from(number(args, 1)?).map_err(|_| Failure::fallback("negative image base"))?;
             Ok(match api::parse_address(text(args, 0)?, base)? {
@@ -239,9 +229,7 @@ fn dispatch(name: &str, args: &[Value]) -> Res<Value> {
         }
         "list_of" => Ok(Value::Array(api::list_of(args.first().unwrap_or(&null))?)),
         "options_bag" => Ok(Value::Object(api::options_bag(object(args, 0)?)?)),
-        "script_options" => Ok(Value::Bool(api::script_options_dispatch(args.first().unwrap_or(&null))?)),
         "backups_op" => Ok(Value::String(api::backups_op(object(args, 0)?)?)),
-        "job_kind" => Ok(Value::String(api::job_kind(text(args, 0)?).name().into())),
         "script_job_id_ok" => Ok(Value::Bool(api::script_job_id_ok(text(args, 0)?))),
         other => Err(Failure::fallback(format!("unknown native function {other}"))),
     }
@@ -429,10 +417,13 @@ fn daemon_config_of_random_settings() {
 fn catalog_hash_table_instructions_and_not_available() {
     let fixture = &api_fixture()["catalog"];
     assert_eq!(api::default_catalog_hash(), string(&fixture["hash"]));
-    let table: Value = serde_json::from_str(api::tool_table_json()).expect("the tool table is JSON");
-    assert_eq!(table, fixture["table"]);
+    let catalog = api::catalog();
+    let table = &catalog.tools;
+    assert_eq!(*table, fixture["table"]);
     assert_eq!(keys(&table[0]["inputSchema"]["properties"]), keys(&fixture["table"][0]["inputSchema"]["properties"]), "property order");
-    assert_eq!(api::instructions(string(&fixture["version"])), string(&fixture["instructions"]));
+    let version = |version: &str| format!("Hydralysis {version}.");
+    let instructions = catalog.instructions.replacen(&version(&catalog.version), &version(string(&fixture["version"])), 1);
+    assert_eq!(instructions, string(&fixture["instructions"]));
     assert_eq!(api::catalog_hash(&fixture["table"]), string(&fixture["hash"]));
     let cases = &fixture["not_available"];
     assert_eq!(list(cases).len(), 12);
@@ -527,9 +518,6 @@ fn the_small_helpers() {
     let options = run_calls("options_bag", "options_bag", &fixture["options_bag"], false);
     parity.answered += options.answered;
     parity.declined += options.declined;
-    for case in list(&fixture["script_options"]) {
-        parity.same(&python(&case["expected"]), &rust("script_options", string(&case["args"])), string(&case["args"]));
-    }
     for case in list(&fixture["backups_op"]) {
         assert_eq!(rust("backups_op", string(&case["args"])), python(&case["test"]), "{}", string(&case["args"]));
     }
@@ -653,90 +641,11 @@ fn a_large_map_normalises_to_the_same_record() {
     assert_eq!(sha256_hex(pytext::dumps(&record, Dumps::Spaced).as_bytes()), string(&fixture["record_dumps_sha256"]));
 }
 
-/// `engine_red4ext_rs`: the wanted values as decimal text, parsed to `u128` (a value past that falls back).
-fn red4ext_lookup(hashes: bool, path: &Path, wanted: &Value, chunk: usize) -> Got {
-    let mut set = HashSet::new();
-    for item in list(wanted) {
-        match string(item).parse::<u128>() {
-            Ok(value) => {
-                set.insert(value);
-            }
-            Err(_) => return Got::Fallback,
-        }
-    }
-    let result = if hashes { red4ext::lookup_hashes(path, &set, chunk) } else { red4ext::lookup_rvas(path, &set, chunk) };
-    got(result, Value::from)
-}
-
-#[test]
-fn red4ext_lookups() {
-    let tables = list(&leaf_fixture()["red4ext"]);
-    assert_eq!(tables.len(), 60);
-    let mut parity = Parity::default();
-    for (index, table) in tables.iter().enumerate() {
-        let root = Root::new("red4ext", index);
-        let path = root.path.join(string(&table["file"]));
-        fs::write(&path, bytes_of(&table["body"])).expect("table file");
-        for check in list(&table["checks"]) {
-            let chunk = usize::try_from(check["chunk"].as_u64().expect("a chunk")).expect("a chunk");
-            let label = format!("table {index} chunk {chunk}");
-            parity.same(&python(&root.value(&check["hashes"])), &red4ext_lookup(true, &path, &check["wanted"], chunk), &label);
-            parity.same(&python(&root.value(&check["rva_hits"])), &red4ext_lookup(false, &path, &check["rvas"], chunk), &label);
-        }
-    }
-    assert_eq!(parity.answered + parity.declined, 60 * 6 * 2);
-    parity.finish("red4ext");
-}
-
 #[test]
 fn integrity_scan() {
     let cases = &leaf_fixture()["integrity"];
     assert_eq!(list(cases).len(), 40);
     run_calls("integrity", "integrity_scan", cases, true).finish("integrity");
-}
-
-#[test]
-fn job_owner_check() {
-    let cases = list(&leaf_fixture()["owner_check"]);
-    assert_eq!(cases.len(), 90);
-    let mut parity = Parity::default();
-    for case in cases {
-        let mut answer = rust("owner_check", string(&case["args"]));
-        if let Got::Ok(_) = answer {
-            answer = Got::Ok(Value::Null);
-        }
-        parity.same(&python(&case["python"]), &answer, string(&case["args"]));
-    }
-    parity.finish("owner_check");
-}
-
-#[test]
-fn forbidden_drives_and_dot_components() {
-    let fixture = &leaf_fixture()["paths"];
-    assert_eq!(list(&fixture["forbidden_drives"]).len(), 14 * 3);
-    run_calls("forbidden_drives", "forbidden_drives", &fixture["forbidden_drives"], false).finish("forbidden_drives");
-    for case in list(&fixture["dot_component"]) {
-        let args = string(&case["args"]);
-        assert_eq!(rust("dot_component", args), Got::Ok(case["test"].clone()), "{args}");
-    }
-}
-
-#[test]
-fn bounded_shared_reads() {
-    let fixture = &leaf_fixture()["bounded_read"];
-    assert_eq!(fixture["default_max_bytes"], small::DEFAULT_MAX_BYTES);
-    let root = Root::new("bounded_read", 0);
-    let target = root.path.join(string(&fixture["file"]));
-    let mut parity = Parity::default();
-    for case in list(&fixture["cases"]) {
-        let size = usize::try_from(case["size"].as_u64().expect("a size")).expect("a size");
-        fs::write(&target, vec![b'x'; size]).expect("metadata file");
-        let answer = got(small::read_bytes(&target, case["budget"].as_u64().expect("a budget")), |data| json!({"$hex": hex(&data)}));
-        parity.same(&python(&root.value(&case["python"])), &answer, string(&case["label"]));
-    }
-    assert_eq!(parity.answered + parity.declined, 30);
-    parity.finish("bounded_read");
-    assert!(matches!(small::read_bytes(&root.path.join("missing"), 10), Err(Failure::Fallback(_))));
 }
 
 // ---- the fallback census (run with --ignored --nocapture) -------------------------------------------------------
@@ -751,7 +660,7 @@ fn why(result: Res<Value>) -> Option<String> {
 #[test]
 #[ignore = "diagnostic: prints why Rust fell back, per group"]
 fn fallback_census() {
-    let groups: [(&str, &Value, &str, bool); 8] = [
+    let groups: [(&str, &Value, &str, bool); 7] = [
         ("error_text", &hydra_fixture()["error_text"]["cases"], "engine_error_text", false),
         ("script_action", &hydra_fixture()["script_action"], "script_action", true),
         ("wedge_signal", &hydra_fixture()["wedge_signal"], "wedge_signal", false),
@@ -759,7 +668,6 @@ fn fallback_census() {
         ("daemon_config", &hydra_fixture()["daemon_config"], "daemon_config", true),
         ("check_call", &api_fixture()["check_call"]["cases"], "validate_call", false),
         ("job_listing", &api_fixture()["job_listing"], "job_listing", false),
-        ("owner_check", &leaf_fixture()["owner_check"], "owner_check", false),
     ];
     let mut extra: Vec<(&str, &Value, &str, bool)> = vec![
         ("prologue_sha256", &api_fixture()["prologue"]["sha256"], "prologue_sha256", false),
@@ -767,7 +675,6 @@ fn fallback_census() {
         ("md_path", &api_fixture()["prologue"]["md_path"], "export_path_ok", false),
         ("list_of", &api_fixture()["small_helpers"]["list_of"], "list_of", false),
         ("options_bag", &api_fixture()["small_helpers"]["options_bag"], "options_bag", false),
-        ("script_options", &api_fixture()["small_helpers"]["script_options"], "script_options", false),
         ("parse_address", &api_fixture()["parse_address"], "parse_address", false),
     ];
     extra.extend(groups);

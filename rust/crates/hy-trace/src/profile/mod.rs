@@ -17,7 +17,7 @@ mod verify;
 pub use probes::{host_fault_policy, probe_specs};
 pub use queries::{QueryModuleError, compile_query};
 pub use validate::{CORE_KINDS, MAX_HOOKS, MAX_KINDS, MAX_PROLOGUE};
-pub use verify::{HookRefused, REASONS, require, verify_profile, verify_profile_at};
+pub use verify::{HookRefused, require, verify_profile, verify_profile_at};
 
 use crate::pyvalue::{dumps_canonical, os_error_text};
 use serde_json::{Map, Value, json};
@@ -90,18 +90,6 @@ impl Profile {
     /// The names of the event kinds the profile declares.
     pub fn kind_names(&self) -> Vec<String> {
         self.rows("event_kinds").iter().filter_map(|kind| kind["name"].as_str().map(str::to_owned)).collect()
-    }
-
-    /// The image hashes the profile is bound to.
-    pub fn builds(&self) -> Vec<String> {
-        let builds = self.data["target"]["builds"].as_array().map_or(&[][..], Vec::as_slice);
-        builds.iter().filter_map(|build| build["image_sha256"].as_str().map(str::to_owned)).collect()
-    }
-
-    /// What a trace session records about its profile (TRACE-1 section 6).
-    pub fn session_record(&self) -> Value {
-        json!({"id": self.id, "sha256": self.sha256, "files": self.files, "fixtures_only": self.data["target"]["fixtures_only"],
-               "builds": self.builds(), "host": self.data["host"]})
     }
 
     fn rows(&self, key: &str) -> &[Value] {

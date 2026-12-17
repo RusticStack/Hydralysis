@@ -1,9 +1,6 @@
-//! `tests/test_trace_stall_native.py` ported 1:1: the frame-stall watchdog and its outside stack
-//! capture, through `hydralysis.exe` against the deadlock fixture (Windows x64).
-//!
-//! Python shares one server per class for speed; the tests are independent of one another, so here
-//! the fixture build is shared (read-only) but each test owns its server and workdir, which keeps
-//! the same assertions parallel-safe — the same pattern `mcp_runtime.rs` follows.
+//! The frame-stall watchdog and its outside-stack capture through `hydralysis.exe` against the
+//! deadlock fixture (Windows x64). The fixture build is shared read-only, but each test owns its
+//! server and workdir so the assertions are parallel-safe.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -41,7 +38,6 @@ macro_rules! skip_unless_ready {
     };
 }
 
-/// `support.workdir` exactly as `mcp_runtime.rs` ports it.
 fn test_root() -> PathBuf {
     let root = std::env::var("HYDRALYSIS_TEST_ROOT")
         .or_else(|_| std::env::var("RUSTICRE_TEST_ROOT"))
@@ -79,7 +75,6 @@ impl Drop for WorkDir {
     }
 }
 
-/// `test_mcp_runtime.Server`: `hydralysis.exe mcp` on pipes.
 struct Server {
     child: std::process::Child,
     replies: mpsc::Receiver<Value>,
@@ -166,7 +161,7 @@ fn hex_sha256(bytes: &[u8]) -> String {
     sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The fixture's `fx_` functions by RVA, from its map file (the test file's own `symbols`).
+/// The fixture's `fx_` functions by RVA, from its map file.
 fn symbols(exe: &Path) -> std::collections::HashMap<String, i64> {
     let mut base = 0x140000000i64;
     let mut out = std::collections::HashMap::new();
@@ -202,7 +197,7 @@ fn frames_of(stacks: &Value) -> std::collections::HashMap<i64, Vec<String>> {
     out
 }
 
-/// The shared build of the deadlock group (x64), its digest and its RVAs — `setUpClass`.
+/// The shared build of the deadlock group (x64), its digest and its RVAs.
 struct Built {
     #[allow(dead_code)]
     root: WorkDir,
@@ -275,7 +270,7 @@ fn stall(server: &mut Server, argv: &[&str], budget_s: f64) -> (Value, Value) {
             written = serde_json::from_str(&std::fs::read_to_string(file).unwrap_or_default()).unwrap_or(Value::Null);
         }
     }));
-    // Python's finally: detach (an assertion failure there is swallowed) and kill, then re-raise.
+    // Cleanup: detach (an assertion failure there is swallowed) and kill, then re-raise.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         runtime(server, "detach", json!({"session": session}));
     }));

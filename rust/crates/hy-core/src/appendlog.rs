@@ -31,23 +31,6 @@ pub fn scan_count() -> u64 {
     SCANS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The memo for KEY (`os.path.normcase(os.path.abspath(log))`), the mapping surface of `durable._VERIFIED`.
-pub fn verified_get(key: &str) -> Option<u64> {
-    VERIFIED.lock().ok()?.get(key).copied()
-}
-
-/// Set the memo for KEY.
-pub fn verified_set(key: &str, valid_end: u64) {
-    if let Ok(mut map) = VERIFIED.lock() {
-        map.insert(key.to_string(), valid_end);
-    }
-}
-
-/// Remove and return the memo for KEY.
-pub fn verified_pop(key: &str) -> Option<u64> {
-    VERIFIED.lock().ok()?.remove(key)
-}
-
 /// Forget every "verified up to" memo (tests that rewrite logs behind this process; `durable._VERIFIED.clear()`).
 pub fn clear_verified() {
     if let Ok(mut map) = VERIFIED.lock() {
@@ -55,7 +38,6 @@ pub fn clear_verified() {
     }
 }
 
-/// `crc-hex8 SP json LF` for a record.
 pub fn frame(record: &Value) -> Vec<u8> {
     let body = json::dumps(record, FRAME);
     let mut out = Vec::with_capacity(body.len() + 10);
@@ -73,7 +55,7 @@ fn hex_nibble(byte: u8) -> Option<u32> {
     }
 }
 
-/// The frame check without the JSON decode (twin of `hydralysis._native.frame_lines`).
+/// The frame check without the JSON decode.
 pub fn frame_ok(line: &[u8]) -> bool {
     if line.len() < 10 || line[8] != b' ' {
         return false;

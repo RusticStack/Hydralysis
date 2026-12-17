@@ -109,7 +109,7 @@ pub struct Pipe {
 }
 
 impl Pipe {
-    /// Spawns `command` with explicit `env` (replacing the inherited environment when `clear_env` is true).
+    /// Spawns `command` with explicit `env` (replacing the inherited environment when `env` is given).
     pub fn spawn(program: &Path, args: &[&str], env: Option<&BTreeMap<OsString, OsString>>, cwd: &Path) -> Result<Self, String> {
         let mut command = Command::new(program);
         command.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -201,23 +201,6 @@ pub struct Host {
 }
 
 impl Host {
-    pub fn start(exe: &Path, env: Option<&BTreeMap<OsString, OsString>>, cwd: &Path) -> Result<Self, HostError> {
-        let mut server = Pipe::spawn(exe, &["mcp"], env, cwd).map_err(HostError::Io)?;
-        let mut init = Vec::with_capacity(INITIALIZE.len() + 1);
-        init.extend_from_slice(INITIALIZE);
-        init.push(b'\n');
-        let reply = server
-            .ask(&init, Duration::from_secs(120))
-            .map_err(HostError::Io)?
-            .ok_or_else(|| HostError::Protocol("the server closed during initialize".into()))?;
-        let parsed: Value =
-            serde_json::from_slice(&reply).map_err(|error| HostError::Protocol(format!("invalid initialize JSON: {error}")))?;
-        if parsed.get("result").is_none() {
-            return Err(HostError::Protocol(format!("initialize returned no result: {parsed}")));
-        }
-        Ok(Self { server, next_id: 1 })
-    }
-
     pub fn pid(&self) -> u32 {
         self.server.pid()
     }
@@ -243,15 +226,6 @@ impl Host {
             return Err(HostError::Refused(Refused::new(text)));
         }
         Ok(text)
-    }
-
-    /// Calls [`Host::tool`] and parses the returned text as JSON.
-    pub fn record(&mut self, name: &str, arguments: &Value, timeout: Duration) -> Result<Value, HostError> {
-        let text = self.tool(name, arguments, timeout)?;
-        serde_json::from_str(&text).map_err(|_| {
-            let preview: String = text.chars().take(1500).collect();
-            HostError::Protocol(format!("not a record: {preview}"))
-        })
     }
 
     pub fn close(&mut self) {

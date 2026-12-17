@@ -1,6 +1,5 @@
-//! The parser-refusal slice of `tests/test_cli_differential.py`, ported byte-identically:
-//! the same command lines to `hydralysis.exe`, exit code/stdout/stderr compared against
-//! Python's frozen recorded answers with the documented normalisation and rewrites.
+//! Parser-refusal command lines of `hydralysis.exe`: exit code, stdout and stderr compare
+//! byte-for-byte against Python's frozen recorded answers with the documented normalisation and rewrites.
 
 use hy_test_harness::pyjson::py_dumps;
 use serde_json::json;
@@ -400,7 +399,7 @@ fn the_former_worker_commands_with_no_python_byte_identical() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// `ROWS` on the executable, in order, in a fresh folder at `root` — the ExtraCommands driver.
+/// `ROWS` on the executable, in order, in a fresh folder at `root`.
 fn side(root: &std::path::Path, rows: &[Vec<String>]) -> Vec<Answer> {
     let _ = std::fs::remove_dir_all(root);
     std::fs::create_dir_all(root.join("data")).unwrap();
@@ -1073,7 +1072,7 @@ impl Commands {
             vec![s("--"), s("tools"), s("--")],
         ]
     }
-    /// Commands a Python worker used to answer: native now, with no Python, in the same bytes.
+    /// These commands are answered with no Python, byte-for-byte as the Python worker answered them.
     fn corners(&self) -> Vec<Vec<String>> {
         let plain = self.p("plain.exe");
         vec![

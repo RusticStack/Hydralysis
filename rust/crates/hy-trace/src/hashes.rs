@@ -5,14 +5,13 @@
 //! * [`Registry`]: the built-ins plus the codecs a profile supplied, each proven by its vectors.
 //! * [`Dictionary`]: names with their sources and an index `(algorithm, hash) -> names`. Two names with one hash under one
 //!   algorithm are `ambiguous`; no name is ever chosen. Names are stored once; the index holds numbers, not strings.
-//! * [`annotate_constants`], [`Dictionary::interpretation`], [`scan_constants`]: the static and trace use.
+//! * [`Dictionary::interpretation`]: the trace use.
 //!
 //! Text forms of hashes are lowercase `0x...` without padding ([`format_hash`]).
 
 use crate::pyfmt::{IntParse, has_visible, parse_int_base0, parse_int_radix, write_json_string};
 use crate::pyvalue::{as_int, push_escape, repr, repr_str, str_of, truthy, type_name};
 use crate::{Error, Result};
-use memchr::memmem;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
@@ -25,8 +24,6 @@ pub const MAX_ENTRIES: usize = 5_000_000;
 pub fn format_hash(value: u64) -> String {
     format!("{value:#x}")
 }
-
-// ---- primitive algorithms -------------------------------------------------------------------------------------------
 
 /// The FNV variant: `1` multiplies then xors, `1a` xors then multiplies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,8 +130,6 @@ pub fn murmur3_32(data: &[u8], seed: u64) -> u64 {
     u64::from(value)
 }
 
-// ---- algorithms -----------------------------------------------------------------------------------------------------
-
 /// The function of an algorithm, as data (a profile codec is a parameterised built-in, never code).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Codec {
@@ -208,7 +203,7 @@ impl Encoding {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Algorithm {
     pub name: String,
-    /// The declared width (`Algorithm.bits`); [`annotate_constants`] skips constants that do not fit it.
+    /// The declared width (`Algorithm.bits`).
     pub bits: i64,
     pub codec: Codec,
     pub fold: Fold,
@@ -258,8 +253,6 @@ impl Algorithm {
         }
     }
 }
-
-// ---- the registry ---------------------------------------------------------------------------------------------------
 
 /// Why [`Registry::add_codec`] refused a codec. `code` is the Python `HashError.code`, or `type_error` and `value_error`
 /// where the Python raises a `TypeError` or `ValueError` of its own, whose text `message` reproduces.
@@ -518,8 +511,6 @@ fn is_codec_id(name: &str) -> bool {
         && bytes.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-'))
 }
 
-// ---- the dictionary -------------------------------------------------------------------------------------------------
-
 /// The answer for one hash under one algorithm.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolution {
@@ -590,10 +581,6 @@ impl Dictionary {
 
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
-    }
-
-    pub fn algorithm_names(&self) -> &[String] {
-        &self.listed
     }
 
     fn algorithm_slot(&self, name: &str) -> Result<usize> {
@@ -839,128 +826,6 @@ impl Interpretation {
 
 // ---- static use -----------------------------------------------------------------------------------------------------
 
-/// The dictionary's answer for one constant: its status and the non-unknown answers.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConstantNote {
-    pub value: u64,
-    pub status: &'static str,
-    pub answers: Vec<Resolution>,
-}
-
-/// `annotate_constants` for NUMBERS under ALGORITHMS (`(name, declared bits)`; each must be in the dictionary).
-pub fn annotate_constants(dictionary: &Dictionary, numbers: &[u64], algorithms: &[(String, i64)]) -> Result<Vec<ConstantNote>> {
-    let mut out = Vec::with_capacity(numbers.len());
-    for &number in numbers {
-        let mut found = Vec::new();
-        for (algorithm, bits) in algorithms {
-            if *bits < 0 {
-                return Err(Error::unsupported("negative algorithm width"));
-            }
-            if *bits < 64 && number >> bits != 0 {
-                continue;
-            }
-            let answer = dictionary.resolve(algorithm, number)?;
-            if answer.status() != "unknown" {
-                found.push(answer);
-            }
-        }
-        let mut names: Vec<&str> = found.iter().flat_map(|a| a.names.iter().map(|(n, _)| n.as_str())).collect();
-        names.sort_unstable();
-        names.dedup();
-        let status = if names.is_empty() {
-            "unknown"
-        } else if names.len() == 1 && found.iter().all(|a| a.status() == "resolved") {
-            "resolved"
-        } else {
-            "ambiguous"
-        };
-        out.push(ConstantNote { value: number, status, answers: found });
-    }
-    Ok(out)
-}
-
-/// One section of an image as the scan reads it.
-pub struct SectionBytes<'a> {
-    pub name: String,
-    pub virtual_address: u64,
-    pub raw: &'a [u8],
-    pub executable: bool,
-}
-
-/// One place an image carries a hash constant.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConstantHit {
-    pub value: u64,
-    pub bits: i64,
-    pub rva: u64,
-    pub section: String,
-    pub executable: bool,
-    pub function: Option<u64>,
-}
-
-impl ConstantHit {
-    pub fn to_value(&self) -> Value {
-        let mut hit = Map::new();
-        hit.insert("value".into(), json!(format_hash(self.value)));
-        hit.insert("bits".into(), json!(self.bits));
-        hit.insert("rva".into(), json!(format!("rva:{:#x}", self.rva)));
-        hit.insert("section".into(), json!(self.section));
-        hit.insert("context".into(), json!(if self.executable { "code-immediate" } else { "data" }));
-        if let Some(function) = self.function {
-            hit.insert("function".into(), json!(format!("rva:{function:#x}")));
-        }
-        Value::Object(hit)
-    }
-}
-
-/// `scan_constants`: where the image carries the constants (little-endian, overlapping matches allowed), bounded by
-/// LIMIT. BOUNDS names the containing function of an RVA in code (the image's own tables); FUNCTIONS are analysed
-/// `[start, end)` ranges tried when BOUNDS has none. The result is `(hits, truncated)`; when it is not truncated the hits
-/// are sorted by `(rva, value text)`, when it is they stay in the order found, as in Python.
-pub fn scan_constants(
-    sections: &[SectionBytes<'_>],
-    hashes: &[(u64, i64)],
-    limit: usize,
-    functions: Option<&[(u64, u64)]>,
-    bounds: &mut dyn FnMut(u64) -> Option<(u64, u64)>,
-) -> Result<(Vec<ConstantHit>, bool)> {
-    let mut hits: Vec<ConstantHit> = Vec::new();
-    let mut truncated = false;
-    'sections: for section in sections {
-        for &(value, bits) in hashes {
-            let size = usize::try_from(bits / 8).unwrap_or(0);
-            if bits < 0 || !(1..=8).contains(&size) || (size < 8 && value >> (size * 8) != 0) {
-                return Err(Error::unsupported("hash width"));
-            }
-            let form = &value.to_le_bytes()[..size];
-            let finder = memmem::Finder::new(form);
-            let mut start = 0;
-            while start <= section.raw.len() {
-                let Some(found) = finder.find(&section.raw[start..]) else { break };
-                let at = start + found;
-                start = at + 1;
-                if hits.len() >= limit {
-                    truncated = true;
-                    break 'sections;
-                }
-                let rva = section.virtual_address + at as u64;
-                let mut hit =
-                    ConstantHit { value, bits, rva, section: section.name.clone(), executable: section.executable, function: None };
-                let mut found_bounds = if section.executable { bounds(rva) } else { None };
-                if found_bounds.is_none() && section.executable {
-                    found_bounds = functions.and_then(|ranges| ranges.iter().copied().find(|&(a, b)| a <= rva && rva < b));
-                }
-                hit.function = found_bounds.map(|(a, _)| a);
-                hits.push(hit);
-            }
-        }
-    }
-    if !truncated {
-        hits.sort_by(|a, b| a.rva.cmp(&b.rva).then_with(|| format_hash(a.value).cmp(&format_hash(b.value))));
-    }
-    Ok((hits, truncated))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1077,21 +942,6 @@ mod tests {
         sorted.sort();
         assert_eq!(answer.names.iter().map(|n| n.0.clone()).collect::<Vec<_>>(), sorted);
         assert_eq!(dictionary.collisions().len(), 1);
-        let note = annotate_constants(&dictionary, &[value], &[("crc16".into(), 16)]).unwrap();
-        assert_eq!(note[0].status, "ambiguous");
-    }
-
-    // test_trace_static.HashRegistry.test_annotating_constants
-    #[test]
-    fn annotating_constants() {
-        let dictionary = build();
-        let hit = fnv(b"Enemy", 64, FnvVariant::V1a, None, None).unwrap();
-        let rows = annotate_constants(&dictionary, &[hit, 0xDEAD], &[("fnv1a64".into(), 64)]).unwrap();
-        assert_eq!(rows.iter().map(|r| r.status).collect::<Vec<_>>(), ["resolved", "unknown"]);
-        assert_eq!(rows[0].answers[0].names[0].0, "Enemy");
-        // a constant wider than the algorithm is not asked about it
-        let wide = annotate_constants(&dictionary, &[hit], &[("fnv1a32".into(), 32)]).unwrap();
-        assert_eq!(wide[0].status, "unknown");
     }
 
     // test_trace_static.HashRegistry.test_an_interpretation_revision_keeps_the_raw_value_and_changes_with_the_dictionary
@@ -1121,45 +971,6 @@ mod tests {
         let before = dictionary.digest();
         dictionary.add("c", "s1").unwrap();
         assert_ne!(before, dictionary.digest());
-    }
-
-    // test_trace_static.HashRegistry.test_a_name_search_finds_the_code_that_uses_its_hash
-    #[test]
-    fn a_name_search_finds_the_code_that_uses_its_hash() {
-        let value = fnv(b"Inventory", 64, FnvVariant::V1a, None, None).unwrap();
-        let mut code = vec![0x90u8; 8];
-        code.extend([0x48, 0xB8]);
-        code.extend(value.to_le_bytes());
-        code.push(0xC3);
-        code.extend([0x90u8; 8]);
-        let mut data = vec![0u8; 16];
-        data.extend(value.to_le_bytes());
-        let sections = [
-            SectionBytes { name: ".text".into(), virtual_address: 0x1000, raw: &code, executable: true },
-            SectionBytes { name: ".data".into(), virtual_address: 0x2000, raw: &data, executable: false },
-        ];
-        let mut bounds = |rva: u64| (0x1000..0x1020).contains(&rva).then_some((0x1000, 0x1020));
-        let (hits, truncated) = scan_constants(&sections, &[(value, 64)], 50, None, &mut bounds).unwrap();
-        assert!(!truncated);
-        let rows: Vec<_> = hits.iter().map(|h| (h.section.as_str(), h.rva, h.executable)).collect();
-        assert_eq!(rows, [(".text", 0x100a, true), (".data", 0x2010, false)]);
-        assert_eq!(hits[0].function, Some(0x1000));
-        assert_eq!(hits[0].to_value()["context"], "code-immediate");
-        let (one, truncated) = scan_constants(&sections, &[(value, 64)], 1, None, &mut bounds).unwrap();
-        assert_eq!((one.len(), truncated), (1, true));
-        // no pdata: the analysed function ranges name the function
-        let mut none = |_: u64| None;
-        let (hits, _) = scan_constants(&sections, &[(value, 64)], 50, Some(&[(0x1000, 0x1100)]), &mut none).unwrap();
-        assert_eq!(hits[0].function, Some(0x1000));
-    }
-
-    #[test]
-    fn overlapping_matches_are_all_found() {
-        let raw = [0u8; 6];
-        let sections = [SectionBytes { name: ".d".into(), virtual_address: 0, raw: &raw, executable: false }];
-        let mut none = |_: u64| None;
-        let (hits, _) = scan_constants(&sections, &[(0, 32)], 50, None, &mut none).unwrap();
-        assert_eq!(hits.iter().map(|h| h.rva).collect::<Vec<_>>(), [0, 1, 2]);
     }
 
     // test_trace_profiles.Codecs.test_a_codec_is_accepted_only_with_vectors_it_reproduces (the registry half)

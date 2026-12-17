@@ -186,22 +186,6 @@ impl Authorization {
     }
 }
 
-/// 'x64', 'x86' or '' from the PE header at the start of a file.
-pub fn pe_arch(head: &[u8]) -> &'static str {
-    let le32 = |o: usize| head.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
-    let Some(off) = le32(0x3c).map(|v| v as usize) else {
-        return "";
-    };
-    if head.get(..2) != Some(b"MZ") || head.get(off..off + 4) != Some(b"PE\0\0") {
-        return "";
-    }
-    match head.get(off + 4..off + 6).map(|b| u16::from_le_bytes(b.try_into().unwrap())) {
-        Some(0x8664) => "x64",
-        Some(0x14c) => "x86",
-        _ => "",
-    }
-}
-
 /// A conformance stamp passes only for this build, architecture, pinned tool version and iteration count.
 pub fn valid_stamp(stamp: &Value, digest: &str, arch: &str, tool: &str, iterations: u64) -> bool {
     stamp.get("result").and_then(Value::as_str) == Some("pass")
@@ -282,18 +266,10 @@ mod tests {
     }
 
     #[test]
-    fn stamp_and_arch() {
+    fn a_stamp_is_bound_to_target_arch_and_agent() {
         let s = json!({"result": "pass", "target_sha256": SHA, "arch": "x64", "agent": "hy-1", "iterations": 100});
         assert!(valid_stamp(&s, SHA, "x64", "hy-1", 100));
         assert!(!valid_stamp(&s, SHA, "x86", "hy-1", 100));
         assert!(!valid_stamp(&s, SHA, "x64", "hy-1", 101));
-        let mut h = vec![0u8; 0x100];
-        h[..2].copy_from_slice(b"MZ");
-        h[0x3c] = 0x80;
-        h[0x80..0x84].copy_from_slice(b"PE\0\0");
-        h[0x84] = 0x64;
-        h[0x85] = 0x86;
-        assert_eq!(pe_arch(&h), "x64");
-        assert_eq!(pe_arch(b"nope"), "");
     }
 }

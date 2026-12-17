@@ -1,4 +1,4 @@
-//! Read path of `db.DBHandle`, `db.MasterTable`, `db.TableRecord`, `db.Table` and the
+//! `db.DBHandle`, `db.MasterTable`, `db.TableRecord`, `db.Table` and the
 //! secondary index tables (`db.FieldIndexTable`).
 //!
 //! A [`Database`] owns a [`BufferStore`] (a saved `.gbf` as [`ghidra_fmt_gbf::BufferFile`], or an
@@ -35,7 +35,7 @@ pub enum DbError {
     TableNotFound(String),
     /// A table with that name exists already.
     TableExists(String),
-    /// Not supported by this port (for example writing field-key tables).
+    /// Not supported by this port.
     Unsupported(&'static str),
 }
 
@@ -109,7 +109,6 @@ pub fn master_schema() -> Schema {
     ]
     .map(str::to_owned)
     .to_vec();
-    // `new Schema(0, "TableNum", fields, names)`: a long key, no sparse columns.
     match Schema::new(0, FieldType::Long, "TableNum", fields, names, &[]) {
         Ok(s) => s,
         Err(_) => unreachable!("static master schema is valid"),

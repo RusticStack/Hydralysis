@@ -1,9 +1,8 @@
-//! Port of `tests/test_trace_fixtures.py`: smoke tests of the semantic-trace fixtures.
-//!
-//! Each fixture is built with MSVC for x64 and x86, run, and compared with the parts of its
-//! expected-answer file that need no tracing: exit codes, stdout lines, files produced, and that
-//! the functions and data the file names exist in the linker map. The tests skip only when MSVC is
-//! truly absent; a build or run that fails with MSVC present is a failure. No tracing code is involved.
+//! Smoke tests of the semantic-trace fixtures. Each fixture is built with MSVC for x64 and x86,
+//! run, and compared with the parts of its expected-answer file that need no tracing: exit codes,
+//! stdout lines, files produced, and that the functions and data the file names exist in the linker
+//! map. The tests skip only when MSVC is truly absent; a build or run that fails with MSVC present
+//! is a failure. No tracing code is involved.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -31,7 +30,7 @@ impl GroupBuilt {
     }
 }
 
-/// `@unittest.skipUnless(MSVC, ...)`: the whole file skips when the build tools are absent.
+/// The whole file skips when the build tools are absent.
 macro_rules! skip_unless_msvc {
     () => {
         if !msvc_available() {

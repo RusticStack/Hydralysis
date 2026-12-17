@@ -1,9 +1,6 @@
-//! Error types for the IDA Pro 9.5 backend crate.
-
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 
-/// Errors returned by `hy-ida` configuration, transport, lifecycle, cache, sandbox, and tool handlers.
 #[derive(Debug, thiserror::Error)]
 pub enum IdaError {
     #[error("IDA backend configuration error: {0}")]

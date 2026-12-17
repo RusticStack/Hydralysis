@@ -67,8 +67,6 @@ mod tempfile_dir {
     }
 }
 
-// ----------------------------------------------------------------------------------------- AtomicWrite
-
 #[test]
 fn writes_replaces_and_leaves_no_temporary() {
     let dir = tmp();
@@ -151,8 +149,6 @@ fn the_hook_is_inert_without_test_mode() {
     assert_eq!(status.code(), Some(0));
     assert_eq!(std::fs::read(&target).unwrap(), b"new");
 }
-
-// ----------------------------------------------------------------------------------------- SealedJson
 
 #[test]
 fn round_trip_seals_a_canonical_body_and_keeps_the_previous_version() {
@@ -274,8 +270,6 @@ fn update_sealed_loses_no_update_across_threads() {
     }
     assert_eq!(read_sealed(&target).unwrap()["n"], 60);
 }
-
-// ----------------------------------------------------------------------------------------- AppendLog
 
 #[test]
 fn the_line_format_is_crc_hex8_space_json_lf_with_zlib_crc32() {

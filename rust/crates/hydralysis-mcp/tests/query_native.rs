@@ -1,4 +1,4 @@
-//! `tests/test_query_native.py` ported: `ghidra_query` on `hydralysis.exe` against the Python
+//! `ghidra_query` on `hydralysis.exe` against the Python
 //! server it replaced (its answers recorded at b8dd152), on one world: the reply, the refusal,
 //! and what the engine was asked.
 //!

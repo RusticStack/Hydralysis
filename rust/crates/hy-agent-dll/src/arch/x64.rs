@@ -10,9 +10,7 @@ use iced_x86::code_asm::*;
 use windows_sys::Win32::System::Diagnostics::Debug::*;
 use windows_sys::Win32::System::Memory::*;
 
-/// Capacity of a record's argument words.
 pub const ARG_WORDS: usize = p::MAX_ARGS;
-/// `CONTEXT_CONTROL` for `GetThreadContext`.
 pub const CONTEXT_CONTROL: CONTEXT_FLAGS = 0x0010_0001;
 
 #[inline(always)]
@@ -57,7 +55,6 @@ pub unsafe fn session_tag(param: *mut core::ffi::c_void) -> u64 {
     param as usize as u64
 }
 
-/// The program counter of a thread's context.
 pub fn context_pc(context: &CONTEXT) -> u64 {
     context.Rip
 }
@@ -133,7 +130,6 @@ fn alloc_near(site: usize, size: usize) -> Option<usize> {
     let lo = site.saturating_sub(0x6000_0000) & !0xFFFF;
     let hi = site + 0x6000_0000;
     let mut a = site & !0xFFFF;
-    // Search outward from the site: nearest free region first.
     let mut step = 0usize;
     while step < 0x6000_0000 {
         for cand in [a.wrapping_sub(step), a + step] {

@@ -22,7 +22,6 @@ fn all_eight_tools_carry_sha256_engine_and_citations() {
     let ctx = IdaContext::new(pool, dir.path(), SandboxPolicy::default(), Some(evidence_db.clone()));
     let idb = dir.path().join("swkotor.i64");
 
-    // 1. ida.open
     let opened = ctx
         .open(
             "swkotor",
@@ -34,13 +33,11 @@ fn all_eight_tools_carry_sha256_engine_and_citations() {
     assert_eq!(opened["engine"], "ida");
     assert_eq!(opened["functions"], 8966);
 
-    // 2. ida.functions
     let funcs = ctx.functions(&idb, Some("Update"), 20, None).unwrap();
     assert_eq!(funcs["sha256"], sha);
     assert_eq!(funcs["engine"], "ida");
     assert_eq!(funcs["functions"][0]["name"], "CServerExoApp__Update");
 
-    // 3. ida.decompile (single) + evidence recording
     let dec = ctx.decompile(&idb, "swkotor", &["rva:0x142a0".into()], false, true).unwrap();
     assert_eq!(dec["sha256"], sha);
     assert_eq!(dec["engine"], "ida");
@@ -48,22 +45,18 @@ fn all_eight_tools_carry_sha256_engine_and_citations() {
     assert_eq!(dec["citation"]["rva"], "0x142a0");
     assert!(dec["evidence"].is_string());
 
-    // 4. ida.disasm
     let dis = ctx.disasm(&idb, "rva:0x142a0", 10).unwrap();
     assert_eq!(dis["sha256"], sha);
     assert_eq!(dis["citation"]["line"], "push ebp");
 
-    // 5. ida.xrefs
     let xrefs = ctx.xrefs(&idb, "rva:0x142a0", "both", 20).unwrap();
     assert_eq!(xrefs["sha256"], sha);
     assert_eq!(xrefs["indirect_resolved"].as_array().unwrap().len(), 1);
 
-    // 6. ida.strings
     let strings = ctx.strings(&idb, Some("swk"), 4, true, 20, None).unwrap();
     assert_eq!(strings["sha256"], sha);
     assert_eq!(strings["strings"][0]["text"], "swkotor");
 
-    // 7. ida.types
     let types = ctx.types(&idb, "list", None, None, None, (None, None, 20)).unwrap();
     assert_eq!(types["sha256"], sha);
     assert_eq!(types["action"], "list");
@@ -85,7 +78,6 @@ fn all_eight_tools_carry_sha256_engine_and_citations() {
     let vtable = facts.vtable_at(0x50000, EngineSource::Ida).unwrap().unwrap();
     assert_eq!(vtable.slots.iter().map(|slot| (slot.slot_index, slot.fn_rva)).collect::<Vec<_>>(), [(0, 0x142a0), (2, 0x142b0)]);
 
-    // 8. ida.script
     let script = ctx.script(&idb, "print('hello')", &[], Some(10), Some(true)).unwrap();
     assert_eq!(script["sha256"], sha);
     assert_eq!(script["truncated"], false);

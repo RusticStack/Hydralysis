@@ -24,5 +24,5 @@ pub mod workspace;
 
 pub use env::{Pins, exe_path, pins, read_json, write_json};
 pub use host::{Host, HostError, INITIALIZE, Pipe, Refused, request_line};
-pub use recordings::{FORMAT, RECORDED_ENVIRONMENT, RecordedValue, Recording, Relocation, constant};
+pub use recordings::{FORMAT, RecordedValue, Recording, Relocation, constant};
 pub use workdir::{WorkDir, repository, test_root, workdir};

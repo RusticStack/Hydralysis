@@ -1,4 +1,4 @@
-//! `tests/test_engine_real.py` ported: end to end on the real engine through `hydralysis.exe`:
+//! end to end on the real engine through `hydralysis.exe`:
 //! prepare, query, overlays and their effects, revert, adopt, commit.
 
 #[path = "engine_real_world.rs"]

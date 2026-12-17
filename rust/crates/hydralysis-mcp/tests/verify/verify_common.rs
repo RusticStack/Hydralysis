@@ -1,4 +1,4 @@
-//! `tests/fixtures/verify_fixtures.py` ported: the verification checks against the prepared
+//! the verification checks against the prepared
 //! fixtures. Ground truth is the linker map, the C sources and the PE headers parsed here, never an
 //! answer of the tool under test. Compile-only verified, exactly as dormant as the python original
 //! (HYDRALYSIS_FIXTURES + prepared targets; nothing in CI sets them).

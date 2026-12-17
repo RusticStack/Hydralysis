@@ -58,9 +58,6 @@ pub fn key_of(text: &str) -> String {
     text.replace('/', "_")
 }
 
-/// The fields of a list item [`row_key`] reads: an object of only these says the same as the whole item.
-pub const ROW_KEY_FIELDS: [&str; 5] = ["name", "module", "export", "rva", "kind"];
-
 /// The row key of list item `index` under the list at `last`, the last component of the list's path.
 ///
 /// # Errors
@@ -122,7 +119,7 @@ fn walk<'a>(path: &str, value: &'a Value, rows: &mut Vec<(String, &'a Value)>, d
 
 /// The rows of a record by path (byte order, which is `sorted()` of Python strings), each path once with its last value: what
 /// Python's `flatten` dict holds, in the order `sort_keys` and `sorted(paths)` read it. The values are borrowed from a JSON
-/// record or owned (a [`Flat`] read from objects that are not JSON values).
+/// record.
 struct Rows<V>(Vec<(String, V)>);
 
 impl<'a> Rows<&'a Value> {
@@ -134,7 +131,6 @@ impl<'a> Rows<&'a Value> {
 }
 
 impl<V> Rows<V> {
-    /// The rows in `flatten`'s insertion order, sorted by path, each path with its last value.
     fn sorted(mut rows: Vec<(String, V)>) -> Self {
         // Stable: rows with one path keep the order they were inserted in, and the last of them is the value the dict kept.
         rows.sort_by(|x, y| x.0.cmp(&y.0));
@@ -194,32 +190,6 @@ fn hash_rows<T>(rows: &[(String, T)], volatile: &Patterns, write: impl Fn(&T, &m
     text.push('}');
     hasher.update(text.as_bytes());
     Ok(hex(&hasher.finalize()))
-}
-
-/// The canonical JSON text of a scalar, as a row of [`stable_sha256_texts`] holds it.
-///
-/// # Errors
-///
-/// [`Unmodelled`] for a value the canonical form does not model (a non-finite float).
-pub fn canonical_leaf(value: &Value) -> Result<String> {
-    let mut out = String::new();
-    write_canonical(value, &mut out, 1)?;
-    Ok(out)
-}
-
-/// [`stable_sha256`] of a record read as `(path, canonical text of the scalar)` rows in `flatten`'s insertion order: a hash
-/// needs only the text, which is smaller than the value it was written from.
-///
-/// # Errors
-///
-/// [`Unmodelled`] for patterns with a `[` class.
-pub fn stable_sha256_texts(rows: Vec<(String, String)>, volatile: &[String]) -> Result<String> {
-    let patterns = Patterns::new(volatile)?;
-    let Rows(rows) = Rows::sorted(rows);
-    hash_rows(&rows, &patterns, |text: &String, out| {
-        out.push_str(text);
-        Ok(())
-    })
 }
 
 /// A number as Python compares it: integers exactly, floats exactly, bools as 0 and 1.
@@ -363,7 +333,6 @@ pub fn write_string(text: &str, out: &mut String) {
     out.push('"');
 }
 
-/// Lower-case hex SHA-256 of `bytes`.
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
@@ -423,17 +392,6 @@ impl Patterns {
 pub fn stable_sha256(record: &Value, volatile: &[String]) -> Result<String> {
     let patterns = Patterns::new(volatile)?;
     Rows::of(record)?.stable_sha256(&patterns)
-}
-
-/// The `path -> scalar` rows of a record that is not held as a JSON value (the Python objects of a binding), in the order a
-/// walk like `flatten`'s produced them: the record is read once and only its scalars are kept.
-pub struct Flat(Rows<Value>);
-
-impl Flat {
-    /// ROWS as `flatten` inserts them: (path, scalar), a later row with the same path replacing the earlier.
-    pub fn new(rows: Vec<(String, Value)>) -> Flat {
-        Flat(Rows::sorted(rows))
-    }
 }
 
 /// A string cut to `SHOWN` characters with its length and hash, as a difference shows it.
@@ -531,22 +489,6 @@ pub fn compare(a: &Value, b: &Value, patterns: &[String], volatile: &[String], p
     }
     let sides = [(a.get("snapshot"), Rows::of(a)?), (b.get("snapshot"), Rows::of(b)?)];
     compare_rows(&sides[0], &sides[1], patterns, volatile, predicates, limit)
-}
-
-/// [`compare`] of two records read as [`Flat`] rows; `snapshot_a` and `snapshot_b` are their top-level `snapshot` fields.
-///
-/// # Errors
-///
-/// [`Unmodelled`] for inputs outside the modelled shapes.
-pub fn compare_flat(
-    a: (Option<&Value>, &Flat),
-    b: (Option<&Value>, &Flat),
-    patterns: &[String],
-    volatile: &[String],
-    predicates: &[Value],
-    limit: usize,
-) -> Result<Value> {
-    compare_rows(&(a.0, &a.1.0), &(b.0, &b.1.0), patterns, volatile, predicates, limit)
 }
 
 /// One side of a comparison: the record's `snapshot` field and its rows.
@@ -688,24 +630,6 @@ mod tests {
         assert_eq!(sorted[7..9], ["modules/kernel32.dll#2/name".to_string(), "modules/kernel32.dll/name".to_string()]);
         let twice = json!({"a/b": 1, "a_b": 2});
         assert_eq!(Rows::of(&twice).unwrap().0, vec![("a_b".to_string(), &json!(2))]);
-        // The same rows owned, as a binding hands them over, hash and compare as the borrowed ones.
-        let mut owned = Vec::new();
-        walk("", &record, &mut owned, 0).unwrap();
-        let flat = Flat::new(owned.into_iter().map(|(path, value)| (path, value.clone())).collect());
-        let volatile = vec!["modules/*/size".to_string()];
-        let mut rows = Vec::new();
-        walk("", &record, &mut rows, 0).unwrap();
-        let texts = rows.into_iter().map(|(path, value)| (path, canonical_leaf(value).unwrap())).collect();
-        assert_eq!(stable_sha256_texts(texts, &volatile), stable_sha256(&record, &volatile));
-        let other = json!({"modules": [{"name": "game.exe", "size": 2}], "snapshot": "s2"});
-        let mut rows = Vec::new();
-        walk("", &other, &mut rows, 0).unwrap();
-        let other_flat = Flat::new(rows.into_iter().map(|(path, value)| (path, value.clone())).collect());
-        let predicates = [json!({"path": "modules/game.exe/size", "op": "increased"})];
-        assert_eq!(
-            compare_flat((record.get("snapshot"), &flat), (other.get("snapshot"), &other_flat), &[], &volatile, &predicates, 3),
-            compare(&record, &other, &[], &volatile, &predicates, 3)
-        );
     }
 
     #[test]

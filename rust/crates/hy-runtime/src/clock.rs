@@ -57,7 +57,7 @@ mod tests {
     fn tsc_conversion() {
         let mut c = Clock::new(false, 1_000_000, 500, 10_000_000);
         assert_eq!(c.to_qpc(1_000_100), 0);
-        c.refine(1_000_000 + 3_000_000, 500 + 10_000); // 3 TSC ticks per QPC tick... ratio 1/300
+        c.refine(1_000_000 + 3_000_000, 500 + 10_000);
         let q = c.to_qpc(1_000_000 + 1_500_000);
         assert!((q as i64 - 5_500).abs() <= 1, "{q}");
     }

@@ -3,10 +3,7 @@
 //! store (`revert`, `edit`, `add_proposals`). The store itself (`load_store`, `_save_store`, `summary`, ...) is
 //! [`crate::store`]; the conflict rules are [`crate::views`] and [`crate::revisions`].
 //!
-//! Engine-bound functions stay in Python and are reached through [`Host`]: `heal` and `_sync` (and `_attribution`, which
-//! names the calling client). Not ported: `release`, `retire_copies`, `close_superseded_readers`, `discard_forks`,
-//! `_apply`, `probe`, `_fork`, `_build_base`, `_base`, `warm_base`, `_marker`, `_sync`, `reader`, `repair`, `refresh`,
-//! `rebuilding`, `engine_release`.
+//! Engine-bound work is reached through [`Host`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -29,7 +26,6 @@ use hy_core::sealed;
 
 /// The bound on a type archive or corpus (`analysis.MAX_CORPUS_BYTES`).
 pub const MAX_CORPUS_BYTES: u64 = 1024 * 1024 * 1024;
-/// The read block of the hashing loops (`1 << 22`).
 const BLOCK: usize = 1 << 22;
 
 /// `str(path)` as Python's `WindowsPath` shows it: backslashes, no trailing separator.
@@ -66,8 +62,6 @@ fn strings(value: Option<&Value>) -> Vec<String> {
     value.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
 }
 
-// ---- targets and folders -----------------------------------------------------------------------------------------
-
 fn origin_of(target: &Target) -> Option<Value> {
     target.get("origin_key").filter(|v| truthy(v)).or_else(|| target.get("key").filter(|v| truthy(v))).cloned()
 }
@@ -99,8 +93,6 @@ pub fn view_folders(settings: &Settings, target: &Target) -> Vec<PathBuf> {
 fn state_path(settings: &Settings, target: &Target) -> PathBuf {
     store::directory(settings, target).join("state.json")
 }
-
-// ---- the rebase lane ---------------------------------------------------------------------------------------------
 
 thread_local! {
     /// The rebase folders whose lane this thread holds (`workcopy._REBASING`).
@@ -255,8 +247,6 @@ pub fn retire(gprs: &[String], open_now: Option<&[String]>) -> Vec<String> {
     kept
 }
 
-// ---- the shared base ---------------------------------------------------------------------------------------------
-
 /// `workcopy.base_key`: one key per (master origin, lineage generation, master revision, engine release).
 pub fn base_key(target: &Target, binding: Option<&Value>, master_revision: &Value, release: &Value) -> String {
     let default = default_base();
@@ -331,8 +321,6 @@ pub fn same_base(record: Option<&Value>, wanted: &Value) -> bool {
         && py_eq(&pick(record, "generation", json!(0)), &pick(Some(wanted), "generation", json!(0)))
 }
 
-// ---- corpora and type archives ---------------------------------------------------------------------------------
-
 pub fn corpus_path(settings: &Settings, digest: &str) -> PathBuf {
     root_path(settings).join("corpora").join(format!("{digest}.jsonl"))
 }
@@ -347,7 +335,6 @@ fn random_hex() -> String {
     hex::encode(bytes)
 }
 
-/// SHA-256 of a file read in `BLOCK` pieces.
 fn hash_file(path: &Path) -> std::io::Result<(String, u64)> {
     let mut file = std::fs::File::open(path)?;
     let mut digest = Sha256::new();
@@ -465,8 +452,6 @@ pub fn replayable(settings: &Settings, target: &Target, record: &Value) -> Resul
     Ok(json!({"id": record["id"], "address": record["address"], "options": options}))
 }
 
-// ---- the base generation of a view -------------------------------------------------------------------------------
-
 /// `workcopy.base_master_gpr`: the project of the generation `store` is based on: the head (`target["gpr"]`) only for a
 /// view on the head generation; a view behind it is built from its own generation's sealed project. A generation whose
 /// project is gone is refused with `base_unavailable`, naming the rebase.
@@ -531,8 +516,6 @@ pub fn read_gpr(settings: &Settings, target: &Target) -> Result<String> {
     let store = load_store(settings, target)?;
     if stale_reason(&store, target).is_some() { base_master_gpr(settings, target, &store) } else { Ok(tstr(target, "gpr").to_string()) }
 }
-
-// ---- mutations of the store ---------------------------------------------------------------------------------------
 
 /// `workcopy.require_revision`: `expect_revision` is mandatory for every mutation on every view; the error carries the
 /// current one.
@@ -840,7 +823,7 @@ pub fn edit(host: &dyn Host, settings: &Settings, target: &Target, address: &str
 
 /// `workcopy.add_proposals`: add `records` (id, address, options, optional effects) to a view as pending proposals,
 /// atomically: the engine applies them all first (a record it refuses leaves the view unchanged), then the store takes
-/// them, one revision and one journal entry each, with the effects of this view's program. Used by bundle import.
+/// them, one revision and one journal entry each, with the effects of this view's program.
 pub fn add_proposals(
     host: &dyn Host,
     settings: &Settings,
@@ -954,7 +937,6 @@ mod tests {
         json!({"root": d.path().to_str().unwrap()}).as_object().unwrap().clone()
     }
 
-    // tests/test_store_v3.py: test_the_marker_of_a_program_built_before_the_commit_no_longer_matches
     #[test]
     fn the_marker_of_a_program_built_before_the_commit_no_longer_matches() {
         let before = base_store(3);
@@ -975,7 +957,6 @@ mod tests {
         assert_eq!(prefix_matches(&pending_of(&moved), Some(&built), Some(&state_of(&moved))), None);
     }
 
-    // tests/test_store_v3.py: test_a_v2_style_marker_matches_only_generation_zero_with_an_empty_committed_set
     #[test]
     fn a_v2_style_marker_matches_only_generation_zero_with_an_empty_committed_set() {
         let store = base_store(2);
@@ -1015,7 +996,6 @@ mod tests {
         assert!(same_base(Some(&json!({"lineage": null, "generation": null})), &json!({})));
     }
 
-    // tests/test_archive_import.py: test_snapshot_is_hashed_and_verified_on_every_replay
     #[test]
     fn a_snapshot_is_hashed_and_verified_on_every_replay() {
         let d = tempfile::Builder::new().prefix("wc").tempdir().unwrap();
@@ -1035,7 +1015,6 @@ mod tests {
         assert!(replayable(&s, &target, &record).unwrap_err().to_string().contains("SHA-256"));
     }
 
-    // tests/test_archive_import.py: test_snapshot_conflicting_existing_content_is_not_replaced
     #[test]
     fn a_conflicting_existing_snapshot_is_not_replaced() {
         let d = tempfile::Builder::new().prefix("wc").tempdir().unwrap();

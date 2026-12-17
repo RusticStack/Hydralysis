@@ -2,8 +2,7 @@
 //! abort requests (`commits.py`: `recover`, `in_flight_ids`, `revert`, `_finish_revert`, `_rehydrate`, `heal`,
 //! `_close_intent`, `request_abort`, `_published`, `_base_target`; `lineage.find`).
 //!
-//! All of it is disk state under the commit lock and the view lock; no engine is involved. The commit itself
-//! (`commits._commit`, `_verify_candidate`) builds a candidate with the engine and stays in Python.
+//! All of it is disk state under the commit lock and the view lock; no engine is involved.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -88,8 +87,6 @@ pub fn published(settings: &Settings, lineage_id: &str, cid: &str) -> bool {
         Err(_) => true,
     }
 }
-
-// ---- recovery (4.6) --------------------------------------------------------------------------------------------
 
 /// The recovery table, run when a lineage is opened and by a resubmission, under `.commit.lock`. Every row ends in the old
 /// state or the new one. It is idempotent, and killing it half way leaves a state that the next run completes the same way.
@@ -211,8 +208,6 @@ pub fn in_flight_ids(settings: &Settings, selected: &Target) -> Result<BTreeMap<
     }
     Ok(found)
 }
-
-// ---- revert (4.6) ----------------------------------------------------------------------------------------------
 
 fn lineage_of(selected: &Target) -> Option<&Map<String, Value>> {
     selected.get("lineage").and_then(Value::as_object).filter(|l| !l.is_empty())
@@ -429,8 +424,6 @@ fn rehydrate_archived(settings: &Settings, selected: &Target, store: &mut Store,
     store.insert("commits".into(), Value::Array(commits));
     Ok(items.len())
 }
-
-// ---- heal, abort --------------------------------------------------------------------------------------------------
 
 /// The store holds the commit but its intent log never got FINALIZED (a crash between the two): close it under the commit
 /// lock. A busy lock means a live commit or revert is working; it closes the log itself, so this returns without waiting.

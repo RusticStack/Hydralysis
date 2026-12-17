@@ -249,7 +249,6 @@ mod lenient_tests {
         let imports = shared_thunk_table(400, 20_000).imports_lenient();
         assert!(imports.len() <= LENIENT_MAX_THUNKS as usize, "{} imports", imports.len());
         assert!(!imports.is_empty());
-        // A small table is read whole.
         assert_eq!(shared_thunk_table(3, 10).imports_lenient().len(), 30);
     }
 }

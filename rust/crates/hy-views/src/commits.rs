@@ -1,9 +1,6 @@
 //! Commit options, record selection, drift rule and the intent log (`commits.py`, the parts that need no engine).
-//!
-//! The engine-driven commit itself (`_commit`, `_verify_candidate`, `finalize`, `revert`) is not ported yet; it will use the
-//! [`crate::engine::Engine`] trait.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 use serde_json::{Map, Value, json};
 
@@ -312,8 +309,6 @@ pub fn drift_verdicts(records: &[Value], live: &HashMap<Pair, Value>) -> Vec<Val
     records.iter().filter_map(|r| drifted.get(id_of(r)).cloned()).collect()
 }
 
-// ---- intent log -------------------------------------------------------------------------------------------------
-
 /// `lineage.intent_log`: `commits/<cid>.intent.log`.
 pub fn intent_log(settings: &Settings, lineage_id: &str, cid: &str) -> Result<AppendLog> {
     if !is_cid(cid) {
@@ -400,11 +395,6 @@ pub fn intent_cids(settings: &Settings, lineage_id: &str) -> Result<Vec<String>>
         .collect();
     found.sort();
     Ok(found)
-}
-
-/// Group ids by their first character, only to keep `BTreeMap` used for deterministic reports in callers.
-pub fn index_by_id(records: &[Value]) -> BTreeMap<String, &Value> {
-    records.iter().map(|r| (id_of(r).to_string(), r)).collect()
 }
 
 /// `gens` re-export for callers that publish a commit line.

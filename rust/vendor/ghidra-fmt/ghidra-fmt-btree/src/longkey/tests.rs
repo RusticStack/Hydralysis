@@ -300,8 +300,6 @@ fn corrupt_nodes_error_instead_of_panicking() {
     assert!(t.record_count().is_err());
 }
 
-// ---- real files ----
-
 fn fixture(rel: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../../Features/HeadlessSession/examples/fixtures")
@@ -409,7 +407,6 @@ fn fixture_every_long_key_table_walks_and_matches_master_table() {
             );
             if count > 0 {
                 assert_eq!(max, row.max_key, "{dir}/{} max key", row.name);
-                // point lookups agree with the scan
                 assert!(t.get(max).unwrap().is_some());
             }
             walked += 1;

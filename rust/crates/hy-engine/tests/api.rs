@@ -66,12 +66,6 @@ fn the_table_names_the_twenty_two_tools_in_order() {
 }
 
 #[test]
-fn the_instructions_are_the_python_text_for_a_version() {
-    let catalog = api::catalog();
-    assert_eq!(api::instructions(&catalog.version), catalog.instructions);
-}
-
-#[test]
 fn a_refusal_names_the_next_call_with_the_callers_arguments() {
     let args = json!({"exe": "C:/a.exe", "limit": 3});
     let args = args.as_object();
@@ -253,27 +247,6 @@ fn list_and_options_helpers() {
     assert_eq!(bag(json!({"op": "list"})).unwrap().len(), 1);
     assert!(bag(json!([])).is_err());
     assert!(api::options_bag(&Map::new()).unwrap().is_empty());
-}
-
-#[test]
-fn ghidra_run_options_are_validated_before_the_capability_is_asked() {
-    assert!(!(api::script_options_dispatch(&Value::Null).unwrap()));
-    assert!(!(api::script_options_dispatch(&json!({})).unwrap()));
-    assert!(api::script_options_dispatch(&json!({"isolation": "private", "readonly": true})).unwrap());
-    assert!(api::script_options_dispatch(&json!({"as": "me"})).unwrap());
-    assert!(api::script_options_dispatch(&json!({"isolation": null})).unwrap());
-    for (bad, message) in [
-        (json!([1]), "options must be an object"),
-        (json!({"isolation": "worker"}), "ghidra_run options.isolation must be private, shared or exclusive"),
-        (json!({"isolation": 3}), "ghidra_run options.isolation must be private, shared or exclusive"),
-        (json!({"readonly": "yes"}), "ghidra_run options.readonly must be a boolean"),
-        (json!({"readonly": 1}), "ghidra_run options.readonly must be a boolean"),
-    ] {
-        match api::script_options_dispatch(&bad) {
-            Err(Failure::Raise(raise)) => assert_eq!(raise.message, message, "{bad}"),
-            other => panic!("{bad}: {other:?}"),
-        }
-    }
 }
 
 #[test]

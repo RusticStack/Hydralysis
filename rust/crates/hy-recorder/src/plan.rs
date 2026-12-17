@@ -120,11 +120,6 @@ impl Probe {
             consts: if is_event { self.consts.clone() } else { Vec::new() },
         }
     }
-
-    /// The row of `trace_info.probes`.
-    pub fn summary(&self) -> Value {
-        json!({"id": self.id, "name": self.name, "kind": self.kind, "module_name": self.module_name, "rva": self.rva, "module_sha256": self.module_sha256})
-    }
 }
 
 /// The encoder's site table of a plan.

@@ -74,7 +74,6 @@ impl IdaTransport for FakeIdaTransport {
     fn spawn(&self, _config: &IdaConfig, idb_path: &Path) -> Result<Arc<dyn IdaWorkerHandle>> {
         self.counters.spawns.fetch_add(1, Ordering::SeqCst);
         let pid = self.next_pid.fetch_add(1, Ordering::SeqCst);
-        // SAFETY-FREE: we need Arc<FakeIdaTransport>; use a lightweight clone of shared state via wrapper
         let _ = (pid, idb_path);
         unreachable!("use FakeIdaTransportArc wrapper")
     }

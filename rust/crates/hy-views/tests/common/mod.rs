@@ -1,48 +1,9 @@
 //! Helpers shared by the integration tests of this crate: worlds on disk, a fake engine, normalised records.
 #![allow(dead_code)]
 
-use std::path::Path;
-
 use hy_views::layout::Settings;
 use hy_views::store::{self, Target};
 use serde_json::{Value, json};
-
-pub fn copy_dir(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for e in std::fs::read_dir(from).unwrap() {
-        let e = e.unwrap();
-        let dest = to.join(e.file_name());
-        if e.file_type().unwrap().is_dir() {
-            copy_dir(&e.path(), &dest);
-        } else {
-            std::fs::copy(e.path(), dest).unwrap();
-        }
-    }
-}
-
-pub fn normalise(v: &mut Value, roots: &[&str]) {
-    match v {
-        Value::Object(m) => {
-            for (k, x) in m.iter_mut() {
-                if k == "at" && x.is_number() {
-                    *x = json!(0);
-                } else {
-                    normalise(x, roots);
-                }
-            }
-        }
-        Value::Array(a) => a.iter_mut().for_each(|x| normalise(x, roots)),
-        Value::String(s) => {
-            for r in roots {
-                *s = s.replace(r, "<ROOT>");
-            }
-            if s.starts_with("rusticre:") {
-                *s = "rusticre:PID".into();
-            }
-        }
-        _ => {}
-    }
-}
 
 pub const L: &str = "L-0000abcd";
 
@@ -60,28 +21,6 @@ pub fn id(n: usize) -> String {
 pub fn rec(n: usize) -> Value {
     json!({"id": id(n), "address": format!("0x{:x}", 0x401000 + n * 16), "options": {"kind": "rename", "source": "t", "name": format!("n{n}")}, "seq": n, "by": {"client": "c"}, "at": 1.5,
            "effects": [{"subject": format!("address:0x{:x}", 0x401000 + n * 16), "field": "name", "before": "a", "after": format!("n{n}")}]})
-}
-
-pub fn load(root: &Path, base: &Path, target: &Target) -> Value {
-    let s: Settings = json!({"root": root.to_str().unwrap()}).as_object().unwrap().clone();
-    let mut v = Value::Object(store::load_store(&s, target).unwrap());
-    normalise(&mut v, &[root.to_str().unwrap(), &root.to_str().unwrap().replace('\\', "\\\\"), base.to_str().unwrap()]);
-    v
-}
-
-/// Replace the random ids a merge generates by `new-<source id>` (in a store) or `new` (in a result), so two runs compare.
-pub fn mask_new_ids(v: &mut Value) {
-    if let Some(edits) = v.get_mut("edits").and_then(Value::as_array_mut) {
-        for e in edits {
-            if let Some(from) = e.get("merged_from").and_then(|m| m["id"].as_str()) {
-                let name = format!("new-{from}");
-                e["id"] = json!(name);
-            }
-        }
-    }
-    if let Some(ids) = v.get_mut("ids").and_then(Value::as_array_mut) {
-        ids.iter_mut().for_each(|x| *x = json!("new"));
-    }
 }
 
 /// The engine, as a table of live values keyed `subject|field`; a rebuilt copy (`fork` programs) answers nothing.
@@ -209,66 +148,3 @@ impl hy_views::views::Host for Fake {
         })
     }
 }
-
-/// Python's side of the same candidate builder (`views._publish_candidate` replaced), for `drain` tests. `mode` is argv[7].
-pub const PY_CANDIDATE: &str = r#"
-from hydralysis import commits, lineage, revisions
-import hydralysis.views as V
-mode = sys.argv[7]
-def cand(settings, lineage_id, engine, head, target, accepted, timeout_s, started, settles):
-    first = accepted[0]["cs"]["csid"]
-    if mode == "fail":
-        raise V.PublishFailure("candidate_failed", "refused", counted=True, csid=first, candidate="C")
-    generation = V.reserve_generation(settings, lineage_id)
-    folder = lineage.generation_dir(settings, lineage_id, generation)
-    folder.mkdir(parents=True, exist_ok=True)
-    gpr = folder / "p.gpr"
-    gpr.write_text("generation %d" % generation)
-    by_changeset, all_ids, subjects = {}, [], set()
-    per = []
-    for item in accepted:
-        ids = sorted(i for i, k in item["records"].items() if k != "conflict")
-        all_ids.extend(ids)
-        for r in item["apply"]:
-            subjects.update(revisions.subjects_of(r["address"], r["options"]))
-        by_changeset[item["cs"]["csid"]] = {"outcome": item["outcome"], "ids": ids, "records": item["records"], "view": item["cs"]["view"],
-                                            "view_key": item["cs"]["view_key"], "snapshot": item["cs"]["store_revision"]}
-        per.append((ids, item))
-    body = {"cid": first, "via": "publish", "base": {"generation": head["gen"]},
-            "store": {"ids": sorted(all_ids), "subjects": sorted(subjects), "by_changeset": by_changeset}}
-    lineage.write_manifest(folder, body)
-    sha = lineage.manifest_file_sha256(folder)
-    line = lineage.append_current(settings, lineage_id, {"gen": generation, "cid": first, "reason": "commit", "via": "publish",
-        "csids": [i["cs"]["csid"] for i in accepted],
-        "changesets": [{"csid": i["cs"]["csid"], "view": i["cs"]["view"], "view_key": i["cs"]["view_key"]} for i in accepted],
-        "gpr": str(gpr), "manifestSha256": sha})
-    for ids, item in per:
-        V.write_done(settings, lineage_id, item["cs"]["csid"], {"outcome": item["outcome"], "generation": generation, "gpr": str(gpr),
-            "manifestSha256": sha, "record_outcomes": item["records"], "seq": line["seq"], "base_generation": head["gen"], "build_ms": 0,
-            "unverified": item["unverified"], "converged": item["converged"], "in_master": item["in_master"], "spot_check": {}})
-        settles.append((item["cs"], generation, ids, sorted(subjects)))
-    return {"generation": generation, "csids": [i["cs"]["csid"] for i in accepted], "manifestSha256": sha}
-V._publish_candidate = cand
-"#;
-
-/// The same fake for Python, as a prelude: `live` and `noeffects` come from argv.
-pub const PY_FAKE: &str = r#"
-import sys, json
-from hydralysis import views, workcopy, query
-live = json.loads(sys.argv[2])
-noeffects = sys.argv[5] == "1"
-workcopy.heal = lambda *a, **k: False
-def sync(settings, target, store, timeout_s, extra=None, **k):
-    eff = {}
-    if not noeffects:
-        for r in extra or []:
-            eff[r["id"]] = [{"subject": "address:" + r["address"], "field": "name", "before": "a", "after": r["options"]["name"]}]
-    return {"fork_gpr": "", "effects": eff, "last_sync": {"n": len(extra or [])}}
-workcopy._sync = sync
-def probe(engine, program, pairs):
-    if program.get("fork"):
-        return {}
-    return {p: live[p[0] + "|" + p[1]] for p in pairs if p[0] + "|" + p[1] in live}
-workcopy.probe = probe
-query.open_program = lambda engine, gpr, program, sha, refresh=False: {"fork": refresh}
-"#;

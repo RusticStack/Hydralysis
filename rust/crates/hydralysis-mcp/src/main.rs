@@ -5,7 +5,7 @@
 //! catalog, lanes, output cap and every tool are native. No call starts Python: an input the Rust readers do not model
 //! exactly is refused as `NotImplementedError` and changes nothing (`tools::unmodelled`).
 //!
-//! No path of this executable starts Python. A profile's own Python query module is refused by `trace query`, and no variable
+//! A profile's own Python query module is refused by `trace query`, and no variable
 //! chooses another implementation: `HYDRALYSIS_IMPL`, `HYDRALYSIS_MCP` and `HYDRALYSIS_PYTHON` are not read.
 
 mod catalog;
@@ -25,7 +25,7 @@ mod wire;
 
 use std::io::BufReader;
 
-/// The version of this build. `Catalog.version` must agree: see the test below.
+/// `Catalog.version` must agree.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The agent libraries this build carries (`build.rs`): `None` unless `HYDRALYSIS_EMBED_AGENTS` named them at build time.
@@ -114,7 +114,6 @@ fn main() {
     }));
 }
 
-/// The executable's own name.
 fn invoked_as() -> String {
     std::env::current_exe()
         .ok()

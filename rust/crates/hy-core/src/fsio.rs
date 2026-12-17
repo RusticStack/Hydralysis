@@ -92,7 +92,6 @@ pub fn is_permission_error(error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::PermissionDenied || matches!(error.raw_os_error(), Some(5 | 32 | 33))
 }
 
-/// The retry delays of `replace_file`: 50 ms doubling to a 500 ms cap, while the total wait stays within 10 s.
 pub fn retry_delays() -> Vec<f64> {
     let (mut delay, mut waited, mut out) = (RETRY_FIRST_S, 0.0, Vec::new());
     while waited + delay <= RETRY_TOTAL_S {
@@ -135,7 +134,6 @@ fn name_of(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// `path.with_name(path.name + suffix)`.
 pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     path.with_file_name(format!("{}{}", name_of(path), suffix))
 }
@@ -152,7 +150,6 @@ pub fn atomic_write_point(path: &Path, data: &[u8], point: &str, sync: bool) -> 
     atomic_write_as(path, data, point, if sync { Durability::Acknowledged } else { Durability::Cached })
 }
 
-/// [`atomic_write_point`] at a stated [`Durability`].
 pub fn atomic_write_as(path: &Path, data: &[u8], point: &str, durability: Durability) -> Result<()> {
     create_parent(path)?;
     let temporary = with_suffix(path, &format!(".{}.tmp", uuid::Uuid::new_v4().simple()));

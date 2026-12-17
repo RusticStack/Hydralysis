@@ -10,7 +10,7 @@
 //! database stores the class name only. Sizes of the common ones are known here; the ones that
 //! depend on the compiler (`int`, `long`, `wchar_t`, pointers) come from [`DataOrganization`],
 //! which the caller can set. Dynamic built-ins (strings, PE structures) have no fixed size and
-//! report `None`.
+//! report `Some(-1)`.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -108,7 +108,7 @@ pub struct DataType {
     /// `DataType.getPathName`: category path and name.
     pub path: String,
     /// Length in bytes (`DataType.getLength`); `None` when it depends on something this port does
-    /// not know (a dynamic built-in, an unknown built-in class, a type built on those).
+    /// not know (an unknown built-in class or a type built on one); dynamic built-ins are `Some(-1)`.
     pub size: Option<i32>,
     /// Comment (composites, enums, function definitions).
     pub comment: Option<String>,

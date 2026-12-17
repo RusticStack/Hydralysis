@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result, ViewError};
-use crate::layout::{BOOT_ID, Settings, dir, env, is_view_name, lineage_dir, now_f64};
+use crate::layout::{BOOT_ID, Settings, dir, env, is_view_name, now_f64};
 use crate::proc;
 use hy_core::sealed::{self, ReadOptions};
 
@@ -389,7 +389,7 @@ pub fn mark_state(settings: &Settings, lineage_id: &str, name: &str, state: &str
 }
 
 /// One row of `status show=views`. `pending`/`base` come from the view's store (`None`/the record's own base when the store
-/// cannot be read); the working-copy side that computes them is ported with `workcopy`.
+/// cannot be read).
 pub fn describe(record: &Map<String, Value>, pending: Option<usize>, store_base: Option<Value>, now: Option<f64>) -> Value {
     let now = now.unwrap_or_else(now_f64);
     let base = store_base.or_else(|| record.get("base").cloned()).unwrap_or(Value::Null);
@@ -411,11 +411,6 @@ pub fn describe(record: &Map<String, Value>, pending: Option<usize>, store_base:
         row.insert("adopted_from".into(), a.clone());
     }
     Value::Object(row)
-}
-
-/// The lineage folder a record belongs to (kept for callers that build sibling paths).
-pub fn lineage_folder(settings: &Settings, lineage_id: &str) -> Result<PathBuf> {
-    lineage_dir(settings, lineage_id)
 }
 
 #[cfg(test)]

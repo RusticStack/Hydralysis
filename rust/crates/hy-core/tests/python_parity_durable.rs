@@ -71,8 +71,6 @@ fn read_info(path: &Path) -> hy_core::Result<(Value, Source)> {
     read_sealed_info(path, &ReadOptions::default(), None)
 }
 
-// ---- Encoding ------------------------------------------------------------------------------------------------------
-
 #[test]
 fn canonical_frame_and_sealed_bytes_are_identical() {
     let encoding = &fixture("durable_storage")["encoding"];
@@ -109,8 +107,6 @@ fn refusals_match() {
     let want = &fixture("durable_storage")["encoding"]["refusal"];
     assert_eq!(&outcome_bytes(dumps_sealed(&json!({"seal": 1}), Some(2))), want);
 }
-
-// ---- Logs ----------------------------------------------------------------------------------------------------------
 
 #[test]
 fn scan_of_mutated_logs_is_identical() {
@@ -176,8 +172,6 @@ fn mid_log_corruption_is_refused_with_the_same_message() {
     let Error::LineageCorrupt { offset, .. } = error else { unreachable!() };
     assert_eq!(json!(offset), want["offset"]);
 }
-
-// ---- SealedRecords -------------------------------------------------------------------------------------------------
 
 #[test]
 fn write_sealed_bytes_backup_and_reads_are_identical() {

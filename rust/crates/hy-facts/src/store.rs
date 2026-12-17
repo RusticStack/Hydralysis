@@ -351,10 +351,6 @@ impl FactStore {
         self.xrefs_where("to_rva", rva, engine)
     }
 
-    pub fn xrefs_from(&self, rva: u32, engine: EngineSource) -> Result<Vec<XrefFact>> {
-        self.xrefs_where("from_rva", rva, engine)
-    }
-
     fn xrefs_where(&self, column: &str, rva: u32, engine: EngineSource) -> Result<Vec<XrefFact>> {
         let sql = format!(
             "SELECT from_rva, to_rva, kind, is_indirect, resolved_via FROM xrefs WHERE sha256 = ?1 AND {column} = ?2 AND source_engine = ?3 ORDER BY from_rva, to_rva, kind"

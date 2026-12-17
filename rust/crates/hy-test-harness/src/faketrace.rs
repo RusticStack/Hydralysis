@@ -1,4 +1,4 @@
-//! `tests/fake_trace_daemon.py` ported 1:1: a stand-in for the Hydra daemon's `trace_*` commands,
+//! `tests/fake_trace_daemon.py`: a stand-in for the Hydra daemon's `trace_*` commands,
 //! speaking the real wire (one JSON object per line, `hello` with the endpoint's token), writing
 //! the endpoint file `<state>/rusticre.json`, answering from the same script and appending every
 //! request to `<state>/calls.jsonl`. Python runs it as a subprocess; here it is a thread of the

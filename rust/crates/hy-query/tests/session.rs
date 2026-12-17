@@ -353,11 +353,6 @@ fn forget_and_drop_program_remove_rows_of_one_connection() {
     assert_eq!(reg.rows(&engine.key).len(), 1);
     reg.forget(&engine.key);
     assert!(reg.rows(&engine.key).is_empty());
-    open(&reg, &engine, "a", false).unwrap();
-    reg.forget_role("cap");
-    assert_eq!(reg.rows(&engine.key).len(), 1, "a role prefix needs the `|`");
-    reg.forget_role("capped");
-    assert!(reg.rows(&engine.key).is_empty());
 }
 
 #[test]
@@ -377,7 +372,7 @@ fn rows_under_a_folder_are_dropped() {
 }
 
 #[test]
-fn reader_lanes_and_readers() {
+fn reader_lanes_setting() {
     assert_eq!(reader_lanes(&json!({})), 1);
     assert_eq!(reader_lanes(&json!({"readerLanes": 4})), 4);
     assert_eq!(reader_lanes(&json!({"reader_lanes": 64})), 64);
@@ -385,11 +380,6 @@ fn reader_lanes_and_readers() {
     assert_eq!(reader_lanes(&json!({"readerLanes": 0})), 1);
     assert_eq!(reader_lanes(&json!({"readerLanes": true})), 1);
     assert_eq!(reader_lanes(&json!({"readerLanes": 2.0})), 1);
-    let reg = Registry::new();
-    reg.add_lane("s", 1, "s");
-    reg.add_lane("s", 2, "s|lane2");
-    assert_eq!(reg.readers("s"), vec!["s", "s|lane2"]);
-    assert_eq!(reg.readers("z"), vec!["z"]);
 }
 
 // ---- accepted / public ------------------------------------------------------------------------------------------

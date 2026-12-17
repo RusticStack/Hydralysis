@@ -8,8 +8,8 @@ use crate::key::{EngineSource, NameSource, check_sha256};
 use hy_core::appendlog::AppendLog;
 use hy_core::lock;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use serde_json::Value;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -18,27 +18,6 @@ pub enum ChangeKind {
     Comment,
     TypeDef,
     EvidenceNote,
-}
-
-impl ChangeKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ChangeKind::Rename => "rename",
-            ChangeKind::Comment => "comment",
-            ChangeKind::TypeDef => "type_def",
-            ChangeKind::EvidenceNote => "evidence_note",
-        }
-    }
-
-    pub fn parse(text: &str) -> Result<ChangeKind> {
-        match text {
-            "rename" => Ok(ChangeKind::Rename),
-            "comment" => Ok(ChangeKind::Comment),
-            "type_def" => Ok(ChangeKind::TypeDef),
-            "evidence_note" => Ok(ChangeKind::EvidenceNote),
-            _ => Err(FactError::value(format!("unknown change kind {text:?}"))),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -77,7 +56,6 @@ impl ChangeEntry {
 }
 
 pub struct ChangeLog {
-    path: PathBuf,
     log: AppendLog,
 }
 
@@ -87,12 +65,7 @@ fn core(error: hy_core::error::Error) -> FactError {
 
 impl ChangeLog {
     pub fn open(path: impl Into<PathBuf>) -> ChangeLog {
-        let path = path.into();
-        ChangeLog { log: AppendLog::new(path.clone()), path }
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.path
+        ChangeLog { log: AppendLog::new(path.into()) }
     }
 
     /// Append CHANGE after assigning its next sequence. `seq` must be zero on entry; the allocated sequence replaces it.
@@ -125,10 +98,5 @@ impl ChangeLog {
 
     pub fn entries_after(&self, seq: u64) -> Result<Vec<ChangeEntry>> {
         Ok(self.entries()?.into_iter().filter(|entry| entry.seq > seq).collect())
-    }
-
-    pub fn status(&self) -> Result<Value> {
-        let status = self.log.status().map_err(core)?;
-        Ok(json!({"path": self.path.display().to_string(), "log": status}))
     }
 }

@@ -60,11 +60,6 @@ fn tokens() -> &'static Mutex<HashMap<String, String>> {
     TOKENS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// The owner token this process holds for a session it started: what a call handed to another client must present.
-pub fn token(session: &str) -> Option<String> {
-    tokens().lock().unwrap_or_else(|p| p.into_inner()).get(session).cloned()
-}
-
 fn is_lower_hex(text: &str, len: usize) -> bool {
     text.len() == len && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }

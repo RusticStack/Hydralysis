@@ -8,13 +8,11 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// Validate a 64-character lowercase hexadecimal SHA-256 digest.
 #[must_use]
 pub fn valid_sha256(digest: &str) -> bool {
     digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// Normalize a hex SHA-256 digest to lowercase and validate its format.
 pub fn normalize_sha256(digest: &str) -> Result<String> {
     let lower = digest.trim().to_ascii_lowercase();
     if !valid_sha256(&lower) {
@@ -23,7 +21,6 @@ pub fn normalize_sha256(digest: &str) -> Result<String> {
     Ok(lower)
 }
 
-/// Stream-hash a binary file on disk and return its lowercase SHA-256 hex digest.
 pub fn sha256_file(path: &Path) -> Result<String> {
     let mut file = File::open(path).map_err(|err| {
         if err.kind() == std::io::ErrorKind::NotFound {
@@ -83,7 +80,6 @@ pub struct CachedDecompile {
     pub engine_version: String,
 }
 
-/// SHA-256 keyed IDA analysis and decompile cache rooted under `<data_root>/ida/cache/`.
 #[derive(Debug, Clone)]
 pub struct AnalysisCache {
     base_dir: PathBuf,
@@ -108,7 +104,6 @@ impl AnalysisCache {
         Ok(self.build_dir(sha256)?.join("decompile").join(format!("{rva:x}.json")))
     }
 
-    /// Save sealed build metadata.
     pub fn save_meta(&self, meta: &CacheMeta) -> Result<()> {
         let norm = normalize_sha256(&meta.sha256)?;
         let path = self.meta_path(&norm)?;
@@ -119,22 +114,6 @@ impl AnalysisCache {
         Ok(())
     }
 
-    /// Load build metadata, returning `None` if absent or if the stored `sha256` does not match.
-    pub fn load_meta(&self, sha256: &str) -> Result<Option<CacheMeta>> {
-        let norm = normalize_sha256(sha256)?;
-        let path = self.meta_path(&norm)?;
-        if !path.is_file() {
-            return Ok(None);
-        }
-        let (value, _) = read_sealed_info(&path, &ReadOptions::default(), None)?;
-        let meta: CacheMeta = serde_json::from_value(value).map_err(|err| IdaError::Config(format!("corrupt cache meta: {err}")))?;
-        if meta.sha256 != norm {
-            return Ok(None);
-        }
-        Ok(Some(meta))
-    }
-
-    /// Persist a decompilation entry for `(sha256, rva)`.
     pub fn save_decompile(&self, entry: &CachedDecompile) -> Result<()> {
         let norm = normalize_sha256(&entry.sha256)?;
         let path = self.decompile_path(&norm, entry.rva)?;

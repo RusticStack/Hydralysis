@@ -1,4 +1,4 @@
-//! `cargo xtask soak` — the multi-agent soak of `hydralysis.exe`, ported 1:1 from the deleted
+//! `cargo xtask soak` — the multi-agent soak of `hydralysis.exe`, ported from
 //! `tools/soak/soak.py`. A measurement harness, windows-only at runtime (PowerShell process sampling,
 //! fixture targets); it compiles everywhere. AGENTS agents, each holding its own `hydralysis.exe mcp`,
 //! mix engine queries, the static tools, status calls, edits sealed by a publish and runtime sessions on
@@ -18,7 +18,7 @@ use hy_test_harness::pyjson::py_dumps;
 
 const SAMPLE_S: u64 = 15;
 const CALL_TIMEOUT_S: u64 = 600;
-const SUBJECTS: usize = 2; // functions each agent renames, in turn
+const SUBJECTS: usize = 2;
 const GOLDEN: &str = "D:/Projects/Hydra/_golden";
 
 const PS: &str = "Get-CimInstance Win32_Process -Filter \"Name='hydralysis.exe' or Name='java.exe' or Name like 'hy-fixture%'\" | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,PrivatePageCount,WorkingSetSize,HandleCount | ConvertTo-Json -Compress";
@@ -244,7 +244,6 @@ impl Recorder {
     }
 }
 
-/// Shared run state, as python's module-level Run attributes.
 struct Run {
     exe: String,
     env: Vec<(String, String)>,
@@ -465,8 +464,7 @@ impl Agent {
         self.run.calls.row(Value::Object(row));
     }
 
-    /// A session on a target this agent starts (its own copy of the fixture): attach, status, modules,
-    /// threads, read, detach; the target is ended after.
+    /// A session on a target this agent starts (its own copy of the fixture); the target is ended after.
     fn op_runtime(&mut self, server: &mut Mcp) {
         let fixture = self.fixture.clone();
         let target = Command::new(&fixture).arg("write").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
@@ -599,8 +597,6 @@ fn end_process(pid: u32) {
     let _ = Command::new("kill").args(["-9", &pid.to_string()]).output();
 }
 
-// -- processes -------------------------------------------------------------------------------------------------------------------
-
 fn role_of(row: &Value) -> String {
     let name = row.get("Name").and_then(Value::as_str).unwrap_or("");
     if name == "java.exe" {
@@ -675,7 +671,7 @@ fn sampler(run: Arc<Run>, stop: Arc<Mutex<bool>>) {
                 return;
             }
             std::thread::sleep(Duration::from_millis(200));
-            elapsed += 1; // coarse: 200ms ticks, only the first sample's timing matters as in python
+            elapsed += 1;
         }
         if *stop.lock().unwrap() {
             return;
@@ -689,12 +685,9 @@ fn sampler(run: Arc<Run>, stop: Arc<Mutex<bool>>) {
     }
 }
 
-/// (t, private, handles, working-set) samples of one process, keyed by (pid, role)
 /// one samples.jsonl datapoint: (t, private bytes, handles, working set) — the handles keep their json number type
 type SeriesPoint = (f64, f64, Value, f64);
 type ProcessSeries = std::collections::BTreeMap<(i64, String), Vec<SeriesPoint>>;
-
-// -- report ----------------------------------------------------------------------------------------------------------------------
 
 fn as_f64(value: &Value) -> f64 {
     value.as_f64().unwrap_or(0.0)
@@ -754,7 +747,6 @@ fn read_jsonl(path: &Path) -> Vec<Value> {
     text.lines().filter(|line| !line.trim().is_empty()).filter_map(|line| serde_json::from_str(line).ok()).collect()
 }
 
-/// python's report(): read the two jsonl files, write report.json and report.md, return the dict.
 fn report(out: &Path, meta: &Map<String, Value>) -> Map<String, Value> {
     let calls = read_jsonl(&out.join("calls.jsonl"));
     let samples = read_jsonl(&out.join("samples.jsonl"));
@@ -860,7 +852,6 @@ fn report(out: &Path, meta: &Map<String, Value>) -> Map<String, Value> {
     let text = indent1(&Value::Object(result.clone()));
     let _ = std::fs::write(out.join("report.json"), &text);
 
-    // -- report.md: the same as tables
     let md_num = |v: &Value| -> String {
         match v {
             Value::Null => "None".to_string(),
@@ -1163,7 +1154,6 @@ pub fn main(argv: &[String]) -> i32 {
     }
     let config_path = work.join("config.json");
     let _ = std::fs::write(&config_path, serde_json::to_string(&config).unwrap());
-    // the run's environment: the inherited one, the two overrides, HYDRALYSIS_AGENT_ID dropped
     let mut env: Vec<(String, String)> = std::env::vars().filter(|(key, _)| key != "HYDRALYSIS_AGENT_ID").collect();
     env.push(("HYDRALYSIS_ROOT".to_string(), data.to_string_lossy().into_owned()));
     env.push(("HYDRALYSIS_CONFIG".to_string(), config_path.to_string_lossy().into_owned()));
@@ -1205,7 +1195,6 @@ pub fn main(argv: &[String]) -> i32 {
     }
     meta.insert("functions".into(), json!(names.len()));
 
-    // the one shared run state, as python's module-level Run attributes: every thread reads it
     let started = now();
     let deadline = started + opts.minutes * 60.0;
     let run = Arc::new(Run {
@@ -1360,8 +1349,6 @@ fn chrono_free_stamp() -> String {
 mod tests {
     use super::*;
 
-    /// the report over invented rows, as close to the python shape as a linux test can go:
-    /// write the two jsonl files, read the report back, and compare the derived numbers
     #[test]
     fn report_counts_latency_errors_and_retries() {
         let dir = std::env::temp_dir().join(format!("soak-report-test-{}", std::process::id()));

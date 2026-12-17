@@ -136,7 +136,6 @@ impl Node {
         })
     }
 
-    /// Offset of key `i` in the buffer.
     fn key_offset(&self, i: usize, fixed_len: Option<usize>) -> Result<usize> {
         let off = match self.kind {
             Kind::VarInterior => bytes::get_i32(&self.buf, 6 + i * 8)?,

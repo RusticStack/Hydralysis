@@ -34,7 +34,6 @@ const UNPACKED: [&str; 5] = ["id0", "id1", "id2", "nam", "til"];
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// Starts `idat` with the embedded worker script.
 #[derive(Debug, Clone)]
 pub struct IdatTransport {
     /// Hydralysis's IDA folder: the script, the logs and the databases it made.
@@ -132,7 +131,6 @@ fn in_use(file: &Path) -> bool {
     options.open(file).is_err_and(|error| error.kind() != ErrorKind::NotFound)
 }
 
-/// Wait for CHILD until LIMIT; whether it ended.
 fn ended(child: &mut Child, limit: Duration) -> bool {
     let end = Instant::now() + limit;
     loop {

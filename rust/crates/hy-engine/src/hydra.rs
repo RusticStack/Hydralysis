@@ -589,9 +589,3 @@ impl Num {
         Ok(float(self) > float(other))
     }
 }
-
-/// `hydra.patience_ms`: DEFAULT_MS, or the 25 s patience budget once the engine reports queue information.
-pub fn patience_ms(default_ms: i64, queue_info: bool) -> i64 {
-    const PATIENCE_S: f64 = 25.0;
-    if queue_info { default_ms.min((PATIENCE_S * 1000.0) as i64) } else { default_ms }
-}

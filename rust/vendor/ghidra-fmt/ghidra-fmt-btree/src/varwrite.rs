@@ -124,8 +124,6 @@ impl<'a, S: BufferStoreMut + ?Sized> Ctx<'a, S> {
         Ok(())
     }
 
-    // ---- node cache and raw access ----
-
     fn load(&mut self, id: i32) -> Result<()> {
         if !self.c.contains_key(&id) {
             let d = self
@@ -269,8 +267,6 @@ impl<'a, S: BufferStoreMut + ?Sized> Ctx<'a, S> {
         Err(BtreeError::TooDeep)
     }
 
-    // ---- shared by leaf and interior: variable-length data area ----
-
     /// `moveRecords` / `moveKeys`: shift the data area of entries `index..` by `offset`.
     /// `entry_base`/`entry` locate the 4 byte offset of entry i.
     fn move_area(
@@ -305,8 +301,6 @@ impl<'a, S: BufferStoreMut + ?Sized> Ctx<'a, S> {
         }
         Ok((end + offset) as i32)
     }
-
-    // ---- leaf ----
 
     fn koff(&mut self, leaf: i32, i: usize) -> Result<i32> {
         self.geti(leaf, LEAF_HEADER + i * LEAF_ENTRY)
@@ -677,8 +671,6 @@ impl<'a, S: BufferStoreMut + ?Sized> Ctx<'a, S> {
             Some(p) => Ok(Some(self.delete_child(p, &key)?)),
         }
     }
-
-    // ---- interior ----
 
     fn ikoff(&mut self, n: i32, i: usize) -> Result<i32> {
         self.geti(n, NODE_HEADER + i * INT_ENTRY)

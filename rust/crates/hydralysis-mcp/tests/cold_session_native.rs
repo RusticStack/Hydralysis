@@ -1,6 +1,6 @@
-//! `tests/test_cold_session_native.py` ported: a whole agent session on the Rust host, from a cold
-//! start with no daemon, starts no Python — prepare, job, backend, ghidra_query, ghidra_run, trace
-//! and runtime, against a real engine. Integration-gated exactly as the python original.
+//! A whole agent session on the Rust host, from a cold start with no daemon, starts no Python:
+//! prepare, job, backend, ghidra_query, ghidra_run, trace and runtime, against a real engine.
+//! Integration-gated by `HYDRALYSIS_ORCH_REAL`.
 
 #[path = "engine_prepare_world.rs"]
 mod prepare;
@@ -18,7 +18,7 @@ const PYTHON_NAMES: [&str; 3] = ["python.exe", "pythonw.exe", "py.exe"];
 
 const SCRIPT: &str = "// a fixture of test_cold_session_native\nimport ghidra.app.script.GhidraScript;\npublic class Hello extends GhidraScript {\n    public void run() throws Exception { println(\"hello from a script\"); }\n}\n";
 
-/// `read_json`: a sealed record of the executable (`hy_core::sealed`), its seal taken off.
+/// A sealed record of the executable (`hy_core::sealed`), its seal taken off.
 fn read_json(path: &Path) -> Value {
     let mut value: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or(json!({}));
     if let Value::Object(map) = &mut value {
@@ -27,8 +27,8 @@ fn read_json(path: &Path) -> Value {
     value
 }
 
-/// `write_json`: VALUE as a sealed record, as the executable writes one: the SHA-256 of its canonical
-/// form under `seal`, the previous version kept as `<file>.bak`, the file replaced whole.
+/// VALUE as a sealed record, as the executable writes one: the SHA-256 of its canonical form under
+/// `seal`, the previous version kept as `<file>.bak`, the file replaced whole.
 fn write_json(path: &Path, value: &Value) {
     use sha2::Digest;
     let canonical = hy_test_harness::pyjson::py_dumps_canonical_utf8(value);

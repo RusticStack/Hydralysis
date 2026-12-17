@@ -43,16 +43,6 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     Ok(sha256_hex(&map))
 }
 
-/// `exporting.code_sha256`: the implementation files' names and bytes, hashed in order.
-pub fn code_sha256(package: &Path, names: &[&str]) -> std::io::Result<String> {
-    let mut h = Sha256::new();
-    for name in names {
-        h.update(name.as_bytes());
-        h.update(std::fs::read(package.join(name))?);
-    }
-    Ok(hex(&h.finalize()))
-}
-
 /// What a replay of a job's output file found.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Progress {
@@ -237,7 +227,6 @@ pub enum BodyHash {
     Unsupported,
 }
 
-/// `body_hash(response, image)`.
 pub fn body_hash(response: &Value, image: Option<&Image>) -> BodyHash {
     let Some(resp) = response.as_object() else {
         return BodyHash::Unsupported;
@@ -355,7 +344,6 @@ pub fn partial(response: &Value) -> bool {
     false
 }
 
-/// `keys_sha256`.
 pub fn keys_sha256(keys: &[&str]) -> String {
     sha256_hex(keys.join("\n").as_bytes())
 }

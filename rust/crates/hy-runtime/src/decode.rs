@@ -160,13 +160,10 @@ pub fn is_register_name(name: &str) -> bool {
 /// A scalar read out of a buffer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Raw {
-    /// A signed integer type.
     Int(i64),
-    /// An unsigned integer type.
     Uint(u64),
     /// A float type (may be non-finite).
     Float(f64),
-    /// A `bool`.
     Bool(bool),
     /// A pointer, to be spelled `0x...`.
     Pointer(u64),

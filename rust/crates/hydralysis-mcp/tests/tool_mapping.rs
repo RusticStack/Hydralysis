@@ -1,5 +1,5 @@
-//! Port of `tests/test_tool_mapping.py`: the tool-mapping page, the surface counts and the numbers the documents quote
-//! (Z13b), as plain functions of text — plus the planted-violation checks that show each one can fail.
+//! The tool-mapping page, the surface counts and the numbers the documents quote (Z13b), as plain
+//! functions of text — plus the planted-violation checks that show each one can fail.
 
 use regex::Regex;
 use serde_json::Value;
@@ -231,7 +231,7 @@ fn surfaces_rows(data: &Value) -> &Vec<Value> {
     data["surfaces"].as_array().expect("surfaces rows")
 }
 
-/// `tempfile.TemporaryDirectory`: a fresh empty folder removed on drop.
+/// A fresh empty folder removed on drop.
 struct TempDir(PathBuf);
 
 impl TempDir {
@@ -255,8 +255,6 @@ impl Drop for TempDir {
 fn unique() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("time").as_nanos()
 }
-
-// ---- ToolMapping --------------------------------------------------------------------------------------------------
 
 #[test]
 fn the_doc_table_equals_api_tool_names() {
@@ -296,7 +294,6 @@ fn the_surface_counts_equal_their_sources() {
     assert!(reproduced["hydralysis"]);
     assert!(!reproduced["ghidramcp"]);
     assert!(!reproduced["rea"]);
-    // The page's counts table says the same numbers.
     let counts_table = section(&text, "## Counts, and where each comes from");
     for (surface, pattern) in [
         ("hydralysis", r"MCP tools \| (\d+) \|"),
@@ -417,7 +414,7 @@ fn catalog_stays_small_in_bytes_as_well_as_count() {
 
 #[test]
 fn the_catalog_hash_is_the_hash_of_its_tool_table() {
-    // catalog.json is edited by hand now: its `hash` must still be the SHA-256 of the canonical tool table.
+    // catalog.json is edited by hand: its `hash` must still be the SHA-256 of the canonical tool table.
     let canonical = canonical_dumps(&tool_table());
     let digest = Sha256::digest(canonical.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     assert_eq!(catalog()["hash"].as_str().expect("hash"), digest);
@@ -448,8 +445,6 @@ fn third_party_figures_are_dated_and_labelled_not_reproduced() {
     assert!(body.contains(&format!("{} GhidraMCP tools", owner["ghidramcp"]["owner_reported"].as_i64().unwrap())));
     assert!(body.contains(&format!("{} tools in `reverse-engineer-anything`", owner["rea"]["count"].as_i64().unwrap())));
 }
-
-// ---- TheChecksCanFail ---------------------------------------------------------------------------------------------
 
 #[test]
 fn a_missing_extra_or_duplicate_tool_in_the_table_is_seen() {

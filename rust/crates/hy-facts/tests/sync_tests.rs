@@ -118,34 +118,3 @@ fn sync_cursors_advance_without_regressing() {
     assert!(advance_cursor(&path, EngineSource::Ida, 1).is_err());
     advance_cursor(&path, EngineSource::Ida, 2).unwrap();
 }
-
-#[test]
-fn synchronization_drains_only_new_entries_and_persists_its_cursor() {
-    use hy_facts::sync::synchronize;
-    use hy_facts::{BuildFingerprint, FactStore};
-
-    let dir = tempfile::tempdir().unwrap();
-    let log_path = dir.path().join("sync.jsonl");
-    let cursor_path = dir.path().join("sync-cursor.json");
-    let fingerprint = BuildFingerprint { sha256: SHA.into(), pe_timestamp: 42, pe_size: 4096, image_base: 0x140000000, bits: 64 };
-    let mut store = FactStore::open(&dir.path().join("facts.db"), &fingerprint).unwrap();
-    let log = ChangeLog::open(&log_path);
-    let append = |rva, name: &str| {
-        let mut entry = change(EngineSource::Hydra);
-        entry.rva = Some(rva);
-        entry.after = Some(name.into());
-        log.append(&mut entry).unwrap();
-    };
-    append(0x1000, "first");
-    append(0x2000, "second");
-
-    let first = synchronize(&mut store, &log, &cursor_path, EngineSource::Ida).unwrap();
-    assert_eq!((first.entries_seen, first.applied, first.through), (2, 2, 2));
-    assert_eq!(store.names_at(0x1000, EngineSource::Ida).unwrap()[0].name, "first");
-
-    let second = synchronize(&mut store, &log, &cursor_path, EngineSource::Ida).unwrap();
-    assert_eq!((second.entries_seen, second.applied, second.through), (0, 0, 2));
-    append(0x3000, "third");
-    let third = synchronize(&mut store, &log, &cursor_path, EngineSource::Ida).unwrap();
-    assert_eq!((third.entries_seen, third.applied, third.through), (1, 1, 3));
-}

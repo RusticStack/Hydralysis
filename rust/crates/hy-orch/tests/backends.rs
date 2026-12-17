@@ -305,8 +305,6 @@ fn directory_names_do_not_prove_native_backend_architecture() {
     assert!(!hy_query::system::native_compatible(&native));
 }
 
-// ---- the download ------------------------------------------------------------------------------------------------
-
 struct Body(Vec<u8>, Arc<AtomicUsize>);
 
 impl Fetch for Body {
@@ -400,8 +398,6 @@ fn winhttp_reports_an_error_status_and_a_short_body() {
     let pinned = Asset { url, sha256: hex(&Sha256::digest(b"short")), size: 50 };
     assert!(download(&pinned, temp.path(), &never, &WinHttp).is_err(), "a body shorter than the pin");
 }
-
-// ---- the archive -------------------------------------------------------------------------------------------------
 
 fn files_under(folder: &Path) -> Vec<String> {
     let mut found = Vec::new();

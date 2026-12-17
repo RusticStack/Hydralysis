@@ -1,4 +1,4 @@
-//! `tests/test_views_native.py` ported: views, publish, rebase and merge (PROTOCOL-3.md 4.7, 4.8,
+//! views, publish, rebase and merge (PROTOCOL-3.md 4.7, 4.8,
 //! 4.10, D45) through `hydralysis.exe`, on the fake daemon behind a real socket.
 //!
 //! Behavioral, not byte-differential: the same calls with the same assertions as the python suite.

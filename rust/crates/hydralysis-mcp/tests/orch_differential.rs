@@ -1,4 +1,4 @@
-//! `tests/test_mcp_differential_orch.py` ported byte-identically: prepare/job/backend calls to
+//! prepare/job/backend calls to
 //! `hydralysis.exe mcp` against a scripted fake daemon on a loopback socket, replies compared
 //! against Python's frozen recorded answers with the documented per-run normalisation.
 

@@ -660,9 +660,9 @@ mod tests {
         assert_eq!(second.rows[0].seq, first.rows[29].seq + 1);
     }
 
-    /// M3 regression: a reply's revision and its rows must come from one snapshot. Before the
-    /// fix the revision, the pin (`MAX(seq)`) and the rows were three statements, each seeing the
-    /// newest commit, so a batch committed between them gave "revision r" with the rows of r+1.
+    /// A reply's revision and its rows must come from one snapshot: separate reads of the
+    /// revision, the pin (`MAX(seq)`) and the rows can straddle a commit and answer "revision r"
+    /// with the rows of r+1.
     #[test]
     fn a_reply_at_revision_r_holds_exactly_the_events_of_r() {
         use std::collections::BTreeMap;

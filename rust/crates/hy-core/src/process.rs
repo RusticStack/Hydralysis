@@ -1,5 +1,3 @@
-//! Ending the process.
-
 /// `std::process::exit`, after an instrumented build (PGO training, `cfg(hy_pgo_gen)`) wrote its profile counters: on Windows
 /// `std::process::exit` ends the process without the C runtime's exit handlers, which is where the LLVM profile runtime writes
 /// them. In any other build this is `std::process::exit`.
