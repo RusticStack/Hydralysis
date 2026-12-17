@@ -1,8 +1,9 @@
 //! The `ida` tool on an installed IDA Pro 9, with nothing configured. CI has no IDA: set `HY_IDA_REAL=1` to run it.
 
 use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 fn skip() -> bool {
     let skipped = std::env::var("HY_IDA_REAL").as_deref() != Ok("1");
@@ -24,6 +25,132 @@ fn ida(root: &Path, args: &Value) -> Value {
     let reply: Value = serde_json::from_str(&text).unwrap_or_else(|_| panic!("{args}: {text} {}", String::from_utf8_lossy(&output.stderr)));
     assert_eq!(reply["ok"], json!(true), "{args}: {reply}");
     reply["result"].clone()
+}
+
+/// One `hydralysis mcp` server, so that a call can find what the calls before it left in the same IDA.
+struct Server {
+    child: Child,
+    input: Option<ChildStdin>,
+    output: BufReader<ChildStdout>,
+    id: u64,
+}
+
+impl Server {
+    fn start(root: &Path) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_hydralysis"))
+            .arg("mcp")
+            .env("HYDRALYSIS_ROOT", root)
+            .env("IDADIR", "")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("the server starts");
+        let (input, output) = (child.stdin.take(), BufReader::new(child.stdout.take().unwrap()));
+        let mut server = Self { child, input, output, id: 0 };
+        server.send(
+            "initialize",
+            json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}),
+        );
+        server
+    }
+
+    fn send(&mut self, method: &str, params: Value) -> Value {
+        self.id += 1;
+        let line = json!({"jsonrpc": "2.0", "id": self.id, "method": method, "params": params}).to_string() + "\n";
+        self.input.as_mut().unwrap().write_all(line.as_bytes()).unwrap();
+        self.input.as_mut().unwrap().flush().unwrap();
+        let mut reply = String::new();
+        self.output.read_line(&mut reply).unwrap();
+        serde_json::from_str(&reply).unwrap_or_else(|_| panic!("{method}: {reply}"))
+    }
+
+    fn ida(&mut self, args: &Value) -> Value {
+        let reply = self.send("tools/call", json!({"name": "ida", "arguments": args}));
+        assert_eq!(reply["result"]["isError"], json!(false), "{args}: {reply}");
+        serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        drop(self.input.take());
+        let _ = self.child.wait();
+    }
+}
+
+/// Every page of ACTION with LIMIT and MORE, cursor after cursor: the rows of FIELD as (rva, KEY), and the totals shown.
+fn all_pages(
+    ask: &mut dyn FnMut(Value) -> Value,
+    action: &str,
+    field: &str,
+    key: &str,
+    more: &Value,
+) -> (Vec<(String, String)>, Vec<Value>) {
+    let (mut rows, mut totals, mut cursor) = (Vec::new(), Vec::new(), Value::Null);
+    loop {
+        let mut args = json!({"action": action, "limit": 37, "cursor": cursor});
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let page = ask(args);
+        totals.push(page["total"].clone());
+        rows.extend(
+            page[field]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| (row["rva"].as_str().unwrap().to_owned(), row[key].as_str().unwrap().to_owned())),
+        );
+        cursor = page["next_cursor"].clone();
+        if cursor.is_null() {
+            return (rows, totals);
+        }
+    }
+}
+
+/// What IDA's own Python lists, as (rva, text) pairs; SCRIPT sets `result` to them.
+fn listed(ask: &mut dyn FnMut(Value) -> Value, script: &str) -> Vec<(String, String)> {
+    let code = format!("import ida_bytes, ida_funcs, ida_nalt, idautils\nbase = ida_nalt.get_imagebase()\n{script}");
+    let reply = ask(json!({"action": "script", "code": code}));
+    serde_json::from_value(reply["result"].clone()).unwrap_or_else(|_| panic!("{reply}"))
+}
+
+/// Paged functions and strings list what IDA lists, filtered or not, and a string a script changes is shown changed.
+fn pages_match_ida(root: &Path, exe: &Path) {
+    let mut server = Server::start(root);
+    let mut ask = |args: Value| {
+        let mut args = args;
+        args["exe"] = json!(exe.to_string_lossy());
+        server.ida(&args)
+    };
+    let functions = listed(&mut ask, "result = [[hex(ea - base), ida_funcs.get_func_name(ea)] for ea in idautils.Functions()]");
+    assert!(functions.len() > 37, "more than one page: {}", functions.len());
+    let (paged, totals) = all_pages(&mut ask, "functions", "functions", "name", &json!({}));
+    assert_eq!(paged, functions);
+    assert!(totals.iter().all(|total| *total == json!(functions.len())), "{totals:?}");
+    let wanted = |name: &str| name.to_lowercase().contains("ma");
+    let (filtered, _) = all_pages(&mut ask, "functions", "functions", "name", &json!({"contains": "mA"}));
+    assert_eq!(filtered, functions.iter().filter(|(_, name)| wanted(name)).cloned().collect::<Vec<_>>());
+
+    let strings = "found = idautils.Strings()\nfound.setup(strtypes=[ida_nalt.STRTYPE_C, ida_nalt.STRTYPE_C_16], minlen=4)\n\
+                   result = [[hex(one.ea - base), (ida_bytes.get_strlit_contents(one.ea, one.length, one.strtype) or b'').decode('utf-8', 'replace')] for one in found]";
+    let texts = listed(&mut ask, strings);
+    assert!(texts.len() > 37, "more than one page: {}", texts.len());
+    for round in 0..2 {
+        // the second round reads what the first one kept
+        let (paged, _) = all_pages(&mut ask, "strings", "strings", "text", &json!({"with_xrefs": false}));
+        assert_eq!(paged, texts, "round {round}");
+        let (filtered, _) = all_pages(&mut ask, "strings", "strings", "text", &json!({"with_xrefs": false, "contains": "E"}));
+        assert_eq!(
+            filtered,
+            texts.iter().filter(|(_, text)| text.to_lowercase().contains('e')).cloned().collect::<Vec<_>>(),
+            "round {round}"
+        );
+    }
+    let (rva, text) = texts.iter().find(|(_, text)| text.is_ascii() && text.len() > 4).unwrap().clone();
+    let patch = format!("import ida_bytes, ida_nalt\nida_bytes.patch_byte(ida_nalt.get_imagebase() + {rva}, ord('#'))");
+    ask(json!({"action": "script", "code": patch, "readonly": false}));
+    let (paged, _) = all_pages(&mut ask, "strings", "strings", "text", &json!({"with_xrefs": false, "contains": &text[1..]}));
+    assert!(paged.contains(&(rva, format!("#{}", &text[1..]))), "a changed string is shown changed: {paged:?}");
 }
 
 fn windows(folder: &str) -> PathBuf {
@@ -70,6 +197,7 @@ fn a_session_on(program: &Path, bits: u64) {
     assert_eq!(name(), row["name"], "a script changes nothing unless told to");
     ask("script", json!({"code": rename, "readonly": false}));
     assert_eq!(name(), json!("hy_renamed"), "a change is saved, and no cached answer hides it");
+    pages_match_ida(&root, &exe);
     let _ = std::fs::remove_dir_all(&root);
 }
 

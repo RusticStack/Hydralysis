@@ -184,11 +184,12 @@ def name_source(ea):
 
 def function_row(func):
     ea = func.start_ea
-    chunks = [{"start_rva": rva(start), "end_rva": rva(end)} for start, end in idautils.Chunks(ea)]
+    spans = list(idautils.Chunks(ea))
+    chunks = [{"start_rva": rva(start), "end_rva": rva(end)} for start, end in spans]
     return {
         **place(ea),
         "end_rva": rva(func.end_ea),
-        "size": sum(end - start for start, end in idautils.Chunks(ea)),
+        "size": sum(end - start for start, end in spans),
         "name": ida_funcs.get_func_name(ea),
         "name_source": name_source(ea),
         "library": bool(func.flags & ida_funcs.FUNC_LIB),
@@ -202,10 +203,10 @@ def functions(params):
     analysed()
     start, limit = page(params)
     wanted = str(params.get("contains") or "").lower()
-    entries = list(idautils.Functions())
-    total, rows, index = len(entries), [], start
+    # getn_func numbers the functions in the order idautils.Functions() lists them, so a page costs its own rows only
+    total, rows, index = ida_funcs.get_func_qty(), [], start
     while index < total and len(rows) < limit:
-        func = ida_funcs.get_func(entries[index])
+        func = ida_funcs.getn_func(index)
         index += 1
         if func is None or (wanted and wanted not in ida_funcs.get_func_name(func.start_ea).lower()):
             continue
