@@ -217,6 +217,8 @@ impl Launch {
             .env("HYDRALYSIS_IDA_TOKEN", &token)
             .env("HYDRALYSIS_IDA_FRESH", if fresh { "1" } else { "" })
             .env("TVHEADLESS", "1")
+            // an IDADIR that is empty or names another installation keeps IDA from starting, without a word
+            .env("IDADIR", self.idat.parent().unwrap_or(Path::new("")))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
