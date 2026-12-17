@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -468,39 +468,45 @@ fn frame_ok(line: &[u8]) -> bool {
 /// Walk a raw segment: CRC, numbering, chain. The outcomes stay distinct: missing, empty, clean, torn tail, corrupt,
 /// chain break. A file that cannot be read answers `unreadable` with the error.
 pub fn verify_segment(path: &Path, segment_id: &str) -> Value {
-    let data = match std::fs::read(path) {
-        Ok(data) => data,
+    let unreadable = |e: &std::io::Error| json!({"outcome": "unreadable", "records": 0, "error": e.to_string()});
+    // a segment goes up to MAX_SEGMENT_BYTES: it is read a line at a time
+    let mut reader = match File::open(path) {
+        Ok(file) => BufReader::with_capacity(1 << 20, file),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return json!({"outcome": "missing", "records": 0}),
-        Err(e) => return json!({"outcome": "unreadable", "records": 0, "error": e.to_string()}),
+        Err(e) => return unreadable(&e),
     };
-    if data.is_empty() {
-        return json!({"outcome": "empty", "records": 0});
-    }
     let mut members = Members::new(["n", "prev", "hash"]);
     let mut previous = genesis_hash(segment_id);
-    let (mut expect_n, mut cursor, mut records) = (0u64, 0usize, 0u64);
-    while cursor < data.len() {
-        let Some(found) = memchr::memchr(b'\n', &data[cursor..]) else {
+    let (mut line, mut cursor, mut records) = (Vec::new(), 0usize, 0u64);
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) if cursor == 0 => return json!({"outcome": "empty", "records": 0}),
+            Ok(0) => return json!({"outcome": "clean", "records": records, "head": previous}),
+            Ok(_) => {}
+            Err(e) => return unreadable(&e),
+        }
+        let Some(framed) = line.strip_suffix(b"\n") else {
             return json!({"outcome": "torn-tail", "records": records, "offset": cursor});
         };
-        let end = cursor + found;
-        let line = &data[cursor..end];
-        if !frame_ok(line) || !members.read(&line[9..]) {
-            let outcome = if end + 1 < data.len() { "corrupt" } else { "torn-tail" };
+        if !frame_ok(framed) || !members.read(&framed[9..]) {
+            let outcome = match reader.fill_buf() {
+                Ok([]) => "torn-tail",
+                Ok(_) => "corrupt",
+                Err(e) => return unreadable(&e),
+            };
             return json!({"outcome": outcome, "records": records, "offset": cursor});
         }
         let [n, prev, claimed] = [0, 1, 2].map(|slot| members.take(slot).unwrap_or(Value::Null));
-        let body = &line[9..];
+        let body = &framed[9..];
         let hash_ok = claimed.as_str().is_some_and(|claim| body_hash_matches(body, claim) || record_hash(body).as_deref() == Some(claim));
-        if n.as_u64() != Some(expect_n) || prev.as_str() != Some(previous.as_str()) || !hash_ok {
+        if n.as_u64() != Some(records) || prev.as_str() != Some(previous.as_str()) || !hash_ok {
             return json!({"outcome": "chain-break", "records": records, "offset": cursor, "n": n});
         }
         previous = if let Value::String(claim) = claimed { claim } else { String::new() };
-        expect_n += 1;
-        cursor = end + 1;
+        cursor += line.len();
         records += 1;
     }
-    json!({"outcome": "clean", "records": records, "head": previous})
 }
 
 /// Whether CLAIMED is the SHA-256 of BODY without its `hash` member, found by cutting the member out of the bytes instead
@@ -567,19 +573,71 @@ mod tests {
         assert!(!body_hash_matches(twice.as_bytes(), &"1".repeat(63)));
     }
 
-    /// What [`verify_segment`] said of a line when it built the whole record of it.
-    fn plain(line: &[u8], expect_n: u64, previous: &str) -> Result<String, &'static str> {
-        let Some(Value::Object(object)) = frame_ok(line).then(|| serde_json::from_slice(&line[9..]).ok()).flatten() else {
-            return Err("torn-tail");
+    /// [`verify_segment`] over the whole file, with the whole record of every line.
+    fn plain(data: &[u8], segment_id: &str) -> Value {
+        if data.is_empty() {
+            return json!({"outcome": "empty", "records": 0});
+        }
+        let mut previous = genesis_hash(segment_id);
+        let (mut cursor, mut records) = (0usize, 0u64);
+        while cursor < data.len() {
+            let Some(found) = data[cursor..].iter().position(|byte| *byte == b'\n') else {
+                return json!({"outcome": "torn-tail", "records": records, "offset": cursor});
+            };
+            let line = &data[cursor..cursor + found];
+            let Some(Value::Object(object)) = frame_ok(line).then(|| serde_json::from_slice(&line[9..]).ok()).flatten() else {
+                let outcome = if cursor + found + 1 < data.len() { "corrupt" } else { "torn-tail" };
+                return json!({"outcome": outcome, "records": records, "offset": cursor});
+            };
+            let mut rest = object.clone();
+            rest.remove("hash");
+            let hash = canon_bytes(&Value::Object(rest)).ok().map(|bytes| hex(&Sha256::digest(&bytes)));
+            let claimed = object.get("hash").and_then(Value::as_str);
+            let hash_ok = claimed.is_some_and(|claim| body_hash_matches(&line[9..], claim) || hash.as_deref() == Some(claim));
+            let n = object.get("n").cloned().unwrap_or(Value::Null);
+            if n.as_u64() != Some(records) || object.get("prev").and_then(Value::as_str) != Some(previous.as_str()) || !hash_ok {
+                return json!({"outcome": "chain-break", "records": records, "offset": cursor, "n": n});
+            }
+            previous = claimed.unwrap_or_default().to_owned();
+            cursor += found + 1;
+            records += 1;
+        }
+        json!({"outcome": "clean", "records": records, "head": previous})
+    }
+
+    #[test]
+    fn a_segment_cut_or_changed_anywhere_is_judged_as_by_its_whole_records() {
+        let dir = workdir("anywhere");
+        let mut p = pump(&dir, MAX_SEGMENT_BYTES);
+        for n in 0..3 {
+            p.batch(&batch(n, n), 1);
+        }
+        p.close();
+        let good = std::fs::read(p.path()).unwrap();
+        let mut outcomes = std::collections::BTreeSet::new();
+        let mut same = |data: &[u8]| {
+            let path = dir.join("other.seg");
+            std::fs::write(&path, data).unwrap();
+            let expected = plain(data, "s/agent/1");
+            assert_eq!(verify_segment(&path, "s/agent/1"), expected);
+            outcomes.insert(expected["outcome"].as_str().unwrap().to_owned());
         };
-        let mut rest = object.clone();
-        rest.remove("hash");
-        let hash = canon_bytes(&Value::Object(rest)).ok().map(|bytes| hex(&Sha256::digest(&bytes)));
-        let claimed = object.get("hash").and_then(Value::as_str);
-        let hash_ok = claimed.is_some_and(|claim| body_hash_matches(&line[9..], claim) || hash.as_deref() == Some(claim));
-        let n_ok = object.get("n").and_then(Value::as_u64) == Some(expect_n);
-        let chained = object.get("prev").and_then(Value::as_str) == Some(previous);
-        if n_ok && chained && hash_ok { Ok(claimed.unwrap_or_default().to_owned()) } else { Err("chain-break") }
+        let ends: Vec<usize> = memchr::memchr_iter(b'\n', &good).collect();
+        let cuts = (0..good.len()).step_by(41).chain(ends.iter().flat_map(|end| [end - 1, *end, end + 1]));
+        for at in cuts {
+            same(&good[..at]);
+            let mut changed = good.clone();
+            if let Some(byte) = changed.get_mut(at) {
+                *byte ^= 1;
+            }
+            same(&changed);
+            changed.truncate(at);
+            changed.extend_from_slice(b"\n");
+            same(&changed);
+            changed.extend_from_slice(&good[..ends[0] + 1]);
+            same(&changed);
+        }
+        assert_eq!(outcomes.into_iter().collect::<Vec<_>>(), ["chain-break", "clean", "corrupt", "empty", "torn-tail"]);
     }
 
     #[test]
@@ -619,16 +677,12 @@ mod tests {
         for body in bodies {
             let line = format!("{:08x} {body}", crc32fast::hash(body.as_bytes()));
             std::fs::write(&path, format!("{line}\n")).unwrap();
-            let found = verify_segment(&path, "s");
-            match plain(line.as_bytes(), 0, &start) {
-                Ok(head) => {
-                    assert_eq!(found, json!({"outcome": "clean", "records": 1, "head": head}), "{body}");
-                    clean += 1;
-                }
-                Err(outcome) => {
-                    assert_eq!(found["outcome"], outcome, "{body}");
-                    if outcome == "torn-tail" { torn += 1 } else { broken += 1 }
-                }
+            let expected = plain(format!("{line}\n").as_bytes(), "s");
+            assert_eq!(verify_segment(&path, "s"), expected, "{body}");
+            match expected["outcome"].as_str() {
+                Some("clean") => clean += 1,
+                Some("torn-tail") => torn += 1,
+                _ => broken += 1,
             }
         }
         assert!(clean >= 4 && broken >= 6 && torn >= 4, "{clean} clean, {broken} broken, {torn} torn");
