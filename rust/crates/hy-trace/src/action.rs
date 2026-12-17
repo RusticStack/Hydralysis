@@ -61,6 +61,8 @@ const EVENT_SCHEMA: &str = include_str!("../../../../rust/crates/hydralysis-mcp/
 
 #[path = "action_offline.rs"]
 mod offline;
+#[path = "action_pages.rs"]
+mod pages;
 #[path = "action_reports.rs"]
 mod report_builders;
 
@@ -366,7 +368,11 @@ impl Tool<'_> {
         let answered = |value: Map<String, Value>, command: &str| reply(Value::Object(value), Some(name), command);
         match action {
             "stop" => reply(self.stop(name, &options)?, Some(name), "trace_close"),
-            "query" if options.get("report").is_some_and(truthy) => reply(self.report(name, &options)?, Some(name), "trace_query"),
+            "query" if options.get("report").is_some_and(truthy) => {
+                let report = self.report(name, &options)?;
+                let lists = pages::report_lists(options.get("report").and_then(Value::as_str).unwrap_or_default());
+                pages::answer(report, lists, &options, Some(name), "trace_query", limit)
+            }
             "query" => {
                 let found = self.query(name, &options, limit)?;
                 Ok(shape_owned(Value::Object(found), Some(name), "trace_query", limit, options.get("revision")))
@@ -375,7 +381,7 @@ impl Tool<'_> {
                 let against = present(&options, "against").or_else(|| options.get("session_b"));
                 let other = checked_session(against, "options.against")?;
                 if options.get("mode").and_then(Value::as_str) == Some("pair") {
-                    return reply(self.pair(name, other, &options)?, Some(name), "trace_diff");
+                    return pages::answer(self.pair(name, other, &options)?, pages::PAIR_LISTS, &options, Some(name), "trace_diff", limit);
                 }
                 let group = match options.get("group_by") {
                     Some(Value::Array(items)) if items.len() == 1 => Some(&items[0]),

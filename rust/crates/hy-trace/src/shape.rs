@@ -174,6 +174,19 @@ pub fn shape(reply: &Value, session: Option<&str>, command: &str, limit: usize, 
 
 /// [`shape`] of a reply the caller is done with: a report can be hundreds of thousands of rows.
 pub fn shape_owned(reply: Value, session: Option<&str>, command: &str, limit: usize, requested_revision: Option<&Value>) -> Value {
+    shape_cut(reply, session, command, limit, requested_revision, Vec::new())
+}
+
+/// [`shape_owned`] of a reply the caller has already cut: CUT names what was cut and how many items, first in
+/// `bounds.truncated`.
+pub fn shape_cut(
+    reply: Value,
+    session: Option<&str>,
+    command: &str,
+    limit: usize,
+    requested_revision: Option<&Value>,
+    cut: Vec<(String, u64)>,
+) -> Value {
     let mut out: Map<String, Value> = match reply {
         Value::Object(map) => map,
         other => {
@@ -182,7 +195,7 @@ pub fn shape_owned(reply: Value, session: Option<&str>, command: &str, limit: us
             map
         }
     };
-    let mut truncated = Truncated::default();
+    let mut truncated = Truncated(cut);
     for nested in holders(&out) {
         for key in list_keys() {
             let holder = holder_mut(&mut out, nested);
@@ -289,17 +302,25 @@ pub fn shape_owned(reply: Value, session: Option<&str>, command: &str, limit: us
         }
     }
     if map_len(&out) > MAX_REPLY_BYTES {
-        out = Map::new();
-        out.insert("error".to_owned(), Value::from("reply_too_large"));
-        out.insert(
-            "message".to_owned(),
-            Value::from(format!(
-                "the engine's answer to {command} does not fit {MAX_REPLY_BYTES} bytes even cut to its heads; narrow the filter"
-            )),
-        );
-        out.insert("revision".to_owned(), revision);
-        truncated.set("reply", 1);
+        let message =
+            format!("the engine's answer to {command} does not fit {MAX_REPLY_BYTES} bytes even cut to its heads; narrow the filter");
+        return too_large(message, revision, limit, truncated.0);
     }
+    bounded(out, truncated, limit)
+}
+
+/// The refusal of an answer that does not fit [`MAX_REPLY_BYTES`], with what was cut before it was refused.
+pub fn too_large(message: String, revision: Value, limit: usize, cut: Vec<(String, u64)>) -> Value {
+    let mut out = Map::new();
+    out.insert("error".to_owned(), Value::from("reply_too_large"));
+    out.insert("message".to_owned(), Value::from(message));
+    out.insert("revision".to_owned(), revision);
+    let mut truncated = Truncated(cut);
+    truncated.set("reply", 1);
+    bounded(out, truncated, limit)
+}
+
+fn bounded(mut out: Map<String, Value>, truncated: Truncated, limit: usize) -> Value {
     let complete = truncated.0.is_empty();
     let truncated_map: Map<String, Value> = truncated.0.into_iter().map(|(key, value)| (key, Value::from(value))).collect();
     let mut bounds = Map::new();
