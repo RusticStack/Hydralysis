@@ -1552,6 +1552,13 @@ fn analysed_name(runner: &Runner, target: &str, selector: &str, options: Option<
                    "evidence": [{"source": "function name in the saved analysis", "view": reply.get("view").cloned().unwrap_or(json!(""))}]})))
 }
 
+/// Whether REPLY may state a fact of the shared index. Opening the index hashes the target's executable, so a reply without any
+/// is not handed to it.
+fn states_facts(action: &str, reply: &Value) -> bool {
+    reply.get("image_base").is_some_and(Value::is_string)
+        && (matches!(action, "functions" | "xrefs" | "type" | "types") || reply.get("function").is_some_and(Value::is_object))
+}
+
 /// The `ghidra_query` tool. SETTINGS are the resolved settings.
 ///
 /// # Errors
@@ -1618,7 +1625,12 @@ pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>)
     let reply = runner.query(&call)?;
     // The shared fact index is derived state: ingestion must never change the query reply when a target's executable is absent or
     // unreadable.
-    let _ = crate::facts::ingest_reply_text_for_target(&Value::Object(target), &call.action, &reply);
+    if let Ok(value) = serde_json::from_str::<Value>(&reply)
+        && states_facts(&call.action, &value)
+        && let Ok(path) = hy_store::config::facts_path("")
+    {
+        let _ = crate::facts::ingest_reply_for_target(&path, &Value::Object(target), &call.action, &value);
+    }
     if resolution.is_none() {
         return Ok(reply);
     }
@@ -1712,6 +1724,34 @@ mod tests {
         assert_eq!(fact_address_rva("va:0x140001000", 0x140000000).unwrap(), 0x1000);
         assert_eq!(fact_address_rva("0x140001000", 0x140000000).unwrap(), 0x1000);
         assert_eq!(fact_address_rva("rva:0x1000", 0x140000000).unwrap(), 0x1000);
+    }
+
+    #[test]
+    fn a_reply_that_is_not_ingested_states_no_fact() {
+        let dir = tempfile::tempdir().unwrap();
+        let build =
+            hy_facts::BuildFingerprint { sha256: "ab".repeat(32), pe_timestamp: 1, pe_size: 1, image_base: 0x1_4000_0000, bits: 64 };
+        let mut store = hy_facts::FactStore::open(&dir.path().join("facts.db"), &build).unwrap();
+        let function = json!({"address": "0x140001000", "name": "main", "body": ["[140001000, 140001038]"]});
+        let rows = json!({
+            "functions": [function], "references": [{"from": "0x140002000", "to": "0x140001000", "type": "DATA"}], "c": "int main;",
+            "type": {"name": "T", "kind": "Structure"}, "types": [{"name": "T", "kind": "Structure"}],
+            "vtables": [{"table_rva": "0x2000", "slot": 1}],
+        });
+        let mut stated = 0;
+        for action in ACTIONS {
+            for with_function in [json!(null), json!("main"), function.clone()] {
+                for image_base in [json!(null), json!(5), json!("0x140000000")] {
+                    let mut reply = rows.clone();
+                    reply["function"] = with_function.clone();
+                    reply["image_base"] = image_base;
+                    let count = crate::facts::ingest_typed_reply(&mut store, action, &reply, None).unwrap();
+                    assert!(count == 0 || states_facts(action, &reply), "{action} {reply}: {count} facts");
+                    stated += usize::from(states_facts(action, &reply));
+                }
+            }
+        }
+        assert_eq!(stated, ACTIONS.len() + 2 * 4, "every action with a function row, and four without one");
     }
 
     #[test]
