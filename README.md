@@ -47,21 +47,11 @@ It can also drive your own IDA Pro install next to the built-in engine, through 
 
 ## Quick start
 
-You need Windows x64 and a [Rust toolchain](https://rustup.rs) with the Visual C++ build tools. A JDK 25 is found or installed for you.
+You need Windows x64. A JDK 25 is found or installed for you.
 
-> [!NOTE]
-> Build from source for now. The published 0.8.0 release is the last one based on Python; this README describes `main`, which is one Rust executable.
+**1. Download** `hydralysis.exe` from the [latest release](https://github.com/RusticStack/Hydralysis/releases/latest). It is a single file: put it in a folder on your `PATH`. To build it yourself, see [Development](#development).
 
-**1. Build it.** The result is a single file you can move anywhere.
-
-```sh
-git clone https://github.com/RusticStack/Hydralysis
-cd Hydralysis
-rustup target add i686-pc-windows-msvc
-cargo xtask dist
-```
-
-**2. Install the engine.** Run these from `target/dist`, or put that folder on your `PATH`.
+**2. Install the engine.**
 
 ```sh
 hydralysis backend install
@@ -183,7 +173,10 @@ The full list, with the reasons, is in [the reference](docs/reference.md#limits)
 
 ## Development
 
+Building needs [Rust](https://rustup.rs) with the Visual C++ build tools, and once `rustup target add i686-pc-windows-msvc`.
+
 ```sh
+cargo xtask dist                        # the release executable, in target/dist
 cargo xtask dev --fixtures              # the build the tests drive, plus the test programs
 cargo nextest run --workspace           # needs cargo-nextest
 cargo fmt --all --check

@@ -4,126 +4,47 @@ Hydralysis follows the version policy in [docs/versioning.md](docs/versioning.md
 engine, what 0.x means, and how to roll back a pin. Every release states only the claims whose tests pass.
 Nothing here is a tag: a release is tagged by the owner.
 
-## Unreleased
+## 0.9.0
 
-The README is new: what Hydralysis is, a quick start that was run as written, and the limits. The details it used to hold are in
-[docs/reference.md](docs/reference.md), corrected for the pinned engine: questions use the quick lane, and `cancel` ends a wait for a
-program lock.
+Released 2026-12-17. This release (0.9.0) pins Hydra Engine `12.3-hydra.8` (protocol 3). Hydralysis is now one Windows executable written
+in Rust: no Python, no pip, no Java files of its own. The engine still needs a JDK 25, which is found or installed for you.
 
-The `native/` folder is gone. The executable's crate is `rust/crates/hydralysis-mcp` and the vendored engine code is `rust/vendor`;
-nothing about the program changes. Removed: the metadata of the old Python package, the porting notes and test maps, the language and
-Python-removal inventories, and the overhead measurements of the removed Frida recorder.
+**Upgrading from 0.8.0.** Uninstall the Python package, copy `hydralysis.exe` anywhere, point your MCP client at
+`hydralysis.exe mcp` and restart it once (catalog epoch 8). Then run `hydralysis backend install`. It uses the same data
+folder (`%LOCALAPPDATA%\Hydralysis` unless you set another).
 
-Hydralysis no longer carries Java: `RusticQuery.java` and `RusticSetup.java` are removed. Queries use the engine's `query` command and
-`prepare` its `create_project`, both new in 12.3-hydra.8, so an older engine is refused with the install command to run. Answers and cached fingerprints are unchanged. A user script may now be called `RusticQuery.java`.
+### Changes in 0.9.0
 
-The native read plane honours every option of `ghidra_query` `scan`, `data` and `orphans`. Since the plane took these actions
-over, `mnemonic`, `operand`, `regex`, `end`, `table`, `referenced_only` and the `data` cursor were ignored without a word: a filtered
-scan answered unfiltered rows. Also fixed: `image_base` was printed in decimal in the `data` refusal, orphan references came in
-address order instead of the stored order, and a referenced address inside a data item or in undefined bytes lost its label.
-`type` by a typed-data address is now answered natively. Verified against `RusticQuery.java` on 12.3-hydra.7 with 1,087 requests
-on two programs: no answer differs, and what the plane cannot answer exactly goes to the engine.
+- **One executable.** `hydralysis.exe` holds the MCP server, the command line and both agent libraries. The Python package, its wheel, the
+  `rusticre` script, `hydralysis.client` and the variables `HYDRALYSIS_IMPL`, `HYDRALYSIS_MCP`, `HYDRALYSIS_NATIVE` and
+  `HYDRALYSIS_PYTHON` are gone. Script it with `hydralysis call <tool> --args '<json>'`. `hydralysis --version`,
+  `hydralysis environment` and `hydralysis evidence-bundle` are new; `hydralysis mode` is removed.
+- **The query code lives in the engine.** 12.3-hydra.8 brings the `query` and `create_project` commands that two bundled Java scripts used to
+  supply. An older engine is refused with the install command to run. Answers and cached fingerprints are unchanged, and a user script may
+  now be called `RusticQuery.java`.
+- **Reads without Java.** `functions`, `types`, `xrefs`, `data`, `blocks`, `orphans` and `scan` are answered from the saved analysis when they can be answered
+  exactly there, and by the engine otherwise.
+- **The runtime tools are native.** The recorder and its agent are part of the executable; Frida is no longer used or installed.
+  `runtime action=setup` is ready at once.
+- **`trace` works end to end through MCP.** `stop` now stores the capture, and a failed `start` no longer leaves the program suspended.
+  `start` and `stop` answer in about 1 KB (`options.detail=true` for everything). Import, rebuild, export and verify run inside the
+  executable.
+- **Paged PE listings.** `imports`, `strings`, `sigscan`, `xrefs`, `callers`, `callees`, exports and functions take a `cursor` and say when more
+  exists. New: `fingerprint detail=functions`, a `pattern` for exports, `strings min_length`, and `name:` addresses.
+- **Changed replies.** PE text output lost its third header line and `inspect` its repeated header. `strings` lists data sections first.
+  `xrefs` recognizes every rip-relative operand, so it also finds callers of an import slot. `decompile` outside any function is refused.
+  A refusal ends with `next: <call>` when one is known; a client that compares whole error texts must allow that line.
+- **`ida` (new tool, experimental).** A connector for IDA Pro that needs a worker program of your own: none is included yet, and it has not
+  been tested against a real IDA installation. Everything else works without IDA.
 
-The engine pin moves from 12.3-hydra.7 to **12.3-hydra.8**; run `hydralysis backend install` once. Protocol 3 and client 1.1.0 are
-unchanged. Checked with `backend install` of the published release and the real-engine suites against it (30 tests, all pass).
-`cargo xtask bump-hydra` overflowed the stack on every real archive (a 1 MiB buffer on a 1 MiB stack); fixed.
+### Fixed
 
-The `engine` CI job now runs the `prepare`, cold-session and concurrent-host tests. They looked for engines in folders of one
-developer machine and skipped elsewhere, so they counted as passed. Run for the first time, they showed faults of the tests only: one
-data root shared by tests that run together, and a test client that could not read the engine's `hello`.
+- `scan`, `data` and `orphans` ignored several options (`mnemonic`, `operand`, `regex`, `end`, `table`, `referenced_only`, the `data` cursor).
+  Compared with the former Java query on 1,087 requests over two programs: no answer differs.
+- `status show=queue` no longer reports a publish `done` before its view is settled.
+- The engine launcher keeps the caller's `HYDRA_*` variables when it starts the engine outside the caller's job object.
 
-The real-engine suites no longer pass without running: a refused `prepare` counted as a pass. Running them showed three mistakes
-of their port to Rust, now fixed: a query timeout the host refuses, one folder shared by every test of a binary, and a path compared in
-its verbatim form.
-
-`status show=queue` no longer reports a publish `done` before its view is settled. It settled first and read the queue again for the
-answer, so a decision between the two was reported `done` while the view was still on its old generation. This was the occasional
-"a publish reported done is settled in its view" failure of `view_soak`.
-
-The vendored `hydra-client` launcher's `env_to_carry` now carries the caller's `HYDRA_*`
-variables onto the command line of the environment-free daemon routes (WMI, scheduled task),
-matching the same fix in the engine's Python `ghidra_session.py` (`HYDRA_CPU_PROFILE` and the
-`HYDRA_TEST_*` hooks were lost when the caller sat inside a job object). A duplicate-daemon hint
-now names `hydralysis backend action=stop` instead of the Python CLI. Verified:
-`cargo test -p hydra-client` green including a new `env_to_carry` case that asserts the carry set.
-
-The engine pin moves to **12.3-hydra.7** (the upstream-sync release): `tools/bump_hydra.py` rewrote
-`RELEASE`/`PROTOCOL`/`CLIENT_VERSION` in `hy-orch`/`hy-host`, the archive SHA-256 and sizes in
-`backends.rs`, `hydra_release`/`hydra_protocol` in `catalog.json`, the `fakehydra` stamp, and the
-pin sentences of `README.md`/`THIRD_PARTY.md`, verified against the published archives themselves.
-Verification: `cargo check` on the touched crates, `tests/test_bump_hydra.py` 22/22, and a real
-`backend install` of the pinned release followed by `backend inspect` reporting `ready` for
-engine, client and JDK. No tool behavior changes; protocol stays 3, client 1.1.0.
-
-The Rust port-of-Ghidra campaign is removed from this repository. Hydralysis is the twenty-one-tool
-CLI/MCP product built on Hydra Engine (the Ghidra fork); it is not and was never a reimplementation
-of Ghidra. Removed: the `hy-decomp` crate (the byte-exact decompiler data-feed lane), the static
-decompile path in `hy-static` (decompile is the engine's own command again; the static read plane —
-xrefs, functions, types, data, blocks, orphans, scan — is unchanged), the `hy-fixture32` crate,
-`sweep_out/` and the sweep harness artifacts, `PORT-STATUS.md`, the probe examples that only served
-the lane, and committed debris files. Also fixed: `probe_sla` now declares its required `sla`
-feature (pre-existing broken test compilation), the unused `hy-static` dependency of `hy-orch` is
-dropped, and `oracle_diff`/`python_parity` tests expect `supports(decompile)` to be false.
-Verification: `cargo check --workspace` and `cargo test --workspace --no-run` both pass. Runtime
-behavior against a live engine was not re-tested for this change; the static read plane's own
-differential tests (`oracle_diff`, `python_parity_static_plane`) are unchanged in what they assert
-for the read actions.
-
-- **`hydralysis.exe` is the product, and the Python product is gone.** The Python package (`src/hydralysis`), its extension
-  `hydralysis._native`, the wheel (`pip install` of `hydralysis-<v>-cp313-abi3-win_amd64.whl`) and the `rusticre` console script
-  are removed. Install by copying `hydralysis.exe` (the release attaches it with its `.pdb` and `SHA256SUMS`); script it with
-  `hydralysis call <tool> --args '<json>'` in place of `hydralysis.client`. `HYDRALYSIS_IMPL`, `HYDRALYSIS_MCP`,
-  `HYDRALYSIS_NATIVE` and `HYDRALYSIS_PYTHON` select nothing any more.
-- The `mode` command is removed: it reported which implementation ran, and there is one. `hydralysis mode` is refused as an
-  invalid choice, and the root help no longer lists it.
-- Two refusal hints no longer name deleted Python tools: an agent library that does not match its hash record now ends
-  `reinstall hydralysis.exe with its libraries, or rebuild them with cargo xtask dev`, and the watch conformance-stamp refusals
-  end `; none matches` without `run tools/watch_conformance.py ...`. The environment findings suggest `hydralysis environment init`.
-- A trace profile's query `module` is validated as before but never run: the executable starts no interpreter, so such a
-  query is refused with `QueryModuleError` (it already was in the native host).
-- Building: `cargo xtask dist` makes the release executable; `cargo xtask dev [--fixtures]` builds the development layout the
-  tests drive (it replaces `tools/build_native.py`). The tests stay Python and need only the standard library.
-
-- `hydralysis` is one Rust executable: `hydralysis mcp` and every command run with no interpreter unless a tool still hands a call to the Python worker. Same commands, flags, exit codes and bytes as before; `hydralysis --version` is new. `hydralysis environment` and `hydralysis evidence-bundle` are the new names of `python -m hydralysis.environment` and `python -m hydralysis.evidence_bundle`.
-- `runtime action=setup` and `backend inspect|install component=runtime` answer `ready` and name the package's agent library: nothing is installed and no job starts. `HYDRALYSIS_IMPL=python` still installs the pinned Frida.
-
-- `trace`: `start` and `stop` answer compactly by default (about 1 KB in place of 6 to 8 KB); `options.detail=true` answers in full.
-  A top-level `limit` is now honoured; it was silently ignored. A bad `options.launch` or `options.capture_options` is refused before
-  a session opens, so no failed start leaves an orphan writer lease. Catalog epoch 7: restart MCP clients once.
-- Removed `trace_corpus_diff` and `trace_dumps`: no tool or command reached them.
-- `trace` offline verbs (`import` of JSONL or a minidump, `rebuild`, `export`, `verify` with `engine`) run in-process on the engine
-  v12.3-hydra.6 trace library, vendored in `native/vendor/hydra-trace`. The released engine does not ship `hydra-trace.exe`, so
-  they used to answer `tool_missing`; in the native host they no longer do (`HYDRALYSIS_IMPL=python` still needs the executable). `HYDRA_TRACE_EXE` still overrides with an executable. A `timeout_s` now
-  stops an import or export between chunks instead of killing a process; a rebuild or verify runs to the end.
-
-- Catalog epoch 6, so restart the MCP harness once. No tool or field is renamed or removed. Every description now says when to use the tool, its cost, its limits and what comes next; the catalog grew from 9,049 to about 13 KB.
-- PE listings (`imports`, `strings`, `sigscan`, `xrefs`, `callers`, `callees`, exports, functions) take `cursor` and mark `truncated=true next_cursor=N` only when more exists; before, a page that fit exactly also said `[limit reached]`, and exports stopped at 200. `disasm` says where it stopped.
-- New: `fingerprint detail=functions` (x64 pdata bounds, no engine), a `pattern` for exports, `strings min_length`, and `name:` addresses that resolve the PE's exports and, on `ghidra_query`, the analysed names of the caller's view. `backend action=help options.topic` returns one section; the `trace` tool's options are in the help for the first time.
-- Changed replies: PE text output lost its third header line (`# instruction/reference/string addresses are RVAs; ...`, 96 bytes per reply) and `inspect` its repeated header. `strings` lists data sections before code, so the same pattern can return other rows first. `xrefs` recognizes rip-relative operands of every decoded opcode, including `call [slot]`: it now finds the callers of an import slot, and can return more candidates. `callees` of a leaf stops at its int3 padding instead of reporting its neighbours' calls. `decompile` of an address outside any function is refused instead of starting a job that fails. An invalid regex or a non-PE file is a `ValueError` naming the problem.
-- MCP refusals end with `next: <call>` when one is known. The first line and error type are unchanged; in-process callers see only the exception text. A client that compares a whole error reply must allow the second line.
-- `prepare` and `job` replies gain `next`.
-- `trace` through MCP works end to end. `stop` was refused (it sent the trace cap as the runtime session's owner), and nothing moved the capture into the store, so `query` answered zero events; `stop` now ingests the segment and reports `ingested`. A failed `start` no longer leaves the program suspended. `start` and `stop` replies gain `next`.
-- The skills are rewritten around worked examples run on a fixture; `tests/test_agent_surface.py` checks every call they show.
-- **Rust is the default.** `pip install` of the Windows wheel (`cp313-abi3-win_amd64`, built with maturin) gives one extension inside
-  the package (`hydralysis._native`, replacing the top-level `hydralysis_native`, `hydralysis_rs` and `hydralysis_rt`), with
-  `hy_agent_dll.dll` and `hydralysis-mcp.exe` in `hydralysis/bin/`. One resolver (`hydralysis._mode`) decides: `HYDRALYSIS_IMPL=python`
-  forces the Python fallback, a missing extension or one stamped with another version falls back to Python with one notice instead of an
-  `ImportError`. `HYDRALYSIS_NATIVE=0` is an older spelling of `HYDRALYSIS_IMPL=python` and now turns off everything, and
-  `HYDRALYSIS_IMPL=python` now also turns off what used to follow only `HYDRALYSIS_NATIVE`. `HYDRALYSIS_RS_DIR`, `HYDRALYSIS_RT_PYD` and
-  the repo-relative DLL lookups are gone. `hydralysis mode` reports the result. A 32-bit target is handed to the optional Frida binding.
-  One Cargo workspace at the repository root (one `Cargo.lock`, one `target/`); `tools/build_native.py` and `tools/build_wheel.py` replace
-  `tools/build_mcp_host.py` and the hand-copied extensions.
-- Releases no longer carry the tests: the sdist keeps `tests/` (about 2 MB of the 4 MB sdist) and the other working directories out of the sdist; the wheel never held them. `tests/test_packaging.py` pins both.
-
-- The engine client is native by default. With the optional `hydralysis_native` extension built (`native/`, `maturin develop --release`), `hydra.load_client` returns `hydralysis.engine_client.NativeClient` instead of importing the engine's `ghidra_session.py`: the request framing, ids, `hello` negotiation, deadlines (library 1.1.0 semantics), the pinned-release and protocol 3/2 checks and the mapping of an engine answer to `SessionError` run in Rust (a vendored copy of the engine's `hydra-client` session core), with the GIL released for every wait. A running daemon is joined without the library; a daemon that must be started, a wedged one and every launcher error still go through `ghidra_session.py`, which is then imported. `HYDRALYSIS_NATIVE=0`, a missing extension, or a library that is not 1.1.0 of protocol 3 keeps the Python client, with the same results (`tests/test_engine_client.py` runs the same script through both). Measured on one agent process against a running daemon: private bytes after connecting 13.9 MB -> 11.0 MB (median of 8), 40 fewer imported modules, connect CPU 39 ms -> 16 ms; per-call cost is the daemon's and does not change. The interpreter itself (8.4 MB) is what remains until the MCP host is native.
-- Native MCP host (`native/hydralysis-mcp`, optional): a Rust build of the stdio server that keeps a few megabytes resident instead of a
-  Python interpreter. Same catalog (epoch 5, same hash and bytes, from `native/hydralysis-mcp/catalog.json`), lanes, output cap and error
-  envelopes. It answers `initialize`, `tools/list` and 14 tools (`fingerprint`, `imports`, `disasm`, `inspect`, `xrefs`, `callers`, `callees`,
-  `function`, `bytes`, `strings`, `sigscan`, `prologue`, `evidence_add`, `evidence_list`) with no Python started, and runs the rest in
-  `python -m hydralysis.worker`, started on the first such call and closed when idle. Measured against the Python server (5 rotated rounds,
-  kernel32.dll): `initialize` 9 ms against 120 ms; private memory per agent 2 MiB against 29 MiB after a session of those tools.
-  `hydralysis mcp` starts the binary when `src/hydralysis/bin/` (or `HYDRALYSIS_MCP_BIN`) has it and falls back to the Python server
-  otherwise; `HYDRALYSIS_MCP=python` forces the Python server. Build with `tools/build_mcp_host.py`. See docs/clients.md.
+The README is new; the details it held are in [docs/reference.md](docs/reference.md). Limits: Windows x64 only; see the README.
 
 ## 0.8.0
 
