@@ -3,7 +3,7 @@
 //! The Python reads the TOML tree with `isinstance` checks and `dict.get`; so does this, over `Value`, because the point of
 //! the validator is to answer for values of the wrong type. Where the Python crashes on a value of the wrong type (a list
 //! tested against a set of names raises `TypeError`, which escapes `load_text`) the check simply fails here, with the same
-//! message the Python gives for any other wrong value: see `PORTING.md`.
+//! message the Python gives for any other wrong value.
 
 use super::{hex_sha256, resolve};
 use crate::hashes::Registry;

@@ -1,4 +1,4 @@
-//! Port of tests/test_evidence_bundle.py (same cases; see TESTMAP.md (section "Evidence, bundle and ledger")).
+//! Port of tests/test_evidence_bundle.py (same cases).
 
 mod evsupport;
 

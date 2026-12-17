@@ -1,14 +1,14 @@
-# Tool mapping (skeleton)
+# Tool mapping
 
-How the Hydralysis surface relates to the two tools it replaced in agent sessions. This is a skeleton (`status` is `skeleton` in [data/tool-surfaces.json](data/tool-surfaces.json)): rows I could derive from this repository's docs, skills and source are filled in; everything else says **to verify**. No row has been checked by running the other tool.
+How the Hydralysis surface relates to the two tools it replaced in agent sessions. This is a skeleton (`status` is `skeleton` in [data/tool-surfaces.json](data/tool-surfaces.json)): rows that follow from this repository's docs, skills and source are filled in; everything else says **to verify**. No row has been checked by running the other tool.
 
 ## Counts, and where each comes from
 
-The counts below are written by `cargo xtask surfaces` into `docs/data/tool-surfaces.json`, and `tests/test_tool_mapping.py` checks this page against it and against `api.TOOL_NAMES`. Only the Hydralysis count is reproduced from this repository; the other two are third-party figures, listed with the date and the label "not reproduced" [below](#owner-reported-third-party-figures-2026-10-28).
+The counts below are written by `cargo xtask surfaces` into `docs/data/tool-surfaces.json`, and `rust/crates/hydralysis-mcp/tests/tool_mapping.rs` checks this page against it and the catalog. Only the Hydralysis count is reproduced from this repository; the other two are third-party figures, listed with the date and the label "not reproduced" [below](#owner-reported-third-party-figures-2026-10-28).
 
 | Surface | Count | Source | Status |
 | --- | --- | --- | --- |
-| Hydralysis (formerly RusticRE) MCP tools | 22 | `tool_names` in `native/hydralysis-mcp/catalog.json`, which `hydralysis.exe` embeds. The CLI also has four aliases that are not MCP tools (`sections`, `exports`, `ghidra_scripts`, `ghidra_jobs`). | Counted in this repo. |
+| Hydralysis MCP tools | 22 | `tool_names` in `rust/crates/hydralysis-mcp/catalog.json`, which `hydralysis.exe` embeds. The CLI also has four aliases that are not MCP tools (`sections`, `exports`, `ghidra_scripts`, `ghidra_jobs`). | Counted in this repo. |
 | GhidraMCP bridge | 30 `@mcp.tool` functions | `src/ghidra_mcp/server.py` of the bridge at pinned revision `1e98025` (the owner's measured figure was 28). | 30 counted from that file. 28 is plausibly 30 minus the two GUI-only tools (`get_current_address`, `get_current_function`), which is **to verify**. |
 | REA (`reverse-engineer-anything`) | 207 | The `tool_count` field in that skill's metadata only. | Not enumerated from a live `tools/list`; treat as the skill's own claim, **to verify**. |
 
@@ -67,11 +67,11 @@ Hydralysis operations with no GhidraMCP counterpart: `trace`, `pcode`, `vtables`
 
 ## What an agent can rely on
 
-Catalog epoch 6 and later. `rust/crates/hy-query/tests/agent_surface.rs` holds these for the executable's tool bodies, and `tests/test_mcp_native.py` and `tests/test_mcp_differential.py` compare its replies with the ones the deleted Python server gave (`tests/recordings/`).
+Catalog epoch 6 and later. `rust/crates/hy-query/tests/agent_surface.rs` holds these for the executable's tool bodies, and `mcp_native.rs` and `mcp_differential.rs` in `rust/crates/hydralysis-mcp/tests` compare its replies with recorded ones (`tests/recordings/`).
 
 - Every description says when to use the tool, what it costs, its limits and what comes next.
 - A PE listing is complete unless it ends with `[limit reached; results may be incomplete] truncated=true next_cursor=N`; `cursor=N` continues it. `limit` is at most 200.
-- An MCP refusal ends with `next: <call>` when one is known (`error_hints` of `native/hydralysis-mcp/catalog.json`). A refusal that is a JSON object carries its own `next` or `suggest`. Error types and first lines are unchanged, and the CLI and `hydralysis call` see the exception text alone.
+- An MCP refusal ends with `next: <call>` when one is known (`error_hints` of `rust/crates/hydralysis-mcp/catalog.json`). A refusal that is a JSON object carries its own `next` or `suggest`. Error types and first lines are unchanged, and the CLI and `hydralysis call` see the exception text alone.
 - `backend action=help options={"topic":"<name>"}` returns one section of the help.
 - Every call the skills show is checked against the tool schemas, and the file tools' examples against their pasted replies, on a checked-in fixture.
 
@@ -97,4 +97,4 @@ Figures that came from the owner or from a third party's own metadata. None was 
 | 207 tools in `reverse-engineer-anything` | the skill's `tool_count` metadata | no live `tools/list` was enumerated | not reproduced |
 | 7.0-7.8 s for the same question through the upstream command-line launcher (Ghidra 12.1.4) | the owner | no upstream launcher is used or run by this repository | not reproduced |
 
-The Hydralysis figure next to them is reproduced: 22 tools, counted from the executable's catalog (`native/hydralysis-mcp/catalog.json`) by `cargo xtask surfaces`.
+The Hydralysis figure next to them is reproduced: 22 tools, counted from the executable's catalog (`rust/crates/hydralysis-mcp/catalog.json`) by `cargo xtask surfaces`.

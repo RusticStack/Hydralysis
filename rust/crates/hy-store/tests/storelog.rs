@@ -1,4 +1,4 @@
-//! Rust twins of the white-box cases of tests/test_storelog.py (see TESTMAP.md). Tests share process-global state
+//! Rust twins of the white-box cases of tests/test_storelog.py. Tests share process-global state
 //! (compaction thresholds, caches, environment), so they run one at a time under TEST_LOCK.
 
 use hy_core::appendlog::{self, AppendLog};

@@ -1,5 +1,5 @@
 //! The exe's path for the files `trace.read_jsonl` reads: the trace tool's `action=import`, which the host serves with
-//! `hy_trace::action::Tool::handle` (native/hydralysis-mcp/src/trace_tool.rs). Python's answers are those of
+//! `hy_trace::action::Tool::handle` (rust/crates/hydralysis-mcp/src/trace_tool.rs). Python's answers are those of
 //! `shape(trace._import(...))` for the same files with the same stand-in engine (`tool_import`, `over_bound` in
 //! `rust/tests-data/python-parity/trace_import.json`).
 //!

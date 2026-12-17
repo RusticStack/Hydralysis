@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 const MAX_MANIFEST_BYTES: usize = 512 * 1024;
 
 /// `baseline_fixtures.toml`, the fixtures-only profile that ships with Hydralysis.
-const BASELINE: &[u8] = include_bytes!("../../../../../native/hydralysis-mcp/resources/profiles/baseline_fixtures.toml");
+const BASELINE: &[u8] = include_bytes!("../../../../../rust/crates/hydralysis-mcp/resources/profiles/baseline_fixtures.toml");
 
 /// A profile that cannot be loaded; `errors` lists every reason.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -120,7 +120,7 @@ pub(crate) fn hex_sha256(bytes: &[u8]) -> String {
 }
 
 /// A TOML document as JSON, table order kept. A date or time becomes its RFC 3339 text; `nan` and `inf` have no JSON form
-/// and refuse the manifest (see `PORTING.md`).
+/// and refuse the manifest.
 fn toml_to_json(value: toml::Value) -> Result<Value, String> {
     Ok(match value {
         toml::Value::String(text) => Value::String(text),

@@ -1,5 +1,4 @@
 //! Rust re-expressions (same cases) of the white-box Python tests: tests/test_pe.py and tests/test_prologue_table.py.
-//! See TESTMAP.md for the old -> new map.
 
 use hy_query::prologue::{self, compare, compare_table, find_pattern, matches, parse_expect};
 use hy_query::{Image, PeError, tools};

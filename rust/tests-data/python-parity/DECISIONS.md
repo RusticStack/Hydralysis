@@ -26,7 +26,7 @@ place where such an integer could matter is handled one by one:
   numbers only.
 - **An address-map `sha256` that is a 64-digit decimal integer equal to the digest**: practically unreachable. Python
   compares `str(value).lower()`, and the exe compares the float's text.
-- **The engine client (`native/vendor/hydra-client`)**: a request or a result that holds `2**70` is sent or read as
+- **The engine client (`rust/vendor/hydra-client`)**: a request or a result that holds `2**70` is sent or read as
   `1.1805916207174113e21`. The engine's protocol carries 64-bit numbers only. The two tests that show this are ignored
   and cite this entry.
 - **A trace row's payload `rva` past 64 bits** (`action_reports::event_of_row`): the exe refuses it as not modelled. No

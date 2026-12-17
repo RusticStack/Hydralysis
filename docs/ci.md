@@ -4,9 +4,8 @@ One workflow, `.github/workflows/tests.yml`, runs on every pull request, on dema
 tests.yml`) and from `release.yml` on every release (`workflow_call`). It does not run on pushes to `main`:
 main is tested locally before a push. Everything runs on GitHub-hosted `windows-latest`, because Hydralysis
 targets Windows PEs and the engine ships as a Windows build. There are two jobs. The product is `hydralysis.exe`;
-the tests are Rust (`native/hydralysis-mcp/tests`, byte-identical ports of the Python suites deleted with them).
-Python's only remaining part is the pinned engine's own client (`ghidra_session.py`, external software), which the
-`engine` job installs for.
+the tests are Rust (`rust/crates/hydralysis-mcp/tests`).
+The `engine` job installs Python only for the pinned engine's own client (`ghidra_session.py`).
 
 ## What runs where
 
@@ -44,27 +43,17 @@ Hydralysis never uses a stock Ghidra. CI proves it in three places:
 - `engine` then runs `cargo xtask ci-engine hermetic <root> --java <jdk>`: with a deliberately bogus stock hook set, `hydralysis
   backend inspect` must still select the pinned Hydra engine, must report the hook as ignored, and must not have probed the
   bogus path.
-- `native/hydralysis-mcp/tests/no_stock_ghidra.rs` (in `rust`) scans what the executable is built from (its crate and resources, the source
+- `rust/crates/hydralysis-mcp/tests/no_stock_ghidra.rs` (in `rust`) scans what the executable is built from (its crate and resources, the source
   of every library crate), the skills, the documentation and the tools for the stock hooks.
-
-The end-to-end no-stock proof with a planted decoy install (`tests/test_engine_nostock.py`) and the harness audit
-(`tools/audit_harness.py`) drove the deleted Python package and were removed with it (`tests/REMOVED.md`); b8dd152 is the
-last tree with them.
 
 The CI helper is part of `cargo xtask`; it builds the forbidden hook names from fragments so the shipped-source scan still proves that no shipped execution path names them directly.
 
 ## Limits
 
-- **Not yet run on GitHub Actions.** The workflow was validated for YAML syntax and its commands were run
-  by hand against the same pinned release (download with `gh release download`, SHA-256 check, `cargo xtask ci-engine`,
-  the integration tests). It has not run on GitHub Actions. The first hosted run may still find a problem that
-  only the hosted image shows, for example a different default shell quoting or Temurin 25 availability in
-  `setup-java`.
 - **ReFS-only claims cannot be validated here.** Hosted runners use NTFS. Anything that depends on ReFS
   (Dev Drive behaviour, block cloning, the speed of a project copy on a ReFS volume) is not checked by this CI and
   must not be claimed from a green run. Those claims stay local, measured on the Dev Drive, and are labelled as such.
-- **No real-engine options-parity test.** `tests/test_engine_options.py`, the only engine test that failed on the old
-  query options, drove the Python package and was removed. The query code is in the engine, whose CI tests it.
+- **No real-engine options test.** The query code is in the engine, whose CI tests it.
 - **No game data.** CI never sees a game binary, a decompile of one, or a golden baseline. The golden harness
   (`docs/golden-harness.md`) runs in CI only through its synthetic unit tests. Capturing and diffing real baselines
   stays a local step.

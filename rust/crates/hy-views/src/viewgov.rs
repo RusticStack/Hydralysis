@@ -3,7 +3,7 @@
 //!
 //! LRU and `max_views`, idle eviction with a keep-warm exemption, and the pin-or-evict step: "no running request" and
 //! "closing" are decided in one step under one lock, so a view is never closed under a running request.
-//! `delete_idle_folders` (needs the views store and working copies) is not ported yet; see TESTMAP.md.
+//! `delete_idle_folders` (needs the views store and working copies) is not implemented.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, LazyLock, Mutex};

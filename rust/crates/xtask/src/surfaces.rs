@@ -17,7 +17,7 @@ fn read_json(path: &Path) -> Result<Value, String> {
 
 /// The tools hydralysis.exe advertises: its catalog.json, which the executable embeds.
 pub fn hydralysis_count(root: &Path) -> Result<usize, String> {
-    let catalog = read_json(&root.join("native/hydralysis-mcp/catalog.json"))?;
+    let catalog = read_json(&root.join("rust/crates/hydralysis-mcp/catalog.json"))?;
     let tools = catalog.get("tools").and_then(Value::as_array).ok_or("catalog.json: tools is not an array")?;
     let tool_names = catalog.get("tool_names").and_then(Value::as_array).ok_or("catalog.json: tool_names is not an array")?;
     let table_names: Vec<&str> = tools.iter().filter_map(|tool| tool.get("name").and_then(Value::as_str)).collect();

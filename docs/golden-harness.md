@@ -1,6 +1,6 @@
 # Golden decompile diff harness
 
-`tools/golden.py` records what a decompiler says about every function of an analysed program and
+The golden harness (`cargo xtask golden`) records what a decompiler says about every function of an analysed program and
 compares two such records. It is the evidence gate for anything that can change decompiler
 output: a Hydra Engine release, an upstream Ghidra merge (the decompiler's C++ and the type
 system change there), a change of the engine's `query` command. The question it answers is not "does it build" but
@@ -46,44 +46,23 @@ of different options for a gate; `diff` refuses unless `--allow-mismatch`. Compa
 
 ## Running it
 
-The Hydra-side capture (`capture --engine`, `capture-set`, `prepare`) drove the deleted Python package and was removed from
-`tools/golden.py`; the commands below that use it are the record of how the baselines were made, and run from b8dd152.
-`diff`, `timing`, `treehash` and `project-copy` are ported: `cargo xtask golden <command>` (byte-identical, verified
-against the Python original). The stock-Ghidra capture is not portable — the source scan forbids even naming the stock
-hooks in the crates — and stays a historical record of b8dd152, as does the classify tool (`cargo xtask golden classify`).
+`cargo xtask golden` compares captures: `diff`, `timing`, `treehash`, `project-copy` and `classify`. A capture is made by running
+`tools/golden/GoldenExport.java` in the engine to be recorded, stock Ghidra included.
 
 ```text
-set JAVA_HOME=C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot
-set ENG=<hydra install>\ghidra_12.3_DEV
-set CLIENT=<hydra-client dir>\ghidra_session.py
-
 rem A COPY of the analysed project, proven identical, source proven untouched:
 cargo xtask golden project-copy <kotor project> <goldens>\kotor-src-copy
-
-python tools/golden.py capture --engine %ENG% --client %CLIENT% --project <copy>\kotor.gpr ^
-    --path production --label hydra-2 --date 2026-10-27 --out <baselines>\hydra-2\kotor\production
-python tools/golden.py capture --engine %ENG% --client %CLIENT% --project <copy>\kotor.gpr ^
-    --path explicit  --label hydra-2 --date 2026-10-27 --out <baselines>\hydra-2\kotor\explicit
-
-rem the other engine, same driver, stock Ghidra (explicit path only):
-python tools/golden.py capture --stock <stock ghidra install> --project <second copy>\kotor.gpr ^
-    --program-name swkotor.exe --label ghidra-12.1.4 --out <baselines>\ghidra-12.1.4\kotor\explicit
 
 cargo xtask golden diff <baselines>\hydra-2\kotor\explicit <new>\kotor\explicit ^
     --profile corpus --report report.json
 cargo xtask golden timing <baselines>\hydra-2\kotor\production
 ```
 
-`capture` starts its own Hydra daemon with a fresh state directory under
-the golden directory's `state` (`--state-root` to change it), never joins another one, and
-stops it afterwards. It sets `GHIDRA_SESSION_UPGRADE_CACHE=off` unless `--upgrade-cache` is
-given, so a project saved by an older Ghidra is upgraded in memory and timings do not compete
-with the cache's background copy. Always capture from a **copy** of the project: open the original
+Always capture from a **copy** of the project: open the original
 with an older engine only, never with the one under test, and check with `treehash` that it did
 not change.
 
-`--sample N` decompiles a deterministic sample of N functions, stratified by size bucket
-(`--seed`). Both captures of a comparison must cover the same sample; `diff` warns when they do not.
+Both captures of a comparison must cover the same functions; `diff` warns when they do not.
 
 ### Reading a diff
 
@@ -159,39 +138,29 @@ The signatures also change: 318 more `__thiscall` and 132 more `__fastcall` sign
 2,370; the option behind each one was not isolated). Decompile time is unchanged (median 20.0 ms before, 21.3 ms after on this machine's one
 sequential run each; the distributions overlap and a one-off run is not a benchmark).
 
-An engine integration test keeps it so: `tests/test_engine_options.py` decompiles a fixture function
-whose float constants live in `.rdata` and asserts the values are shown, and that a `thiscall` method
-keeps its convention and its `this` parameter. It needs the fixtures built
-(`HYDRALYSIS_INTEGRATION_FIXTURES`), so it skips elsewhere.
-
 ## Tiers
 
 1. **Public fixtures, anywhere.** The MSVC fixtures (`tests/fixtures`, see
    [verification-fixtures.md](verification-fixtures.md)) are built reproducibly (`/Brepro`) from
-   source in this repository, so their captures contain nothing proprietary. `golden.py prepare`
-   imports and analyses them through Hydralysis's own preparation path and writes a set file;
-   `capture-set` captures every program of a set; gate with `--profile fixtures`. Needs an
-   engine and MSVC, so it is run by whoever has them (a self-hosted runner, a release
-   checklist), not by the unit-test CI.
+   source in this repository, so their captures contain nothing proprietary. Gate with `--profile fixtures`.
 2. **A real game, local only.** A large analysed project (KotOR 1, about 9,000 functions) catches
    what small fixtures cannot: the corpus gate. Its captures hold C text derived from a binary
    you do not own the rights to publish, so they stay on the machine, outside any repository.
    Do not commit them, attach them to an issue or paste excerpts of
    them into a pull request; share counts and hashes. `diff --no-text` writes a report with no C.
 
-CI runs only `tests/test_golden.py` (the normaliser, diff and gate on invented captures).
+CI runs only the harness tests (the normaliser, diff and gate on invented captures).
 
 ## Timing
 
 Each row's `ms` is wall time. On the production path it includes the request round trip
 (`engine_ms` is the time inside the engine); on the explicit path it is the decompile call alone.
-`golden.py timing <capture>` prints min, median, p95 and max per size bucket (1-byte, small 2-64
+`cargo xtask golden timing <capture>` prints min, median, p95 and max per size bucket (1-byte, small 2-64
 bytes, medium 65-512, large over 512). A decompile time is a function of the function's size:
 quote it per bucket, not as one number.
 
 ## Files
 
-- `tools/golden.py` (deleted; `cargo xtask golden` carries diff, timing, treehash, project-copy, classify): capture, capture-set and prepare were the Python-package drivers, removed with it.
+- `rust/crates/hy-golden`: the normaliser, diff, gate and timing, with their tests; `cargo xtask golden` runs them.
 - `tools/golden/GoldenExport.java`: the explicit-options driver (plain GhidraScript, runs under
   stock `analyzeHeadless` and under Hydra's `script`).
-- `tests/test_golden.py`: normaliser, diff and gate tests.

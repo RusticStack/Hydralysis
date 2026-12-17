@@ -679,7 +679,7 @@ mod tests {
     use serde_json::json;
 
     fn event_schema() -> Schema {
-        let text = include_str!("../../../../native/hydralysis-mcp/resources/trace_schema/event.schema.json");
+        let text = include_str!("../../../../rust/crates/hydralysis-mcp/resources/trace_schema/event.schema.json");
         Schema::compile(&serde_json::from_str(text).unwrap()).unwrap()
     }
 

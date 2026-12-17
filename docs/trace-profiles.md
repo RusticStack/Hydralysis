@@ -6,7 +6,7 @@ says what to hook, what the events mean and how two runs are compared. Hydralysi
 content hash of the profile in the session.
 
 No target-specific profile ships with Hydralysis. A profile lives with the project it describes. The one file shipped here,
-`native/hydralysis-mcp/resources/profiles/baseline_fixtures.toml`, is for the test fixtures only and says so (`fixtures_only = true`).
+`rust/crates/hydralysis-mcp/resources/profiles/baseline_fixtures.toml`, is for the test fixtures only and says so (`fixtures_only = true`).
 
 ## What a profile contains
 
@@ -27,7 +27,7 @@ label = "1.2.3"
 fault_policy = "tolerant"       # tolerant | fatal | freezes  (spec 15.1); a hook may override with `fault`
 record_handler_chain = true     # record the VEH/UEF chain and debugger state at attach
 # sampling = "adaptive"          # optional: adaptive (the default) thins a hot probe above rate_budget and counts every skip; exact never thins
-# rate_budget = 120000          # kept records per second, all probes (docs/trace-overhead.md)
+# rate_budget = 120000          # kept records per second, all probes (see "The sampling policy")
 
 [[event_kinds]]                 # kinds in your namespace; they extend a core kind
 name = "app.feature"            # <namespace>.<name>, lowercase, never core.*
@@ -173,3 +173,23 @@ replace a built-in name. The built-ins are `fnv1a32`, `fnv1a64`, `fnv1_32`, `fnv
 
 `Profile.session_record()`: the profile id, the SHA-256 of the manifest and of every file it depends on (query modules), the
 listed builds and whether it is `fixtures_only`. Changing one byte of the profile changes the recorded hash.
+
+## The sampling policy
+
+`sampling` is a capture option (and a profile can declare `[host] sampling = "adaptive"|"exact"`, `rate_budget = N`):
+
+* `adaptive` (default): every hit is counted per probe and thread. While the offered rate fits the budget (`rate_budget`,
+  120 000 kept records per second for all probes together) every hit is kept. Above it the agent water-fills the budget over
+  the probes: probes under their fair share stay exact, the busiest ones keep one hit in a power-of-two stride. Ring overflow
+  halves the effective budget; calm periods win it back. The first moments are looked at every 5 ms, later every 25 ms.
+* `exact`: nothing is thinned (a full ring still drops, counted, as before).
+* `fixed`: one hit in `stride` for every probe not named in `exact` (a list of probe names that stay exact in any mode).
+
+What is reported, never silently: every skipped hit is `hits - kept` per probe (exact, per thread ring, summed), sent with the
+counters. The writer turns the increase since the last report into one `core.capture.gap` per probe with `reason: "budget"`,
+`sampled: true`, `dropped` (the exact number skipped), the stride, the probe's rate and its hits and kept totals. The
+`core.capture.source` activation event carries the declared policy; the health `producer.sampling` carries the live policy,
+effective budget, stride changes and a row per probe. A record kept while its probe is thinned is flagged and its event has
+`confidence: "sampled"`; an exact record stays `exact`. Skipped hits take no `ring_seq`, so a skip is never mistaken for a
+ring overflow. A function that is entered and left is decided at its enter: a skipped enter has no exit, so a pair is whole
+or absent.

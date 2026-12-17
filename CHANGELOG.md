@@ -6,6 +6,14 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
+The README is new: what Hydralysis is, a quick start that was run as written, and the limits. The details it used to hold are in
+[docs/reference.md](docs/reference.md), corrected for the pinned engine: questions use the quick lane, and `cancel` ends a wait for a
+program lock.
+
+The `native/` folder is gone. The executable's crate is `rust/crates/hydralysis-mcp` and the vendored engine code is `rust/vendor`;
+nothing about the program changes. Removed: the metadata of the old Python package, the porting notes and test maps, the language and
+Python-removal inventories, and the overhead measurements of the removed Frida recorder.
+
 Hydralysis no longer carries Java: `RusticQuery.java` and `RusticSetup.java` are removed. Queries use the engine's `query` command and
 `prepare` its `create_project`, both new in 12.3-hydra.8, so an older engine is refused with the install command to run. Answers and cached fingerprints are unchanged. A user script may now be called `RusticQuery.java`.
 

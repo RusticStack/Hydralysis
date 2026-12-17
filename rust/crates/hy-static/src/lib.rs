@@ -2,13 +2,13 @@
 //!
 //! Hydralysis normally asks the Hydra Engine daemon (a JVM) about functions, symbols, cross references and
 //! bytes. The engine repository has Rust crates that read the Program database byte-compatibly
-//! (`native/vendor/ghidra-fmt`, see `VENDORED.md` there). This crate opens a program of a project folder read-only
+//! (`rust/vendor/ghidra-fmt`, see `VENDORED.md` there). This crate opens a program of a project folder read-only
 //! through them and answers the questions whose answer is stored plainly in the database; for everything else it
 //! returns [`Error::Unsupported`] and the caller asks the engine. It never guesses: an unsupported database
 //! version, language, address space (overlays, segmented), memory kind, reference kind or table shape is a
 //! refusal, not a partial answer.
 //!
-//! What is answered, and what is not, is in `PORTING.md` next to this file.
+//! What is answered, and what is not, is in `README.md` next to this file.
 
 mod answer;
 mod blocks;

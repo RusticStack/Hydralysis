@@ -1,8 +1,8 @@
-# The one Cargo workspace of Hydralysis: the libraries (rust/crates/*), the executable (native/hydralysis-mcp, bin `hydralysis`)
-# and the vendored engine client and file formats (native/vendor). One lockfile, one target/ directory.
+# The one Cargo workspace of Hydralysis: the executable (rust/crates/hydralysis-mcp, bin `hydralysis`), its libraries (rust/crates/*)
+# and the vendored engine client and file formats (rust/vendor). One lockfile, one target/ directory.
 [workspace]
 resolver = "3"
-members = ["rust/crates/*", "native/hydralysis-mcp", "native/vendor/hydra-client", "native/vendor/hydra-trace", "native/vendor/ghidra-fmt/*"]
+members = ["rust/crates/*", "rust/vendor/hydra-client", "rust/vendor/hydra-trace", "rust/vendor/ghidra-fmt/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -30,14 +30,12 @@ memmap2 = "0.9"
 rayon = "1"
 regex = "1"
 capstone = "0.13"
-ghidra-fmt-bytes = { path = "native/vendor/ghidra-fmt/ghidra-fmt-bytes" }
-ghidra-fmt-gbf = { path = "native/vendor/ghidra-fmt/ghidra-fmt-gbf" }
-ghidra-fmt-chain = { path = "native/vendor/ghidra-fmt/ghidra-fmt-chain" }
-ghidra-fmt-field = { path = "native/vendor/ghidra-fmt/ghidra-fmt-field" }
-ghidra-fmt-btree = { path = "native/vendor/ghidra-fmt/ghidra-fmt-btree" }
-ghidra-fmt-db = { path = "native/vendor/ghidra-fmt/ghidra-fmt-db" }
-ghidra-progdb = { path = "native/vendor/ghidra-fmt/ghidra-progdb" }
-ghidra-lang = { path = "native/vendor/ghidra-fmt/ghidra-lang" }
+ghidra-fmt-bytes = { path = "rust/vendor/ghidra-fmt/ghidra-fmt-bytes" }
+ghidra-fmt-gbf = { path = "rust/vendor/ghidra-fmt/ghidra-fmt-gbf" }
+ghidra-fmt-chain = { path = "rust/vendor/ghidra-fmt/ghidra-fmt-chain" }
+ghidra-fmt-field = { path = "rust/vendor/ghidra-fmt/ghidra-fmt-field" }
+ghidra-fmt-btree = { path = "rust/vendor/ghidra-fmt/ghidra-fmt-btree" }
+ghidra-fmt-db = { path = "rust/vendor/ghidra-fmt/ghidra-fmt-db" }
 
 [profile.release]
 codegen-units = 1

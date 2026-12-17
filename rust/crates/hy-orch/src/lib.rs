@@ -1,5 +1,5 @@
 //! Orchestration of Hydralysis in Rust: what `hydralysis-mcp` needs so that `ghidra_query`, `prepare`, `job` and `backend` start
-//! no Python. Each module names the Python module it follows; `PORTING.md` holds the mapping and the differences.
+//! no Python. Each module names the Python module it follows.
 //!
 //! The launcher is Windows only, and so is this crate's engine path: everywhere else the host keeps the Python worker.
 

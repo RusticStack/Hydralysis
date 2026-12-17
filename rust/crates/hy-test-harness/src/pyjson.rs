@@ -1,5 +1,5 @@
 //! Python `json.dumps` byte-exact serialization, lifted verbatim from the proven
-//! implementation in `native/hydralysis-mcp/tests/tool_mapping.rs`.
+//! implementation in `rust/crates/hydralysis-mcp/tests/tool_mapping.rs`.
 
 use serde_json::Value;
 

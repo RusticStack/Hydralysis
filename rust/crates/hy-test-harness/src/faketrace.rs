@@ -496,7 +496,7 @@ mod tests {
     #[test]
     fn the_statics_match_the_python_oracle() {
         let oracle: Value = serde_json::from_str(
-            &std::fs::read_to_string(crate::testlib::repository().join("native/hydralysis-mcp/tests/trace_cases.json")).unwrap(),
+            &std::fs::read_to_string(crate::testlib::repository().join("rust/crates/hydralysis-mcp/tests/trace_cases.json")).unwrap(),
         )
         .unwrap();
         let daemon = &oracle["daemon"];

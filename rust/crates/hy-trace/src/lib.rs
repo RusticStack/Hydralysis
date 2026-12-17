@@ -4,7 +4,7 @@
 //! Every function takes and returns plain values (`serde_json::Value` where the Python took dicts). Where the Python is
 //! loose about types (a frame that is an int or a string, a `thread_gen` that is a number or a pair), these functions
 //! accept the shapes the producers emit and answer [`Error::Unsupported`] for anything else, so the caller can run the
-//! Python implementation, which stays the specification. See `PORTING.md`.
+//! Python implementation, which stays the specification.
 
 pub mod action;
 pub mod bindings;

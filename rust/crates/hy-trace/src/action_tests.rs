@@ -409,7 +409,7 @@ fn a_profile_python_module_is_refused_with_no_python_and_the_engine_is_not_asked
     std::fs::create_dir_all(&folder).unwrap();
     let source = "def query(rows, params):\n    return len(rows)\n";
     std::fs::write(folder.join("q.py"), source).unwrap();
-    let baseline = include_str!("../../../../native/hydralysis-mcp/resources/profiles/baseline_fixtures.toml");
+    let baseline = include_str!("../../../../rust/crates/hydralysis-mcp/resources/profiles/baseline_fixtures.toml");
     let digest = crate::profile::hex_sha256(source.as_bytes());
     let text = format!("{baseline}\n[[queries]]\nid = \"app.top\"\nmodule = \"q.py\"\nsha256 = \"{digest}\"\n");
     std::fs::write(folder.join("profile.toml"), text).unwrap();
