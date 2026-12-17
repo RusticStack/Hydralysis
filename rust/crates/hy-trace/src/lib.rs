@@ -19,6 +19,7 @@ pub mod pyfmt;
 pub mod pyload;
 pub mod pyvalue;
 pub mod reports;
+mod scan;
 pub mod schema;
 pub mod segment;
 pub mod shape;

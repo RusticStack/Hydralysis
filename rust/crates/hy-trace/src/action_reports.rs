@@ -1,8 +1,7 @@
 //! `options.report` and `options.mode=pair` of `trace`, over the builders of `reports`, `pairing`, `bindings`,
 //! `footprint` and `hashes`.
 //!
-//! An event stays a JSON object (a thread generation is the pair `[process, thread]`) until a builder asks for its typed
-//! form. A shape the builders do not model (a frame that is a float, a payload that is not an object, ...) is
+//! A row becomes a [`Read`], with only the payload members its report looks at, until a builder asks for its typed form. A shape the builders do not model (a frame that is a float, a payload that is not an object, ...) is
 //! [`Stop::Delegate`]: nothing here guesses at an answer.
 
 use super::{Step, Stop, Tool, fields, get, object, present, strings_or_null, text_of};
@@ -13,6 +12,7 @@ use crate::hashes::{Dictionary, Registry, format_hash, parse_hash};
 use crate::pairing::{self, EventId, PairEvent};
 use crate::pyfmt::{IntParse, parse_int_base0, parse_int_radix};
 use crate::reports::{self, DispatchSite, Event, FieldSpan, Gap, Key, Payload, StaticSite, WriterOptions, truthy};
+use crate::scan::Members;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -23,6 +23,11 @@ const PAGE: i64 = 1000;
 const UNMODELLED: Stop = Stop::Delegate("a report input of a shape this port does not model");
 
 type Row = Map<String, Value>;
+
+/// What `writers` reads of a payload.
+const WRITER_MEMBERS: [&str; 5] = ["object", "offset", "size", "site", "callee"];
+/// What `observed_edges` reads of an edge.
+const EDGE_MEMBERS: [&str; 4] = ["site", "target", "receiver_class", "slot"];
 
 /// Which rows a builder reads, decided from the row before it is converted.
 enum Rows<'a> {
@@ -112,65 +117,256 @@ impl Names {
     }
 }
 
-/// The payload of an engine row: JSON text or an object.
-fn payload_of(row: &Row) -> Step<Row> {
-    match row.get("payload") {
-        Some(Value::String(text)) => match serde_json::from_str(text) {
-            Ok(Value::Object(payload)) => Ok(payload),
-            _ => Err(UNMODELLED),
-        },
-        Some(Value::Object(payload)) => Ok(payload.clone()),
-        Some(other) if truthy(other) => Err(UNMODELLED),
-        _ => Ok(Map::new()),
+/// A JSON value in the space of a text. A report holds a dozen of these for each of up to [`MAX_ROWS`] events, and a
+/// [`Value`] is as large as the map it may be.
+#[derive(Debug, Clone, PartialEq)]
+enum Slim {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Text(Box<str>),
+    /// A float, an integer past `i64`, a list or an object.
+    Other(Box<Value>),
+}
+
+impl From<Value> for Slim {
+    fn from(value: Value) -> Slim {
+        match value {
+            Value::Null => Slim::Null,
+            Value::Bool(flag) => Slim::Bool(flag),
+            Value::String(text) => Slim::Text(text.into_boxed_str()),
+            other => match other.as_i64() {
+                Some(whole) => Slim::Int(whole),
+                None => Slim::Other(Box::new(other)),
+            },
+        }
     }
 }
 
-/// One engine row as the event the builders read.
-fn event_of_row(row: &Row, names: &Names, symbols: &HashMap<i64, Row>) -> Step<Row> {
-    let payload = payload_of(row)?;
-    let seq = get(row, "seq");
-    let known = seq.as_i64().and_then(|seq| symbols.get(&seq));
-    let of_known = |key: &str| known.and_then(|known| known.get(key));
-    let function = names.rename(of_known("function").unwrap_or(&Value::Null))?;
-    let function = if truthy(&function) { function } else { get(&payload, "site") };
-    let mut stack = Vec::new();
-    if let Some(entries) = of_known("stack").filter(|entries| truthy(entries)) {
-        for entry in entries.as_array().ok_or(UNMODELLED)?.iter().filter(|entry| truthy(entry)) {
-            stack.push(names.rename(entry)?);
+impl Slim {
+    /// A copy of the value at KEY, `null` when there is none.
+    fn at(row: &Row, key: &str) -> Slim {
+        match row.get(key) {
+            None => Slim::Null,
+            Some(Value::String(text)) => Slim::Text(text.as_str().into()),
+            Some(value) => value.clone().into(),
         }
     }
-    let thread = row.get("thread_gen").filter(|thread| !thread.is_null());
-    let thread_gen = thread.map_or(Value::Null, |thread| json!([get(row, "process_gen"), thread]));
-    // A text RVA is read as Python's `int(text, 0)` reads it; one past 64 bits is not modelled (no module is that large)
-    let rva = match payload.get("rva").filter(|rva| !rva.is_null()) {
-        None => Value::Null,
-        Some(Value::Number(number)) if number.is_i64() => Value::Number(number.clone()),
-        Some(value) => {
+
+    fn to_value(&self) -> Value {
+        match self {
+            Slim::Null => Value::Null,
+            Slim::Bool(flag) => Value::Bool(*flag),
+            Slim::Int(whole) => Value::from(*whole),
+            Slim::Text(text) => Value::String(text.to_string()),
+            Slim::Other(value) => (**value).clone(),
+        }
+    }
+
+    fn is_null(&self) -> bool {
+        matches!(self, Slim::Null)
+    }
+
+    fn truthy(&self) -> bool {
+        match self {
+            Slim::Null => false,
+            Slim::Bool(flag) => *flag,
+            Slim::Int(whole) => *whole != 0,
+            Slim::Text(text) => !text.is_empty(),
+            Slim::Other(value) => truthy(value),
+        }
+    }
+
+    fn as_str(&self) -> Option<&str> {
+        if let Slim::Text(text) = self { Some(text) } else { None }
+    }
+
+    fn as_i64(&self) -> Option<i64> {
+        if let Slim::Int(whole) = self { Some(*whole) } else { None }
+    }
+
+    fn as_u64(&self) -> Option<u64> {
+        match self {
+            Slim::Int(whole) => u64::try_from(*whole).ok(),
+            Slim::Other(value) => value.as_u64(),
+            _ => None,
+        }
+    }
+}
+
+/// One engine row as the builders read it.
+#[derive(Debug, Clone, PartialEq)]
+struct Read<'k> {
+    event_id: Slim,
+    kind: Slim,
+    seq: Slim,
+    frame: Slim,
+    phase: Slim,
+    role: Slim,
+    /// The process and the thread of a thread generation.
+    thread_gen: Option<(Slim, Slim)>,
+    function: Slim,
+    stack: Vec<Slim>,
+    va: Slim,
+    ours: bool,
+    rva: Option<i64>,
+    /// The payload members the report looks at, where the payload has them.
+    payload: Vec<(&'k str, Slim)>,
+}
+
+impl Read<'_> {
+    fn member(&self, name: &str) -> Option<&Slim> {
+        self.payload.iter().find(|(known, _)| *known == name).map(|(_, value)| value)
+    }
+}
+
+/// The payload members every event is read with.
+const EVENT_MEMBERS: [&str; 6] = ["frame", "phase", "role", "ours", "site", "rva"];
+
+/// The payload members the report KIND looks at besides those.
+fn payload_members<'p>(kind: &str, params: &'p Row) -> Vec<&'p str> {
+    match kind {
+        "survival" => vec!["state_key", "key", "value"],
+        "writers" => WRITER_MEMBERS.to_vec(),
+        "bypass" => vec!["state_key", "key", "receiver"],
+        "links" => {
+            let line = params.get("script_field").and_then(Value::as_str).and_then(|field| field.split('.').next());
+            std::iter::once("script_function").chain(line).collect()
+        }
+        "names" => params.get("fields").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Reads a session's rows page by page, so that no more than one page of them is held.
+struct Reader<'k> {
+    members: Members<'k>,
+    fixed: [usize; EVENT_MEMBERS.len()],
+    /// The report's own members, and where each is found.
+    kept: Vec<(&'k str, usize)>,
+    events: Vec<Read<'k>>,
+    /// Why the row after the last event is none. Nothing after it is read: the first bad row is the one answered.
+    failed: Option<Failed<'k>>,
+}
+
+/// A row that is no event. The two sides of naming its function, which needs the symbols of every page.
+enum Failed<'k> {
+    Before(Stop),
+    After(Box<Read<'k>>, Stop),
+}
+
+impl<'k> Reader<'k> {
+    fn new(wanted: &[&'k str]) -> Reader<'k> {
+        let members = Members::new(EVENT_MEMBERS.into_iter().chain(wanted.iter().copied()));
+        let mut kept: Vec<(&str, usize)> = Vec::with_capacity(wanted.len());
+        for name in wanted {
+            if !kept.iter().any(|(known, _)| known == name) {
+                kept.push((name, members.slot(name)));
+            }
+        }
+        Reader { fixed: EVENT_MEMBERS.map(|name| members.slot(name)), members, kept, events: Vec::new(), failed: None }
+    }
+
+    fn page(&mut self, rows: &[&Row]) {
+        for row in rows {
+            if self.failed.is_some() {
+                return;
+            }
+            match self.read(row) {
+                Ok(event) => self.events.push(event),
+                Err(failed) => self.failed = Some(failed),
+            }
+        }
+    }
+
+    /// ROW without its symbols: `function` is the payload's site, `stack` is empty.
+    fn read(&mut self, row: &Row) -> Result<Read<'k>, Failed<'k>> {
+        match row.get("payload") {
+            Some(Value::String(text)) => {
+                if !self.members.read(text.as_bytes()) {
+                    return Err(Failed::Before(UNMODELLED));
+                }
+            }
+            Some(Value::Object(payload)) => self.members.read_map(payload),
+            Some(other) if truthy(other) => return Err(Failed::Before(UNMODELLED)),
+            _ => self.members.clear(),
+        }
+        let payload =
+            self.kept.iter().filter_map(|(name, slot)| self.members.get(*slot).map(|value| (*name, value.clone().into()))).collect();
+        let [frame, phase, role, ours, site, rva] = self.fixed.map(|slot| self.members.take(slot).unwrap_or(Value::Null));
+        let thread = row.get("thread_gen").filter(|thread| !thread.is_null());
+        let mut event = Read {
+            event_id: Slim::at(row, "event_id"),
+            kind: Slim::at(row, "kind"),
+            seq: Slim::at(row, "seq"),
+            frame: frame.into(),
+            phase: phase.into(),
+            role: role.into(),
+            thread_gen: thread.map(|thread| (Slim::at(row, "process_gen"), thread.clone().into())),
+            function: site.into(),
+            stack: Vec::new(),
+            va: Slim::at(row, "va"),
+            ours: truthy(&ours),
+            rva: None,
+            payload,
+        };
+        match rva_of(&rva) {
+            Ok(rva) => event.rva = rva,
+            Err(stop) => return Err(Failed::After(Box::new(event), stop)),
+        }
+        Ok(event)
+    }
+
+    /// The events with the functions SYMBOLS gives them, or why the first bad row is none.
+    fn finish(self, names: &Names, symbols: &HashMap<i64, Row>) -> Step<Vec<Read<'k>>> {
+        let mut events = self.events;
+        for event in &mut events {
+            symbolize(event, names, symbols)?;
+        }
+        match self.failed {
+            None => Ok(events),
+            Some(Failed::Before(stop)) => Err(stop),
+            Some(Failed::After(mut event, stop)) => {
+                symbolize(&mut event, names, symbols)?;
+                Err(stop)
+            }
+        }
+    }
+}
+
+/// A payload's RVA. Text is read as Python's `int(text, 0)` reads it; one past 64 bits is not modelled (no module is that
+/// large).
+fn rva_of(rva: &Value) -> Step<Option<i64>> {
+    match rva {
+        Value::Null => Ok(None),
+        Value::Number(number) if number.is_i64() => Ok(number.as_i64()),
+        value => {
             let text = crate::pyvalue::str_of(value);
             match parse_int_base0(&text) {
-                IntParse::Value(rva) => json!(i64::try_from(rva).map_err(|_| UNMODELLED)?),
+                IntParse::Value(rva) => Ok(Some(i64::try_from(rva).map_err(|_| UNMODELLED)?)),
                 IntParse::Invalid | IntParse::NotAscii => {
                     let shown = crate::pyvalue::repr_str(&text);
-                    return Err(raise("ValueError", format!("invalid literal for int() with base 0: {shown}")));
+                    Err(raise("ValueError", format!("invalid literal for int() with base 0: {shown}")))
                 }
             }
         }
+    }
+}
+
+fn symbolize(event: &mut Read<'_>, names: &Names, symbols: &HashMap<i64, Row>) -> Step<()> {
+    let Some(known) = event.seq.as_i64().and_then(|seq| symbols.get(&seq)) else {
+        return Ok(());
     };
-    Ok(fields([
-        ("event_id", get(row, "event_id")),
-        ("kind", get(row, "kind")),
-        ("seq", seq),
-        ("frame", get(&payload, "frame")),
-        ("phase", get(&payload, "phase")),
-        ("role", get(&payload, "role")),
-        ("thread_gen", thread_gen),
-        ("function", function),
-        ("stack", Value::Array(stack)),
-        ("va", get(row, "va")),
-        ("ours", json!(payload.get("ours").is_some_and(truthy))),
-        ("payload", Value::Object(payload)),
-        ("rva", rva),
-    ]))
+    let function = names.rename(known.get("function").unwrap_or(&Value::Null))?;
+    if truthy(&function) {
+        event.function = function.into();
+    }
+    if let Some(entries) = known.get("stack").filter(|entries| truthy(entries)) {
+        for entry in entries.as_array().ok_or(UNMODELLED)?.iter().filter(|entry| truthy(entry)) {
+            event.stack.push(names.rename(entry)?.into());
+        }
+    }
+    Ok(())
 }
 
 /// A frame, a thread generation (a pair is a tuple) or a gap's frame.
@@ -181,72 +377,72 @@ fn key_of(value: &Value) -> Step<Key> {
     }
 }
 
-fn shared_text(value: Option<&Value>) -> Step<Option<Arc<str>>> {
+fn key_of_slim(value: &Slim) -> Step<Key> {
     match value {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) => Ok(Some(Arc::from(text.as_str()))),
-        Some(_) => Err(UNMODELLED),
+        Slim::Null => Ok(Key::Null),
+        Slim::Bool(flag) => Ok(Key::Bool(*flag)),
+        Slim::Int(whole) => Ok(Key::Int(*whole)),
+        Slim::Text(text) => Ok(Key::Str(text.to_string())),
+        Slim::Other(value) => key_of(value),
     }
 }
 
-fn key_is(payload: &Row, field: &str) -> bool {
-    payload.get("state_key").or_else(|| payload.get("key")).and_then(Value::as_str) == Some(field)
+fn shared_text(value: &Slim) -> Step<Option<Arc<str>>> {
+    match value {
+        Slim::Null => Ok(None),
+        Slim::Text(text) => Ok(Some(Arc::from(&**text))),
+        _ => Err(UNMODELLED),
+    }
 }
 
-fn usable(event: &Row, rows: &Rows<'_>) -> bool {
-    let payload = event.get("payload").and_then(Value::as_object);
-    let kind = event.get("kind").and_then(Value::as_str);
+fn key_is(event: &Read<'_>, field: &str) -> bool {
+    event.member("state_key").or_else(|| event.member("key")).and_then(Slim::as_str) == Some(field)
+}
+
+fn usable(event: &Read<'_>, rows: &Rows<'_>) -> bool {
+    let kind = event.kind.as_str();
     match rows {
         Rows::All => true,
         Rows::StateOf(field) => {
-            payload.is_some_and(|payload| key_is(payload, field))
-                && matches!(kind, Some("core.state.write" | "core.state.read"))
-                && event.get("frame").is_some_and(|frame| !frame.is_null())
+            key_is(event, field) && matches!(kind, Some("core.state.write" | "core.state.read")) && !event.frame.is_null()
         }
-        Rows::WritesOf(field) => kind == Some("core.state.write") && payload.is_some_and(|payload| key_is(payload, field)),
-        Rows::Edges => payload.is_some_and(|payload| payload.contains_key("site") && payload.contains_key("target")),
-        Rows::Objects => payload.and_then(|payload| payload.get("object")).is_some_and(|object| object.is_i64() || object.is_u64()),
+        Rows::WritesOf(field) => kind == Some("core.state.write") && key_is(event, field),
+        Rows::Edges => event.member("site").is_some() && event.member("target").is_some(),
+        Rows::Objects => event.member("object").is_some_and(|object| object.as_i64().is_some() || object.as_u64().is_some()),
     }
 }
 
 /// The typed event, with only the payload keys the builder reads.
-fn typed(event: &Row, wanted: &[&'static str], of_field: bool) -> Step<Event> {
+fn typed(event: &Read<'_>, wanted: &[&'static str], of_field: bool) -> Step<Event> {
     let mut payload = Payload::with_capacity(wanted.len());
     if of_field {
         payload.set_of_field();
     }
-    if let Some(from) = event.get("payload").and_then(Value::as_object) {
-        for name in wanted {
-            if let Some(value) = from.get(*name) {
-                payload.insert(name, value.clone());
-            }
+    for name in wanted {
+        if let Some(value) = event.member(name) {
+            payload.insert(name, value.to_value());
         }
     }
-    let frame = key_of(event.get("frame").unwrap_or(&Value::Null))?;
-    let stack = text_list(event.get("stack"))?;
     Ok(Event {
-        event_id: get(event, "event_id"),
-        kind: shared_text(event.get("kind"))?,
-        seq: match event.get("seq") {
-            None | Some(Value::Null) => None,
-            Some(seq) => Some(seq.as_i64().ok_or(UNMODELLED)?),
-        },
-        frame,
-        phase: shared_text(event.get("phase"))?,
-        role: Arc::new(event.get("role").filter(|role| truthy(role)).cloned().unwrap_or(Value::Null)),
-        thread_gen: Arc::new(key_of(event.get("thread_gen").unwrap_or(&Value::Null))?),
-        function: shared_text(event.get("function").filter(|function| truthy(function)))?,
-        stack,
-        va: match event.get("va") {
-            None | Some(Value::Null) => None,
-            Some(va) => Some(va.as_u64().ok_or(UNMODELLED)?),
-        },
-        ours: event.get("ours").is_some_and(truthy),
+        event_id: event.event_id.to_value(),
+        kind: shared_text(&event.kind)?,
+        seq: if event.seq.is_null() { None } else { Some(event.seq.as_i64().ok_or(UNMODELLED)?) },
+        frame: key_of_slim(&event.frame)?,
+        phase: shared_text(&event.phase)?,
+        role: Arc::new(if event.role.truthy() { event.role.to_value() } else { Value::Null }),
+        thread_gen: Arc::new(match &event.thread_gen {
+            None => Key::Null,
+            Some((process, thread)) => Key::Tuple(vec![key_of_slim(process)?, key_of_slim(thread)?]),
+        }),
+        function: if event.function.truthy() { shared_text(&event.function)? } else { None },
+        stack: event.stack.iter().map(|entry| entry.as_str().map(str::to_owned).ok_or(UNMODELLED)).collect::<Step<_>>()?,
+        va: if event.va.is_null() { None } else { Some(event.va.as_u64().ok_or(UNMODELLED)?) },
+        ours: event.ours,
         payload,
     })
 }
 
-fn typed_events(events: &[Row], wanted: &[&'static str], rows: &Rows<'_>) -> Step<Vec<Event>> {
+fn typed_events(events: &[Read<'_>], wanted: &[&'static str], rows: &Rows<'_>) -> Step<Vec<Event>> {
     let of_field = matches!(rows, Rows::StateOf(_) | Rows::WritesOf(_));
     events.iter().filter(|event| usable(event, rows)).map(|event| typed(event, wanted, of_field)).collect()
 }
@@ -273,7 +469,7 @@ fn text_param<'p>(params: &'p Row, key: &str) -> Step<&'p str> {
     required(params, key)?.as_str().ok_or(UNMODELLED)
 }
 
-fn survival(events: &[Row], params: &Row, gaps: &[Value]) -> Step<Value> {
+fn survival(events: &[Read<'_>], params: &Row, gaps: &[Value]) -> Step<Value> {
     let field = text_param(params, "field")?;
     let consumer = text_param(params, "consumer")?;
     let phases = text_list(params.get("phases"))?;
@@ -301,7 +497,7 @@ fn entry_of(value: &Value) -> Step<Option<i128>> {
     }
 }
 
-fn writers(events: &[Row], params: &Row) -> Step<Value> {
+fn writers(events: &[Read<'_>], params: &Row) -> Step<Value> {
     let mut sites = Vec::new();
     for site in list_or_empty(params.get("static_sites"))? {
         let site = site.as_object().ok_or(UNMODELLED)?;
@@ -326,16 +522,36 @@ fn writers(events: &[Row], params: &Row) -> Step<Value> {
     }
     let write_kinds = ["core.state.write".to_owned()];
     let options = WriterOptions { escape_kind: "app.escape", write_kinds: &write_kinds, per_site: 3 };
-    let typed = typed_events(events, &["object", "offset", "size", "site", "callee"], &Rows::Objects)?;
+    let typed = typed_events(events, &WRITER_MEMBERS, &Rows::Objects)?;
     unmodelled(reports::field_writers(&sites, &typed, span, &table, &options))
 }
 
 /// The JSON objects of `edges_from_dispatch`, read back as `observed_edges` reads its events.
-fn edge_rows(edges: &[Value]) -> Step<Vec<Row>> {
-    edges.iter().map(|edge| edge.as_object().cloned().ok_or(UNMODELLED)).collect()
+fn edge_rows(edges: &[Value]) -> Step<Vec<Read<'static>>> {
+    let edge_of = |edge: &Value| {
+        let edge = edge.as_object().ok_or(UNMODELLED)?;
+        let payload = edge.get("payload").and_then(Value::as_object);
+        let member = |name: &'static str| payload.and_then(|payload| payload.get(name)).map(|value| (name, value.clone().into()));
+        Ok(Read {
+            event_id: Slim::at(edge, "event_id"),
+            kind: Slim::at(edge, "kind"),
+            seq: Slim::at(edge, "seq"),
+            frame: Slim::at(edge, "frame"),
+            phase: Slim::Null,
+            role: Slim::Null,
+            thread_gen: None,
+            function: Slim::Null,
+            stack: Vec::new(),
+            va: Slim::Null,
+            ours: false,
+            rva: None,
+            payload: EDGE_MEMBERS.into_iter().filter_map(member).collect(),
+        })
+    };
+    edges.iter().map(edge_of).collect()
 }
 
-fn bypass(events: &[Row], params: &Row) -> Step<Value> {
+fn bypass(events: &[Read<'_>], params: &Row) -> Step<Value> {
     let dispatch = object(params.get("dispatch_sites"), "params.dispatch_sites")?;
     let mut receivers = HashMap::new();
     if let Some(given) = params.get("receivers").filter(|given| truthy(given)) {
@@ -360,7 +576,7 @@ fn bypass(events: &[Row], params: &Row) -> Step<Value> {
     let mut class = |receiver: &Value| Ok(receiver.as_i64().and_then(|address| receivers.get(&address)).cloned().unwrap_or(Value::Null));
     let edges = unmodelled(reports::edges_from_dispatch(&typed, &sites, &ignore, candidates, &mut class))?;
     let edges = edge_rows(&edges)?;
-    let edges = typed_events(&edges, &["site", "target", "receiver_class", "slot"], &Rows::Edges)?;
+    let edges = typed_events(&edges, &EDGE_MEMBERS, &Rows::Edges)?;
     let observed = unmodelled(reports::observed_edges(&edges, candidates, 5))?;
     let listed = observed.get("observed").and_then(Value::as_array).ok_or(UNMODELLED)?;
     let hook = text_param(params, "hook")?;
@@ -376,20 +592,24 @@ fn bypass(events: &[Row], params: &Row) -> Step<Value> {
 }
 
 /// `script_function` from the first word of the script line a VM hook captured.
-fn name_script_calls(events: &mut [Row], field: &str) {
+fn name_script_calls(events: &mut [Read<'_>], field: &str) {
+    let mut parts = field.split('.');
+    let first = parts.next().expect("split gives at least one part");
+    let inner: Vec<&str> = parts.collect();
     for event in events {
-        let Some(Value::Object(payload)) = event.get_mut("payload") else {
+        if event.member("script_function").is_some() {
             continue;
-        };
-        let mut line = Some(&*payload).map(|payload| payload as &Row);
-        let parts: Vec<&str> = field.split('.').collect();
-        let (last, front) = parts.split_last().expect("split gives at least one part");
-        for part in front {
-            line = line.and_then(|map| map.get(*part)).and_then(Value::as_object);
         }
-        let first = line.and_then(|map| map.get(*last)).and_then(Value::as_str).and_then(|text| text.split_whitespace().next());
-        if let Some(first) = first.map(str::to_owned) {
-            payload.entry("script_function").or_insert(Value::String(first));
+        let line = match event.member(first) {
+            Some(Slim::Other(value)) => {
+                inner.iter().try_fold(&**value, |value, part| value.as_object().and_then(|map| map.get(*part))).and_then(Value::as_str)
+            }
+            Some(Slim::Text(text)) if inner.is_empty() => Some(&**text),
+            _ => None,
+        };
+        if let Some(word) = line.and_then(|text| text.split_whitespace().next()) {
+            let word = Slim::Text(word.into());
+            event.payload.push(("script_function", word));
         }
     }
 }
@@ -490,20 +710,20 @@ fn binding_table(table: &Value) -> Step<BindingTable> {
 
 /// An event's thread generation as Python writes it (`(process, thread)` or `None`): the threads are ordered by this
 /// text.
-fn thread_text(thread: &Value) -> Step<String> {
-    let scalar = |value: &Value| match value {
-        Value::Null => Ok("None".to_owned()),
-        Value::Number(number) if number.is_i64() || number.is_u64() => Ok(number.to_string()),
+fn thread_text(thread: Option<&(Slim, Slim)>) -> Step<String> {
+    let scalar = |value: &Slim| match value {
+        Slim::Null => Ok("None".to_owned()),
+        Slim::Int(number) => Ok(number.to_string()),
+        Slim::Other(value) if value.is_u64() => Ok(value.to_string()),
         _ => Err(UNMODELLED),
     };
     match thread {
-        Value::Null => Ok("None".into()),
-        Value::Array(pair) if pair.len() == 2 => Ok(format!("({}, {})", scalar(&pair[0])?, scalar(&pair[1])?)),
-        _ => Err(UNMODELLED),
+        None => Ok("None".into()),
+        Some((process, thread)) => Ok(format!("({}, {})", scalar(process)?, scalar(thread)?)),
     }
 }
 
-fn links(events: &mut [Row], params: &Row) -> Step<Value> {
+fn links(events: &mut [Read<'_>], params: &Row) -> Step<Value> {
     if let Some(field) = params.get("script_field").filter(|field| truthy(field)) {
         name_script_calls(events, field.as_str().ok_or(UNMODELLED)?);
     }
@@ -514,24 +734,19 @@ fn links(events: &mut [Row], params: &Row) -> Step<Value> {
     let mut spelled: BTreeSet<String> = BTreeSet::new();
     let mut linkable = Vec::new();
     for (index, event) in events.iter().enumerate() {
-        let Some(seq) = event.get("seq").filter(|seq| !seq.is_null()) else {
+        if event.seq.is_null() {
             continue;
-        };
-        let thread = thread_text(event.get("thread_gen").unwrap_or(&Value::Null))?;
+        }
+        let thread = thread_text(event.thread_gen.as_ref())?;
         spelled.insert(thread.clone());
-        let script = match event.get("payload").and_then(|payload| payload.get("script_function")).filter(|name| truthy(name)) {
+        let script = match event.member("script_function").filter(|name| name.truthy()) {
             // any hashable name (a number too) is looked up, a list or an object is an error
-            Some(name) => table.slot(&dict_key(name)?).unwrap_or(UNBOUND),
+            Some(Slim::Text(name)) => table.slot(name).unwrap_or(UNBOUND),
+            Some(name) => table.slot(&dict_key(&name.to_value())?).unwrap_or(UNBOUND),
             None => NO_SCRIPT,
         };
-        let entry = event.get("kind").and_then(Value::as_str) == Some("core.function.enter");
-        linkable.push((
-            seq.as_i64().ok_or(UNMODELLED)?,
-            thread,
-            entry.then(|| event.get("rva").and_then(Value::as_i64)).flatten(),
-            index,
-            script,
-        ));
+        let entry = event.kind.as_str() == Some("core.function.enter");
+        linkable.push((event.seq.as_i64().ok_or(UNMODELLED)?, thread, event.rva.filter(|_| entry), index, script));
     }
     let ranks: BTreeMap<&str, u32> = spelled.iter().zip(0u32..).map(|(text, rank)| (text.as_str(), rank)).collect();
     let linkable: Vec<LinkEvent> = linkable
@@ -542,8 +757,8 @@ fn links(events: &mut [Row], params: &Row) -> Step<Value> {
             LinkEvent { seq: *seq, entry_rva: *entry_rva, index, thread: rank, rank, script: *script }
         })
         .collect();
-    let id_of = |index: u32| get(&events[index as usize], "event_id");
-    let name_of = |index: u32| events[index as usize]["payload"]["script_function"].clone();
+    let id_of = |index: u32| events[index as usize].event_id.to_value();
+    let name_of = |index: u32| events[index as usize].member("script_function").map_or(Value::Null, Slim::to_value);
     let (mut linked, mut unlinked) = (Vec::new(), Vec::new());
     let unseen = format!("no matching native entry within {window} events on the same thread (not observed, or not instrumented)");
     for link in link_events_within(linkable, &table, window) {
@@ -567,21 +782,21 @@ fn links(events: &mut [Row], params: &Row) -> Step<Value> {
     Ok(json!({"links": linked, "unlinked": unlinked}))
 }
 
-fn footprint(events: &[Row], params: &Row) -> Step<Value> {
+fn footprint(events: &[Read<'_>], params: &Row) -> Step<Value> {
     let mut snapshots = Vec::new();
     for key in ["baseline", "control", "intervened", "removed"] {
         snapshots.push(Value::Object(object(params.get(key), &format!("params.{key}"))?));
     }
     let writes: Vec<Value> = events
         .iter()
-        .filter(|event| event.get("kind").and_then(Value::as_str) == Some("core.state.write"))
-        .map(|event| json!({"event_id": get(event, "event_id"), "site": get(event, "function")}))
+        .filter(|event| event.kind.as_str() == Some("core.state.write"))
+        .map(|event| json!({"event_id": event.event_id.to_value(), "site": event.function.to_value()}))
         .collect();
     let of = |key: &str| params.get(key).filter(|value| !value.is_null());
     Ok(footprint_report(&snapshots[0], &snapshots[1], &snapshots[2], &snapshots[3], Some(&writes), of("saved"), of("reloaded")))
 }
 
-fn names_report(events: &[Row], params: &Row) -> Step<Value> {
+fn names_report(events: &[Read<'_>], params: &Row) -> Step<Value> {
     let algorithm = match params.get("algorithm").filter(|algorithm| truthy(algorithm)) {
         Some(algorithm) => text_of(algorithm)?,
         None => "fnv1a64".to_owned(),
@@ -605,16 +820,13 @@ fn names_report(events: &[Row], params: &Row) -> Step<Value> {
     let mut numbers = BTreeSet::new();
     let mut notes = Vec::new();
     for event in events {
-        let Some(payload) = event.get("payload").and_then(Value::as_object) else {
-            continue;
-        };
         for field in wanted.iter().filter_map(Value::as_str) {
-            let Some(value) = payload.get(field).filter(|value| !value.is_object() && !value.is_array()) else {
+            let Some(value) = event.member(field).map(Slim::to_value).filter(|value| !value.is_object() && !value.is_array()) else {
                 continue;
             };
-            if let Ok(number) = parse_hash(value) {
+            if let Ok(number) = parse_hash(&value) {
                 numbers.insert(number);
-                notes.push((get(event, "event_id"), field, number));
+                notes.push((event.event_id.to_value(), field, number));
             }
         }
     }
@@ -641,14 +853,14 @@ fn names_report(events: &[Row], params: &Row) -> Step<Value> {
     }))
 }
 
-fn discovery(events: &[Row], params: &Row, gaps: Vec<Value>) -> Step<Value> {
+fn discovery(events: &[Read<'_>], params: &Row, gaps: Vec<Value>) -> Step<Value> {
     let mut counted: BTreeMap<(&str, &str), i64> = BTreeMap::new();
     for event in events {
-        let Some(site) = event.get("function").filter(|site| truthy(site)) else {
+        if !event.function.truthy() {
             continue;
-        };
-        let site = site.as_str().ok_or(UNMODELLED)?;
-        let kind = event.get("kind").and_then(Value::as_str).ok_or(UNMODELLED)?;
+        }
+        let site = event.function.as_str().ok_or(UNMODELLED)?;
+        let kind = event.kind.as_str().ok_or(UNMODELLED)?;
         *counted.entry((site, kind)).or_default() += 1;
     }
     let exercised: Vec<Value> =
@@ -680,13 +892,6 @@ fn default_spec() -> Row {
 }
 
 impl Tool<'_> {
-    /// One pinned snapshot's pages: `(rows, symbols by seq)`.
-    fn report_pages(&self, session: &str, kinds: &Value, with_symbols: &Value) -> Step<(Vec<Row>, HashMap<i64, Row>)> {
-        let (mut rows, mut symbols) = (Vec::new(), HashMap::new());
-        self.each_page(session, kinds, with_symbols, |page| rows.extend(page.iter().map(|row| (*row).clone())), &mut symbols)?;
-        Ok((rows, symbols))
-    }
-
     /// The session's pages, one engine reply at a time: ON_ROWS sees each page's rows (every one an object) while the
     /// reply is held, so a caller that keeps less than the rows never holds a whole session of them.
     fn each_page(
@@ -752,14 +957,17 @@ impl Tool<'_> {
             }
             return Err(Stop::value_error(format!("options.report is one of: {}", REPORTS.join(", "))));
         };
-        let mut params = object(options.get("params"), "options.params")?;
+        let params = object(options.get("params"), "options.params")?;
         let info = self.client("trace_info", fields([("session", json!(session))]))?;
         let kinds = strings_or_null(options.get("kinds"), "options.kinds")?;
         let symbols_wanted = present(options, "symbols").cloned().unwrap_or(Value::Null);
-        let (rows, symbols) = self.report_pages(session, &kinds, &symbols_wanted)?;
+        let wanted = payload_members(kind, &params);
+        let (mut reader, mut symbols) = (Reader::new(&wanted), HashMap::new());
+        self.each_page(session, &kinds, &symbols_wanted, |page| reader.page(page), &mut symbols)?;
         let names = Names::of(options.get("names"))?;
-        let mut events = rows.iter().map(|row| event_of_row(row, &names, &symbols)).collect::<Step<Vec<Row>>>()?;
-        let gaps = list_or_empty(params.remove("gaps").as_ref())?;
+        let mut events = reader.finish(&names, &symbols)?;
+        drop(symbols);
+        let gaps = list_or_empty(params.get("gaps"))?;
         let result = match kind {
             "survival" => survival(&events, &params, &gaps)?,
             "writers" => writers(&events, &params)?,
@@ -781,21 +989,23 @@ impl Tool<'_> {
     /// answered: an engine refusal on a later page comes first.
     fn pair_rows(&self, session: &str, kinds: Vec<Value>, spec_keys: [&str; 4]) -> Step<Vec<PairEvent>> {
         let kinds = Value::Array(kinds);
-        let [sync_key, key, seq, value] = spec_keys;
+        let mut members = Members::new(spec_keys);
+        let slots = spec_keys.map(|name| members.slot(name));
         let (mut out, mut failed, mut names) = (Vec::new(), None, Vec::<Arc<str>>::new());
         let mut convert = |row: &Row| -> Step<PairEvent> {
             let (Some(event_id), Some(kind), Some(time)) = (row.get("event_id"), row.get("kind"), row.get("t_mono_ns")) else {
                 return Err(UNMODELLED);
             };
-            let parsed;
-            let payload = match row.get("payload") {
+            let found = match row.get("payload") {
                 Some(Value::String(text)) => {
-                    parsed = serde_json::from_str::<Row>(text).map_err(|_| UNMODELLED)?;
-                    Some(&parsed)
+                    if !members.read(text.as_bytes()) {
+                        return Err(UNMODELLED);
+                    }
+                    slots.map(|slot| members.get(slot))
                 }
-                Some(Value::Object(payload)) => Some(payload),
+                Some(Value::Object(payload)) => spec_keys.map(|name| payload.get(name)),
                 Some(other) if truthy(other) => return Err(UNMODELLED),
-                _ => None,
+                _ => [None; 4],
             };
             // a session has a handful of kinds: every event of one kind shares its text
             let kind = kind.as_str().map(|text| match names.iter().find(|known| &***known == text) {
@@ -806,8 +1016,7 @@ impl Tool<'_> {
                     made
                 }
             });
-            let payload = payload.filter(|payload| !payload.is_empty());
-            unmodelled(PairEvent::from_parts(kind, EventId::of(Some(event_id.clone())), Some(time), payload, sync_key, key, seq, value))
+            unmodelled(PairEvent::from_members(kind, EventId::of(Some(event_id.clone())), Some(time), found))
         };
         let mut ignored = HashMap::new();
         self.each_page(
@@ -858,5 +1067,144 @@ impl Tool<'_> {
             report.insert(name.into(), json!({"session": session, "revision": get(&info, "revision")}));
         }
         Ok(Value::Object(report))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEPT: [&str; 4] = ["value", "site", "a", "frame"];
+
+    /// [`Reader`]'s event, made from the whole payload and with the symbols at hand.
+    fn plain(row: &Row, names: &Names, symbols: &HashMap<i64, Row>) -> Step<Read<'static>> {
+        let payload = match row.get("payload") {
+            Some(Value::String(text)) => match serde_json::from_str(text) {
+                Ok(Value::Object(payload)) => payload,
+                _ => return Err(UNMODELLED),
+            },
+            Some(Value::Object(payload)) => payload.clone(),
+            Some(other) if truthy(other) => return Err(UNMODELLED),
+            _ => Row::new(),
+        };
+        let known = row.get("seq").and_then(Value::as_i64).and_then(|seq| symbols.get(&seq));
+        let function = names.rename(known.and_then(|known| known.get("function")).unwrap_or(&Value::Null))?;
+        let function = if truthy(&function) { function } else { get(&payload, "site") };
+        let mut stack = Vec::new();
+        if let Some(entries) = known.and_then(|known| known.get("stack")).filter(|entries| truthy(entries)) {
+            for entry in entries.as_array().ok_or(UNMODELLED)?.iter().filter(|entry| truthy(entry)) {
+                stack.push(names.rename(entry)?.into());
+            }
+        }
+        let thread = get(row, "thread_gen");
+        Ok(Read {
+            event_id: get(row, "event_id").into(),
+            kind: get(row, "kind").into(),
+            seq: get(row, "seq").into(),
+            frame: get(&payload, "frame").into(),
+            phase: get(&payload, "phase").into(),
+            role: get(&payload, "role").into(),
+            thread_gen: (!thread.is_null()).then(|| (get(row, "process_gen").into(), thread.into())),
+            function: function.into(),
+            stack,
+            va: get(row, "va").into(),
+            ours: payload.get("ours").is_some_and(truthy),
+            rva: rva_of(&get(&payload, "rva"))?,
+            payload: KEPT.into_iter().filter_map(|name| payload.get(name).map(|value| (name, value.clone().into()))).collect(),
+        })
+    }
+
+    fn rows() -> Vec<Value> {
+        let payloads = [
+            json!({}),
+            json!({"frame": 1, "phase": "update", "role": {"x": 1}, "ours": true, "site": "A::b", "rva": 4096, "value": 1.5, "a": null}),
+            json!({"frame": true, "ours": 0, "rva": "0x10", "value": u64::MAX, "unread": [1, {"frame": 9}]}),
+            json!({"frame": "f", "ours": [], "rva": null, "site": "", "value": [1], "a": {"b": "c"}}),
+            json!({"frame": 2.0, "site": 7, "rva": " 12 "}),
+            json!({"rva": "x"}),
+            json!({"rva": 1.5}),
+            json!({"rva": u64::MAX}),
+        ];
+        let mut rows: Vec<Value> = Vec::new();
+        for (seq, payload) in (0..).zip(&payloads) {
+            let row = json!({"event_id": format!("e{seq}"), "kind": "k", "seq": seq, "thread_gen": 3, "process_gen": 1, "va": 5, "payload": payload});
+            let mut text = row.clone();
+            text["payload"] = Value::String(payload.to_string());
+            rows.extend([row, text]);
+        }
+        for payload in
+            [json!(null), json!(""), json!(0), json!(5), json!([1]), json!("[]"), json!("{\"a\": 1"), json!("{\"a\": 1, \"a\": 2}")]
+        {
+            rows.push(json!({"seq": 1, "thread_gen": [1, 2], "payload": payload}));
+        }
+        rows.push(json!({}));
+        rows.push(json!({"event_id": 4, "kind": 3, "seq": "1", "thread_gen": null, "va": u64::MAX}));
+        rows
+    }
+
+    #[test]
+    fn the_reader_gives_the_events_of_the_whole_payloads() {
+        let names = Names::of(Some(&json!({"0x10": "Named"}))).unwrap();
+        let tables: [&[(i64, Value)]; 3] = [
+            &[],
+            &[
+                (0, json!({"function": "FUN_10", "stack": ["FUN_10", "", null, "FUN_20", "x"]})),
+                (1, json!({"function": "", "stack": null})),
+                (2, json!({"function": null, "stack": []})),
+            ],
+            // a bad name and a bad stack, the second on a row whose RVA is bad too
+            &[(1, json!({"function": "FUN_\u{661}"})), (5, json!({"stack": 5}))],
+        ];
+        let rows = rows();
+        let rows: Vec<&Row> = rows.iter().map(|row| row.as_object().expect("a row")).collect();
+        let (mut read, mut refused) = (0, 0);
+        for table in tables {
+            let symbols: HashMap<i64, Row> = table.iter().map(|(seq, row)| (*seq, row.as_object().expect("a row").clone())).collect();
+            for (at, row) in rows.iter().enumerate() {
+                // alone, and where it is neither the first row nor the last
+                for chosen in [vec![*row], vec![rows[2], *row, rows[(at + 5) % rows.len()]]] {
+                    let expected: Step<Vec<Read<'_>>> = chosen.iter().map(|row| plain(row, &names, &symbols)).collect();
+                    for size in [1, 2, 3] {
+                        let mut reader = Reader::new(&KEPT);
+                        for page in chosen.chunks(size) {
+                            reader.page(page);
+                        }
+                        let found = reader.finish(&names, &symbols);
+                        assert_eq!(format!("{found:?}"), format!("{expected:?}"), "row {at}");
+                    }
+                    if expected.is_ok() { read += 1 } else { refused += 1 }
+                }
+            }
+        }
+        assert!(read > 50 && refused > 30, "{read} read, {refused} refused");
+    }
+
+    #[test]
+    fn a_slim_value_is_the_value() {
+        for value in [
+            json!(null),
+            json!(true),
+            json!(false),
+            json!(0),
+            json!(-1),
+            json!(i64::MAX),
+            json!(i64::MIN),
+            json!(u64::MAX),
+            json!(0.0),
+            json!(-0.0),
+            json!(1.5),
+            json!(""),
+            json!("text"),
+            json!([]),
+            json!([0]),
+            json!({}),
+            json!({"a": 1}),
+        ] {
+            let slim = Slim::from(value.clone());
+            assert_eq!(slim, Slim::at(&fields([("key", value.clone())]), "key"));
+            assert_eq!(slim.to_value().to_string(), value.to_string());
+            assert_eq!(slim.truthy(), truthy(&value), "{value}");
+            assert_eq!((slim.as_str(), slim.as_i64(), slim.as_u64()), (value.as_str(), value.as_i64(), value.as_u64()));
+        }
     }
 }

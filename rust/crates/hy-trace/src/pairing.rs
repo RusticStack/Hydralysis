@@ -335,9 +335,21 @@ impl PairEvent {
         seq: &str,
         value: &str,
     ) -> Result<PairEvent> {
-        let get = |name: &str| payload.and_then(|p| p.get(name)).unwrap_or(&NULL);
-        let reading = match get(value) {
-            Value::Number(_) => match Num::from_value(get(value)) {
+        let get = |name: &str| payload.and_then(|p| p.get(name));
+        PairEvent::from_members(kind, event_id, t_mono_ns, [get(sync_key), get(object), get(seq), get(value)])
+    }
+
+    /// [`PairEvent::from_parts`] of the four payload members themselves: the sync key, the object, the sequence number and the
+    /// value.
+    pub(crate) fn from_members(
+        kind: Option<Arc<str>>,
+        event_id: EventId,
+        t_mono_ns: Option<&Value>,
+        members: [Option<&Value>; 4],
+    ) -> Result<PairEvent> {
+        let [sync_key, object, seq, value] = members.map(|member| member.unwrap_or(&NULL));
+        let reading = match value {
+            Value::Number(_) => match Num::from_value(value) {
                 Ok(Num::Int(v)) => Reading::Number(v as f64, true),
                 Ok(Num::Float(v)) => Reading::Number(v, false),
                 Err(_) => Reading::Unmodelled,
@@ -353,9 +365,9 @@ impl PairEvent {
                 None => Time::Missing,
                 Some(v) => Num::from_value(v).map_or(Time::Unmodelled, |n| Time::At(n.float())),
             },
-            sync_key: Key::from_value(get(sync_key))?,
-            object: Key::from_value(get(object))?,
-            seq: Key::from_value(get(seq))?,
+            sync_key: Key::from_value(sync_key)?,
+            object: Key::from_value(object)?,
+            seq: Key::from_value(seq)?,
             value: reading,
         })
     }
