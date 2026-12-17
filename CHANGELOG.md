@@ -25,6 +25,7 @@ Released 2026-12-17. This release (0.10.0) pins Hydra Engine `12.3-hydra.8` (pro
 - `ghidra_query action=diff` between Hydra and IDA reported a disagreement for functions both describe alike: the two count a function's end
   differently, cut short prologues differently and name their sources differently. Names an engine makes up from the address are no longer
   compared, and callers only one engine was asked for are reported as missing, not as a count.
+- `backend action=status` says `no_answer`, not `not_running`, for an engine that runs but is too busy to answer.
 
 ## 0.9.0
 

@@ -293,6 +293,11 @@ fn daemon_of(settings: &Value, state: &Path, instance: &str) -> Result<Daemon, S
     .map_err(|error| error.to_string())
 }
 
+/// Whether a JVM holds this root's engine lock, answering or not.
+pub(crate) fn engine_is_alive(settings: &Value) -> bool {
+    root_path(settings).is_ok_and(|root| daemon_of(settings, &state_dir(&root), INSTANCE).is_ok_and(|daemon| daemon.jvm_alive()))
+}
+
 /// `getattr(exc, "code", None) or type(exc).__name__`.
 fn code_of(error: &ClientError) -> String {
     match error {

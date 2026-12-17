@@ -270,8 +270,10 @@ pub fn daemon_status() -> Res<String> {
     let mut summary = match joined {
         Ok(status) => summarise(&status),
         Err(Fail::Raise { message, .. }) => {
-            // No daemon, or no engine installed: a result, not an error. Nothing was started.
-            json!({"daemon": "not_running", "reason": message, "started": false})
+            // No daemon, or no engine installed: a result, not an error. Nothing was started. An engine that is still starting or
+            // too busy to answer in time is not a missing one.
+            let alive = config::load().ok().and_then(|found| resolved(&found).ok()).is_some_and(|ready| doctor::engine_is_alive(&ready));
+            json!({"daemon": if alive { "no_answer" } else { "not_running" }, "reason": message, "started": false})
         }
         Err(delegate) => return Err(delegate),
     };
