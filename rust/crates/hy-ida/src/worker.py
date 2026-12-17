@@ -332,14 +332,18 @@ def strings(params):
     if State.strings is None or State.strings[0] != least:
         found = idautils.Strings()
         found.setup(strtypes=[ida_nalt.STRTYPE_C, ida_nalt.STRTYPE_C_16], minlen=least)
-        State.strings = (least, [(one.ea, one.strtype, one.length) for one in found if one is not None])
+        # the text of each string is read when a page first needs it, and kept as long as the list
+        State.strings = (least, [[one.ea, one.strtype, one.length, None, None] for one in found if one is not None])
     table, rows, index = State.strings[1], [], start
     while index < len(table) and len(rows) < limit:
-        ea, kind, length = table[index]
+        entry = table[index]
         index += 1
-        raw = ida_bytes.get_strlit_contents(ea, length, kind) or b""
-        text = raw.decode("utf-8", "replace")
-        if wanted and wanted not in text.lower():
+        ea, kind, length, text, lower = entry
+        if text is None:
+            raw = ida_bytes.get_strlit_contents(ea, length, kind) or b""
+            text = entry[3] = raw.decode("utf-8", "replace")
+            lower = entry[4] = text.lower()
+        if wanted and wanted not in lower:
             continue
         row = {**place(ea), "encoding": "utf-16" if kind == ida_nalt.STRTYPE_C_16 else "ascii", "text": text}
         if params.get("with_xrefs", True):
