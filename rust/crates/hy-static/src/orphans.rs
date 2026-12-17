@@ -4,7 +4,7 @@ use ghidra_progdb::Address;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Error, Result};
-use crate::program::address_text;
+use crate::program::{Window, address_text};
 
 /// Answer the `orphans` action for the whole program.
 pub fn orphans_answer(
@@ -19,16 +19,8 @@ pub fn orphans_answer(
         return Err(Error::unsupported("orphans lane is verified for the flat ram space only"));
     }
 
-    // Function bodies as sorted non-overlapping ranges for containment tests.
-    let mut ranges: Vec<(u64, u64)> = Vec::new();
-    for f in program.facade().functions().iter() {
-        for r in f.body.iter() {
-            if r.space == default_space {
-                ranges.push((r.min, r.max));
-            }
-        }
-    }
-    ranges.sort_unstable();
+    let bodies = program.bodies()?;
+    let ranges = &bodies.ranges;
     let contained = |a: u64| {
         ranges.partition_point(|&(_, hi)| hi < a).checked_sub(0).is_some_and(|_| {
             let idx = ranges.partition_point(|&(_, hi)| hi < a);
@@ -36,32 +28,20 @@ pub fn orphans_answer(
         })
     };
 
-    let rows = program.db().instructions().map_err(|e| Error::failed(format!("instructions: {e}")))?;
-    let mut starts: Vec<(u64, u8)> = rows
-        .iter()
-        .filter_map(|r| match r.address {
-            Address::Space { ref space, offset } if *space == default_space && offset >= cursor => Some((offset, r.flags)),
-            _ => None,
-        })
-        .collect();
-    starts.sort_unstable();
+    let code = program.code()?;
+    let starts = &code.starts()[code.starts().partition_point(|&at| at < cursor)..];
+    let mut memory = Window::new(program);
 
     let function_name_at = |a: u64| -> Option<String> {
         let idx = ranges.partition_point(|&(_, hi)| hi < a);
         if idx < ranges.len() && ranges[idx].0 <= a && a <= ranges[idx].1 {
             // Find the function whose body range this is; entries are unique per function.
-            for f in program.facade().functions().iter() {
-                if f.body.iter().any(|r| r.space == default_space && r.min <= a && a <= r.max) {
-                    // Default-named functions print as FUN_<entry>.
-                    return Some(match f.name.as_deref() {
-                        Some(n) if !n.is_empty() => n.to_string(),
-                        _ => match f.entry {
-                            ghidra_progdb::Address::Space { offset, .. } => format!("FUN_{offset:x}"),
-                            _ => String::new(),
-                        },
-                    });
-                }
-            }
+            let f = bodies.functions.iter().find(|f| f.contains(a))?;
+            // Default-named functions print as FUN_<entry>.
+            return Some(match f.name.as_deref() {
+                Some(n) if !n.is_empty() => n.to_string(),
+                _ => f.offset.map(|offset| format!("FUN_{offset:x}")).unwrap_or_default(),
+            });
         }
         None
     };
@@ -73,7 +53,7 @@ pub fn orphans_answer(
     let mut idx = 0usize;
     let mut next_cursor: Option<u64> = None;
     while idx < starts.len() && rows_out.len() < limit {
-        let (addr, _) = starts[idx];
+        let addr = starts[idx];
         scanned += 1;
         idx += 1;
         if contained(addr) {
@@ -81,19 +61,19 @@ pub fn orphans_answer(
         }
         // A run start: extend through contiguous uncontained instructions, cap 4096.
         let start = addr;
-        let probe = program.read_bytes(addr, 15).map_err(|e| Error::failed(format!("bytes at {addr:x}: {e}")))?;
-        let Some(len) = crate::x86len::instruction_len(&probe) else {
+        let probe = memory.read(addr, 15).map_err(|e| Error::failed(format!("bytes at {addr:x}: {e}")))?;
+        let Some(len) = crate::x86len::instruction_len(probe) else {
             return Err(Error::unsupported("an instruction form the length decoder declines"));
         };
         let mut end = addr + len as u64 - 1;
         let mut count: u64 = 1;
         while idx < starts.len() && count < 4096 {
-            let (naddr, _) = starts[idx];
+            let naddr = starts[idx];
             if naddr != end + 1 || contained(naddr) {
                 break;
             }
-            let probe = program.read_bytes(naddr, 15).map_err(|e| Error::failed(format!("bytes at {naddr:x}: {e}")))?;
-            let Some(nlen) = crate::x86len::instruction_len(&probe) else {
+            let probe = memory.read(naddr, 15).map_err(|e| Error::failed(format!("bytes at {naddr:x}: {e}")))?;
+            let Some(nlen) = crate::x86len::instruction_len(probe) else {
                 return Err(Error::unsupported("an instruction form the length decoder declines"));
             };
             end = naddr + nlen as u64 - 1;
@@ -130,7 +110,7 @@ pub fn orphans_answer(
         }
 
         let head_len = ((end - start + 1).min(16)) as usize;
-        let head = program.read_bytes(start, head_len).map_err(|e| Error::failed(format!("head bytes: {e}")))?;
+        let head = memory.read(start, head_len).map_err(|e| Error::failed(format!("head bytes: {e}")))?;
         let entry_bytes = head.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ");
         rows_out.push(json!({
             "start": format!("0x{}", address_text(start)),

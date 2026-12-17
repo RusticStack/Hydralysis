@@ -34,10 +34,12 @@ rows alone exceed the cache budget.
 ## Cache and handles
 
 A process-local cache (`cache.rs`) keeps, per program, what was parsed: the identity, memory blocks and file-bytes ids
-(`Meta`) and, after the first function question, every internal function's finished row with its body ranges
-(`FunctionData`). Both are plain memory. **No file handle is kept**: the program is opened lazily (`open_file_lazy`) only
-when a question must read the file (references, bytes, symbols, or a cache fill), and closed when the call ends; a hit on
-`function`/`functions` opens nothing. Windows can rename, replace or delete the project at any time (tested).
+(`Meta`), after the first function question every internal function's finished row with its body ranges (`FunctionData`),
+and the tables `blocks`, `data`, `type` by address, `scan` and `orphans` read whole (`Kept`: instruction addresses,
+function bodies, references, symbols, data rows; about 25 MB for a program of 440,000 instructions). All are plain memory.
+**No file handle is kept**: the program is opened lazily (`open_file_lazy`) only when a question must read the file
+(references, bytes, or a cache fill), and closed when the call ends; a hit on `function`/`functions` opens nothing.
+Windows can rename, replace or delete the project at any time (tested).
 
 * Key: canonical project path plus program path.
 * Validation before every use, `stat` only: size and write time of `db.N.gbf`, `~index.dat`, the `.prp` file, and the
@@ -46,8 +48,8 @@ when a question must read the file (references, bytes, symbols, or a cache fill)
   unknown file beside the database, a journal) is then declined exactly as on a first read. The marks are taken before the
   read and compared after it, so a change during the read is a `Failed`, never an answer.
 * Budget: entries are charged by an estimate of their bytes (fixture: about 140 KB for 405 functions) and evicted least
-  recently used first. Default 64 MiB; `HYDRALYSIS_STATIC_CACHE_MB` sets it (the global cache reads it once). Function rows that
-  alone exceed the budget are not kept, and the plane declines `function`/`functions` for that program version (remembered,
+  recently used first, the `Kept` tables of every program before any entry. Default 64 MiB; `HYDRALYSIS_STATIC_CACHE_MB`
+  sets it (the global cache reads it once). Function rows that alone exceed the budget are not kept, and the plane declines `function`/`functions` for that program version (remembered,
   so the build is not repeated) and the engine answers; budget 0 means the same for function questions, while `xrefs` is still
   answered. The cache keeps counters (entries, bytes, budget, hits, misses, evictions,
   invalidations, builds).

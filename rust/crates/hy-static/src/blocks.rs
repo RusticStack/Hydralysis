@@ -7,11 +7,10 @@
 //! the stored bytes — the static plane has no sleigh — adjusted by the stored flow overrides;
 //! anything the classification cannot answer exactly is declined to the engine.
 
-use ghidra_progdb::Address;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Error, Result};
-use crate::program::address_text;
+use crate::program::{Window, address_text};
 
 /// Instruction flow classes needed for the block model, mirroring Ghidra's `RefType` flow kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -269,52 +268,31 @@ struct Block {
 }
 
 pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limit: usize, out: &mut Map<String, Value>) -> Result<()> {
-    let default_space = program.default_space().to_owned();
-    let functions = program.facade().functions();
-    let mut target: Option<&ghidra_progdb::query::FunctionInfo> = None;
-    for f in functions.iter() {
-        let ghidra_progdb::Address::Space { space, offset } = &f.entry else { continue };
-        if *space != default_space {
-            continue;
-        }
-        if *offset == address {
-            target = Some(f);
-            break;
-        }
-        if f.body.iter().any(|r| r.space == default_space && r.min <= address && address <= r.max) {
-            target = Some(f);
-            break;
-        }
-    }
-    let f = target.ok_or_else(|| Error::unsupported("no function contains this address"))?;
-
-    // Body ranges as (start, end inclusive).
-    let ranges: Vec<(u64, u64)> = f.body.iter().filter(|r| r.space == default_space).map(|r| (r.min, r.max)).collect();
-    if ranges.is_empty() {
+    let bodies = program.bodies()?;
+    let body = bodies
+        .functions
+        .iter()
+        .find(|f| f.entry.is_some_and(|entry| entry == address || f.contains(address)))
+        .ok_or_else(|| Error::unsupported("no function contains this address"))?;
+    if body.ranges.is_empty() {
         return Err(Error::unsupported("function body is empty"));
     }
 
-    let rows = program.db().instructions().map_err(|e| Error::failed(format!("instructions: {e}")))?;
-    let body_contains = |a: u64| ranges.iter().any(|&(lo, hi)| lo <= a && a <= hi);
-
-    let mut body_rows: Vec<(u64, u8)> = rows
-        .iter()
-        .filter_map(|r| match r.address {
-            Address::Space { ref space, offset } if *space == default_space && body_contains(offset) => Some((offset, r.flags)),
-            _ => None,
-        })
-        .collect();
+    let code = program.code()?;
+    let mut body_rows: Vec<(u64, u8)> = body.ranges.iter().flat_map(|&(min, max)| code.within(min, max)).collect();
     body_rows.sort_unstable();
+    body_rows.dedup();
     if body_rows.is_empty() {
         return Err(Error::unsupported("no instruction rows inside the function body"));
     }
 
     let mut insns: Vec<Insn> = Vec::new();
+    let mut memory = Window::new(program);
     for &(addr, flags) in body_rows.iter() {
         // Length comes from decoding the instruction itself: the distance to the next row is
         // wrong wherever dead bytes or padding follow (the next row can be far away).
-        let probe = program.read_bytes(addr, 15).map_err(|e| Error::failed(format!("bytes at {addr:x}: {e}")))?;
-        let Some(len) = crate::x86len::instruction_len(&probe) else {
+        let probe = memory.read(addr, 15).map_err(|e| Error::failed(format!("bytes at {addr:x}: {e}")))?;
+        let Some(len) = crate::x86len::instruction_len(probe) else {
             return Err(Error::unsupported("an instruction form the length decoder declines"));
         };
         let bytes = &probe[..len];
@@ -330,127 +308,32 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
     // Noreturn upgrade: a call whose reference target is a function marked `NoReturn` flows as
     // CALL_TERMINATOR — it neither falls through nor continues the block. The flag is stored on
     // the function row, externals included.
-    let mut noreturn_entries = std::collections::BTreeSet::new();
-    for fun in functions.iter() {
-        if fun.has_no_return()
-            && let ghidra_progdb::Address::Space { space, offset } = &fun.entry
-            && *space == default_space
+    let refs = program.flow_refs()?;
+    let no_return: std::collections::BTreeSet<u64> = bodies.functions.iter().filter(|f| f.no_return).filter_map(|f| f.entry).collect();
+    for insn in &mut insns {
+        // 3 is UNCONDITIONAL_CALL
+        if insn.flow == Flow::UnconditionalCall
+            && refs.from(insn.addr).iter().any(|r| r.ref_type == 3 && r.in_default_space() && no_return.contains(&r.to))
         {
-            noreturn_entries.insert(*offset);
-        }
-    }
-    {
-        let refs_from = program.db().references_from().map_err(|e| Error::failed(format!("references: {e}")))?;
-        let mut at_call: std::collections::BTreeMap<u64, Vec<u64>> = std::collections::BTreeMap::new();
-        for (from, list) in &refs_from {
-            if let Address::Space { space, offset } = from
-                && *space == default_space
-                && body_contains(*offset)
-            {
-                for r in list {
-                    if r.ref_type == 3 {
-                        // UNCONDITIONAL_CALL reference
-                        if let Address::Space { space: ts, offset: to } = &r.to
-                            && *ts == default_space
-                        {
-                            at_call.entry(*offset).or_default().push(*to);
-                        }
-                    }
-                }
-            }
-        }
-        for insn in insns.iter_mut() {
-            if matches!(insn.flow, Flow::UnconditionalCall)
-                && let Some(targets) = at_call.get(&insn.addr)
-                && targets.iter().any(|t| noreturn_entries.contains(t))
-            {
-                insn.flow = Flow::ComputedCallTerminator;
-            }
+            insn.flow = Flow::ComputedCallTerminator;
         }
     }
 
-    let symbols = program.db().symbols().map_err(|e| Error::failed(format!("symbols: {e}")))?;
-    let mut symbol_at = std::collections::BTreeSet::new();
-    for sym in &symbols {
-        if let Address::Space { ref space, offset } = sym.address
-            && *space == default_space
-            && body_contains(offset)
-        {
-            symbol_at.insert(offset);
-        }
-    }
+    let labelled = program.labelled()?;
+    // Data rows that cannot be read count as none.
+    let data = program.data_rows().ok();
+    let starts_data = |address: u64| data.as_ref().is_some_and(|rows| rows.starts_at(address));
 
-    // `SymbolTable.hasSymbol` is true for any address with a reference to it (stored symbol or not), and that is what the
-    // block model consults for block starts.
-    let refs_from = program.db().references_from().map_err(|e| Error::failed(format!("references: {e}")))?;
-    // Keyed by from-address program-wide: table data entries are outside any function body.
-    let mut ref_map: std::collections::BTreeMap<u64, Vec<(u64, String, String, i8)>> = std::collections::BTreeMap::new();
-    let mut ref_targets: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
-    for (from, list) in &refs_from {
-        if let Address::Space { space: fs, offset: fo } = from {
-            if *fs != default_space {
-                continue;
-            }
-            for r in list {
-                if let Address::Space { space: ts, offset: to } = &r.to {
-                    if *ts == default_space {
-                        ref_targets.insert(*to);
-                    }
-                    let text = if *ts == default_space {
-                        format!("0x{to:x}")
-                    } else {
-                        // Non-ram targets print as the space name plus a zero-padded offset: `EXTERNAL:00000005`.
-                        format!("0x{}:{:08x}", ts, to)
-                    };
-                    ref_map.entry(*fo).or_default().push((*to, ts.clone(), text, r.ref_type));
-                }
-            }
-        }
-    }
-
-    // Program-wide instruction start addresses and defined-data start addresses in ram: the
-    // indirection expansion tests both.
-    let mut insn_starts: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
-    for r in rows.iter() {
-        if let Address::Space { ref space, offset } = r.address
-            && *space == default_space
-        {
-            insn_starts.insert(offset);
-        }
-    }
-    let mut data_starts: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
-    if let Ok(data_rows) = program.db().data() {
-        for d in &data_rows {
-            if let Address::Space { ref space, offset } = d.address
-                && *space == default_space
-            {
-                data_starts.insert(offset);
-            }
-        }
-    }
     // The indirection expansion for one target address: references from the data primitive at
     // exactly that address, filtered like SimpleDestReferenceIterator.followIndirection.
-    let expand_indirection = |target: u64, computed: &'static str| -> Vec<(u64, String, String, &'static str)> {
-        let mut out = Vec::new();
-        if let Some(refs) = ref_map.get(&target) {
-            for (to, tspace, text, _rt) in refs {
-                if *tspace == default_space {
-                    if insn_starts.contains(to) {
-                        out.push((*to, tspace.clone(), text.clone(), computed));
-                    } else if data_starts.contains(to) {
-                        // A reference into defined data is skipped, never queued.
-                        continue;
-                    } else {
-                        out.push((*to, tspace.clone(), text.clone(), computed));
-                    }
-                } else {
-                    // External targets are skipped: the one-argument BasicBlockModel constructor
-                    // leaves includeExternals false.
-                    continue;
-                }
-            }
-        }
-        out
+    // External targets are skipped: the one-argument BasicBlockModel constructor leaves includeExternals false. A reference into
+    // defined data is skipped, never queued.
+    let expand_indirection = |target: u64, computed: &'static str| -> Vec<(String, &'static str)> {
+        refs.from(target)
+            .iter()
+            .filter(|r| r.in_default_space() && (code.starts_at(r.to) || !starts_data(r.to)))
+            .map(|r| (refs.target_text(r), computed))
+            .collect()
     };
 
     // Partition: start at the entry of each body range, then wherever the previous instruction
@@ -463,7 +346,7 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
             return true;
         }
         // Any jump/terminal-typed reference from this instruction ends the block too.
-        ref_map.get(&addr).map(|refs| refs.iter().any(|r| matches!(r.3, 1 | 2 | 5 | 6 | 7 | 10 | 11 | 12 | 14 | 15 | 17))).unwrap_or(false)
+        refs.from(addr).iter().any(|r| matches!(r.ref_type, 1 | 2 | 5 | 6 | 7 | 10 | 11 | 12 | 14 | 15 | 17))
     };
     for (idx, insn) in insns.iter().enumerate() {
         let starts = match cur_start {
@@ -474,8 +357,8 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
                 !contiguous
                     || !prev.flow.falls_through()
                     || has_end_flow(prev.addr, prev.flow)
-                    || symbol_at.contains(&insn.addr)
-                    || ref_targets.contains(&insn.addr)
+                    || labelled.binary_search(&insn.addr).is_ok()
+                    || refs.is_target(insn.addr)
             }
         };
         if starts && let Some(s) = cur_start.replace(insn.addr) {
@@ -497,15 +380,9 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
         // Block flow: the last instruction's flow, or the first flow reference type when the
         // instruction itself merely falls through (SimpleBlockModel.getFlowType).
         let mut flow_name: Option<&'static str> = last.flow.ref_type_name();
-        if flow_name.is_none()
-            && let Some(refs) = ref_map.get(&last.addr)
-        {
-            for r in refs {
-                if (0..=15).contains(&r.3) {
-                    flow_name = Some(ghidra_progdb::ref_type_name(r.3));
-                    break;
-                }
-            }
+        if flow_name.is_none() {
+            let first = refs.from(last.addr).iter().find(|r| (0..=15).contains(&r.ref_type));
+            flow_name = first.map(|r| ghidra_progdb::ref_type_name(r.ref_type));
         }
         let flow_name = flow_name.unwrap_or("FALL_THROUGH");
 
@@ -514,44 +391,29 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
         // then the fall-through edge.
         let mut dests: Vec<(String, &'static str)> = Vec::new();
         for insn in insns.iter().filter(|i| i.addr >= block.start && i.addr <= block.end) {
-            if let Some(refs) = ref_map.get(&insn.addr) {
-                for r in refs {
-                    let (to, _tspace, text, rt) = r;
-                    if *rt == 9 {
-                        // INDIRECTION: expand through the primitive at the target when the
-                        // target is not itself an instruction; queue the raw reference when
-                        // the expansion yields nothing.
-                        let computed: &'static str = if insn.flow.is_call() { "COMPUTED_CALL" } else { "COMPUTED_JUMP" };
-                        if insn_starts.contains(to) {
-                            dests.push((text.clone(), "INDIRECTION"));
-                        } else {
-                            let expanded = expand_indirection(*to, computed);
-                            if expanded.is_empty() {
-                                dests.push((text.clone(), "INDIRECTION"));
-                            } else {
-                                for (_, _, etext, eflow) in expanded {
-                                    dests.push((etext, eflow));
-                                }
-                            }
-                        }
-                    } else if (1..=15).contains(rt) {
-                        dests.push((text.clone(), ghidra_progdb::ref_type_name(*rt)));
+            for r in refs.from(insn.addr) {
+                if r.ref_type == 9 {
+                    // INDIRECTION: expand through the primitive at the target when the
+                    // target is not itself an instruction; queue the raw reference when
+                    // the expansion yields nothing.
+                    let computed: &'static str = if insn.flow.is_call() { "COMPUTED_CALL" } else { "COMPUTED_JUMP" };
+                    let expanded = if code.starts_at(r.to) { Vec::new() } else { expand_indirection(r.to, computed) };
+                    if expanded.is_empty() {
+                        dests.push((refs.target_text(r), "INDIRECTION"));
+                    } else {
+                        dests.extend(expanded);
                     }
+                } else if (1..=15).contains(&r.ref_type) {
+                    dests.push((refs.target_text(r), ghidra_progdb::ref_type_name(r.ref_type)));
                 }
             }
         }
         // Computed block with no queued destinations: examine every reference of the last
         // instruction for indirection expansion.
-        if dests.is_empty()
-            && last.flow.is_computed()
-            && let Some(refs) = ref_map.get(&last.addr)
-        {
+        if dests.is_empty() && last.flow.is_computed() {
             let computed: &'static str = if last.flow.is_call() { "COMPUTED_CALL" } else { "COMPUTED_JUMP" };
-            let targets: Vec<u64> = refs.iter().map(|r| r.0).collect();
-            for t in targets {
-                for (_, _, etext, eflow) in expand_indirection(t, computed) {
-                    dests.push((etext, eflow));
-                }
+            for r in refs.from(last.addr) {
+                dests.extend(expand_indirection(r.to, computed));
             }
         }
         // Fall-through edge: the next block start when the last instruction falls through.

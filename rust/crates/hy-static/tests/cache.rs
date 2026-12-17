@@ -114,6 +114,110 @@ fn cached_answers_equal_the_engine_and_the_first_answer() {
     assert_eq!(stats.invalidations, 0);
 }
 
+/// Every question that reads whole tables, at addresses of each kind and with pages small and large.
+fn table_questions(dir: &Path) -> Vec<Value> {
+    let program = hy_static::StaticProgram::open(dir, PROGRAM).unwrap();
+    let mut addresses: Vec<u64> = program.functions().unwrap().iter().step_by(40).flat_map(|f| [f.entry, f.entry + 3]).collect();
+    let keys = truth("data.json");
+    let recorded: Vec<u64> =
+        keys.as_object().unwrap().keys().filter_map(|key| u64::from_str_radix(key.trim_start_matches("0x"), 16).ok()).collect();
+    addresses.extend(recorded.iter().step_by(recorded.len().div_ceil(25).max(1)).flat_map(|&at| [at, at + 1]));
+    for block in program.blocks() {
+        if let ghidra_progdb::Address::Space { offset, .. } = &block.start {
+            addresses.extend([*offset, offset + block.length as u64 - 1, offset + block.length as u64]);
+        }
+    }
+    addresses.extend([0, u64::MAX]);
+    let mut out = Vec::new();
+    for address in addresses {
+        let text = format!("0x{address:x}");
+        for limit in [1, 50] {
+            out.extend(["blocks", "data", "scan", "type"].map(|action| request(action, &text, limit, "", "")));
+        }
+        let mut table = request("data", &text, 9, "", "");
+        table["options"] = json!({"table": true});
+        out.push(table);
+        out.push(request("orphans", "", 3, &text, ""));
+    }
+    out
+}
+
+/// The answer without the cache, from a program opened for this question alone.
+fn uncached(dir: &Path, request: &Value) -> Result<Value, Error> {
+    answer(&hy_static::StaticProgram::open(dir, PROGRAM).unwrap(), request)
+}
+
+#[test]
+fn held_tables_answer_as_tables_read_for_one_question() {
+    let dir = project("tables");
+    let cache = Cache::new(64 << 20);
+    // No room for any table: each is read, used and dropped.
+    let probe = Cache::new(64 << 20);
+    answer_in_project_with(&probe, &dir, PROGRAM, &request("function", "0x140001030", 1, "", "")).unwrap();
+    let tight = Cache::new(probe.stats().bytes);
+    let (mut answered, mut declined) = (0, 0);
+    for r in table_questions(&dir) {
+        let want = uncached(&dir, &r);
+        assert_eq!(answer_in_project_with(&cache, &dir, PROGRAM, &r), want, "{r}");
+        assert_eq!(answer_in_project_with(&tight, &dir, PROGRAM, &r), want, "{r} with no room for tables");
+        assert!(tight.stats().bytes <= tight.stats().budget);
+        if want.is_ok() { answered += 1 } else { declined += 1 }
+    }
+    assert!(answered > 200 && declined > 20, "{answered} answered, {declined} declined");
+    let stats = cache.stats();
+    assert_eq!((stats.entries, stats.misses, stats.builds), (1, 1, 1));
+    assert_eq!(tight.stats().evictions, 0, "tables go before the entry does");
+}
+
+#[test]
+fn a_changed_database_file_drops_the_held_tables() {
+    let dir = project("changed-tables");
+    let cache = Cache::new(64 << 20);
+    let asked = ["blocks", "data", "scan", "orphans"].map(|action| {
+        let address = if action == "orphans" { "" } else { "0x140001030" };
+        request(action, address, 5, "", "")
+    });
+    let first = asked.each_ref().map(|r| answer_in_project_with(&cache, &dir, PROGRAM, r).unwrap());
+    let held = cache.stats().bytes;
+    let gbf = database(&dir);
+    let file = fs::OpenOptions::new().write(true).open(&gbf).unwrap();
+    file.set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
+    drop(file);
+    assert_eq!(answer_in_project_with(&cache, &dir, PROGRAM, &asked[2]).unwrap(), first[2]);
+    assert_eq!(cache.stats().invalidations, 1);
+    assert!(cache.stats().bytes < held, "the tables of the replaced file are gone");
+    let mut bytes = fs::read(&gbf).unwrap();
+    bytes.truncate(bytes.len() - 4096);
+    fs::write(&gbf, bytes).unwrap();
+    for r in &asked {
+        assert!(answer_in_project_with(&cache, &dir, PROGRAM, r).is_err(), "{r} answered from tables of a file that is gone");
+    }
+}
+
+#[test]
+fn tables_go_before_the_rows_of_any_program() {
+    let (a, b) = (project("tables-a"), project("tables-b"));
+    let rows = request("function", "0x140001030", 1, "", "");
+    let scan = request("scan", "0x140001030", 1, "", "");
+    let cache = Cache::new(64 << 20);
+    answer_in_project_with(&cache, &a, PROGRAM, &rows).unwrap();
+    answer_in_project_with(&cache, &b, PROGRAM, &rows).unwrap();
+    let without = cache.stats().bytes;
+    answer_in_project_with(&cache, &a, PROGRAM, &scan).unwrap();
+    let one = cache.stats().bytes - without;
+    answer_in_project_with(&cache, &b, PROGRAM, &scan).unwrap();
+    assert_eq!(cache.stats().bytes, without + 2 * one);
+    // `b` was used last: its table stays, and no program loses its rows.
+    cache.set_budget(without + one);
+    let s = cache.stats();
+    assert_eq!((s.entries, s.evictions, s.bytes), (2, 0, without + one));
+    cache.set_budget(without);
+    assert_eq!((cache.stats().entries, cache.stats().evictions, cache.stats().bytes), (2, 0, without));
+    let misses = cache.stats().misses;
+    answer_in_project_with(&cache, &a, PROGRAM, &rows).unwrap();
+    assert_eq!((cache.stats().misses, cache.stats().builds), (misses, 2));
+}
+
 #[test]
 fn xrefs_use_the_held_meta_and_still_read_the_references() {
     let dir = project("xrefs");
@@ -238,7 +342,7 @@ fn the_budget_evicts_the_least_recently_used_program() {
 fn no_file_handle_is_kept_between_calls() {
     let dir = project("handles");
     let cache = Cache::new(64 << 20);
-    for action in ["function", "functions", "xrefs"] {
+    for action in ["function", "functions", "xrefs", "blocks", "data", "scan", "orphans"] {
         let r = request(action, "0x140001030", 40, "", "");
         let _ = answer_in_project_with(&cache, &dir, PROGRAM, &r);
     }

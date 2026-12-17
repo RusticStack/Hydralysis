@@ -1,16 +1,18 @@
 //! A process-local, byte-budgeted cache of what the plane parsed per program.
 //!
 //! Rebuilding the function index on every call would make `function` and `functions` slower than the warm engine. The
-//! cache keeps, per program, the [`Meta`] (identity, memory blocks, file-bytes ids) and, once a function question
-//! was asked, the `FunctionData` rows. Both are plain memory: **no file handle is kept**, so Windows can rename,
-//! replace or delete the project at any time (the next call finds the files different and starts over).
+//! cache keeps, per program, the [`Meta`] (identity, memory blocks, file-bytes ids), once a function question was
+//! asked the `FunctionData` rows, and the tables (`Kept`) that `blocks`, `data`, `scan` and `orphans` read whole. All
+//! are plain memory: **no file handle is kept**, so Windows can rename, replace or delete the project at any time (the
+//! next call finds the files different and starts over).
 //!
 //! * Key: the canonical project path and the program path.
 //! * Validation before every use is `stat` only ([`Meta::unchanged`]): size and write time of the database, the index,
 //!   its journal (must stay absent), the properties file, and the write time of the folder holding the database
 //!   versions and of `idata`, which change when a version, a journal or a save file appears. Any difference drops the
 //!   entry; the files are then read again, and a project with a save in progress is declined like a first read.
-//! * Budget: entries are charged by an estimate of the bytes they hold; the least recently used go first. Function
+//! * Budget: entries are charged by an estimate of the bytes they hold; the least recently used go first, the tables of
+//!   every program before any entry, because a question without them still gets its answer. Function
 //!   rows that alone exceed the whole budget are not kept and the plane declines function questions for that program
 //!   version (the engine answers) rather than rebuild them on every call; so does a budget of 0. The global cache starts
 //!   with [`DEFAULT_BUDGET`]; `HYDRALYSIS_STATIC_CACHE_MB` overrides it.
@@ -20,6 +22,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::error::{Error, Result};
 use crate::index::FunctionData;
+use crate::kept::Kept;
 use crate::program::{Meta, StaticProgram};
 
 /// The default budget of the global cache.
@@ -50,6 +53,7 @@ struct Slot {
     key: String,
     meta: Arc<Meta>,
     functions: Option<Arc<FunctionData>>,
+    kept: Arc<Kept>,
     /// The function rows were built and do not fit the budget on their own: the plane declines function questions
     /// for this program version instead of building them again on every call.
     too_big: bool,
@@ -58,7 +62,7 @@ struct Slot {
 
 impl Slot {
     fn size(&self) -> usize {
-        self.meta.size() + self.functions.as_ref().map_or(0, |f| f.size())
+        self.meta.size() + self.functions.as_ref().map_or(0, |f| f.size()) + self.kept.size()
     }
 }
 
@@ -75,8 +79,14 @@ impl Inner {
         self.slots.iter().map(Slot::size).sum()
     }
 
-    /// Drop the least recently used entries until the held bytes fit; an entry that alone does not fit goes too.
+    /// Drop the least recently used until the held bytes fit, first tables, then entries; an entry that alone does not
+    /// fit goes too.
     fn fit(&mut self) {
+        while self.bytes() > self.budget
+            && let Some(oldest) = self.slots.iter().filter(|s| s.kept.size() > 0).min_by_key(|s| s.used)
+        {
+            oldest.kept.clear();
+        }
         while !self.slots.is_empty() && self.bytes() > self.budget {
             let oldest = (0..self.slots.len()).min_by_key(|&i| self.slots[i].used).unwrap_or(0);
             self.slots.remove(oldest);
@@ -94,6 +104,7 @@ pub struct Cache {
 struct Held {
     meta: Arc<Meta>,
     functions: Option<Arc<FunctionData>>,
+    kept: Arc<Kept>,
     too_big: bool,
 }
 
@@ -140,7 +151,7 @@ impl Cache {
             let tick = inner.tick;
             let slot = inner.slots.iter_mut().find(|s| s.key == key)?;
             slot.used = tick;
-            Held { meta: Arc::clone(&slot.meta), functions: slot.functions.clone(), too_big: slot.too_big }
+            Held { meta: Arc::clone(&slot.meta), functions: slot.functions.clone(), kept: Arc::clone(&slot.kept), too_big: slot.too_big }
         };
         // `stat` outside the lock.
         let fresh = held.meta.unchanged();
@@ -157,13 +168,13 @@ impl Cache {
         }
     }
 
-    fn store_meta(&self, key: String, meta: Arc<Meta>) {
+    fn store_meta(&self, key: String, meta: Arc<Meta>, kept: Arc<Kept>) {
         let mut inner = self.lock();
         inner.stats.misses += 1;
         inner.tick += 1;
         let used = inner.tick;
         inner.slots.retain(|s| s.key != key);
-        inner.slots.push(Slot { key, meta, functions: None, too_big: false, used });
+        inner.slots.push(Slot { key, meta, functions: None, kept, too_big: false, used });
         inner.fit();
     }
 
@@ -195,12 +206,14 @@ impl Cache {
         }
         let opened = StaticProgram::open(project, program)?;
         let meta = Arc::clone(opened.meta());
-        self.store_meta(key.clone(), Arc::clone(&meta));
-        Ok((key, Held { meta, functions: None, too_big: false }, Some(opened)))
+        let kept = Arc::clone(opened.kept());
+        self.store_meta(key.clone(), Arc::clone(&meta), Arc::clone(&kept));
+        Ok((key, Held { meta, functions: None, kept, too_big: false }, Some(opened)))
     }
 
     /// Open `program` of `project` for questions that read the file (references, bytes, symbols): the lazy reader
-    /// over the cached [`Meta`], so no table that only describes the program is read again.
+    /// over the cached [`Meta`], so no table that only describes the program is read again. What the questions read of it
+    /// whole is held with the entry: the caller ends with [`Self::settle`].
     ///
     /// # Errors
     ///
@@ -209,8 +222,13 @@ impl Cache {
         let (_, held, opened) = self.meta(project, program)?;
         match opened {
             Some(opened) => Ok(opened),
-            None => StaticProgram::open_with(held.meta),
+            None => StaticProgram::open_kept(held.meta, held.kept),
         }
+    }
+
+    /// Bring the tables read since the last call under the budget.
+    pub(crate) fn settle(&self) {
+        self.lock().fit();
     }
 
     /// The function rows of `program`, from the cache or built (and kept when they fit the budget).

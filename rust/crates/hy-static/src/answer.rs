@@ -76,7 +76,7 @@ fn head(info: &ProgramInfo, request: &Value) -> Result<(Map<String, Value>, usiz
 
 /// Answer `request` (the JSON of the engine's `query` command) for `program` when this plane can do it exactly.
 ///
-/// This reads what it needs from `program` and keeps nothing (function rows are rebuilt on every call);
+/// This reads what it needs from `program`, which holds the tables it read whole; function rows are rebuilt on every call.
 /// [`answer_in_project`] is the cached path.
 ///
 /// # Errors
@@ -130,16 +130,9 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
     }
     if action == "blocks" {
         let address = parse_address(program.info(), text(request, "address"))?;
-        // The engine's answer carries the function row too.
         index_allowed(program.located().stamp.len)?;
         let data = FunctionData::build(program)?;
-        let found =
-            data.containing(address).ok_or_else(|| Error::unsupported("no function contains the address (the engine words that error)"))?;
-        let row = found.row.as_ref().map_err(Clone::clone)?;
-        crate::blocks::blocks_answer(program, address, limit, &mut out)?;
-        out.insert("function".into(), row.to_value());
-        out.insert("ok".into(), json!(true));
-        return Ok(Value::Object(out));
+        return blocks(program, &data, address, limit, out);
     }
     if action == "type" {
         let mut path = option(request, "path").and_then(Value::as_str).unwrap_or("").to_owned();
@@ -168,6 +161,17 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
         function_actions(program.info(), &data, request, limit, &mut out)?;
     }
     out.insert("ok".into(), Value::Bool(true));
+    Ok(Value::Object(out))
+}
+
+/// The blocks of the function that contains ADDRESS; the engine's answer carries the function row too.
+fn blocks(program: &StaticProgram, data: &FunctionData, address: u64, limit: usize, mut out: Map<String, Value>) -> Result<Value> {
+    let found =
+        data.containing(address).ok_or_else(|| Error::unsupported("no function contains the address (the engine words that error)"))?;
+    let row = found.row.as_ref().map_err(Clone::clone)?;
+    crate::blocks::blocks_answer(program, address, limit, &mut out)?;
+    out.insert("function".into(), row.to_value());
+    out.insert("ok".into(), json!(true));
     Ok(Value::Object(out))
 }
 
@@ -283,8 +287,18 @@ pub fn answer_in_project_with(cache: &Cache, project: &Path, program: &str, requ
     }
     // `answer` alone dispatches every other action; `function_actions` would answer a functions listing for it.
     if !matches!(action, "xrefs" | "function" | "functions") {
+        // Rows the cache cannot hold are built for this call by `answer`.
+        let held = if action == "blocks" { cache.functions(project, program, INDEX_FILE_MAX).ok() } else { None };
         let opened = cache.open(project, program)?;
-        let answered = answer(&opened, request)?;
+        let answered = match held.filter(|(meta, _)| Arc::ptr_eq(meta, opened.meta())) {
+            Some((meta, data)) => head(meta.info(), request).and_then(|(out, limit)| {
+                let address = parse_address(meta.info(), text(request, "address"))?;
+                blocks(&opened, &data, address, limit, out)
+            }),
+            None => answer(&opened, request),
+        };
+        cache.settle();
+        let answered = answered?;
         if !opened.meta().unchanged() {
             return Err(Error::failed("the project files changed while they were read"));
         }

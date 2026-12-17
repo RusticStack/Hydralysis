@@ -10,6 +10,7 @@ use ghidra_progdb::query::Program;
 use ghidra_progdb::{Address, AddressSpaces, MemoryBlock, ProgramDb, RefKind, SourceType, SpaceDef, SubBlockKind};
 
 use crate::error::{Error, Result};
+use crate::kept::Kept;
 use crate::layout::{self, Located, Mark};
 
 /// The only language this plane answers for: the Windows x64 programs Hydralysis analyses.
@@ -186,6 +187,9 @@ impl Meta {
 pub struct StaticProgram {
     prog: Program<BufferFile>,
     meta: Arc<Meta>,
+    kept: Arc<Kept>,
+    /// The file again, for the layered file bytes: their source outlives the borrow the chained buffer reads with.
+    source: OnceLock<Arc<BufferFile>>,
     symbols: OnceLock<std::result::Result<SymbolIndex, Error>>,
     functions: OnceLock<std::result::Result<Vec<FunctionInfo>, Error>>,
 }
@@ -241,7 +245,11 @@ impl StaticProgram {
         if !meta.unchanged() {
             return Err(Error::failed("the project files changed while the program was opened"));
         }
-        Ok(Self { prog, meta, symbols: OnceLock::new(), functions: OnceLock::new() })
+        Ok(Self::new(prog, meta, Arc::default()))
+    }
+
+    fn new(prog: Program<BufferFile>, meta: Arc<Meta>, kept: Arc<Kept>) -> Self {
+        Self { prog, meta, kept, source: OnceLock::new(), symbols: OnceLock::new(), functions: OnceLock::new() }
     }
 
     /// Open the file again for a program whose [`Meta`] is already known (and still [`Meta::unchanged`]): only the
@@ -251,8 +259,25 @@ impl StaticProgram {
     ///
     /// `Failed` when the file cannot be opened.
     pub fn open_with(meta: Arc<Meta>) -> Result<Self> {
+        Self::open_kept(meta, Arc::default())
+    }
+
+    /// [`Self::open_with`] with the parts an earlier call read of the same program version.
+    pub(crate) fn open_kept(meta: Arc<Meta>, kept: Arc<Kept>) -> Result<Self> {
         let prog = Program::open_file_lazy(&meta.located.gbf, x86_64_spaces())?;
-        Ok(Self { prog, meta, symbols: OnceLock::new(), functions: OnceLock::new() })
+        Ok(Self::new(prog, meta, kept))
+    }
+
+    pub(crate) fn kept(&self) -> &Arc<Kept> {
+        &self.kept
+    }
+
+    fn source(&self) -> Result<&Arc<BufferFile>> {
+        if let Some(open) = self.source.get() {
+            return Ok(open);
+        }
+        let open = Arc::new(BufferFile::open(&self.meta.located.gbf, true)?);
+        Ok(self.source.get_or_init(|| open))
     }
 
     /// What opening established, for keeping.
@@ -464,7 +489,7 @@ impl StaticProgram {
                         .file_bytes
                         .get(&i64::from(sub.source_id))
                         .ok_or_else(|| Error::failed("memory part names a missing file bytes id"))?;
-                    read_layered(&self.meta.located.gbf, fb, sub.source_offset + in_sub, dest)?;
+                    read_layered(self.source()?, fb, sub.source_offset + in_sub, dest)?;
                 }
                 SubBlockKind::Buffer => {
                     let buffer = ChainedBuffer::open(store, sub.source_id)?;
@@ -488,6 +513,43 @@ impl StaticProgram {
             Address::Space { offset, .. } => address >= *offset && address - offset < b.length as u64,
             _ => false,
         })
+    }
+}
+
+/// Small reads that lie close together, answered from one larger read.
+pub(crate) struct Window<'a> {
+    program: &'a StaticProgram,
+    start: u64,
+    bytes: Vec<u8>,
+}
+
+impl<'a> Window<'a> {
+    /// Larger reads tried first; one that runs past the initialised memory fails as a whole and the next is tried.
+    const AHEAD: [usize; 2] = [4096, 256];
+
+    pub(crate) fn new(program: &'a StaticProgram) -> Self {
+        Self { program, start: 0, bytes: Vec::new() }
+    }
+
+    /// [`StaticProgram::read_bytes`].
+    pub(crate) fn read(&mut self, address: u64, len: usize) -> Result<&[u8]> {
+        let held = |window: &Self| {
+            let at = usize::try_from(address.checked_sub(window.start)?).ok()?;
+            (at.checked_add(len)? <= window.bytes.len()).then_some(at)
+        };
+        let at = match held(self) {
+            Some(at) => at,
+            None => {
+                let ahead = Self::AHEAD.into_iter().filter(|&more| more > len).find_map(|more| self.program.read_bytes(address, more).ok());
+                self.bytes = match ahead {
+                    Some(bytes) => bytes,
+                    None => self.program.read_bytes(address, len)?,
+                };
+                self.start = address;
+                0
+            }
+        };
+        Ok(&self.bytes[at..at + len])
     }
 }
 
@@ -591,13 +653,11 @@ impl ByteSource for Original {
 
 /// `FileBytes.getModifiedBytes`: the layered buffers, whose never-written parts read through to the originals
 /// (`new ChainedBuffer(bufferMgr, id, original, 0)` in Java).
-fn read_layered(gbf: &Path, fb: &FileBytesEntry, offset: i64, out: &mut [u8]) -> Result<()> {
+fn read_layered(store: &Arc<BufferFile>, fb: &FileBytesEntry, offset: i64, out: &mut [u8]) -> Result<()> {
     if offset < 0 || offset + out.len() as i64 > fb.size {
         return Err(Error::failed("file bytes read out of range"));
     }
-    // The source keeps its own handle: it outlives the borrow the chained buffer reads with.
-    let store = Arc::new(BufferFile::open(gbf, true)?);
-    let first = ChainedBuffer::open(&*store, fb.layered[0])?;
+    let first = ChainedBuffer::open(&**store, fb.layered[0])?;
     let max = i64::from(first.len());
     if max <= 0 {
         return Err(Error::failed("empty file bytes buffer"));
@@ -610,13 +670,13 @@ fn read_layered(gbf: &Path, fb: &FileBytesEntry, offset: i64, out: &mut [u8]) ->
         let (Some(&layered_id), Some(&original_id)) = (fb.layered.get(index), fb.original.get(index)) else {
             return Err(Error::failed("file bytes read past its buffers"));
         };
-        let original = Original { store: Arc::clone(&store), buffer: ChainedBuffer::open(&*store, original_id)? };
+        let original = Original { store: Arc::clone(store), buffer: ChainedBuffer::open(&**store, original_id)? };
         // The chain crate takes `Arc<dyn ByteSource>` (no `Send` bound); this one never leaves the thread.
         #[allow(clippy::arc_with_non_send_sync)]
         let source: Arc<dyn ByteSource> = Arc::new(original);
-        let layered = ChainedBuffer::open_with_source(&*store, layered_id, Some((source, 0)))?;
+        let layered = ChainedBuffer::open_with_source(&**store, layered_id, Some((source, 0)))?;
         let n = (max - i64::from(local)).min((out.len() - done) as i64) as usize;
-        layered.get_into(&*store, local, &mut out[done..done + n])?;
+        layered.get_into(&**store, local, &mut out[done..done + n])?;
         done += n;
         at += n as i64;
     }
@@ -644,5 +704,35 @@ mod tests {
     fn addresses_print_like_ghidra() {
         assert_eq!(address_text(0x1400_0100a), "14000100a");
         assert_eq!(address_text(0x1000), "00001000");
+    }
+
+    #[test]
+    fn a_window_reads_what_single_reads_do_at_every_edge() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy-12.1.4-analysed");
+        let program = StaticProgram::open(&fixture, "/flow_fixture.exe").unwrap();
+        let mut starts = vec![0, u64::MAX - 3];
+        for block in program.blocks() {
+            let Address::Space { offset, .. } = &block.start else { continue };
+            let end = offset + block.length as u64;
+            starts.extend([offset.saturating_sub(1), *offset, offset + 5000, end - 15, end - 1, end]);
+            starts.extend([4096, 300].map(|before| end.saturating_sub(before)));
+        }
+        let (mut read, mut refused) = (0, 0);
+        for len in [1, 15, 300, 5000] {
+            let mut window = Window::new(&program);
+            for &start in &starts {
+                // Forward inside the window, past its end, and back before its start.
+                for address in [start, start.saturating_add(7), start.saturating_add(4090), start] {
+                    let single = program.read_bytes(address, len);
+                    assert_eq!(window.read(address, len).map(<[u8]>::to_vec), single, "{len} bytes at {address:#x}");
+                    if single.is_ok() {
+                        read += 1;
+                    } else {
+                        refused += 1;
+                    }
+                }
+            }
+        }
+        assert!(read > 50 && refused > 50, "{read} read, {refused} refused");
     }
 }

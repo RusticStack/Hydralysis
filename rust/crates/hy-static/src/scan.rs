@@ -6,12 +6,11 @@
 use capstone::Capstone;
 use capstone::arch::x86::{ArchMode, X86OperandType};
 use capstone::arch::{ArchOperand, BuildsCapstone};
-use ghidra_progdb::Address;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Error, Result};
-use crate::program::address_text;
+use crate::program::{Window, address_text};
 
 /// Render one operand in Ghidra's default representation.
 fn render_operand(cs: &Capstone, op: &capstone::arch::x86::X86Operand, insn_addr: u64, insn_len: usize, mnemonic: &str) -> String {
@@ -126,20 +125,13 @@ pub fn scan_answer(
     filter: &Filter,
     out: &mut Map<String, Value>,
 ) -> Result<()> {
-    let default_space = program.default_space().to_owned();
     let start = address;
     if filter.end.is_some_and(|end| end < start) {
         return Err(Error::unsupported("scan end precedes its start (the engine words that error)"));
     }
-    let rows = program.db().instructions().map_err(|e| Error::failed(format!("instructions: {e}")))?;
-    let mut starts: Vec<u64> = rows
-        .iter()
-        .filter_map(|r| match r.address {
-            Address::Space { ref space, offset } if *space == default_space && offset >= start => Some(offset),
-            _ => None,
-        })
-        .collect();
-    starts.sort_unstable();
+    let code = program.code()?;
+    let starts = &code.starts()[code.starts().partition_point(|&at| at < start)..];
+    let mut memory = Window::new(program);
 
     let cs = Capstone::new().x86().mode(ArchMode::Mode64).detail(true).build().map_err(|e| Error::failed(format!("capstone: {e}")))?;
     let mut rows_out: Vec<Value> = Vec::new();
@@ -154,8 +146,8 @@ pub fn scan_answer(
             break;
         }
         idx += 1;
-        let probe = program.read_bytes(addr, 15).map_err(|e| Error::failed(format!("bytes at {addr:x}: {e}")))?;
-        let Some(len) = crate::x86len::instruction_len(&probe) else {
+        let probe = memory.read(addr, 15).map_err(|e| Error::failed(format!("bytes at {addr:x}: {e}")))?;
+        let Some(len) = crate::x86len::instruction_len(probe) else {
             return Err(Error::unsupported("an instruction form the length decoder declines"));
         };
         let bytes = &probe[..len];

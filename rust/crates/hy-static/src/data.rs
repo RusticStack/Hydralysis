@@ -483,11 +483,13 @@ fn pointer_label_prefix(program: &StaticProgram, types: &DataTypes, offset: u64)
     let Some(primary) = refs.iter().find(|r| r.op_index == 0 && r.primary).or_else(|| refs.first()) else {
         return plain;
     };
-    let table = program.facade().symbol_table();
+    let Ok(table) = program.symbol_table() else {
+        return plain;
+    };
     // `SymbolTable.getSymbol(ref)`: the reference symbol id when it carries one, else the
     // primary symbol at the target address.
     let sym: Option<&ghidra_progdb::Symbol> =
-        if let Some(id) = primary.symbol_id { table.get(id) } else { program.facade().symbols_at(&primary.to).into_iter().next() };
+        if let Some(id) = primary.symbol_id { table.get(id) } else { table.at(&primary.to).into_iter().next() };
     let (raw, default_source) = match sym {
         Some(sym) => {
             let raw = table.name(sym).filter(|n| !n.is_empty()).unwrap_or_else(|| sym.name.clone());
@@ -763,33 +765,7 @@ fn reference_level_label(program: &StaticProgram, offset: u64) -> String {
 
 /// `Listing.getDefinedDataContaining`: the type id and the start of the defined data row that holds `address`.
 pub(crate) fn defined_data_containing(program: &StaticProgram, address: u64) -> Result<Option<(i64, u64)>> {
-    // Rows are key-ordered by address; the containing row starts at or before the address and ends after it.
-    let rows = program.db().data().map_err(Error::from)?;
-    let types = program.facade().data_types().map_err(Error::from)?;
-    for row in &rows {
-        let start = match &row.address {
-            Address::Space { space, offset } if space == "ram" => *offset,
-            _ => continue,
-        };
-        if start > address {
-            break;
-        }
-        // `DataDB.computeLength` for the containment test as well: dynamic rows span their
-        // stored length, fixed rows the datatype size.
-        let mut length = types.get(row.datatype_id).and_then(|t| t.size).unwrap_or(0);
-        if length < 1
-            && let Some(t) = types.get(row.datatype_id)
-            && !t.name.starts_with("undefined")
-            && let Ok(Some(stored)) = program.db().data_length_at(&program.space_address(start))
-        {
-            length = stored;
-        }
-        let length = length.max(0) as u64;
-        if address == start || (length > 0 && address < start + length) {
-            return Ok(Some((row.datatype_id, start)));
-        }
-    }
-    Ok(None)
+    Ok(program.data_rows()?.containing(address))
 }
 
 /// The data row starting exactly at `address`, if any.
@@ -802,7 +778,7 @@ fn containing_data_start(program: &StaticProgram, address: u64) -> Option<(i64, 
 fn pointer_table(program: &StaticProgram, address: u64, limit: usize, out: &mut serde_json::Map<String, Value>) -> Result<()> {
     // The plane opens x86:LE:64 programs only.
     const SIZE: u64 = 8;
-    let space = program.default_space();
+    let bodies = program.bodies()?;
     let mut rows = Vec::new();
     let mut truncated = false;
     while rows.len() < limit {
@@ -824,12 +800,7 @@ fn pointer_table(program: &StaticProgram, address: u64, limit: usize, out: &mut 
             "mapped": target.is_some(),
             "executable": target.is_some_and(ghidra_progdb::MemoryBlock::is_execute),
         });
-        let function = program
-            .facade()
-            .functions()
-            .iter()
-            .find(|f| crate::rows::is_internal(f, space) && matches!(&f.entry, Address::Space { offset, .. } if *offset == value));
-        if let Some(function) = function {
+        if let Some(function) = bodies.functions.iter().find(|f| f.entry == Some(value)) {
             let name = function.name.as_deref().ok_or_else(|| Error::unsupported("function without a computable name"))?;
             row["target_function"] = json!(clip(name, 512));
             row["target_entry"] = json!(format!("0x{}", address_text(value)));
@@ -860,10 +831,11 @@ pub fn data_answer(
     // Labels: the symbols at the address, `getName(true)` fully qualified, source, primary.
     let space_addr = program.space_address(address);
     let facade = program.facade();
-    let symbols = facade.symbols_at(&space_addr);
+    let table_of_symbols = program.symbol_table()?;
+    let symbols = table_of_symbols.at(&space_addr);
     let mut labels = Vec::new();
     for sym in symbols.iter().take(64) {
-        let name = facade.symbol_path(sym.id).unwrap_or_else(|| sym.name.clone());
+        let name = table_of_symbols.path(sym);
         labels.push(json!({
             "name": clip(&name, 512),
             "source": sym.source.name(),
