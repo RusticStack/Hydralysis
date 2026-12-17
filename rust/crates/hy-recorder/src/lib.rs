@@ -1,5 +1,4 @@
-//! The trace path of the runtime worker without Python: `hydralysis.runtime_worker`, `runtime_trace`, `trace_capture`,
-//! `runtime_capture`, the recorder half of `rust_frida` and the client half of `runtime`, for an x64 or a 32-bit (WOW64) target.
+//! The runtime worker and its client: sessions, probes, trace captures and snapshots of an x64 or a 32-bit (WOW64) target.
 #![cfg(windows)]
 
 pub mod agent;

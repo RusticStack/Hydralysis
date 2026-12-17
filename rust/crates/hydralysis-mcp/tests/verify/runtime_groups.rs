@@ -1,6 +1,5 @@
-//! The runtime/hook/export verification groups of verify_fixtures (items 2-14, C1/C2, Z10, K2/K5):
-//! the live-process checks and the diff/vftable/static analysis groups. Dormant: needs prepared
-//! MSVC fixtures and never runs in CI.
+//! The runtime, hook and export groups of `verify_fixtures`: the live-process checks and the diff, vftable and static analysis
+//! groups. Dormant: they need prepared MSVC fixtures and never run in CI.
 #![allow(dead_code)]
 #![allow(unused_assignments, unused_variables, unused_mut, unused_imports, dead_code, clippy::all)]
 use serde_json::{json, Value};
@@ -9,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::verify_common::*;
 
-/// Item 3: fx_read's value traced back through fx_relay -> fx_store is the constant 0x2A.
+/// fx_read's value traced back through fx_relay -> fx_store is the constant 0x2A.
 pub fn check_value_flow(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     for arch in ARCHES {
@@ -50,8 +49,8 @@ pub fn entry(client: &Client, name: &str, site: &str) -> u64 {
     }
 }
 
-/// Item 13: of the static store sites at Config.limit's offset, the live ones writing g_config
-/// are exactly those of fx_store, fx_reset and fx_clamp (x86 folds fx_pair into fx_store).
+/// Of the static store sites at Config.limit's offset, the live ones writing g_config are exactly those of fx_store, fx_reset and
+/// fx_clamp (x86 folds fx_pair into fx_store).
 pub fn check_writers(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     for arch in ARCHES {
@@ -124,7 +123,7 @@ pub fn check_writers(client: &Client, manifest: &Value) -> Vec<String> {
     failures
 }
 
-/// Item 4: fx_hooked is detoured live (to fx_detour) by the fixture itself.
+/// fx_hooked is detoured live (to fx_detour) by the fixture itself.
 pub fn check_hooked(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     for arch in ARCHES {
@@ -211,7 +210,7 @@ pub fn check_hooked(client: &Client, manifest: &Value) -> Vec<String> {
     failures
 }
 
-/// Items 2 and 7: build 1 -> build 2 places every df_ function with the right status.
+/// Build 1 -> build 2 places every df_ function with the right status.
 pub fn check_diff(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     for arch in ARCHES {
@@ -345,7 +344,7 @@ pub fn check_diff(client: &Client, manifest: &Value) -> Vec<String> {
     failures
 }
 
-/// Item 10: calls through Shape slot 1 (sides).
+/// Calls through Shape slot 1 (sides).
 pub fn check_vcalls(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     for arch in ARCHES {
@@ -376,7 +375,7 @@ pub fn check_vcalls(client: &Client, manifest: &Value) -> Vec<String> {
             .clone();
         let target_ok =
             int16(implementation["target"].as_str().unwrap_or("0")) == int16(functions["Square::sides"].as_str().unwrap_or_default());
-        // python passes receiver_global= / receiver_from= as flat options, not nested under "verify"
+        // receiver_global and receiver_from are flat options, not nested under "verify"
         let sites_flat = |extra: Value| -> Vec<Value> {
             let mut options = json!({"limit": 50, "timeout_s": 300, "offset": slot});
             if let Value::Object(map) = extra {
@@ -483,7 +482,7 @@ pub fn file_head(client: &Client, build: &Value, rva: u64, size: usize) -> Strin
     hex_space_upper(&client.read(build["path"].as_str().unwrap_or_default(), &format!("rva:{rva:#x}"), size).unwrap_or_default())
 }
 
-/// Item 12: fx_tick runs once per ~50 ms frame; a sampled probe reports rate and range.
+/// fx_tick runs once per ~50 ms frame; a sampled probe reports rate and range.
 pub fn check_sample(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     for arch in ARCHES {
@@ -542,7 +541,7 @@ pub fn check_sample(client: &Client, manifest: &Value) -> Vec<String> {
     failures
 }
 
-/// The runtime smoke's steps, committed (C1-24, C2-18).
+/// A breakpoint stops the target, shows its arguments and memory, and lets it go on.
 pub fn check_break_continue(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     for arch in ARCHES {
@@ -687,7 +686,7 @@ pub fn check_break_continue(client: &Client, manifest: &Value) -> Vec<String> {
     failures
 }
 
-/// Z10: flow_fixture exports fx_exported(int), called once per frame with the frame number.
+/// flow_fixture exports fx_exported(int), called once per frame with the frame number.
 pub fn check_export_hook(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     for arch in ARCHES {
@@ -776,7 +775,7 @@ pub fn check_export_hook(client: &Client, manifest: &Value) -> Vec<String> {
     failures
 }
 
-/// Z10: capture windows on a live program.
+/// Capture windows on a live program.
 pub fn check_capture(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     for arch in ARCHES {
@@ -850,7 +849,7 @@ pub fn check_capture(client: &Client, manifest: &Value) -> Vec<String> {
     failures
 }
 
-/// Z10: snapshots of a live program and their comparison.
+/// Snapshots of a live program and their comparison.
 pub fn check_snapshot(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     let layout = json!([{"name": "mode", "offset": 0, "type": "i32"}, {"name": "limit", "offset": 4, "type": "i32"}, {"name": "speed", "offset": 8, "type": "f32"}]);
@@ -882,7 +881,7 @@ pub fn check_snapshot(client: &Client, manifest: &Value) -> Vec<String> {
                         {"path": format!("modules/{}/file_sha256", name.to_lowercase()), "op": "eq", "value": build["sha256"]}]}),
                 )
                 .unwrap_or(json!({}));
-            // python keeps the first session alive across the second run (compare other_session)
+            // the first session stays open across the second run: `other_session` compares with it
             let second = Running::new(client.clone(), arch, "flow_fixture.exe", &[], manifest);
             std::thread::sleep(Duration::from_millis(500));
             three = take(&second);
@@ -1024,7 +1023,7 @@ impl McpClient {
     }
 }
 
-/// Items 5 and 14 over the MCP transport.
+/// A type import and a typed live read, over the MCP transport.
 pub fn check_mcp_typed_read(client: &Client, manifest: &Value, exe: &str) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     let corpus = Path::new(manifest["x64/flow_fixture.exe"]["path"].as_str().unwrap_or_default())
@@ -1133,7 +1132,7 @@ pub fn check_mcp_typed_read(client: &Client, manifest: &Value, exe: &str) -> Vec
     failures
 }
 
-/// Item 9: a claim derived on build 1 is superseded by its re-derivation on build 2.
+/// A claim derived on build 1 is superseded by its re-derivation on build 2.
 pub fn check_ledger(client: &Client, manifest: &Value) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
     let arch = "x64";

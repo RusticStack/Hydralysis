@@ -1,9 +1,5 @@
-//! Port of tests/test_rust_pyjson.py: an unreadable record file reads as `unparseable (<Python's own words>)`.
-//!
-//! The Python test compared `durable._classify` with `hydralysis._native.rs.classify_bytes` (hy-py, which returns
-//! `hy_core::sealed::classify` with the value as JSON text). Python's answers are frozen in
-//! rust/tests-data/python-parity/pyjson_classify.json (tools/python_parity/pyjson_classify.py): the 50 known refusals
-//! and 1440 mutated documents (24 seed documents x 60 mutations, seed 20261102 + 11).
+//! An unreadable record file reads as `unparseable (<Python's own words>)`: known refusals and mutated documents against
+//! Python's recorded answers (rust/tests-data/python-parity/pyjson_classify.json).
 
 mod parity_common;
 
@@ -11,7 +7,7 @@ use hy_core::sealed::classify;
 use parity_common::{bytes, fixture, show};
 use serde_json::Value;
 
-/// `(kind, value, reason)` of RAW against Python's recorded answer, as the Python test compared it (value parsed).
+/// `(kind, value, reason)` of RAW against Python's recorded answer.
 fn check(case: &Value) {
     let raw = bytes(&case["raw"]);
     let (kind, value, reason) = classify(Some(&raw));

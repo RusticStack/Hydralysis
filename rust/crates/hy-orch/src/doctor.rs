@@ -1,4 +1,4 @@
-//! `doctor.py`: `backend action=doctor`, a read-only report of everything that can hurt a session.
+//! `backend action=doctor`, a read-only report of everything that can hurt a session.
 //!
 //! The doctor never starts a JVM or a daemon and never changes a file. It joins the daemon only when the instance lock is held,
 //! and never runs `java -version`. Findings are `{id, level, what, why, fix}`; `fix` is a ready tool call or command.
@@ -29,7 +29,6 @@ const TMP_AGE_S: f64 = 300.0;
 /// Generations of one lineage kept on disk before the doctor suggests retention.
 const GENERATION_WARN: i64 = 20;
 const GENERATION_WARN_BYTES: i64 = 50 * 1024 * 1024 * 1024;
-/// `doctor.SECTIONS`.
 const SECTIONS: [&str; 14] = [
     "root",
     "engine",
@@ -46,7 +45,6 @@ const SECTIONS: [&str; 14] = [
     "tmp",
     "connections",
 ];
-/// `hydra.USER_CAP`, `hydra.PROBE_CAP`.
 const USER_CAP: i64 = 8;
 const PROBE_CAP: i64 = 3;
 
@@ -57,7 +55,7 @@ fn finding(id: &str, level: &str, what: impl Into<String>, why: impl Into<String
 #[derive(Debug, Default)]
 struct Report {
     sections: Vec<(String, Value, Vec<Value>)>,
-    /// `report.daemon_handle`: the daemon section got as far as a usable `Daemon`.
+    /// The daemon section got as far as a usable `Daemon`.
     handle: bool,
 }
 
@@ -297,7 +295,6 @@ pub(crate) fn engine_is_alive(settings: &Value) -> bool {
     root_path(settings).is_ok_and(|root| daemon_of(settings, &state_dir(&root), INSTANCE).is_ok_and(|daemon| daemon.jvm_alive()))
 }
 
-/// `getattr(exc, "code", None) or type(exc).__name__`.
 fn code_of(error: &ClientError) -> String {
     match error {
         ClientError::Session(found) => found.code.clone(),
@@ -311,7 +308,7 @@ fn labels() -> Map<String, Value> {
     Map::new()
 }
 
-/// `_daemon`: joins the daemon only when its instance lock is held.
+/// Joins the daemon only when its instance lock is held.
 fn daemon_section(settings: &Value, report: &mut Report) -> Res<Option<Joined>> {
     let root = root_path(settings)?;
     let state = state_dir(&root);
@@ -869,7 +866,7 @@ fn launch_section(settings: &Value, joined: Option<&Joined>, report: &mut Report
     Ok(())
 }
 
-/// `os.walk` with `dirs` filtered: this folder's files first, then its folders in listing order.
+/// This folder's files first, then its folders in listing order.
 fn walk_tmp(folder: &Path, now: SystemTime, old: &mut Vec<String>) {
     let mut folders: Vec<PathBuf> = Vec::new();
     for item in std::fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -911,13 +908,13 @@ fn tmp_section(settings: &Value, report: &mut Report) -> Res<()> {
 }
 
 fn connections_section(report: &mut Report) {
-    // Library 1.1.0 times its own waits: this host never abandons a call, so the registry of hydra.2/3 is always empty.
+    // this host never abandons a call, so there is nothing to list
     let snapshot =
         json!({"abandoned": {"user": 0, "probe": 0, "userCap": USER_CAP, "probeCap": PROBE_CAP, "items": []}, "reads": {}, "closing": []});
     report.add("connections", snapshot, Vec::new());
 }
 
-/// Runs one section: an exception becomes its `<name>_failed` finding, what only Python words goes to Python.
+/// Runs one section: a failure becomes its `<name>_failed` finding; a [`Fail::Delegate`] ends the report.
 fn guarded(report: &mut Report, name: &str, wanted: bool, step: impl FnOnce(&mut Report) -> Res<()>) -> Res<()> {
     if !wanted {
         return Ok(());
@@ -995,7 +992,7 @@ fn diagnose(settings: &Value, sections: Option<&[String]>) -> Res<Report> {
     Ok(report)
 }
 
-/// `doctor.handle`: findings and their summary, the sections with `options.verbose`.
+/// Findings and their summary, the sections with `options.verbose`.
 ///
 /// # Errors
 /// `ValueError` for bad `options.sections`.
@@ -1016,7 +1013,7 @@ pub fn handle(settings: &Value, options: &Map<String, Value>) -> Res<String> {
         }
         Some(_) => return Err(Fail::value("doctor options.sections must be a list of section names")),
     };
-    // `sections or SECTIONS`: an empty list asks for all of them
+    // an empty list asks for all of them
     let sections = sections.filter(|names| !names.is_empty());
     let report = diagnose(settings, sections.as_deref())?;
     let findings: Vec<Value> = report.sections.iter().flat_map(|(_, _, found)| found.iter().cloned()).collect();

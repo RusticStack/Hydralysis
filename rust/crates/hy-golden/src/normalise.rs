@@ -1,6 +1,5 @@
-//! `golden.py`'s normaliser: whitespace level, banner stripping with masked WARNING addresses,
-//! and the alpha-renaming of temporaries and stack names — conservative, so a real change in the
-//! decompile always survives as `changed`.
+//! The normaliser: whitespace level, banner stripping with masked WARNING addresses, and the alpha-renaming of temporaries and
+//! stack names. Conservative, so a real change in the decompile always survives as `changed`.
 
 use regex::Regex;
 use std::collections::HashMap;
@@ -15,7 +14,6 @@ fn hex_re() -> &'static Regex {
 
 fn names_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    // python: r"(?P<lit>%s)|\b(?:%s|%s)\b" % (_LITERAL, _TEMP, _STACK)
     RE.get_or_init(|| {
         Regex::new(
                     r#"(?x)
@@ -31,8 +29,7 @@ fn block_start() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^\s*/\*").unwrap())
 }
 
-/// `_whitespace`: line endings unified, trailing blanks stripped, blank runs collapsed to one,
-/// no leading or trailing blank lines.
+/// Line endings unified, trailing blanks stripped, blank runs collapsed to one, no leading or trailing blank lines.
 pub fn whitespace(text: &str) -> String {
     let unified = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<String> = unified.split('\n').map(|line| line.trim_end().to_string()).collect();
@@ -49,7 +46,7 @@ pub fn whitespace(text: &str) -> String {
     out.join("\n")
 }
 
-/// `_strip_banners`: standalone comment lines and blocks drop; WARNING comments stay, addresses masked.
+/// Standalone comment lines and blocks drop; WARNING comments stay, addresses masked.
 fn strip_banners(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut out: Vec<String> = Vec::new();
@@ -88,7 +85,7 @@ fn strip_banners(text: &str) -> String {
     out.join("\n")
 }
 
-/// `_rename`: temporaries and stack names alpha-renamed by first appearance within each family.
+/// Temporaries and stack names alpha-renamed by first appearance within each family.
 fn rename(text: &str) -> String {
     let mut seen: HashMap<String, HashMap<String, usize>> = HashMap::new();
     let mut out = String::with_capacity(text.len());
@@ -117,7 +114,6 @@ fn rename(text: &str) -> String {
     out
 }
 
-/// `golden.normalise`.
 pub fn normalise(text: &str, level: &str) -> Result<String, String> {
     if !LEVELS.contains(&level) {
         return Err(format!("level must be one of {}", LEVELS.join(", ")));

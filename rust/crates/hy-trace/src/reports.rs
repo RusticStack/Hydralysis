@@ -1,14 +1,12 @@
-//! Report builders over trace data (spec 15.3 and 15.4), ported from `hydralysis.trace_reports`: did my write survive, and
-//! was my hook bypassed.
+//! Report builders over trace data: did my write survive, and was my hook bypassed.
 //!
-//! Both work on a page of event rows and hold no store. An [`Event`] is the row as `normalize_event` reads it. Ordering is
-//! the hard part: `seq` is the collector's ingestion ordinal, not execution order, so two events are only ordered when they
-//! share a thread generation or when the profile's phases order them; anything else is *not established* and the verdict
-//! says `unknown` with that reason. Ratios are parts per million, so a reply is byte-identical across runs.
+//! Both work on a page of event rows and hold no store. Ordering is the hard part: `seq` is the collector's ingestion
+//! ordinal, not execution order, so two events are only ordered when they share a thread generation or when the profile's
+//! phases order them; anything else is *not established* and the verdict says `unknown` with that reason. Ratios are
+//! parts per million, so a reply is byte-identical across runs.
 //!
-//! The Python is loose about the types of an event's fields. These functions model the shapes the producers emit (frames
-//! and thread keys that are integers or text, sequence numbers that are integers) and the binding answers
-//! [`crate::Error::Unsupported`] for anything else, so the Python implementation answers it.
+//! The shapes the producers emit are modelled (frames and thread keys that are integers or text, sequence numbers that
+//! are integers); anything else is [`crate::Error::Unsupported`].
 
 use crate::{Error, Result};
 use serde_json::{Map, Value, json};
@@ -78,8 +76,8 @@ impl Key {
     }
 }
 
-/// An event row as the reports read it (`normalize_event`). A capture repeats a few kinds, phases, roles, functions and threads
-/// over hundreds of thousands of rows, so those are shared; `event_id` is the one that is different in each.
+/// An event row as the reports read it. A capture repeats a few kinds, phases, roles, functions and threads over hundreds
+/// of thousands of rows, so those are shared; `event_id` is the one that is different in each.
 #[derive(Debug, Clone)]
 pub struct Event {
     pub event_id: Value,
@@ -93,7 +91,7 @@ pub struct Event {
     pub stack: Vec<String>,
     pub va: Option<u64>,
     pub ours: bool,
-    /// The payload keys the report reads (the binding copies only those).
+    /// The payload keys the report reads (only those are kept).
     pub payload: Payload,
 }
 
@@ -188,7 +186,7 @@ fn py_hex(value: i128) -> String {
 }
 
 impl Event {
-    /// `_site`: the symbolized function, else `va:0x...`, else `unresolved`.
+    /// The symbolized function, else `va:0x...`, else `unresolved`.
     fn site(&self) -> Cow<'_, str> {
         match &self.function {
             Some(f) if !f.is_empty() => Cow::Borrowed(&**f),
@@ -222,7 +220,7 @@ fn phase_rank(order: &PhaseOrder, phase: &Option<Arc<str>>) -> Option<i64> {
     phase.as_deref().and_then(|p| order.get(p)).copied()
 }
 
-/// `_before`: Some(true/false) when A is established to come before B, None when the order is not established.
+/// Some(true/false) when A is established to come before B, None when the order is not established.
 fn before(a: &Event, b: &Event, order: &PhaseOrder) -> Option<bool> {
     if a.frame != b.frame {
         return None;
@@ -245,8 +243,8 @@ fn sort_key(order: &PhaseOrder, w: &Event) -> (i64, i64) {
     (phase_rank(order, &w.phase).unwrap_or(NO_PHASE), w.seq.unwrap_or(0))
 }
 
-/// 15.3: for FIELD (a state key) and CONSUMER (the function whose read of the field matters), per frame: the ordered
-/// writes, the value the consumer read and which write produced it, and a verdict. A frame that overlaps a capture gap is
+/// For FIELD (a state key) and CONSUMER (the function whose read of the field matters), per frame: the ordered writes,
+/// the value the consumer read and which write produced it, and a verdict. A frame that overlaps a capture gap is
 /// `unknown` because a missing write cannot be excluded.
 pub fn write_survival(
     events: &[Event],
@@ -366,7 +364,7 @@ pub fn write_survival_tree<'e>(
                 if prior.is_empty() || !prior.iter().any(|w| w.ours) {
                     verdict = READ_BEFORE_WRITE;
                 } else {
-                    // `max` keeps the first of equal keys
+                    // Of equal keys the first is kept.
                     let mut produced = prior[0];
                     for &candidate in &prior[1..] {
                         if sort_key(&order, candidate) > sort_key(&order, produced) {
@@ -472,8 +470,8 @@ struct Edge {
     events: Vec<Value>,
 }
 
-/// 15.4: observed indirect-call edges as cited `observed-call` relations, apart from static candidates. An event with
-/// payload {site, target, receiver_class?, slot?} is an observed edge, aggregated by (site, target, class). Static candidates
+/// Observed indirect-call edges as cited `observed-call` relations, apart from static candidates. An event with payload
+/// {site, target, receiver_class?, slot?} is an observed edge, aggregated by (site, target, class). Static candidates
 /// that were never observed stay `may call`: this never says `does not call`.
 pub fn observed_edges(events: &[Event], static_candidates: Option<&Map<String, Value>>, frames_per_edge: usize) -> Result<Value> {
     observed_edges_each(events.iter().map(Ok), static_candidates, frames_per_edge)
@@ -550,8 +548,8 @@ pub fn observed_edges_each<E: Borrow<Event>>(
               "note": "an unobserved slot is `may call`, never `does not call`"}))
 }
 
-/// 15.4: writes of FIELD that did not pass through HOOK, with the observed call path and why. A write passed through the
-/// hook when HOOK is on its symbolized stack (or is its function). Otherwise its class is `sibling-overload`,
+/// Writes of FIELD that did not pass through HOOK, with the observed call path and why. A write passed through the hook
+/// when HOOK is on its symbolized stack (or is its function). Otherwise its class is `sibling-overload`,
 /// `different-slot`, `inlined-copy` or `unexplained`.
 pub fn hook_bypass(events: &[Event], hook: &str, field: &str, siblings: &[String], observed: &[Value], per_class: usize) -> Result<Value> {
     hook_bypass_each(events.iter().map(Ok), hook, field, siblings, observed, per_class)
@@ -628,7 +626,7 @@ pub fn hook_bypass_each<E: Borrow<Event>>(
     }))
 }
 
-/// M4: separate what the run exercised, the static candidates it never exercised and where observation was missing. The
+/// Separates what the run exercised, the static candidates it never exercised and where observation was missing. The
 /// three lists are never merged: an unobserved candidate is not a negative, and a gap is not an absence.
 pub fn discovery_report(exercised: &[Value], candidates: &[Value], observation_gaps: &[Value]) -> Result<Value> {
     let key_of = |item: &Value| -> Result<Key> {
@@ -650,8 +648,6 @@ pub fn discovery_report(exercised: &[Value], candidates: &[Value], observation_g
     }))
 }
 
-// ---- 14.4: who writes this field? -----------------------------------------------------------------------------------
-
 /// One row of the static `writes` scan.
 #[derive(Debug, Clone)]
 pub struct StaticSite {
@@ -659,7 +655,7 @@ pub struct StaticSite {
     pub function_name: Value,
     pub site: Value,
     pub instruction: Value,
-    /// `_entry(function)`.
+    /// The entry address read from `function`, when it names one.
     pub entry: Option<i128>,
 }
 
@@ -697,7 +693,7 @@ struct Escape {
     events: Vec<Value>,
 }
 
-/// 14.4: the writers of one field of one object, as three answers that are never merged: `observed`, `may_access` (a static
+/// The writers of one field of one object, as three answers that are never merged: `observed`, `may_access` (a static
 /// candidate with no observation) and `unresolved` (a pointer to the field reached uninstrumented code). NAMES maps a
 /// function entry address to its name. Events carry `object`, `offset`, `size`, `site` and `callee` in their payload.
 pub fn field_writers(
@@ -847,15 +843,13 @@ pub fn field_writers_each<E: Borrow<Event>>(
     }))
 }
 
-// ---- adapters: trace rows -> the events the reports read ------------------------------------------------------------
-
 /// A dispatch site: the slot its indirect call goes through.
 #[derive(Debug, Clone)]
 pub struct DispatchSite {
     pub slot: Value,
 }
 
-/// 15.4: observed indirect-call edges from instrumented dispatch sites. The target is the very next instrumented event of the
+/// Observed indirect-call edges from instrumented dispatch sites. The target is the very next instrumented event of the
 /// same thread (events whose function is in IGNORE are skipped); if that is itself a dispatch event there is no observed
 /// target. With CANDIDATES the next event only counts when it is one of the site's candidates. `receiver_class` names the
 /// class of a receiver object where that is known.
@@ -995,7 +989,6 @@ mod tests {
         write_survival(events, "Actor.speed", "Render", &phases(), gaps, 3).unwrap()
     }
 
-    // Reports.test_a_later_stage_overwrites_on_most_frames_and_the_report_names_it
     #[test]
     fn a_later_stage_overwrites_on_most_frames_and_the_report_names_it() {
         let report = survival(&frames(40, 1), &[]);
@@ -1009,7 +1002,6 @@ mod tests {
         assert_eq!(report["representatives"]["overwritten"], json!([0, 1, 2]));
     }
 
-    // Reports.test_removing_the_overwrite_turns_every_frame_to_survived
     #[test]
     fn removing_the_overwrite_turns_every_frame_to_survived() {
         let events: Vec<Event> = frames(40, 1).into_iter().filter(|e| !e.event_id.as_str().unwrap().starts_with('o')).collect();
@@ -1019,7 +1011,6 @@ mod tests {
         assert_eq!(report["ratios_ppm"]["survived"], 1_000_000);
     }
 
-    // Reports.test_a_mixed_run_gives_the_ratio
     #[test]
     fn a_mixed_run_gives_the_ratio() {
         let report = survival(&frames(10, 3), &[]);
@@ -1029,14 +1020,12 @@ mod tests {
         assert_eq!(report["ratios_ppm"]["overwritten"], 400_000);
     }
 
-    // Reports.test_a_consumer_that_reads_before_our_write
     #[test]
     fn a_consumer_that_reads_before_our_write() {
         let events = [read(0, "r0", "input", 1, 1, 1), write(0, "w0", "update", "OurHook", 9, true, 2, 1)];
         assert_eq!(survival(&events, &[])["verdicts"]["consumer read before write"], 1);
     }
 
-    // Reports.test_unknown_is_never_pass_gaps_missing_reads_and_unordered_writes
     #[test]
     fn unknown_is_never_pass_gaps_missing_reads_and_unordered_writes() {
         let events = frames(3, 1);
@@ -1060,7 +1049,6 @@ mod tests {
         assert_eq!(report["per_frame"][0]["verdict"], "unknown");
     }
 
-    // Reports.test_the_report_is_deterministic
     #[test]
     fn the_report_is_deterministic() {
         let events = frames(12, 2);
@@ -1107,7 +1095,6 @@ mod tests {
         Event { kind: Some("core.function.enter".into()), function: None, va: None, payload, ..overload(id, "x", &[], frame) }
     }
 
-    // Reports.test_hooking_one_overload_reports_the_other_as_a_bypass_with_its_path_and_class
     #[test]
     fn hooking_one_overload_reports_the_other_as_a_bypass_with_its_path_and_class() {
         let candidates: Map<String, Value> =
@@ -1138,7 +1125,6 @@ mod tests {
         assert_eq!(sibling["by_class"], json!({"sibling-overload": 1}));
     }
 
-    // Reports.test_no_bypass_and_no_writes_are_different_answers
     #[test]
     fn no_bypass_and_no_writes_are_different_answers() {
         let clean: Vec<Event> = overload_events().into_iter().filter(|e| e.function.as_deref() != Some("Actor::SetHp(float)")).collect();
@@ -1152,7 +1138,6 @@ mod tests {
         assert_eq!(report["bypasses"][0]["site"], "va:0x77");
     }
 
-    // Reports.test_the_discovery_report_keeps_three_kinds_of_answer_apart
     #[test]
     fn the_discovery_report_keeps_three_kinds_of_answer_apart() {
         let report = discovery_report(

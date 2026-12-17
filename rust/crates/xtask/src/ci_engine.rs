@@ -1,4 +1,4 @@
-//! The pinned-Hydra CI helper, ported from `.github/scripts/ci_engine.py`.
+//! The pinned-Hydra CI helper.
 
 use regex::Regex;
 use serde_json::{Value, json};

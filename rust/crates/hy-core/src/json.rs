@@ -22,7 +22,7 @@ pub struct Options {
     pub ensure_ascii: bool,
 }
 
-/// `json.dumps(v, ensure_ascii=False, separators=(",", ":"), sort_keys=True)` (PROTOCOL-3.md 3.4).
+/// `json.dumps(v, ensure_ascii=False, separators=(",", ":"), sort_keys=True)`.
 pub const CANONICAL: Options = Options { layout: Layout::Compact, sort_keys: true, ensure_ascii: false };
 /// `json.dumps(v, separators=(",", ":"), ensure_ascii=True)` (log frames).
 pub const FRAME: Options = Options { layout: Layout::Compact, sort_keys: false, ensure_ascii: true };
@@ -33,7 +33,6 @@ pub fn dumps(value: &Value, options: Options) -> Vec<u8> {
     out
 }
 
-/// Canonical bytes (`durable.canonical`).
 pub fn canonical(value: &Value) -> Vec<u8> {
     dumps(value, CANONICAL)
 }

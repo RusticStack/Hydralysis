@@ -1,13 +1,11 @@
-//! Linking script-VM events to the native function events they invoked, ported from
-//! `hydralysis.trace_bindings.link_events` (spec 15.8).
+//! Linking script-VM events to the native function events they invoked.
 //!
 //! A VM event carries the name of the script function it called. The invoked native is the first `core.function.enter` on
 //! the same thread generation, after it in the thread's own order and within a window of events, whose `rva` is the bound
 //! thunk or implementation. A call whose native was not seen is listed as unlinked, never dropped.
 //!
-//! The binding reads the Python events into compact [`LinkEvent`]s (a few integers each; no text, no copies of the
-//! events) and turns the [`Link`]s this module returns back into Python lists, fetching `event_id` and the script
-//! function name from the original events by index.
+//! Events come as compact [`LinkEvent`]s (a few integers each; no text, no copies of the events) and a [`Link`] names its
+//! events by index.
 
 use std::collections::HashMap;
 
@@ -51,10 +49,9 @@ impl BindingTable {
     }
 }
 
-/// The fields of one trace event that `link_events` reads. Only events with a `seq` are part of any thread order.
+/// The fields of one trace event that [`link_events`] reads. Only events with a `seq` are part of any thread order.
 #[derive(Debug, Clone, Copy)]
 pub struct LinkEvent {
-    /// `event["seq"]`.
     pub seq: i64,
     /// The RVA of a `core.function.enter` event whose `rva` is an integer; `None` for every other event.
     pub entry_rva: Option<i64>,
@@ -62,7 +59,7 @@ pub struct LinkEvent {
     pub index: u32,
     /// Identity of the event's thread generation: two events share a thread iff their ids are equal.
     pub thread: u32,
-    /// Rank of `str(thread_gen)` among all the thread generations (equal text, equal rank).
+    /// Rank of the thread generation's text among all of them (equal text, equal rank).
     pub rank: u32,
     /// A [`BindingTable`] slot, [`UNBOUND`] or [`NO_SCRIPT`].
     pub script: u32,
@@ -79,17 +76,17 @@ pub enum Link {
     NotSeen { from: u32 },
 }
 
-/// `link_events(events, table, window=window)`: the outcome of every script call, in thread order.
+/// The outcome of every script call, in thread order.
 ///
-/// Events are ordered by `(str(thread_gen), seq)` (stable, as Python's sort is) and each script call looks at the next
-/// `window` events of that order for its native entry.
+/// Events are ordered by thread text, then `seq` (stable), and each script call looks at the next `window` events of that
+/// order for its native entry.
 #[must_use]
 pub fn link_events(events: Vec<LinkEvent>, table: &BindingTable, window: usize) -> Vec<Link> {
     link_events_within(events, table, i64::try_from(window).unwrap_or(i64::MAX))
 }
 
-/// [`link_events`] with any integer WINDOW, as Python slices `ordered[position + 1: position + 1 + window]`: a negative
-/// end counts from the end of the events (so a negative window can still look at some of them).
+/// [`link_events`] with any integer WINDOW, as a Python slice takes it: a negative end counts from the end of the events
+/// (so a negative window can still look at some of them).
 #[must_use]
 pub fn link_events_within(mut events: Vec<LinkEvent>, table: &BindingTable, window: i64) -> Vec<Link> {
     if !events.is_sorted_by_key(|e| (e.rank, e.seq)) {

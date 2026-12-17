@@ -1,9 +1,4 @@
 //! Frozen Python reference answers: value codec, token relocation, and replay.
-//!
-//! Ported faithfully from `tests/recordings.py`. All JSON files under
-//! `tests/recordings/` remain data; this module decodes and relocates them
-//! identically to the Python helper so differential suites can compare
-//! `hydralysis.exe` against the frozen reference answers in Rust.
 
 use crate::env::pins;
 use crate::workdir::repository;
@@ -21,12 +16,10 @@ const TAGS: [&str; 4] = ["$bytes", "$b64", "$tuple", "$dict"];
 const ENVIRONMENT_VARS: [&str; 4] = ["HYDRALYSIS_ROOT", "HYDRALYSIS_CONFIG", "HYDRALYSIS_TEST_ROOT", "JAVA_HOME"];
 const SYSTEM_IMAGES: [&str; 1] = ["kernel32.dll"];
 
-/// Path to `tests/recordings/`.
 pub fn recordings_dir() -> PathBuf {
     repository().join("tests/recordings")
 }
 
-/// Path to `tests/recordings/constants.json`.
 pub fn constants_path() -> PathBuf {
     recordings_dir().join("constants.json")
 }
@@ -528,9 +521,8 @@ where
 /// Migrates the recorded `hydra.RELEASE` pin in `text` to the workspace's current pin,
 /// preserving the two non-pin mentions of the recorded release.
 pub fn release_migrated(text: &str) -> String {
-    // The machine that recorded Python also spoke Portuguese. Windows error text is environmental,
-    // like a path or JDK build: move the two frozen phrases present in the recordings to the English
-    // words current runners and the native implementation produce. This applies always, pins or not.
+    // The recording machine had Portuguese Windows error texts: move the two phrases present in the recordings to the
+    // English of the current runners. This applies always, pins or not.
     let mut out = match constant("hydra.RELEASE") {
         Ok(RecordedValue::Str(recorded)) => release_migrated_between(text, &recorded, &pins().release),
         _ => text.to_owned(),
@@ -740,10 +732,8 @@ mod tests {
         assert_eq!(tokenized, "path=<<ROOT>> fwd=<<ROOT|fwd>> json1=<<ROOT|json1>> lower=<<ROOT|lower>>");
         assert_eq!(rel.restore(&tokenized).expect("restore"), raw);
 
-        // Unknown token errors
         assert!(rel.restore("<<MISSING>>").is_err());
 
-        // Short value errors
         let mut short = Relocation::new();
         short.insert("BAD", "abc").expect("insert");
         assert!(short.tokenize("abc").is_err());

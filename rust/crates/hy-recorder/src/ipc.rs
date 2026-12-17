@@ -1,5 +1,4 @@
-//! Bounded authenticated JSON RPC over a single loopback connection (`runtime_ipc.py`): a four-byte big-endian length, then
-//! UTF-8 JSON. The same frames, validation and error texts, so a Python client can drive a native worker and the reverse.
+//! Bounded authenticated JSON RPC over a single loopback connection: a four-byte big-endian length, then UTF-8 JSON.
 
 use crate::error::{Result, RunnerError};
 use serde_json::{Map, Value, json};
@@ -160,7 +159,7 @@ pub fn rpc(endpoint: &Map<String, Value>, packet: &Map<String, Value>, timeout: 
     Ok(response)
 }
 
-/// `request`: a validated packet, sent with `budget + 3` seconds for the round trip.
+/// A validated packet, sent with `budget + 3` seconds for the round trip.
 pub fn request(
     endpoint: &Map<String, Value>,
     id: &str,

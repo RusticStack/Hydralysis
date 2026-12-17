@@ -1,9 +1,7 @@
-//! The MSVC fixture builders and runners, ported from `tests/fixtures/build_fixtures.py`,
-//! `tests/fixtures/trace_fixtures.py`, and the FNV-1a hash of `tests/fixtures/gen_fnv_names.py`.
+//! The MSVC fixture builders and runners, and the FNV-1a hash of the fixture names.
 //!
 //! Windows-only in practice: `vcvars` looks up the build tools with vswhere and every compile runs
-//! through `cmd /c`; on hosts without MSVC [`msvc_available`] is false and the suites skip, exactly
-//! as the Python originals do.
+//! through `cmd /c`; on hosts without MSVC [`msvc_available`] is false and the suites skip.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -17,7 +15,7 @@ use sha2::Digest;
 
 use crate::workdir::repository;
 
-/// `(output, source, extra cl flags)` of the classic fixtures (`build_fixtures.BUILDS`).
+/// `(output, source, extra cl flags)` of the classic fixtures.
 pub const BUILDS: [(&str, &str, &[&str]); 5] = [
     ("flow_fixture.exe", "flow_fixture.c", &[]),
     ("vcall_fixture.exe", "vcall_fixture.cpp", &["/EHsc", "/GR"]),
@@ -26,7 +24,7 @@ pub const BUILDS: [(&str, &str, &[&str]); 5] = [
     ("runtime_fixture.exe", "runtime_fixture.c", &[]),
 ];
 
-/// The semantic-trace fixtures (`build_fixtures.TRACE_BUILDS`); a *.dll output is built with /LD.
+/// The semantic-trace fixtures; a *.dll output is built with /LD.
 pub const TRACE_BUILDS: [(&str, &str, &[&str]); 16] = [
     ("trace_app.exe", "trace_app.c", &[]),
     ("trace_plugin_1.dll", "trace_plugin.c", &["/DPLUGIN_ID=1"]),
@@ -46,7 +44,7 @@ pub const TRACE_BUILDS: [(&str, &str, &[&str]); 16] = [
     ("field_writers.exe", "field_writers.c", &[]),
 ];
 
-/// Fixture name (the expected/<name>.json file) -> the outputs it needs (`build_fixtures.TRACE_GROUPS`).
+/// Fixture name (the expected/<name>.json file) -> the outputs it needs.
 pub fn trace_groups(name: &str) -> &'static [&'static str] {
     match name {
         "trace_app" => &["trace_app.exe", "trace_plugin_1.dll", "trace_plugin_2.dll"],
@@ -67,15 +65,14 @@ pub fn trace_groups(name: &str) -> &'static [&'static str] {
     }
 }
 
-/// `(arch, host)` pairs (`build_fixtures.ARCHES`).
+/// `(arch, host)` pairs.
 pub const ARCHES: [(&str, &str); 2] = [("x64", "x64"), ("x86", "x86")];
 
-/// The fixtures folder of the checkout (`tests/fixtures`).
 pub fn fixtures_dir() -> PathBuf {
     repository().join("tests").join("fixtures")
 }
 
-/// `build_fixtures.vcvars`: the vcvarsall.bat of the latest VS with the x86/x64 C++ tools.
+/// The vcvarsall.bat of the latest VS with the x86/x64 C++ tools.
 pub fn vcvars() -> Result<PathBuf, String> {
     let vswhere = Path::new("C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe");
     let output = Command::new(vswhere)
@@ -101,7 +98,7 @@ pub fn vcvars() -> Result<PathBuf, String> {
     Ok(Path::new(&found).join("VC").join("Auxiliary").join("Build").join("vcvarsall.bat"))
 }
 
-/// True when vswhere finds the x86/x64 C++ tools (`build_fixtures.msvc_available`).
+/// True when vswhere finds the x86/x64 C++ tools.
 pub fn msvc_available() -> bool {
     vcvars().is_ok()
 }
@@ -110,8 +107,8 @@ fn symbol_regex() -> Regex {
     Regex::new(r"(?i)^\s*\d{4}:[0-9a-f]{8}\s+(\S+)\s+([0-9a-f]{8,16})\s+(f\s)?").expect("SYMBOL")
 }
 
-/// `build_fixtures.symbols`: fx_/df_/rustic_ function and g_ data VAs from a linker map
-/// (C names carry a leading underscore on x86). Values are Python `"0x%x"` lowercase hex strings.
+/// fx_/df_/rustic_ function and g_ data VAs from a linker map (C names carry a leading underscore on
+/// x86). Values are `0x` lowercase hex strings.
 pub fn symbols(map_path: &Path) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
     let re = symbol_regex();
     let stdcall = Regex::new(r"@\d+$").expect("stdcall");
@@ -157,7 +154,7 @@ pub fn symbols(map_path: &Path) -> (BTreeMap<String, String>, BTreeMap<String, S
     (functions, data)
 }
 
-/// `build_fixtures.compile_line`: the exact cl invocation of one output.
+/// The exact cl invocation of one output.
 pub fn compile_line(exe: &str, source: &str, extra: &[&str], target: &Path) -> String {
     let mut flags: Vec<&str> = Vec::new();
     if exe.ends_with(".dll") {
@@ -182,10 +179,10 @@ fn sha256_hex(path: &Path) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// `build_fixtures.build`: one vcvars call and one batch file per architecture; the first failing
+/// One vcvars call and one batch file per architecture; the first failing
 /// compile stops the batch and is reported. Returns the manifest (`arch/exe` -> entry).
 ///
-/// Panics with Python's SystemExit message when a build fails, as the Python original exits.
+/// Panics when a build fails.
 pub fn build(root: &Path, builds: &[(&str, &str, &[&str])], arches: &[(&str, &str)]) -> BTreeMap<String, Value> {
     let script = vcvars().unwrap_or_else(|e| panic!("{e}"));
     let mut manifest = BTreeMap::new();
@@ -199,9 +196,7 @@ pub fn build(root: &Path, builds: &[(&str, &str, &[&str])], arches: &[(&str, &st
             lines.push(compile_line(exe, source, extra, &target));
             lines.push("if errorlevel 1 exit /b 91".to_string());
         }
-        // Python's write_text translates each \n to \r\n on Windows, so the "\r\n".join'ed batch
-        // lands on disk with doubled carriage returns; cmd.exe accepts that and so the exact bytes
-        // are reproduced here rather than the conventionally correct single \r\n.
+        // The second pass doubles the carriage returns; cmd.exe accepts that.
         let joined = lines.join("\r\n") + "\r\n";
         let batch_text = joined.replace('\n', "\r\n");
         let names_key: String = builds.iter().map(|row| row.0).collect::<Vec<_>>().join(",");
@@ -247,26 +242,24 @@ pub fn build(root: &Path, builds: &[(&str, &str, &[&str])], arches: &[(&str, &st
     manifest
 }
 
-/// `trace_fixtures.load_expected`.
 pub fn load_expected(name: &str) -> Value {
     let path = fixtures_dir().join("expected").join(format!("{name}.json"));
     serde_json::from_str(&std::fs::read_to_string(path).expect("expected file")).expect("expected json")
 }
 
-/// `trace_fixtures.runs_of`.
 pub fn runs_of(expected: &Value) -> Vec<Value> {
-    // Python `expected.get("runs") or expected.get("sequence") or []`: an empty list is falsy and falls through.
+    // an empty list falls through
     let truthy_array = |key: &str| expected.get(key).and_then(Value::as_array).filter(|a| !a.is_empty());
     truthy_array("runs").or_else(|| truthy_array("sequence")).cloned().unwrap_or_default()
 }
 
-/// One architecture of a built group (`trace_fixtures.build_group` values).
+/// One architecture of a built group.
 pub struct BuiltArch {
     pub dir: PathBuf,
     pub manifest: BTreeMap<String, Value>,
 }
 
-/// `trace_fixtures.build_group`: build the outputs of one fixture group for the given architectures.
+/// Builds the outputs of one fixture group for the given architectures.
 pub fn build_group(name: &str, out_dir: &Path, arches: &[&str]) -> BTreeMap<String, BuiltArch> {
     let wanted_outputs = trace_groups(name);
     let mut rows: Vec<(&str, &str, &[&str])> = Vec::new();
@@ -292,7 +285,7 @@ pub fn build_group(name: &str, out_dir: &Path, arches: &[&str]) -> BTreeMap<Stri
     out
 }
 
-/// `trace_fixtures.functions_of`: (function names, data names) over every output of one architecture.
+/// (function names, data names) over every output of one architecture.
 pub fn functions_of(built_arch: &BuiltArch) -> (std::collections::BTreeSet<String>, std::collections::BTreeSet<String>) {
     let mut functions = std::collections::BTreeSet::new();
     let mut data = std::collections::BTreeSet::new();
@@ -307,7 +300,6 @@ pub fn functions_of(built_arch: &BuiltArch) -> (std::collections::BTreeSet<Strin
     (functions, data)
 }
 
-/// `trace_fixtures.substitute`.
 pub fn substitute(argument: &str, work: &Path, tag: &str) -> String {
     argument.replace("{work}", &work.display().to_string()).replace("{tag}", tag)
 }
@@ -324,7 +316,7 @@ fn repr(value: &str) -> String {
     }
 }
 
-/// `trace_fixtures.match_lines`: plain entries are exact, "<regex>..." entries are regular
+/// Plain entries are exact, "<regex>..." entries are regular
 /// expressions that must match the whole line, "<optional>..." entries may be absent.
 pub fn match_lines(actual: &[String], wanted: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
@@ -355,7 +347,6 @@ fn hex_lower(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// `trace_fixtures.check_files`.
 pub fn check_files(files: &serde_json::Map<String, Value>, work: &Path) -> Vec<String> {
     let mut problems = Vec::new();
     for (name, spec) in files {
@@ -406,7 +397,7 @@ fn piped(program: &Path, args: &[String], cwd: &Path) -> std::process::Child {
         .unwrap_or_else(|e| panic!("spawn {}: {e}", program.display()))
 }
 
-/// Wait for a child with a timeout, killing it Python-`subprocess.run` style when it runs out.
+/// Waits for a child with a timeout, killing it when it runs out.
 /// Returns (stdout, stderr, exit code) or None when it timed out (the child is then dead).
 fn run_with_timeout(child: &mut std::process::Child, timeout_s: f64) -> Option<(String, String, i32)> {
     use wait_timeout::ChildExt;
@@ -438,7 +429,7 @@ fn run_with_timeout(child: &mut std::process::Child, timeout_s: f64) -> Option<(
     }
 }
 
-/// `trace_fixtures.execute`: run one entry of an expected file; empty list when it matched.
+/// Runs one entry of an expected file; empty list when it matched.
 /// The companion of a run (the owner of the replica pair) is started first and checked too.
 pub fn execute(run: &Value, exe_dir: &Path, work: &Path, tag: Option<&str>) -> Vec<String> {
     let tag_storage;
@@ -522,7 +513,6 @@ pub fn execute(run: &Value, exe_dir: &Path, work: &Path, tag: Option<&str>) -> V
     problems
 }
 
-/// `trace_fixtures.read_jsonl`.
 pub fn read_jsonl(path: &Path) -> Vec<Value> {
     std::fs::read_to_string(path)
         .unwrap_or_default()
@@ -532,7 +522,6 @@ pub fn read_jsonl(path: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// `gen_fnv_names.fnv1a64`.
 pub fn fnv1a64(text: &str) -> u64 {
     let mut value: u64 = 14695981039346656037;
     for byte in text.bytes() {
@@ -541,7 +530,7 @@ pub fn fnv1a64(text: &str) -> u64 {
     value
 }
 
-/// Write a piped child's stdin error helper for callers that report spawn failures.
+/// Reports a failed spawn of PROGRAM on stderr.
 pub fn report_spawn(program: &Path) -> impl Fn(std::io::Error) + '_ {
     move |e| {
         let _ = writeln!(std::io::stderr(), "spawn {}: {e}", program.display());

@@ -1,5 +1,4 @@
-//! `golden.py`'s capture directories: rows.jsonl + c.jsonl.gz, written complete-or-not-at-all,
-//! plus the small helpers the tests pin (canonical_entry, size_bucket, sha256_text).
+//! Capture directories (`rows.jsonl`, `c.jsonl.gz`, `header.json`) and the small helpers their rows need.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -25,13 +24,11 @@ pub fn sha256_file(path: &Path) -> String {
     format!("{:x}", digest.finalize())
 }
 
-/// python's round(x, 3): correct rounding, ties to even — which is exactly what rust's float
-/// formatting does, so format-then-parse reproduces it.
+/// Correct rounding, ties to even, as in the captures already recorded: Rust's float formatting does exactly that.
 pub fn pyround3(x: f64) -> f64 {
     format!("{x:.3}").parse().unwrap()
 }
 
-/// `canonical_entry`.
 pub fn canonical_entry(value: &str) -> String {
     let mut text = value.trim().to_lowercase();
     if let Some((_, after)) = text.rsplit_once(':') {
@@ -54,11 +51,10 @@ pub fn size_bucket(size: Option<u64>) -> &'static str {
 pub const BUCKETS: [&str; 5] = ["1-byte", "small (2-64 B)", "medium (65-512 B)", "large (>512 B)", "unknown"];
 
 fn dumps_utf8(value: &Value) -> String {
-    // python json.dumps(ensure_ascii=False): serde_json already emits non-ASCII verbatim
     serde_json::to_string(value).unwrap()
 }
 
-/// `CaptureWriter`: streams rows and C text; final names appear only when complete.
+/// Writes a capture directory; the files get their final names in [`CaptureWriter::close`].
 pub struct CaptureWriter {
     out: PathBuf,
     level: String,
@@ -97,7 +93,7 @@ impl CaptureWriter {
         })
     }
 
-    /// `add`: `extra` entries with a non-None value merge into the row ahead of the hashes.
+    /// `extra` entries that are not null go into the row ahead of the hashes.
     #[allow(clippy::too_many_arguments)]
     pub fn add(
         &mut self,
@@ -145,7 +141,7 @@ impl CaptureWriter {
         self.statuses.insert(status.to_string(), json!(current + 1));
     }
 
-    /// `close`: the header row prepends the body, the parts take their final names.
+    /// Writes the header row ahead of the function rows and gives the parts their final names.
     pub fn close(mut self, footer: Option<&Map<String, Value>>) -> Map<String, Value> {
         self.texts.finish().unwrap();
         self.header.insert("function_rows".into(), json!(self.count));
@@ -166,14 +162,13 @@ impl CaptureWriter {
         std::fs::write(self.out.join("rows.jsonl"), body).unwrap();
         let _ = std::fs::remove_file(&self.rows_path);
         std::fs::rename(&self.text_path, self.out.join("c.jsonl.gz")).unwrap();
-        // header.json: json.dumps(header, indent=1, ensure_ascii=False)
         let pretty = indent_json(&Value::Object(self.header.clone()), 1);
         std::fs::write(self.out.join("header.json"), pretty).unwrap();
         self.header
     }
 }
 
-/// python json.dumps(indent=n): newline + n spaces per level, separators ",", ": ".
+/// `indent` spaces per level, one member per line; an empty object or array stays `{}` or `[]`.
 pub fn indent_json_pub(value: &Value, indent: usize) -> String {
     indent_json(value, indent)
 }
@@ -232,7 +227,7 @@ fn indent_json(value: &Value, indent: usize) -> String {
 /// Header, rows by entry, texts by entry.
 pub type Capture = (Map<String, Value>, Map<String, Value>, Map<String, Value>);
 
-/// `read_capture`: header, rows by entry, texts by entry. Duplicate entries are a ValueError.
+/// Duplicate entries are an error.
 pub fn read_capture(directory: &Path, with_text: bool) -> Result<Capture, String> {
     let mut header = Map::new();
     let mut rows = Map::new();

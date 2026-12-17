@@ -1,9 +1,8 @@
-//! `cargo xtask soak` — the multi-agent soak of `hydralysis.exe`, ported from
-//! `tools/soak/soak.py`. A measurement harness, windows-only at runtime (PowerShell process sampling,
-//! fixture targets); it compiles everywhere. AGENTS agents, each holding its own `hydralysis.exe mcp`,
-//! mix engine queries, the static tools, status calls, edits sealed by a publish and runtime sessions on
-//! `hy-fixture.exe` for MINUTES minutes against one engine daemon. Recorded in OUT: calls.jsonl,
-//! samples.jsonl, report.json and report.md, as the python harness wrote them.
+//! `cargo xtask soak` — the multi-agent soak of `hydralysis.exe`. A measurement harness, windows-only at runtime
+//! (PowerShell process sampling, fixture targets); it compiles everywhere. AGENTS agents, each holding its own
+//! `hydralysis.exe mcp`, mix engine queries, the static tools, status calls, edits sealed by a publish and runtime
+//! sessions on `hy-fixture.exe` for MINUTES minutes against one engine daemon. Recorded in OUT: calls.jsonl,
+//! samples.jsonl, report.json and report.md.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -27,7 +26,7 @@ fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64()
 }
 
-/// python's round(x) with no digits: half to even, and the result is an int
+/// Rounds half to even.
 fn round_half_even_int(x: f64) -> i64 {
     let floor = x.floor();
     if (x - floor - 0.5).abs() < f64::EPSILON {
@@ -43,8 +42,7 @@ fn pyround(x: f64, digits: i32) -> f64 {
     (x * scale).round() / scale
 }
 
-/// A seeded PRNG standing in for python's random.Random(index): the agents' choices are a load mix,
-/// not a recorded oracle, so any seeded stream preserves the harness's meaning.
+/// A seeded PRNG: the agents' choices are a load mix, not a recorded oracle, so any seeded stream will do.
 struct Random {
     state: u64,
 }
@@ -70,7 +68,7 @@ impl Random {
     fn choice<'a, T>(&mut self, items: &'a [T]) -> &'a T {
         &items[(self.next() as usize) % items.len()]
     }
-    /// python's random.choices with weights: one pick of the cumulative distribution.
+    /// A weighted pick.
     fn choices<'a, T>(&mut self, items: &'a [T], weights: &[f64]) -> &'a T {
         let total: f64 = weights.iter().sum();
         let mut pick = self.random() * total;
@@ -93,7 +91,7 @@ enum Failure {
 }
 
 impl Failure {
-    /// python: the refusal's error word, or the class name of the harness failure.
+    /// The refusal's error word, or the name of the harness failure.
     fn class(&self) -> String {
         match self {
             Failure::ServerEnded(_) => "ServerEnded".to_string(),
@@ -213,7 +211,7 @@ impl Mcp {
         Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
     }
 
-    /// python closes stdin and waits up to 60 s; past that the exit is unknown.
+    /// Closes stdin and waits up to 60 s; past that the exit is unknown.
     fn close(&mut self) -> Option<i32> {
         if let Some(stdin) = self.child.stdin.take() {
             drop(stdin);
@@ -228,7 +226,7 @@ impl Mcp {
     }
 }
 
-/// A jsonl recorder, one python-json line per row, flushed as python flushes.
+/// A jsonl recorder, flushed after each row.
 struct Recorder {
     file: Mutex<std::fs::File>,
 }
@@ -442,7 +440,7 @@ impl Agent {
                 break current;
             }
             if Instant::now() > deadline {
-                // python raises CallTimeout here, which the agent loop swallows unrecorded: no publish row at all
+                // no publish row at all for a publish that did not end
                 return;
             }
             std::thread::sleep(Duration::from_millis(250));
@@ -560,8 +558,7 @@ impl Agent {
                 _ => self.op_runtime(&mut server),
             }
             std::thread::sleep(Duration::from_secs_f64(self.random.uniform(0.05, 0.5)));
-            // a server that ended surfaces on the next call inside the ops; python catches ServerEnded
-            // out of the op and ends the agent. The ops here swallow errors into the record, so probe:
+            // the ops swallow errors into the record, so ask the server itself whether it ended
             if server.child.try_wait().map(|s| s.is_some()).unwrap_or(true) {
                 server_ended = Some(Failure::ServerEnded("the server ended".to_string()));
                 break;
@@ -693,14 +690,14 @@ fn as_f64(value: &Value) -> f64 {
     value.as_f64().unwrap_or(0.0)
 }
 
-/// python's percentile pick over the original json numbers: the value passes through, so an int stays an int
+/// The percentile pick over the original json numbers: the value passes through, so an int stays an int
 fn pct(values: &[Value], q: f64) -> Option<Value> {
     if values.is_empty() {
         return None;
     }
     let mut sorted = values.to_vec();
     sorted.sort_by(|a, b| as_f64(a).partial_cmp(&as_f64(b)).unwrap());
-    // python's int(round(x)) rounds half to even (banker's): round(0.5) is 0, round(1.5) is 2
+    // half to even: round(0.5) is 0, round(1.5) is 2
     let x = q * (sorted.len() - 1) as f64;
     let floor = x.floor();
     let bankers =
@@ -708,7 +705,7 @@ fn pct(values: &[Value], q: f64) -> Option<Value> {
     Some(sorted[(sorted.len() - 1).min(bankers as usize)].clone())
 }
 
-/// statistics.median over json numbers: the middle value passes through for an odd count (int stays int),
+/// The median over json numbers: the middle value passes through for an odd count (int stays int),
 /// the mean of the two middle ones is a float for an even count
 fn median_values(values: &[Value]) -> Value {
     if values.is_empty() {
@@ -720,7 +717,7 @@ fn median_values(values: &[Value]) -> Value {
     if n % 2 == 1 { sorted[n / 2].clone() } else { json!((as_f64(&sorted[n / 2 - 1]) + as_f64(&sorted[n / 2])) / 2.0) }
 }
 
-/// least-squares slope of (t, v) per hour; python returns None under 3 points and the callers `or 0` it
+/// least-squares slope of (t, v) per hour; 0 under 3 points
 fn slope(points: &[(f64, f64)]) -> f64 {
     if points.len() < 3 {
         return 0.0;
@@ -799,7 +796,7 @@ fn report(out: &Path, meta: &Map<String, Value>) -> Map<String, Value> {
     }
     let mib = 2f64.powi(20);
     let mut trend = Vec::new();
-    // python sorts the series by (role, pid): sorted(series.items(), key=lambda item: (item[0][1], item[0][0]))
+    // by role, then pid
     let mut ordered: Vec<(&(i64, String), &Vec<SeriesPoint>)> = series.iter().collect();
     ordered.sort_by(|a, b| a.0.1.cmp(&b.0.1).then(a.0.0.cmp(&b.0.0)));
     for ((pid, role), points) in ordered {
@@ -947,7 +944,7 @@ fn report(out: &Path, meta: &Map<String, Value>) -> Map<String, Value> {
     result
 }
 
-/// python's str() of a json scalar for the markdown tables
+/// Python's str() of a json scalar, for the markdown tables
 fn py_num(value: &Value) -> String {
     match value {
         Value::Null => "None".to_string(),
@@ -965,7 +962,7 @@ fn py_num(value: &Value) -> String {
     }
 }
 
-/// json.dumps(value, indent=1) as python writes it into report.json and the markdown fence
+/// `json.dumps(value, indent=1)`, for report.json and the markdown fence
 fn indent1(value: &Value) -> String {
     hy_test_harness::pyjson::py_dumps_indent_unsorted(value, 1)
 }
@@ -1244,7 +1241,7 @@ pub fn main(argv: &[String]) -> i32 {
     let began = Instant::now();
     let mut alive_after_join = 0;
     for handle in handles {
-        // python joins each with the full timeout; threads that outlive it are counted alive
+        // threads that outlive the timeout are counted alive
         while began.elapsed() < join_deadline && !handle.is_finished() {
             std::thread::sleep(Duration::from_millis(500));
         }
@@ -1259,7 +1256,7 @@ pub fn main(argv: &[String]) -> i32 {
     meta.insert("server_exits".into(), Value::Object(exits));
     *stop.lock().unwrap() = true;
     let _ = watcher.join();
-    // one final sample, the phase naming the point as python names it
+    // one final sample
     let mut final_row = Map::new();
     final_row.insert("t".into(), json!(pyround(now() - started, 1)));
     final_row.insert("procs".into(), Value::Array(processes(&run)));
@@ -1326,10 +1323,10 @@ pub fn main(argv: &[String]) -> i32 {
     }
 }
 
-/// python's time.strftime("%Y-%m-%d %H:%M:%S") in local time, without a chrono dependency
+/// "%Y-%m-%d %H:%M:%S" in UTC, without a date crate
 fn chrono_free_stamp() -> String {
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
-    // civil-from-days algorithm, UTC (the harness compares like with like)
+    // civil-from-days algorithm
     let days = secs / 86400;
     let secs_of_day = secs % 86400;
     let z = days as i64 + 719468;
@@ -1405,14 +1402,12 @@ mod tests {
 
     #[test]
     fn slope_is_per_hour_and_flat_is_zero() {
-        assert_eq!(slope(&[(0.0, 1.0), (1.0, 1.0)]), 0.0); // two points: python returns None, the callers or-0 it
+        assert_eq!(slope(&[(0.0, 1.0), (1.0, 1.0)]), 0.0); // two points give no slope
         let rising = slope(&[(0.0, 0.0), (1800.0, 10.0), (3600.0, 20.0)]);
         assert!((rising - 20.0).abs() < 0.001);
     }
 
-    /// byte-fidelity oracle: the python harness's report.json and report.md on invented rows, frozen.
-    /// The inputs are built here exactly as the oracle recording built them; any drift in the report
-    /// machinery (rounding, ordering, formats) fails this test.
+    /// The report must stay byte-identical to the frozen report.json and report.md (rounding, ordering, formats).
     #[test]
     fn the_report_is_byte_identical_to_the_python_oracle() {
         let dir = std::env::temp_dir().join(format!("soak-oracle-test-{}", std::process::id()));

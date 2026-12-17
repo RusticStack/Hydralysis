@@ -1,5 +1,4 @@
-//! end to end on the real engine through `hydralysis.exe`:
-//! prepare, query, overlays and their effects, revert, adopt, commit.
+//! End to end on the real engine through `hydralysis.exe`: prepare, query, overlays and their effects, revert, adopt, commit.
 
 #[path = "engine_real_world.rs"]
 mod world;
@@ -250,8 +249,6 @@ fn gdt_archive_import_and_revert() {
     assert!(refused.is_err(), "the reverted type is refused again");
     real.world.close();
 }
-
-// ---- the subject record (effects), on the real engine ------------------------------------------
 
 const VIEW: &str = "subject-record";
 
@@ -538,8 +535,6 @@ fn adopt_registers_the_prepared_project_in_place() {
     real.world.close();
 }
 
-// ---- EngineCommit: a commit makes a generation the reads come from ------------------------------
-
 fn commit(real: &mut Real, view: &str, extra: Value) -> Value {
     let revision = real.world.revision(view);
     let mut body = json!({"kind": "commit", "confirm_one_way_upgrade": true, "view": view, "expect_revision": revision});
@@ -675,7 +670,7 @@ fn subset_missing_type_on_the_real_engine() {
     );
     assert_eq!(real.ask("status", "", json!({"options": {"view": view}}))["overlays"]["edits"], json!(2));
     let generation = real.ask("status", "", json!({"options": {"show": "lineage", "view": view}}))["generation"].clone();
-    // python tries the subset commit and catches a Refused: the outcome must not be a done job either way
+    // refused outright or a job that fails: the outcome must not be a done job either way
     let revision = real.world.revision(view);
     let attempt = real.world.main.record(
         "ghidra_query",

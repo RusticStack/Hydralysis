@@ -1,4 +1,4 @@
-//! Port of the EventChain cases of tests/test_runtime_capture.py (the `runtime_events` module).
+//! The hash chain of a session's event log.
 
 mod common;
 
@@ -228,7 +228,7 @@ fn counters_stay_true_when_the_record_is_incomplete() {
     assert_eq!(log.head_info()["full"], true);
     assert!(counters["log_full_dropped"].as_i64().unwrap() > 0);
     assert!(counters["recorded"].as_i64().unwrap() < 40);
-    assert_eq!(counters["recorded"].as_i64().unwrap() + counters["log_full_dropped"].as_i64().unwrap(), 41); // the log_full marker is a record
+    assert_eq!(counters["recorded"].as_i64().unwrap() + counters["log_full_dropped"].as_i64().unwrap(), 41); // plus the log_full marker
     log.close();
     let result = verify(&c);
     assert_eq!(result["ok"], true, "{result}");

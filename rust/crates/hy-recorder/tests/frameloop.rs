@@ -1,8 +1,8 @@
-//! The live trace path with no Python process: `Runner` spawns the native worker, which injects the agent into a real x64 program,
-//! arms probes, records and verifies the segment (`tests/test_trace_e2e.py`, the frameloop tests).
+//! The live trace path: `Runner` spawns the worker, which injects the agent into a real x64 program, arms probes, records and verifies
+//! the segment.
 //!
-//! `HY_RECORDER_FRAMELOOP` names a built frameloop.exe with its .map beside it (`tests/fixtures/trace_fixtures.py`:
-//! `build_group("frameloop", dir, ("x64",))`). Unset, each test prints why and passes. The agent library is
+//! `HY_RECORDER_FRAMELOOP` names a built frameloop.exe with its .map beside it (`cargo xtask fixtures build <dir> --arch x64 --only
+//! frameloop`). Unset, each test prints why and passes. The agent library is
 //! `HYDRALYSIS_AGENT_DLL`, or `<target>/dev-bin/hy_agent_dll.dll` as `cargo xtask dev` leaves it, copied beside the worker.
 #![cfg(windows)]
 
@@ -182,7 +182,6 @@ fn capture_start_with(run: &Started, exe: &Path, extra: Value) -> Value {
     started
 }
 
-// test_frameloop_every_frame_and_stage_is_recorded_without_loss
 #[test]
 fn every_frame_and_stage_is_recorded_without_loss() {
     let Some(exe) = fixture() else { return };
@@ -288,7 +287,7 @@ fn a_running_program_is_attached_and_recorded() {
     assert!(run.alive());
 }
 
-// test_a_deadlocked_frame_loop_is_captured_by_the_worker_watchdog: the loop ends and the process lingers, so the frame probe stops.
+// The loop ends and the process lingers, so the frame probe stops.
 #[test]
 fn a_stalled_frame_loop_is_captured_by_the_worker_watchdog() {
     let Some(exe) = fixture() else { return };
@@ -311,7 +310,7 @@ fn a_stalled_frame_loop_is_captured_by_the_worker_watchdog() {
     assert_eq!(run.call("detach", json!({}))["state"], "detached");
 }
 
-// test_etw_without_elevation_is_visible_as_missing_coverage; elevated, the consumer runs instead: either way the reply says which.
+// Elevated, the consumer runs; without elevation it is refused: either way the reply says which.
 #[test]
 fn an_etw_source_is_running_or_recorded_as_refused() {
     let Some(exe) = fixture() else { return };

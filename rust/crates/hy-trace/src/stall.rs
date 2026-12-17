@@ -1,5 +1,5 @@
-//! The frame-stall watchdog, ported from `hydralysis.trace_watchdog`: watch a progress counter (frames of the declared main
-//! loop) and capture every thread's stack when it stops.
+//! The frame-stall watchdog: watch a progress counter (frames of the declared main loop) and capture every thread's stack
+//! when it stops.
 //!
 //! The loop is armed when the counter has advanced at least once after `after_s` (a loop that never started is not a stall).
 //! When it has not advanced for `stall_s`, the capture runs once and `on_stall` gets the result; it re-arms only after the
@@ -24,7 +24,6 @@ pub type Clock = Box<dyn FnMut() -> f64 + Send>;
 
 /// How long `stop` waits for the watchdog's thread.
 const JOIN_WAIT: Duration = Duration::from_secs(2);
-/// How many errors are kept.
 const MAX_ERRORS: usize = 5;
 
 /// The watchdog's settings beyond what it watches.
@@ -71,7 +70,6 @@ struct Job {
     max_captures: u32,
 }
 
-/// See the module docs.
 pub struct FrameStallWatchdog {
     shared: Arc<Mutex<Shared>>,
     stop: Arc<(Mutex<bool>, Condvar)>,
@@ -79,7 +77,7 @@ pub struct FrameStallWatchdog {
     thread: Option<(JoinHandle<()>, mpsc::Receiver<()>)>,
 }
 
-/// `capture_stacks(pid)` with its usual limits, as the JSON the Python returns.
+/// `capture_stacks` with its usual limits.
 #[cfg(windows)]
 fn default_capture() -> CaptureFn {
     Box::new(|pid| capture_stacks_value(pid, 24, 4096))
@@ -90,11 +88,11 @@ fn default_capture() -> CaptureFn {
     Box::new(|_| Err("OSError: stack capture is Windows only".to_owned()))
 }
 
-/// `capture_stacks`, with the keys and their order as the Python dict. The `Err` is what the Python raises for truncated
-/// unwind data (`IndexError`), as the watchdog reports it.
+/// `capture_stacks` as JSON, in the recorded key order.
 ///
 /// # Errors
-/// See above.
+///
+/// The target's unwind data is truncated (worded as the `IndexError` the recordings have).
 #[cfg(windows)]
 pub fn capture_stacks_value(pid: u32, depth: usize, scan_bytes: usize) -> Result<Value, String> {
     use crate::capture::{self, Capture, ThreadCapture};
@@ -121,7 +119,6 @@ pub fn capture_stacks_value(pid: u32, depth: usize, scan_bytes: usize) -> Result
     })
 }
 
-/// `round(value, 3)`.
 fn round3(value: f64) -> f64 {
     format!("{value:.3}").parse().unwrap_or(value)
 }
@@ -221,7 +218,7 @@ impl Drop for FrameStallWatchdog {
     }
 }
 
-/// `Event.wait(seconds)`: whether the stop was asked for.
+/// Waits SECONDS at most; whether the stop was asked for.
 fn wait_stop(stop: &(Mutex<bool>, Condvar), seconds: f64) -> bool {
     let (flag, wake) = stop;
     let guard = flag.lock().expect("lock poisoned");
@@ -331,8 +328,6 @@ mod tests {
         })
     }
 
-    // test_trace_stall.StallWatchdog.test_a_deadlocked_main_loop_is_captured_with_the_blocked_frames (a counter that stops; the
-    // real frames are the Python test's, with the MSVC fixture)
     #[test]
     fn test_a_deadlocked_main_loop_is_captured_with_the_blocked_frames() {
         let (on_stall, got) = collecting();
@@ -358,7 +353,6 @@ mod tests {
         assert_eq!(dog.state(), "stopped");
     }
 
-    // test_trace_stall.StallWatchdog.test_a_loop_that_keeps_advancing_is_never_captured
     #[test]
     fn test_a_loop_that_keeps_advancing_is_never_captured() {
         let (on_stall, got) = collecting();
@@ -374,7 +368,6 @@ mod tests {
         assert!(got.lock().unwrap().is_empty());
     }
 
-    // test_trace_stall.StallWatchdog.test_a_loop_that_never_started_is_not_a_stall
     #[test]
     fn test_a_loop_that_never_started_is_not_a_stall() {
         let (on_stall, got) = collecting();
@@ -392,7 +385,6 @@ mod tests {
         assert!(build(-1.0).is_err());
     }
 
-    /// The injected clock of the Python class: the time a test decides, in the order the loop reads it.
     #[test]
     fn the_clock_decides_arming_stalls_and_rearming() {
         let now = Arc::new(AtomicU64::new(0));
@@ -488,7 +480,6 @@ mod tests {
         );
     }
 
-    /// test_trace_extras.Watchdog.test_unopenable_process_is_refused_not_guessed
     #[cfg(windows)]
     #[test]
     fn test_unopenable_process_is_refused_not_guessed() {
@@ -498,9 +489,7 @@ mod tests {
         assert_eq!(answer.as_object().unwrap().keys().collect::<Vec<_>>(), ["state", "reason", "threads"]);
     }
 
-    /// test_trace_extras.Watchdog.test_captures_every_thread_without_stopping_the_target, and the default capture of the
-    /// watchdog against a live process (`test_trace_stall.test_veh_freeze_is_captured_from_outside_without_a_fault` has the
-    /// fixture and the MSVC build).
+    /// The default capture of the watchdog against a live process.
     #[cfg(windows)]
     #[test]
     fn test_captures_every_thread_without_stopping_the_target() {

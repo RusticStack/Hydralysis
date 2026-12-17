@@ -12,11 +12,12 @@
 //! The agent libraries are not instrumented (they run inside the debugged process, not in Hydralysis). No profile is committed: it
 //! is bound to the sources and the toolchain's LLVM, so a release trains its own.
 //!
-//! The training (`train`): the CLI's version, help pages and tool list; MCP start-ups (initialize, tools/list); two targets imported by `prepare start` (the
-//! two agent libraries this build made, x64 and x86, unless `--pgo-binaries A B` names others); the static tools (fingerprint,
-//! imports, strings, sigscan, disasm, function, xrefs, callers, callees, bytes, inspect); engine queries (functions, decompile, xrefs,
-//! function, blocks, variables, dossier); a cross-build `diff` job (the overlay-job worker); four agents, each its own MCP server,
-//! editing and publishing at once (status, type_edit, publish, queue polls, the publish-job workers); then `backend stop`.
+//! The training (`train`): the CLI's version, help pages and tool list; MCP start-ups (initialize, tools/list); two targets
+//! imported by `prepare start` (the two agent libraries this build made, x64 and x86, unless `--pgo-binaries A B` names
+//! others); the static tools (fingerprint, imports, strings, sigscan, disasm, function, xrefs, callers, callees, bytes,
+//! inspect); engine queries (functions, decompile, xrefs, function, blocks, variables, dossier); a cross-build `diff` job
+//! (the overlay-job worker); four agents, each its own MCP server, editing and publishing at once (status, type_edit,
+//! publish, queue polls, the publish-job workers); then `backend stop`.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write as _};

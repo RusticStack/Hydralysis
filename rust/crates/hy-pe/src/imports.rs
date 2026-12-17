@@ -20,9 +20,8 @@ pub struct Export {
 }
 
 const MAX_NAME: usize = 0x200;
-/// Thunks the lenient import walk reads over all descriptors together. pefile caps the symbols it reads (`MAX_IMPORT_SYMBOLS`); the
-/// lenient walk had no cap, so descriptors sharing one long thunk table multiplied into billions of entries and the allocation
-/// aborted the process. Far above any real import table.
+/// Thunks the lenient import walk reads over all descriptors together. Without a cap, descriptors sharing one long thunk table
+/// multiply into billions of entries and the allocation aborts the process. Far above any real import table.
 const LENIENT_MAX_THUNKS: u32 = 0x10000;
 
 fn valid_function_name(s: &[u8], relaxed: bool) -> bool {

@@ -1,4 +1,4 @@
-//! The sampling policy of a trace session (port of the JS policy in `runtime_agents.py`).
+//! The sampling policy of a trace session.
 //!
 //! Every hit is counted per site in the hook (`hits`, and `kept` = took a ring sequence number); a hit the policy
 //! skips costs a counter and a test, and is reported exactly (`hits - kept`). `adaptive` (the default) keeps every hit

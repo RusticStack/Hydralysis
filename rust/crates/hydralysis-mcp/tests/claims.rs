@@ -20,7 +20,7 @@ fn load() -> Value {
 }
 
 fn read_unix(path: &Path) -> String {
-    // python's read_text(encoding="utf-8"): universal newlines — CRLF becomes LF
+    // a checkout may have CRLF
     std::fs::read_to_string(path).unwrap().replace("\r\n", "\n")
 }
 
@@ -33,7 +33,6 @@ fn live_values(root: &Path) -> (u64, u64) {
     (table.as_array().unwrap().len() as u64, hy_test_harness::pyjson::py_dumps(table).len() as u64)
 }
 
-// catalog counts/bytes are the only live values
 fn live_key(live: &(u64, u64), key: &str) -> u64 {
     match key {
         "catalog_tools" => live.0,
@@ -102,7 +101,7 @@ fn check_numbers(ledger: &Value, root: &Path, live: &(u64, u64)) -> Vec<String> 
 
 /// Fill {id} and {id:,} placeholders from the live source values, never from the ledger's copy.
 fn render(template: &str, ledger: &Value, live: &(u64, u64), root: &Path) -> Result<String, String> {
-    // python's template.format(**values): only the non-pending numbers are keys.
+    // Only the numbers that are not pending are keys.
     let mut values: HashMap<String, Option<u64>> = HashMap::new();
     for entry in ledger["numbers"].as_array().unwrap() {
         if entry["source"].as_str() != Some("pending") {
@@ -366,8 +365,7 @@ const GOVERNED: [&str; 6] = [
 ];
 
 fn seven_ms(line: &str) -> bool {
-    // python: (?<![\d.])7(\.\d)? ?ms\b case-insensitive — the regex crate has no lookbehind, so
-    // scan the matches of the body and check the preceding byte
+    // The regex crate has no lookbehind, so the byte before each match is checked: `17 ms` and `0.7 ms` are not 7 ms.
     let body = Regex::new(r"(?i)7(\.\d)? ?ms\b").unwrap();
     let starts: Vec<usize> = body.find_iter(line).map(|found| found.start()).collect();
     starts.into_iter().any(|start| {

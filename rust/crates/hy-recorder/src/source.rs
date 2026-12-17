@@ -1,4 +1,4 @@
-//! The writer side of an in-process trace capture (`trace_capture.TraceSource`): batches in, a chained raw segment out, with
+//! The writer side of an in-process trace capture: batches in, a chained raw segment out, with
 //! the health counters. Three hops keep separate counters, so a loss can be placed: the producer (the agent's rings), the
 //! transport (batches sent against batches arrived) and the writer (lines, bytes, failed writes, refusals at the size limit).
 //! Claims are reported one by one and never imply each other.
@@ -17,7 +17,6 @@ use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerf
 
 pub const FAULT_POLICIES: [&str; 3] = ["tolerant", "fatal", "freezes"];
 
-/// `QueryPerformanceCounter`.
 pub fn qpc_now() -> u64 {
     let mut value = 0i64;
     // SAFETY: the out-pointer is a live i64.
@@ -25,7 +24,6 @@ pub fn qpc_now() -> u64 {
     value as u64
 }
 
-/// `QueryPerformanceFrequency`.
 pub fn qpc_frequency() -> u64 {
     let mut value = 0i64;
     // SAFETY: the out-pointer is a live i64.
@@ -33,12 +31,12 @@ pub fn qpc_frequency() -> u64 {
     value as u64
 }
 
-/// `time.perf_counter_ns()` on Windows: control events share the agent's clock.
+/// Control events share the agent's clock.
 fn now_ns() -> u64 {
     tick_ns(qpc_now(), qpc_frequency().max(1))
 }
 
-/// `check_probe_policy`: why a probe cannot be armed under the host's fault policy, or None. An unknown policy is refused:
+/// Why a probe cannot be armed under the host's fault policy, or None. An unknown policy is refused:
 /// nothing is assumed tolerant.
 pub fn check_probe_policy(policy: &str, probe: &Map<String, Value>) -> Option<String> {
     if !FAULT_POLICIES.contains(&policy) {
@@ -115,7 +113,6 @@ impl Inner {
         result
     }
 
-    /// Take over the pump's errors.
     fn after_pump(&mut self) {
         let fresh = self.pump.take_errors();
         if !fresh.is_empty() {
@@ -484,7 +481,7 @@ fn key_id_of(key: &[u8]) -> String {
     hy_trace::wire::hex(&digest.finalize())[..16].to_owned()
 }
 
-/// `_load_key`: the correlation ids are only comparable under the same key.
+/// The correlation ids are only comparable under the same key.
 fn load_key(directory: &Path) -> Result<Vec<u8>> {
     let path = directory.join("scope.key");
     match std::fs::read(&path) {
@@ -539,8 +536,6 @@ mod tests {
     fn events(path: &Path) -> Vec<Value> {
         std::fs::read_to_string(path).unwrap().lines().map(|l| serde_json::from_str(&l[9..]).unwrap()).collect()
     }
-
-    // TraceSourceTests in tests/test_trace_capture.py
 
     #[test]
     fn segment_id_key_and_files_are_those_of_the_python_source() {
@@ -691,8 +686,6 @@ mod tests {
         s.on_batch(b"late");
         assert_eq!(s.health()["transport"]["batches"], 0);
     }
-
-    // check_probe_policy tests of tests/test_trace_capture.py
 
     #[test]
     fn fatal_hosts_refuse_faulting_reads_and_pauses() {

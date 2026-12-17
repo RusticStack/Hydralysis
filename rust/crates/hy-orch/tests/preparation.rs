@@ -1,5 +1,4 @@
-//! `tests/test_preparation.py` (`PreparationTests`). A launcher that starts nothing stands where the Python test patches `popen`.
-//! `WorkerTests` run against a fake engine in `tests/test_mcp_differential_orch.py` and a real one in `tests/test_engine_prepare_native.py`.
+//! The preparation jobs, with a launcher that starts nothing.
 #![cfg(windows)]
 
 use std::cell::Cell;
@@ -338,7 +337,7 @@ fn a_record_python_wrote_is_read_and_one_rust_wrote_is_sealed() {
     let job = "prepare-0123456789ab";
     let path = job_file(&world.settings, job);
     std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
-    // what `json.dumps(indent=2)` leaves with no seal: an old record, a foreign writer
+    // a record with no seal: an old one, or a foreign writer's
     std::fs::write(&path, format!("{{\n  \"job_id\": \"{job}\",\n  \"state\": \"done\",\n  \"created_at\": 5.0,\n  \"finished_at\": 7.5,\n  \"log_path\": \"none\"\n}}\n")).expect("a record");
     let found = prep::status(&world.settings, job).expect("a status");
     assert_eq!((found["state"].as_str(), found["elapsed_s"].as_f64()), (Some("done"), Some(2.5)));

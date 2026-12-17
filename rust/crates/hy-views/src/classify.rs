@@ -1,18 +1,17 @@
-//! The one rule of rebase, merge and publish: decide each record against the values live in the program it is going
-//! into (`views.classify` and its helpers). Pure functions over JSON values; differential-tested against Python.
+//! The one rule of rebase, merge and publish: decide each record against the values live in the program it is going into.
 
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
-/// `revisions.WILDCARD`: the subject of a bulk report, which cannot be checked.
+/// The subject of a bulk report, which cannot be checked.
 pub const WILDCARD: &str = "*";
-/// `revisions.ABSENT`: the text of a value that is not there.
+/// The text of a value that is not there.
 pub const ABSENT: &str = "absent";
 
 pub type Pair = (String, String);
 
-/// `views._text`: `None` is `ABSENT`.
+/// A missing or null value is [`ABSENT`].
 fn text(value: Option<&Value>) -> Value {
     match value {
         None | Some(Value::Null) => Value::String(ABSENT.into()),
@@ -155,7 +154,7 @@ pub fn conflict_row(verdict: &Value, record: &Value, editors: Option<&[Value]>) 
     Value::Object(row)
 }
 
-/// What `resolve` says about a conflict: by subject, else by `subject|field`. Empty strings count as unset, as in Python.
+/// What `resolve` says about a conflict: by subject, else by `subject|field`. Empty strings count as unset.
 pub fn resolution(resolve: Option<&Map<String, Value>>, conflict: &Value) -> Option<String> {
     let resolve = resolve?;
     let subject = s(conflict, "subject");

@@ -11,7 +11,7 @@ pub fn ctx(harness: &str) -> Ctx {
     Ctx { who: Some(("rusticre:1".into(), harness.into())), now: Some(WHEN.into()) }
 }
 
-/// A scratch directory under `HYDRALYSIS_TEST_ROOT` (as tests/support.py does), else the system temp directory.
+/// A scratch directory under `HYDRALYSIS_TEST_ROOT`, else the system temp directory.
 pub fn work() -> tempfile::TempDir {
     let mut builder = tempfile::Builder::new();
     builder.prefix("evtest-");
@@ -24,7 +24,6 @@ pub fn work() -> tempfile::TempDir {
     }
 }
 
-/// `{"game": "cp", "build": "2.31", "kind": "field", "name": "speed", "note": "n", "source": "s"}` with changes.
 pub fn base() -> Claim {
     Claim::new("cp", "2.31", "field", "speed", "n", "s")
 }

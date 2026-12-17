@@ -1,4 +1,4 @@
-//! `types` and `type` rows: `RusticQuery.types/inspectType` from the stored datatype tables.
+//! `types` and `type` rows from the stored datatype tables.
 //!
 //! The list answer sorts every datatype with `DataTypeComparator` semantics (the Java manager's
 //! `lazySortedDataTypes`), then pages positionally: `scanned` counts every iterated type, rows are
@@ -152,7 +152,6 @@ fn display_name<'a>(types: &'a DataTypes, t: &'a DataType, depth: u32) -> String
     }
 }
 
-/// `RusticQuery.typeSummary`.
 fn summary(types: &DataTypes, t: &DataType) -> Value {
     json!({
         "path": clip(&t.path, 512),
@@ -163,7 +162,7 @@ fn summary(types: &DataTypes, t: &DataType) -> Value {
     })
 }
 
-/// The sorted datatype list, cached per program by the caller's lifetime.
+/// Every datatype in `DataTypeComparator` order.
 pub fn sorted_types(types: &DataTypes) -> Vec<DataType> {
     // `undefined` is the manager's default-type singleton, not a row of the datatype tables:
     // the engine's sorted iteration does not carry it.
@@ -172,7 +171,7 @@ pub fn sorted_types(types: &DataTypes) -> Vec<DataType> {
     all
 }
 
-/// `RusticQuery.types`: positional paging over the sorted list.
+/// Positional paging over the sorted list.
 pub fn types_list(
     prog: &Program<BufferFile>,
     cursor: &str,
@@ -210,8 +209,8 @@ pub fn types_list(
     Ok(())
 }
 
-/// `RusticQuery.inspectType` for a path-resolved type: the summary plus the kind-specific rows
-/// (composite fields, enum values, pointer/array/typedef targets). `DataTypeParser`-only names are declined.
+/// The type at `path`: the summary plus the kind-specific rows (composite fields, enum values, pointer/array/typedef
+/// targets). `DataTypeParser`-only names are declined.
 pub fn type_detail(prog: &Program<BufferFile>, path: &str, limit: usize, out: &mut serde_json::Map<String, Value>) -> Result<()> {
     let types = prog.data_types().map_err(Error::from)?;
     let t = types.all().find(|t| t.path == path).ok_or_else(|| Error::unsupported(format!("unknown type: {path}")))?;

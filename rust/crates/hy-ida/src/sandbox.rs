@@ -9,7 +9,6 @@ pub const DEFAULT_TIMEOUT_S: u64 = 60;
 pub const DEFAULT_MAX_TIMEOUT_S: u64 = 600;
 pub const DEFAULT_MAX_OUTPUT_BYTES: usize = 256 * 1024;
 
-/// Policy governing vetted `ida.script` execution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SandboxPolicy {
     pub max_script_bytes: usize,
@@ -53,7 +52,6 @@ const READONLY_MUTATING_TOKENS: &[&str] = &[
 ];
 
 impl SandboxPolicy {
-    /// Validate script size, timeout bounds, denied patterns, and readonly restrictions.
     pub fn validate(&self, code: &str, timeout_s: Option<u64>, readonly: Option<bool>) -> Result<ValidatedScript> {
         if code.trim().is_empty() {
             return Err(IdaError::SandboxRefused("script code must not be empty".into()));

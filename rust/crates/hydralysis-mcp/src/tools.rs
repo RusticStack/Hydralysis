@@ -1,8 +1,7 @@
 //! The tool bodies the host answers itself, built on `hy-pe`, `hy-query`, `hy-store` and `hy-engine`.
 //!
-//! `native_call` follows `hydralysis.api.call`: a reply, or a refusal worded as the Python server words the exception.
-//! There is no Python worker: an input the Rust readers do not model exactly is refused as `NotImplementedError`
-//! ([`unmodelled`]), saying what was not modelled, and changes nothing.
+//! [`native_call`] gives a reply, or a refusal worded `Type: message`. An input the Rust readers do not model exactly is refused as
+//! `NotImplementedError` ([`unmodelled`]), saying what was not modelled, and changes nothing.
 
 use hy_engine::api;
 use hy_engine::failure::Failure;
@@ -132,7 +131,7 @@ impl From<hy_core::Error> for Stop {
     }
 }
 
-/// The refusal of a call whose native body panicked: a bug in this host, reported as one, with nothing handed on.
+/// The refusal of a call whose body panicked: a bug in this host, reported as one.
 pub(crate) fn panicked(tool: &str, panic: &(dyn std::any::Any + Send)) -> String {
     let what = panic
         .downcast_ref::<&str>()
@@ -142,8 +141,7 @@ pub(crate) fn panicked(tool: &str, panic: &(dyn std::any::Any + Send)) -> String
     format!("RuntimeError: the native {tool} body failed (a bug in the host): {what}")
 }
 
-/// The refusal of an input the host has no exact answer for. There is no Python worker to hand it to: the call changes
-/// nothing and says what was not modelled.
+/// The refusal of an input the host has no exact answer for. The call changes nothing and says what was not modelled.
 pub(crate) fn unmodelled(why: &str) -> String {
     format!("NotImplementedError: the native host has no exact answer for {why}")
 }
@@ -161,7 +159,7 @@ pub fn hinted_refusals() {
     PLAIN_REFUSALS.store(false, Ordering::SeqCst);
 }
 
-/// `api.refusal_text`: the refusal DETAIL (`Type: message`), then `next: ` and the call to make when one is known.
+/// The refusal DETAIL (`Type: message`), then `next: ` and the call to make when one is known.
 pub fn refusal_text(tool: &str, detail: &str, arguments: Option<&Value>) -> String {
     if PLAIN_REFUSALS.load(Ordering::SeqCst) {
         return detail.to_string();
@@ -180,7 +178,7 @@ pub fn shown(name: Option<&Value>) -> String {
     name.map_or_else(|| "None".to_string(), py_str)
 }
 
-/// `hydra.set_harness(str(name))`: the label the client's name gives its claims.
+/// The label the client's name gives its claims.
 pub fn harness_label(name: &Value) -> Option<String> {
     let text = py_str(name);
     let label: String =
@@ -193,7 +191,7 @@ fn text(args: &Map<String, Value>, key: &str) -> String {
     args.get(key).filter(|value| py_truthy(value)).map(py_str).unwrap_or_default()
 }
 
-/// `int(args.get(key) or default)`, for a key `_check_call` has bounded.
+/// `int(args.get(key) or default)`, for a key `argument_check` has bounded.
 fn count(args: &Map<String, Value>, key: &str, default: i64) -> Step<i64> {
     match args.get(key).filter(|value| py_truthy(value)) {
         Some(value) => Ok(pytext::py_int_value(value)?),
@@ -201,7 +199,7 @@ fn count(args: &Map<String, Value>, key: &str, default: i64) -> Step<i64> {
     }
 }
 
-/// `api._image`: the path checks, then `Image(path)`.
+/// The path checks, then the image.
 fn image_of(args: &Map<String, Value>) -> Step<Image> {
     let exe = match args.get("exe").filter(|value| py_truthy(value)) {
         Some(value) => py_str(value),
@@ -226,7 +224,7 @@ fn image_of(args: &Map<String, Value>) -> Step<Image> {
     }
 }
 
-/// `api._cursor`: how many rows to skip. An integer past half of `i64` is Python's, the paging arithmetic must not wrap.
+/// How many rows to skip. Capped at half of `i64`, so the paging arithmetic cannot wrap.
 fn cursor_of(args: &Map<String, Value>) -> Step<i64> {
     let refused = || value_error("cursor must be the next_cursor of the page before, a non-negative integer");
     let shown = match args.get("cursor") {
@@ -240,12 +238,12 @@ fn cursor_of(args: &Map<String, Value>) -> Step<i64> {
     }
     match shown.parse::<i64>() {
         Ok(value) if value <= i64::MAX / 2 => Ok(value),
-        // past every page: the same empty page an arbitrary Python integer gives
+        // past every page: an empty page, not a refusal
         _ => Ok(i64::MAX / 2),
     }
 }
 
-/// The `min_length` of `strings`: an integer, bools refused, as `api.call` checks it.
+/// The `min_length` of `strings`: an integer, bools refused.
 fn min_length_of(args: &Map<String, Value>) -> Step<i64> {
     match args.get("min_length") {
         None => Ok(4),
@@ -253,8 +251,8 @@ fn min_length_of(args: &Map<String, Value>) -> Step<i64> {
     }
 }
 
-/// `address_maps.resolve(_settings(), digest, text)`: the RVA and the evidence for the header. `_settings` comes first, so with no engine
-/// ready the map is not read and the refusal is about the engine. A map that cannot be read at all is delegated: its words are the store's.
+/// The RVA and the evidence for the header. The engine's settings come first, so with no engine ready the map is not read and the
+/// refusal is about the engine. A map that cannot be read at all is [`Stop::Delegate`].
 #[cfg(windows)]
 fn mapped_address(digest: &str, text: &str) -> Step<(i64, String)> {
     let resolved = hy_orch::backends::resolved(&settings()?)?;
@@ -270,7 +268,7 @@ fn mapped_address(_digest: &str, _text: &str) -> Step<(i64, String)> {
     Err(Stop::Delegate)
 }
 
-/// `json.dumps` of what `address_maps.resolve` returns, its keys in their order whatever the build does with a `Map`.
+/// The evidence as JSON, its keys in this order whatever the build does with a `Map`.
 #[cfg(windows)]
 fn mapped_evidence(found: &Value) -> String {
     let shown = |value: &Value, key: &str| pytext::dumps(&value[key], Dumps::Spaced);
@@ -297,7 +295,7 @@ fn mapped_evidence(found: &Value) -> String {
     )
 }
 
-/// `api._exported_name` for `name:<export>`: the RVA and the evidence for the header, or `None` when the file does not export it.
+/// `name:<export>`: the RVA and the evidence for the header, or `None` when the file does not export it.
 fn exported_name(image: &Image, text: &str) -> Option<(i64, String)> {
     let name = text.strip_prefix("name:").filter(|name| !name.is_empty())?;
     let found = image.exports().into_iter().find(|item| item.name.as_deref() == Some(name))?;
@@ -310,7 +308,7 @@ fn exported_name(image: &Image, text: &str) -> Option<(i64, String)> {
     Some((i64::from(found.address), evidence))
 }
 
-/// `api._addr` for `name:` and `hash:`: the maps, then on a `ValueError` the file's export table, then that `ValueError`.
+/// `name:` and `hash:`: the maps, then on a `ValueError` the file's export table, then that `ValueError`.
 fn exported_address(image: &Image, text: &str) -> Step<(i64, String)> {
     match mapped_address(&image.fingerprint().sha256, text) {
         Err(Stop::Refused(detail)) if detail.starts_with("ValueError: ") => exported_name(image, text).ok_or(Stop::Refused(detail)),
@@ -318,7 +316,7 @@ fn exported_address(image: &Image, text: &str) -> Step<(i64, String)> {
     }
 }
 
-/// `api._addr`: the RVA and, for a resolved name, the evidence the reply's header cites.
+/// The RVA and, for a resolved name, the evidence the reply's header cites.
 fn resolve_address(image: &Image, address: Option<&Value>) -> Step<(i64, Option<String>)> {
     let Some(address) = address else {
         return Err(value_error("address is required"));
@@ -343,14 +341,14 @@ fn resolve_address(image: &Image, address: Option<&Value>) -> Step<(i64, Option<
     }
 }
 
-/// `resolve_address`, keeping the evidence on the image as `_addr` does.
+/// `resolve_address`, keeping the evidence on the image for its header.
 fn address_of(image: &mut Image, address: Option<&Value>) -> Step<i64> {
     let (rva, evidence) = resolve_address(image, address)?;
     image.address_resolution = evidence;
     Ok(rva)
 }
 
-/// `api._regex`: the pattern, refused in `re`'s words (`hy_query::pyre`).
+/// The pattern, refused in the words of Python's `re` (`hy_query::pyre`).
 fn pattern_of(args: &Map<String, Value>) -> Step<String> {
     let pattern = text(args, "pattern");
     match PyRegex::compile(&pattern, pyre::Case::Sensitive) {
@@ -382,10 +380,10 @@ fn fingerprint(args: &Map<String, Value>) -> Step<String> {
     }
 }
 
-/// A runtime session's live bytes: `patches` of the recorder. `Err(None)` delegates the whole call.
+/// A runtime session's live bytes: `patches` of the recorder. `Err(None)` is [`Stop::Delegate`].
 pub type LivePatches<'a> = &'a dyn Fn(&Map<String, Value>) -> Result<Value, Option<String>>;
 
-/// `api._live`: each row's live bytes, and who patched them if they differ.
+/// Each row's live bytes, and who patched them if they differ.
 fn with_live_bytes(result: &mut Value, args: &Map<String, Value>, image: &Image, live: LivePatches<'_>) -> Step<()> {
     let exe = args.get("exe").ok_or(Stop::Delegate)?;
     let exe = py_str(exe);
@@ -440,7 +438,7 @@ pub fn prologue_call(arguments: Option<&Value>, live: LivePatches<'_>) -> Outcom
     }
 }
 
-/// The checks of `api.call`'s `prologue` branch, then the table or the single pattern.
+/// The checks both forms share, then the table or the single pattern.
 fn prologue_tool(args: &Map<String, Value>, live: Option<LivePatches<'_>>) -> Step<String> {
     let mut image = image_of(args)?;
     if let Some(wanted) = args.get("sha256") {
@@ -500,7 +498,6 @@ fn prologue_tool(args: &Map<String, Value>, live: Option<LivePatches<'_>>) -> St
     Ok(result)
 }
 
-/// `target` or `game`, as `api.call` reads them.
 fn target_of(args: &Map<String, Value>) -> String {
     let target = text(args, "target");
     if target.is_empty() {
@@ -557,12 +554,12 @@ fn evidence_list(args: &Map<String, Value>) -> Step<String> {
     Ok(evidence::list_claims(&path, &target, count(args, "limit", 50)?, &filter)?)
 }
 
-/// `api._workflow`'s first line: every workflow branch needs a readable configuration.
+/// Every call that needs the engine or a job needs a readable configuration first.
 fn settings() -> Step<Value> {
     Ok(config::load()?)
 }
 
-/// The reply of `backend action=help`, generated from `workflow_help.py` by tools/gen_mcp_help.py. `options.topic` is one section.
+/// The reply of `backend action=help`, from `help.json`. `options.topic` is one section.
 fn backend_help(component: &str, options: &Map<String, Value>) -> Step<String> {
     let help: Value = serde_json::from_str(include_str!("../help.json")).map_err(|_| Stop::Delegate)?;
     let shown = |value: &Value| value.as_str().map(ToString::to_string).ok_or(Stop::Delegate);
@@ -617,7 +614,7 @@ fn backend(args: &Map<String, Value>, harness: Option<&str>) -> Step<String> {
 }
 
 /// `backend inspect` and `install` of `component=runtime`: the recorder is the package's agent library, so there is nothing to
-/// fetch and no job to follow. (The Python installed a pinned Frida with pip.)
+/// fetch and no job to follow.
 fn runtime_backend(action: &str, library: &Path) -> Value {
     let catalog = crate::catalog::Catalog::load();
     let path = library.to_string_lossy();
@@ -776,7 +773,7 @@ fn body(name: &str, args: &Map<String, Value>, harness: Option<&str>, cancelled:
         "backend" => backend(args, harness),
         "prepare" => prepare(args, harness),
         "job" => job(args),
-        // A CLI name: `_workflow("job", {"limit": int(args.get("limit") or 20)})`.
+        // A CLI name, not in the catalog.
         "ghidra_jobs" => {
             let limit = count(args, "limit", 20)?;
             job(&Map::from_iter([("limit".to_string(), Value::from(limit))]))
@@ -788,8 +785,8 @@ fn body(name: &str, args: &Map<String, Value>, harness: Option<&str>, cancelled:
     }
 }
 
-/// `api._settings`: `backends.resolved(load())`, whose refusal names what is missing. The launcher is Windows only, so anywhere
-/// else the call is delegated.
+/// The settings with the engine's folders resolved; a refusal names what is missing. The launcher is Windows only, so anywhere
+/// else the call is [`Stop::Delegate`].
 pub(crate) fn engine_settings() -> Step<Map<String, Value>> {
     let loaded = settings()?;
     #[cfg(windows)]
@@ -818,7 +815,7 @@ impl From<hy_host::query::Stop> for Stop {
     }
 }
 
-/// `analysis.with_decompile_limits(options, max_result_mb=...)`.
+/// The call's `options` with its `max_result_mb` argument merged in.
 fn with_limit(args: &Map<String, Value>) -> Step<Option<Value>> {
     let options = args.get("options").filter(|value| !value.is_null());
     let Some(limit) = args.get("max_result_mb").filter(|value| !value.is_null()) else {
@@ -844,14 +841,12 @@ fn int_or(args: &Map<String, Value>, key: &str, default: i64) -> Step<i64> {
     }
 }
 
-/// `api`'s `ghidra_query` branch over `hy_host::query`, with no worker: `export`, `diff` and the options only Python's readers
-/// decide are the exceptions, and they are handed over before anything changes.
 fn ghidra_query(args: &Map<String, Value>, harness: Option<&str>, cancelled: Option<hy_host::link::Cancel>) -> Step<String> {
     let settings = engine_settings()?;
     if let Some(harness) = harness {
         hy_views::records::set_harness(harness);
     }
-    // `api.call`: an export reads its options as they are and answers the job record.
+    // An export reads its options as they are and answers the job record.
     #[cfg(windows)]
     if args.get("action").and_then(Value::as_str) == Some("export") {
         let started = crate::export_job::start(&settings, &target_of(args), args.get("options")).map_err(|failure| match failure {
@@ -877,7 +872,7 @@ fn ghidra_query(args: &Map<String, Value>, harness: Option<&str>, cancelled: Opt
     Ok(hy_host::query::ghidra_query(&settings, &call, cancelled)?)
 }
 
-/// `api`'s `ghidra_run` branch: who the caller is, the script options, then `userscripts.run` (`hy_host::run`).
+/// Who the caller is, the script options, then `hy_host::run`.
 fn ghidra_run(args: &Map<String, Value>, harness: Option<&str>, cancelled: Option<hy_host::link::Cancel>) -> Step<String> {
     let mut options = match args.get("options") {
         None | Some(Value::Null) => Map::new(),
@@ -898,7 +893,7 @@ fn ghidra_run(args: &Map<String, Value>, harness: Option<&str>, cancelled: Optio
     }
     let who = hy_views::records::identify(&mut options).map_err(value_error)?;
     let settings = engine_settings()?;
-    // `[str(item) for item in _list(args.get("args"))]`: None, a line split at whitespace, a list, an object's keys
+    // None, a line split at whitespace, a list, or an object's keys
     let listed: Vec<String> = api::list_of(args.get("args").unwrap_or(&Value::Null))?.iter().map(py_str).collect();
     let view = match args.get("view") {
         None => String::new(),
@@ -920,7 +915,7 @@ fn ghidra_run(args: &Map<String, Value>, harness: Option<&str>, cancelled: Optio
     }
 }
 
-/// What `api._check_call` answers for arguments that do not fit the tool's schema, if it does not let the call through.
+/// The refusal of arguments that do not fit the tool's schema; `None` lets the call through.
 pub fn argument_check(name: &str, arguments: Option<&Value>) -> Option<Outcome> {
     let failure = api::validate_call(&Value::String(name.to_string()), arguments.unwrap_or(&Value::Null), &[name.to_string()]).err()?;
     Some(match Stop::from(failure) {
@@ -994,8 +989,7 @@ mod tests {
         assert_eq!(harness_label(&json!("x".repeat(80))), Some("x".repeat(64)));
     }
 
-    /// `trace` and `runtime` are `trace_tool`'s. There is no worker: `native_call` refuses a tool it has no body for
-    /// instead of handing it on.
+    /// `trace` and `runtime` are `trace_tool`'s: `native_call` refuses a tool it has no body for.
     #[test]
     fn exactly_the_listed_tools_have_a_body_here_and_nothing_is_handed_on() {
         assert_eq!(NATIVE_TOOLS.len(), 21);

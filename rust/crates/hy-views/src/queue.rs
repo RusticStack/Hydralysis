@@ -1,4 +1,4 @@
-//! The publish queue's records and status (`views.py` section "queue"; PROTOCOL-3.md 4.10, D45).
+//! The publish queue's records and status (PROTOCOL-3.md 4.10, D45).
 //!
 //! Records are sealed JSON, each written once by an atomic replace: `pending/<csid>.json` (a sealed changeset),
 //! `done/<csid>.json` (a changeset the log names), `declined/<csid>.json` (a decided changeset that made no generation).
@@ -21,9 +21,9 @@ pub const PUBLISH_BATCH_MAX: i64 = 8;
 /// An outstanding changeset with no worker and no leader for this long is reported `unled`.
 pub const UNLED_GRACE_S: f64 = 10.0;
 
-/// `durable.read_sealed` of a write-once record: the file, else its `.bak`, else `default` (NotFound without one). Nothing
-/// replaces these records (a fresh csid is sealed once; [`write_done`] keeps an existing result), so no replace window can hide
-/// one and a missing file costs one open (`write_once`): the status poll of an undecided changeset reads four of them.
+/// A write-once record: the file, else its `.bak`, else `default` (NotFound without one). Nothing replaces these records (a
+/// csid is sealed once; [`write_done`] keeps an existing result), so a missing file costs one open: the status poll of an
+/// undecided changeset reads four of them.
 fn read_once(path: &Path, default: Option<Value>, max_bytes: Option<u64>) -> Result<Value> {
     let options = ReadOptions { max_bytes, require_seal: false, write_once: true };
     Ok(sealed::read_sealed_info(path, &options, default)?.0)
@@ -72,8 +72,8 @@ pub fn write_done(settings: &Settings, lineage_id: &str, csid: &str, record: &Ma
     body.insert("leader".into(), json!({"pid": std::process::id()}));
     body.extend(record.clone());
     let made_generation = record.get("generation").is_some_and(|g| !g.is_null());
-    // `done/` is rebuilt from the generation's manifest by `publish::reconcile`: the `CURRENT.log` line that names the changeset is already
-    // forced. `declined/` has nothing to be rebuilt from, and its caller may have acted on the refusal.
+    // `publish::reconcile` rebuilds `done/` from the generation's manifest: the `CURRENT.log` line that names the changeset is
+    // already forced. `declined/` has nothing to be rebuilt from, and its caller may have acted on the refusal.
     let (path, durability) = if made_generation {
         (done_path(settings, lineage_id, csid)?, Durability::Whole)
     } else {
@@ -160,7 +160,7 @@ pub fn position_of(settings: &Settings, lineage_id: &str, csid: &str, queue: Opt
     Ok(queue.iter().position(|c| c == csid).map(|i| i + 1))
 }
 
-/// What the publish worker's job record says (`overlayjobs.status` of the newest publish job of a changeset).
+/// The newest publish job of a changeset, as its job record says.
 pub trait JobLookup {
     fn publish_job_of(&self, settings: &Settings, csid: &str) -> Option<Value>;
 }

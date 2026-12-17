@@ -1,7 +1,4 @@
-//! Where a launch runs: `environment.describe`, `banner` and `announce` of `hydralysis/environment.py`.
-//!
-//! A configuration that cannot be read gives `None`: Python words that error with its own exception classes, so the
-//! caller asks it instead of guessing the text.
+//! Where a launch runs: the report, its banner and the announcement.
 
 use crate::hydra::engine_release;
 use hy_store::config::{self, py_path_str, py_str, py_truthy};
@@ -18,7 +15,7 @@ fn shown(text: &str) -> String {
     py_path_str(text).unwrap_or_else(|| text.to_string())
 }
 
-/// `_engine`: the first engine install that names a release. `None` when a setting is not a path at all.
+/// The first engine install that names a release. `None` when a setting is not a path at all.
 fn engine(settings: &Map<String, Value>, root: &Path) -> Option<(Option<String>, Option<String>)> {
     let mut candidates: Vec<String> = Vec::new();
     match settings.get("hydra_dir") {
@@ -40,7 +37,7 @@ fn engine(settings: &Map<String, Value>, root: &Path) -> Option<(Option<String>,
     Some((first, None))
 }
 
-/// `describe()` for the package VERSION. Starts nothing and writes nothing.
+/// The report for the package VERSION, or `None` when the configuration cannot be read. Starts nothing and writes nothing.
 pub fn describe(version: &str) -> Option<Value> {
     let (config_path, config_source) = config::config_source();
     let config_text = config_path.map(|path| shown(&path.to_string_lossy()));
@@ -120,7 +117,7 @@ pub fn describe(version: &str) -> Option<Value> {
     }
     if let Some(stray) = config::ignored_cwd_config() {
         let stray_text = shown(&stray.to_string_lossy());
-        // pathlib compares Windows paths case-insensitively
+        // Windows paths compare case-insensitively
         let same = config_text.as_ref().is_some_and(|known| known.to_lowercase() == stray_text.to_lowercase());
         if !same {
             let folder = config::user_config_dir().ok()?;
@@ -151,7 +148,6 @@ fn text_or<'a>(report: &'a Value, key: &str, default: &'a str) -> &'a str {
     report[key].as_str().filter(|text| !text.is_empty()).unwrap_or(default)
 }
 
-/// `banner(report)`.
 pub fn banner(report: &Value) -> String {
     let fs = &report["filesystem"];
     let fs_text = match (fs["fs"].as_str().filter(|name| !name.is_empty()), fs["cow"].as_bool()) {
@@ -172,7 +168,7 @@ pub fn banner(report: &Value) -> String {
     )
 }
 
-/// The text `announce` writes to stderr: the banner and every warning above `info`.
+/// The text for stderr: the banner and every warning above `info`.
 pub fn announcement(report: &Value) -> String {
     let mut lines = vec![banner(report)];
     if let Some(items) = report["warnings"].as_array() {

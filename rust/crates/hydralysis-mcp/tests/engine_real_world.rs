@@ -68,8 +68,7 @@ impl std::fmt::Display for Refused {
     }
 }
 
-/// One `hydralysis.exe mcp`, as one agent sees it. Unlike prepare_world.Agent, a refusal raises:
-/// isError answers come back as Err(Refused).
+/// One `hydralysis.exe mcp`, as one agent sees it. Unlike `prepare_world::Agent`, a refusal (isError) is an `Err(Refused)`.
 pub struct Host {
     pub server: hy_test_harness::host::Pipe,
     pub next: i64,
@@ -379,7 +378,6 @@ pub fn environment_of(root: &Path, data: &Path, config: &Path) -> std::collectio
     env
 }
 
-/// Poll the job until its state leaves ACTIVE.
 pub fn until_ended(host: &mut Host, job_id: &str, timeout_s: f64, _other: Option<()>) -> Value {
     let deadline = Instant::now() + Duration::from_secs_f64(timeout_s);
     loop {

@@ -1,4 +1,4 @@
-//! `api._workflow` for `prepare`, `job` and `backend`, and `environment.daemon_status`: the replies, in Python's bytes.
+//! The replies of `prepare`, `job` and `backend`.
 
 use hy_engine::api;
 use hy_engine::pytext::{self, Dumps};
@@ -18,7 +18,7 @@ use crate::targets::{self, AdoptRequest};
 
 type Res<T> = Result<T, Fail>;
 
-/// `str(args.get(key) or "")`.
+/// Empty when absent or falsy.
 fn text(args: &Map<String, Value>, key: &str) -> String {
     args.get(key).filter(|value| py_truthy(value)).map(py_str).unwrap_or_default()
 }
@@ -31,12 +31,11 @@ fn shown_record(record: Map<String, Value>) -> String {
     shown(&Value::Object(record))
 }
 
-/// `api.catalog()`.
 fn catalog() -> Value {
     json!({"epoch": api::catalog().epoch, "hash": api::default_catalog_hash()})
 }
 
-/// `api._with_next`: a prepare job's record with the call to make next.
+/// A prepare job's record with the call to make next.
 fn with_next(mut record: Map<String, Value>) -> Map<String, Value> {
     let kind = record.get("kind").and_then(Value::as_str);
     if kind != Some("prepare") {
@@ -67,7 +66,7 @@ fn with_next(mut record: Map<String, Value>) -> Map<String, Value> {
     record
 }
 
-/// The whole call goes to Python when what is installed speaks another client library: the worker could not talk to it.
+/// Refused when the installed client library is not one this host accepts: the worker could not use it either.
 fn require_speakable(settings: &Value) -> Res<()> {
     let report = inspect(settings)?;
     let Some(client) = report["client"]["path"].as_str() else { return Ok(()) };
@@ -76,10 +75,8 @@ fn require_speakable(settings: &Value) -> Res<()> {
     require_native_client(&Value::Object(named))
 }
 
-/// `prepare`: plan, start or adopt.
-///
 /// # Errors
-/// The exception Python raises; [`Fail::Delegate`] for what only Python answers.
+/// A refusal, or [`Fail::Delegate`].
 pub fn prepare(args: &Map<String, Value>, launcher: &dyn Launcher) -> Res<String> {
     let settings = config::load()?;
     let action = match args.get("action").map_or(Some("start"), Value::as_str) {
@@ -120,10 +117,10 @@ pub fn prepare(args: &Map<String, Value>, launcher: &dyn Launcher) -> Res<String
     Ok(shown_record(with_next(preparation::prepare(&settings, &exe, &target, timeout, install, launcher)?)))
 }
 
-/// `job`: status, cancel and the listing that `options` filters.
+/// Status, cancel and the listing that `options` filters.
 ///
 /// # Errors
-/// The exception Python raises; [`Fail::Delegate`] for what only Python answers.
+/// A refusal, or [`Fail::Delegate`].
 pub fn job(args: &Map<String, Value>) -> Res<String> {
     let settings = config::load()?;
     let options = api::options_bag(args)?;
@@ -180,7 +177,6 @@ pub fn job(args: &Map<String, Value>) -> Res<String> {
     }
 }
 
-/// `hydra.Engine` as `backups.adopt_legacy` needs it.
 struct BackupClient(Engine);
 
 fn engine_failure(error: &hy_query::session::EngineError) -> EngineFailure {
@@ -209,7 +205,6 @@ impl BackupEngine for BackupClient {
     }
 }
 
-/// `backups.handle`.
 fn run_backups(options: &Map<String, Value>) -> Res<String> {
     let settings = resolved(&config::load()?)?;
     let op = api::backups_op(options)?;
@@ -258,10 +253,10 @@ fn run_backups(options: &Map<String, Value>) -> Res<String> {
     }
 }
 
-/// `environment.daemon_status`: the running daemon's summary plus the environment, never starting a daemon.
+/// The running daemon's summary plus the environment, never starting a daemon.
 ///
 /// # Errors
-/// [`Fail::Delegate`] for what only Python words.
+/// [`Fail::Delegate`].
 pub fn daemon_status() -> Res<String> {
     let joined = (|| -> Res<Value> {
         let ready = resolved(&config::load()?)?;
@@ -321,7 +316,7 @@ fn summarise(status: &Value) -> Value {
 /// `backend`, all but `help`, which the host answers from its generated table.
 ///
 /// # Errors
-/// The exception Python raises; [`Fail::Delegate`] for what only Python answers (the runtime component's Frida).
+/// A refusal; [`Fail::Delegate`], also for the runtime component's install and inspect.
 pub fn backend(args: &Map<String, Value>, launcher: &dyn Launcher) -> Res<String> {
     let settings = config::load()?;
     let component = args

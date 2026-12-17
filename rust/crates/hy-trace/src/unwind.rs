@@ -1,4 +1,4 @@
-//! Stack walking by the x64 unwind tables, ported from `hydralysis.trace_watchdog.Unwinder` and `_walk`.
+//! Stack walking by the x64 unwind tables.
 //!
 //! The walk reads another process's memory through a [`Memory`] (a `ReadProcessMemory` in production, a byte map in tests)
 //! and applies each function's unwind codes the way `RtlVirtualUnwind` does (push, allocation, frame register, saved
@@ -7,8 +7,8 @@
 //! exception directory at all does a frame fall back to the frame-pointer chain and then a stack scan, and such a frame says
 //! so in `how`: `rip`, `unwind`, `leaf`, `no-table`, `unmapped`, `rbp-chain`, `stack-scan`.
 //!
-//! Not handled, as in the original: a pc inside an epilogue (the unwind codes then over-pop). It shows as one wrong frame,
-//! never as a fault, because every read is bounded and the kernel may refuse it.
+//! Not handled: a pc inside an epilogue (the unwind codes then over-pop). It shows as one wrong frame, never as a fault,
+//! because every read is bounded and the kernel may refuse it.
 
 use std::collections::HashMap;
 
@@ -25,7 +25,7 @@ pub struct Module {
     pub name: String,
 }
 
-/// The sixteen general registers in `REG_NAMES` order: rax rcx rdx rbx rsp rbp rsi rdi r8..r15.
+/// The sixteen general registers as the unwind codes number them: rax rcx rdx rbx rsp rbp rsi rdi r8..r15.
 pub type Regs = [u64; 16];
 /// The most of an exception directory read: 21M rows, far past the largest image.
 const MAX_EXCEPTION_TABLE: u32 = 256 << 20;
@@ -40,7 +40,7 @@ pub struct Frame {
     pub how: &'static str,
 }
 
-/// The unwind data of a function is truncated: the original raises `IndexError` or `struct.error` here.
+/// The unwind data of a function is truncated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("unwind codes run past the unwind info")]
 pub struct Malformed;
@@ -75,7 +75,7 @@ enum Entry {
     Function(u64, Row),
 }
 
-/// `base+size` ranges of the module list, `name+0x<offset>` for an address inside one.
+/// `name+0x<offset>` for an address inside one of the modules.
 pub fn resolve(address: u64, modules: &[Module]) -> Option<String> {
     modules.iter().find(|m| m.base <= address && address - m.base < m.size).map(|m| format!("{}+{:#x}", m.name, address - m.base))
 }
@@ -96,7 +96,7 @@ pub struct Unwinder<'a, M: Memory> {
 }
 
 impl<'a, M: Memory> Unwinder<'a, M> {
-    /// MODULES must be sorted, as `modules()` of the original returns them.
+    /// MODULES must be sorted.
     pub fn new(memory: &'a M, modules: &'a [Module]) -> Self {
         Self { memory, modules, tables: HashMap::new() }
     }
@@ -307,8 +307,8 @@ impl<'a, M: Memory> Unwinder<'a, M> {
 }
 
 impl<M: Memory> Unwinder<'_, M> {
-    /// `_walk`: the caller chain by the unwind tables; when the first frame cannot be unwound (no table), the frame-pointer
-    /// chain and a labelled stack scan.
+    /// The caller chain by the unwind tables; when the first frame cannot be unwound (no table), the frame-pointer chain
+    /// and a labelled stack scan.
     pub fn walk_stack(&mut self, regs: &Regs, rip: u64, depth: usize, scan_bytes: usize) -> Result<Vec<Frame>, Malformed> {
         let frames = self.walk(regs, rip, depth)?;
         if frames.len() > 1 || frames.first().is_some_and(|f| f.how != "no-table" && f.how != "unmapped") {
@@ -413,13 +413,12 @@ mod tests {
         r
     }
 
-    // (the original has no unit test for the unwinder; these check the codes it applies)
     #[test]
     fn a_function_with_a_push_and_an_allocation_unwinds_to_its_caller() {
         // f at 0x1000..0x1100: push rbx; sub rsp, 0x20 (UNWIND_INFO at 0x3000: version 1, prolog 5, 2 codes, no frame register)
         let mut memory = image(&[(0x1000, 0x1100, 0x3000)]);
         memory.put(BASE + 0x3000, &[1, 5, 2, 0]);
-        memory.put(BASE + 0x3004, &[5, 0x42]); // offset 5, UWOP_ALLOC_SMALL, info 4 (0x24 -> 4*8+8 = 40)... see below
+        memory.put(BASE + 0x3004, &[5, 0x42]); // offset 5, UWOP_ALLOC_SMALL, info 4 (4 * 8 + 8 = 40 bytes)
         memory.put(BASE + 0x3006, &[1, 0x30]); // offset 1, UWOP_PUSH_NONVOL, info 3 (rbx)
         // codes are in reverse prolog order: the allocation (offset 5) first, then the push (offset 1)
         let rsp = 0x7000u64;

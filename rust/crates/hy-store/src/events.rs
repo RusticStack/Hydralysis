@@ -1,5 +1,4 @@
-//! A runtime session's event record: a bounded ring for `status`, and a durable append-only log with a hash chain
-//! (port of `hydralysis.runtime_events`).
+//! A runtime session's event record: a bounded ring for `status`, and a durable append-only log with a hash chain.
 //!
 //! The log is CRC-framed JSON lines (the `AppendLog` format); each record carries the hash of the one before it,
 //! so a removed, reordered or edited record is found by [`verify_log`]. The worker is the only writer; a record is
@@ -29,8 +28,7 @@ pub fn genesis_hash(session: &str) -> String {
     sha256_hex(format!("{GENESIS}{session}").as_bytes())
 }
 
-/// The JSON value with non-finite numbers as strings. A `serde_json::Value` cannot hold NaN or Infinity (the
-/// binding converts them to strings with Python's `repr` on the way in), so this is the identity here.
+/// A `serde_json::Value` cannot hold NaN or Infinity, so this is the identity.
 pub fn finite(value: &Value) -> Value {
     value.clone()
 }
@@ -512,8 +510,8 @@ fn sync_locked(state: &mut State) {
 pub type LineWriter = std::sync::Arc<dyn Fn(&[u8]) -> Result<(), String> + Send + Sync>;
 
 impl EventLog {
-    /// Seam for a caller that replaces how a record reaches the file (the Python tests patch `os.write`): while a writer is
-    /// set it is used instead of the file handle, and its `Err` is counted as a failed log write like an I/O error.
+    /// While a writer is set it is used instead of the file handle, and its `Err` is counted as a failed log write like an
+    /// I/O error.
     pub fn set_writer(&self, writer: Option<LineWriter>) {
         if let Ok(mut slot) = self.writer.lock() {
             *slot = writer;

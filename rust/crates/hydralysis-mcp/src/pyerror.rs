@@ -1,7 +1,7 @@
 //! The text of the error `json.loads(body.decode("utf-8"))` raises, for a message that does not parse.
 //!
 //! The valid path never comes here: serde_json parses, and only a failure walks the text the way CPython's `json` scanner
-//! does, to word the JSON-RPC parse error the way the Python server does.
+//! does, for its exact words.
 
 const SPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 

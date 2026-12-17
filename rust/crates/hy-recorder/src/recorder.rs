@@ -1,5 +1,5 @@
-//! The recorder threads of a capture (`rust_frida.TraceScript`): arm the declared probes in the injected agent, pump the rings
-//! into wire batches and hand them to the source with the same messages the Python recorder sends.
+//! The recorder threads of a capture: arm the declared probes in the injected agent, pump the rings into wire batches and hand them to
+//! the source.
 
 use crate::error::{Result, RunnerError};
 use crate::plan::Probe;
@@ -18,7 +18,6 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// The sites the trace recorder owns; the observe/break probes start here.
 use crate::target::OBSERVE_BASE;
 
 /// What a start asks of the recorder.
@@ -150,7 +149,6 @@ impl Shared {
         message
     }
 
-    /// `_drain_once`.
     fn drain_once(&self, ignore_window: bool) -> usize {
         {
             let mut flow = lock(&self.flow);
@@ -188,7 +186,7 @@ impl Shared {
         moved
     }
 
-    /// `_deliver`: batches go to the encoder off the thread that drains the rings: a slow writer delays acknowledgements, which
+    /// Batches go to the encoder off the thread that drains the rings: a slow writer delays acknowledgements, which
     /// hold the drain back, never the sampling policy or the hooks.
     fn deliver(&self) {
         loop {
@@ -207,7 +205,7 @@ impl Shared {
         }
     }
 
-    /// `_entered_left`: calls the recorder took into a stub that wants their return, and those that came back (or were abandoned
+    /// Calls the recorder took into a stub that wants their return, and those that came back (or were abandoned
     /// by an unwound frame).
     fn entered_left(&self, counters: &hy_runtime::session::Counters) -> (u64, u64) {
         let entered = self
@@ -223,7 +221,7 @@ impl Shared {
         &self.params.probes[self.sites[&id]]
     }
 
-    /// `_counters`: the cumulative counters as a `trace_counters` message.
+    /// The cumulative counters as a `trace_counters` message.
     fn counters(&self, last: bool) -> Result<()> {
         let sampling = &self.params.sampling;
         let exact: HashSet<&str> =
@@ -269,7 +267,6 @@ impl Shared {
         result
     }
 
-    /// `_pump`.
     fn pump(&self) {
         let counter_every = Duration::from_secs_f64((self.params.counter_ms as f64 / 1000.0).max(0.01));
         let batch_every = Duration::from_secs_f64((self.params.batch_ms as f64 / 1000.0).max(0.001));
@@ -290,7 +287,6 @@ impl Shared {
         }
     }
 
-    /// `_sampler`.
     fn sampling(&self) {
         let interval_ms = self.params.sampling.get("interval_ms").and_then(Value::as_u64).unwrap_or(25);
         let interval = Duration::from_millis(interval_ms).max(Duration::from_millis(5));
@@ -485,7 +481,7 @@ impl Recorder {
         Ok((Self { threads: Mutex::new(threads), deliver: Mutex::new(Some(deliver)), shared }, ready))
     }
 
-    /// `rpc_release`: retire every probe (the agent proves no thread is inside a stub), drain what is left, stop the pump.
+    /// Retire every probe (the agent proves no thread is inside a stub), drain what is left, stop the pump.
     pub fn release(&self, timeout_ms: i64) -> Value {
         let shared = &self.shared;
         let started = Instant::now();
@@ -544,7 +540,7 @@ impl Recorder {
         Value::Object(result)
     }
 
-    /// `unload`: the threads end; the deliverer takes what is queued first.
+    /// The threads end; the deliverer takes what is queued first.
     pub fn unload(&self) {
         self.shared.stop.set();
         if let Some(deliver) = lock(&self.deliver).take() {

@@ -1,6 +1,5 @@
-//! The surface-parity check groups of verify_fixtures (Z8): listing, callgraph, namemap — each
-//! against the linker map of the MSVC fixtures. Part of the parity verify chain; see
-//! verify_fixtures.rs for the runtime groups.
+//! The surface-parity check groups of `verify_fixtures` (listing, callgraph, namemap), each against the linker map of the MSVC
+//! fixtures.
 #![allow(dead_code)]
 #![allow(unused_assignments, unused_variables, unused_mut, unused_imports, dead_code, clippy::all)]
 use serde_json::{json, Value};
@@ -411,8 +410,6 @@ pub fn write_map(manifest: &Value, arch: &str, exe: &str, out_dir: &Path, extra:
     .unwrap();
     path
 }
-
-// ---- namemap: decompile by name, read_memory through the map, refusals ---------------------------
 
 pub fn check_namemap(client: &Client, manifest: &Value, manifest_dir: &str) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();

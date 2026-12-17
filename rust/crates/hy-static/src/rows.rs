@@ -1,11 +1,11 @@
-//! `function` and `functions` rows: `RusticQuery.function(Function)` from the stored tables.
+//! `function` and `functions` rows from the stored tables.
 //!
 //! The row is `{address, name, signature, body, body_truncated}`. `signature` is
 //! `Function.getPrototypeString(false, false)`, built here from the return type, the stored parameters and their
-//! names. That is exact only where Ghidra adds nothing of its own, so a function is declined (the engine answers)
-//! when any of these holds: it is a thunk (the prototype is the thunked function's), uses custom storage (storage
-//! shows in the prototype), is inline, `noreturn` or variadic (modifier text not verified), has a calling convention
-//! that adds automatic parameters (`this`), or a type or name the stored tables do not give.
+//! names, plus the automatic parameters (`this`, `__return_storage_ptr__`) the calling convention adds. A function is
+//! declined (the engine answers) when it uses custom storage (storage shows in the prototype), is inline or variadic
+//! (modifier text not verified), has a calling convention the spec does not name, or a type or name the stored tables do
+//! not give.
 
 use ghidra_fmt_gbf::BufferFile;
 use ghidra_progdb::Address;
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::error::{Error, Result};
 use crate::program::address_text;
 
-/// Characters `RusticQuery` keeps of a name and of a signature.
+/// Characters the engine keeps of a name and of a signature.
 const NAME_MAX: usize = 512;
 const SIGNATURE_MAX: usize = 2048;
 /// Address ranges listed in `body`.
@@ -64,12 +64,9 @@ fn classify(types: &ghidra_progdb::DataTypes, mut id: i64) -> Option<ghidra_lang
 }
 
 /// `Function.getPrototypeString(false, false)` for the functions where that is exact; otherwise `Unsupported`.
-///
-/// A thunk prints its own name with the thunked function's return type and parameters.
 pub fn signature(prog: &Program<BufferFile>, f: &FunctionInfo, name: &str, default_space: &str) -> Result<String> {
-    // A thunk prints the thunked function's return type and parameters. Thunked external
-    // functions (the import table) carry their signature as stored rows like any function,
-    // so they render through the same path; only the chain depth is a decline reason.
+    // A thunk prints its own name with the thunked function's return type and parameters. Thunked external functions (the
+    // import table) carry their signature as stored rows like any function; only the chain depth is a decline reason.
     let mut source = f;
     for _ in 0..16 {
         match source.thunk_target {
@@ -111,7 +108,6 @@ pub fn signature(prog: &Program<BufferFile>, f: &FunctionInfo, name: &str, defau
     // Automatic parameters (`FunctionVariables.updateParametersAndReturn`): with the storage
     // assignment adding them, a hidden `__return_storage_ptr__` is inserted when the output
     // assignment converts the return type to a pointer, and a `this` when the model has one.
-    // The assignment core is ghidra-lang's, validated byte for byte against the Java engine.
     let mut autos: Vec<String> = Vec::new();
     let ret_spec = classify(types, source.return_datatype_id).ok_or_else(|| Error::unsupported("return type that does not classify"))?;
     let mut output_status = vec![0i32; model.output.numgroup];
@@ -173,7 +169,7 @@ pub struct RowData {
 }
 
 impl RowData {
-    /// The JSON row of `RusticQuery.function(Function)`.
+    /// The JSON row.
     pub fn to_value(&self) -> Value {
         let body: Vec<Value> =
             self.body.iter().map(|&(min, max)| Value::String(format!("[{}, {}]", address_text(min), address_text(max)))).collect();

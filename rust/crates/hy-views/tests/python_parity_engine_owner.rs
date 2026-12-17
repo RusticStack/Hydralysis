@@ -1,11 +1,8 @@
-//! `jobowner.check` as the exe runs it (`hy_views::jobowner::check`), against Python's recorded answers in
-//! `rust/tests-data/python-parity/engine_leaf.json` (group `owner_check`).
+//! `jobowner::check` against the recorded answers in `rust/tests-data/python-parity/engine_leaf.json` (group `owner_check`).
 //!
-//! The binding (`hy_engine::small::owner_check`) declined 36 of the 90 cases (an owner's client or a
-//! job id that is not text, a token hash that is not ASCII); the exe does not use it. Here every case runs through the exe's
-//! function. A case gives `token` and the token the process `remembered` for the job; `check` reads a remembered token only
-//! when no token is supplied, and this process remembers none (nothing here calls `issue`), so the remembered token is
-//! passed as the supplied one when the supplied one is empty: the same token reaches the comparison.
+//! A case gives `token` and the token the process `remembered` for the job; `check` reads a remembered token only when no
+//! token is supplied, and this process remembers none (nothing here calls `issue`), so the remembered token is passed as the
+//! supplied one when the supplied one is empty: the same token reaches the comparison.
 
 use std::path::Path;
 
@@ -16,8 +13,8 @@ struct Case {
     args: Value,
     python: Value,
     exe: Value,
-    /// A stored token hash that is not text (Python: owned), or a supplied token compared with a stored hash that is not
-    /// ASCII (Python's `hmac.compare_digest` raises `TypeError`).
+    /// A stored token hash that is not text (recorded as owned), or a supplied token compared with a stored hash that is not
+    /// ASCII (recorded as a `TypeError`).
     gap: bool,
 }
 

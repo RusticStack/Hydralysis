@@ -1,7 +1,6 @@
-//! Settings, lineage folder layout and the changeset-queue paths (`lineage.py` layout half, `views.py` queue paths).
+//! Settings, lineage folder layout and the changeset-queue paths.
 //!
-//! TODO(hy-store): `lineages_root`/`lineage_dir`/`generation_dir` belong to the storage lane's lineage module; the
-//! versions here have the same semantics and are to be switched.
+//! TODO: use `lineages_root`, `lineage_dir` and `generation_dir` of `hy_store::lineage` instead of the versions here.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -12,7 +11,7 @@ use crate::error::{Error, Result};
 
 pub type Settings = Map<String, Value>;
 
-/// `compat.env(name)`: `HYDRALYSIS_<name>`, else `RUSTICRE_<name>`; an empty value counts as unset.
+/// `HYDRALYSIS_<name>`, else `RUSTICRE_<name>`; an empty value counts as unset.
 pub fn env(name: &str) -> Option<String> {
     for prefix in ["HYDRALYSIS_", "RUSTICRE_"] {
         if let Ok(v) = std::env::var(format!("{prefix}{name}"))
@@ -43,7 +42,7 @@ fn default_root() -> PathBuf {
     if !current.exists() && legacy.exists() { legacy } else { current }
 }
 
-/// The data root (`paths.root_path`, without the forbidden-drive and dot-prefix checks: TODO(hy-store paths)).
+/// The data root. TODO: the forbidden-drive and dot-prefix checks of `hy_store::config::root_path` are missing here.
 pub fn root_path(settings: &Settings) -> PathBuf {
     match settings.get("root").and_then(Value::as_str).filter(|s| !s.is_empty()) {
         Some(s) => PathBuf::from(s),
@@ -78,12 +77,12 @@ pub fn generation_dir(settings: &Settings, lineage_id: &str, number: u64) -> Res
     Ok(lineage_dir(settings, lineage_id)?.join("gen").join(format!("{number:04}")))
 }
 
-/// `c-` plus 4..16 lowercase hex digits (`views._CSID`).
+/// `c-` plus 4..16 lowercase hex digits.
 pub fn is_csid(text: &str) -> bool {
     text.strip_prefix("c-").is_some_and(|rest| (4..=16).contains(&rest.len()) && rest.bytes().all(is_lower_hex))
 }
 
-/// `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}` (`views._VIEW`).
+/// `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`
 pub fn is_view_name(text: &str) -> bool {
     let b = text.as_bytes();
     !b.is_empty()
@@ -128,12 +127,11 @@ pub fn new_csid() -> String {
     format!("c-{micros:013x}{:03x}", u16::from_le_bytes(r) & 0xfff)
 }
 
-/// Seconds since the epoch, as `time.time()`.
 pub fn now_f64() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
-/// `lineage.now_iso()`: `%Y-%m-%dT%H:%M:%SZ` in UTC.
+/// `%Y-%m-%dT%H:%M:%SZ` in UTC.
 pub fn now_iso() -> String {
     iso_of(now_f64() as i64)
 }
@@ -168,7 +166,7 @@ pub fn ids_in(folder: &Path) -> Vec<String> {
     found
 }
 
-/// 16 random hex digits, new at every start of this process (D59, revision 8).
+/// 16 random hex digits, new at every start of this process (D59).
 pub static BOOT_ID: LazyLock<String> = LazyLock::new(|| {
     let mut b = [0u8; 8];
     getrandom::fill(&mut b).expect("OS randomness");

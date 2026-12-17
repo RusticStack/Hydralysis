@@ -1,13 +1,10 @@
 //! The exe's own decode and snapshot path (`hy_recorder::decode`, `hy_recorder::snapshot`) against Python's recorded answers
-//! (`rust/tests-data/python-parity/runtime_decode.json` and `runtime_snapshot.json`, recorded by
-//! `tools/record_python_parity.py`).
+//! (`rust/tests-data/python-parity/runtime_decode.json` and `runtime_snapshot.json`).
 //!
-//! The pyo3 bindings of `tests/test_rust_parity_runtime.py` could decline an input (`Unmodelled`) and let Python answer. The
-//! exe has no Python: it decodes and compares with `hy-recorder`, called as the worker calls it (hooks.rs, agent.rs,
-//! runner.rs). Each case is run that way and must equal Python's `json.dumps` text, or Python's exception type and text.
-//! The few cases that may differ are listed by case and asserted to stay exactly those; each is a recorded decision
-//! (`rust/tests-data/python-parity/DECISIONS.md`): Python's answer there was a failure no caller could rely on, or the
-//! input cannot reach the exe.
+//! Each case is run as the worker calls it (hooks.rs, agent.rs, runner.rs) and must equal Python's `json.dumps` text, or Python's
+//! exception type and text. The few cases that may differ are listed by case and asserted to stay exactly those; each is a recorded
+//! decision (`rust/tests-data/python-parity/DECISIONS.md`): Python's answer there was a failure no caller could rely on, or the input
+//! cannot reach the exe.
 
 use hy_core::json::{self, Layout, Options};
 use hy_recorder::decode::{decode_event, layout_values, normalize};
@@ -59,7 +56,7 @@ fn outcome(result: Result<Value, RunnerError>) -> Value {
     }
 }
 
-/// `hooks.rs` `add_probe`: `decode::normalize(args.get("capture"))`.
+/// `hooks.rs` `observe`: `decode::normalize(args.get("capture"))`.
 fn exe_normalize(args: &[Value]) -> Value {
     outcome(normalize(Some(&as_json(&args[0]))).map(Value::Array))
 }
@@ -81,8 +78,8 @@ fn exe_layout(args: &[Value]) -> Value {
     outcome(layout_values(&fields, &bytes(&args[1])).map(Value::Array))
 }
 
-/// Python's answer as the product kept it: the worker logs a hit through `runtime_events._finite`, which writes a
-/// non-finite float as its `repr` (`NaN` -> "nan", `Infinity` -> "inf"). The exe's `decode_event` writes that form itself.
+/// Python's answer as the product kept it: its worker logged a non-finite float as its `repr` (`NaN` -> "nan", `Infinity` -> "inf").
+/// The exe's `decode_event` writes that form itself.
 fn finite(python: &Value) -> Value {
     match python.get("ok").and_then(Value::as_str) {
         Some(text) => json!({"ok": text.replace("-Infinity", "\"-inf\"").replace("Infinity", "\"inf\"").replace("NaN", "\"nan\"")}),
@@ -126,8 +123,6 @@ fn expect(name: &str, found: &[(usize, Value, Value)], gaps: &[usize]) {
     assert_eq!(indexes, gaps, "{name}: the exe differs from Python in other cases than the known gaps: {found:#?}");
 }
 
-// ---- decode ------------------------------------------------------------------------------------------------------------
-
 /// `normalize` refuses with Python's words, but for an integer beyond 64 bits in a capture spec: the exe reads its MCP
 /// arguments with serde_json, which holds such a number as a float, so a message quotes `1.1805916207174113e+21` where
 /// Python quotes `1180591620717411303424`. Both refuse (DECISIONS.md, "integers past 64 bits in MCP arguments").
@@ -167,8 +162,8 @@ fn agent_shaped(captures: &Value) -> bool {
     })
 }
 
-/// `decode_event` on the agent's shapes equals Python's answer as the worker logged it (`_finite`); returns how many cases
-/// are of a shape the agent never sends.
+/// `decode_event` on the agent's shapes equals Python's answer as its worker logged it; returns how many cases are of a shape the agent
+/// never sends.
 fn decode_event_section(value: &Value, name: &str, count: usize) -> usize {
     let cases: Vec<Value> = section(value, name, count).iter().filter(|case| agent_shaped(&as_json(&args_of(case)[1]))).cloned().collect();
     expect(name, &differences(&cases, python_finite, |case| exe_decode_event(args_of(case))), &[]);
@@ -201,10 +196,10 @@ fn decode_through_decode_event_matches_python() {
 
 /// `layout_values` (the `read` action's `layout`) answers as Python does, but:
 /// * a non-finite float field (layout_random 298 and 1034, nonfinite 0..7): Python answers the float, and its worker then
-///   fails the whole reply (`runtime_ipc.send` uses `allow_nan=False`); the exe answers its repr text ("nan", "inf"), as
-///   the hit log has always written it (DECISIONS.md, "a non-finite float in a live read").
-/// * layout_edge 11 and 12 (`"x"`, `None`) never reach the function in either product: the `read` action refuses a layout
-///   that is not a list with "layout is a list of at most 512 ..." (runtime_actions.py and agent.rs alike) and skips `None`.
+///   fails the whole reply; the exe answers its repr text ("nan", "inf"), as the hit log has always written it
+///   (DECISIONS.md, "a non-finite float in a live read").
+/// * layout_edge 11 and 12 (`"x"`, `None`) never reach the function: the `read` action refuses a layout that is not a list with
+///   "layout is a list of at most 512 ..." and skips `None`.
 #[test]
 fn layout_values_match_python() {
     let value = fixture("runtime_decode");
@@ -215,8 +210,6 @@ fn layout_values_match_python() {
     let cases: Vec<Value> = section(&value, "nonfinite", 21).iter().filter(|case| case["function"] == "layout_values").cloned().collect();
     expect("nonfinite layout_values", &differences(&cases, python_as_is, run), &[0, 1, 2, 3, 4, 5, 6, 7]);
 }
-
-// ---- snapshots ---------------------------------------------------------------------------------------------------------
 
 #[test]
 fn snapshot_ids_match_python() {

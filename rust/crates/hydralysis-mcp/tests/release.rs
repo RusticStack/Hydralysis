@@ -1,6 +1,5 @@
-//! release preparation (Z14) — version consistency, the changelog, the policy text and the
-//! release workflow, as plain functions of text. The workflow checks parse release.yml into its steps with the same minimal
-//! YAML reader as the Python original and assert on the commands a step really runs.
+//! Release preparation: version consistency, the changelog, the policy text and the release workflow, as plain functions of text.
+//! The workflow checks parse release.yml into its steps with a minimal YAML reader and assert on the commands a step really runs.
 
 use regex::Regex;
 use std::fs;
@@ -11,11 +10,11 @@ fn repository() -> PathBuf {
 }
 
 fn read(rel: &str) -> String {
-    // Python's read_text uses universal newlines: CRLF reads as LF, as the workflow files checkout on Windows.
+    // CRLF reads as LF: the files check out with CRLF on Windows.
     fs::read_to_string(repository().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}", rel = rel, e = e)).replace("\r\n", "\n")
 }
 
-/// `testlib._pin`: the engine pin of `hy-orch/src/connection.rs`, so a bump moves the test too.
+/// The engine pin of `hy-orch/src/connection.rs`, so a bump moves the test too.
 fn pin(name: &str) -> String {
     let text = read("rust/crates/hy-orch/src/connection.rs");
     let pattern = format!("pub const {name}: [^=]+= (.+);");
@@ -25,7 +24,6 @@ fn pin(name: &str) -> String {
 }
 
 fn version() -> String {
-    // tomllib's answer for the one key of this file: [package] version.
     let text = read("rust/crates/hydralysis-mcp/Cargo.toml");
     let mut in_package = false;
     for line in text.lines() {
@@ -60,8 +58,7 @@ impl Step {
     }
 }
 
-/// `workflow_steps`: the steps of release.yml's build job. A step starts with `- ` at the steps' indent; `run: |` collects
-/// the deeper lines — the same minimal YAML reader as the Python original, line for line.
+/// The steps of release.yml's build job. A step starts with `- ` at the steps' indent; `run: |` collects the deeper lines.
 fn workflow_steps(text: &str) -> Vec<Step> {
     let lines: Vec<&str> = text.lines().collect();
     let build = lines.iter().position(|line| *line == "  build:").expect("a build job");
@@ -142,12 +139,10 @@ fn workflow_steps(text: &str) -> Vec<Step> {
     steps
 }
 
-/// `live`: the lines a shell executes: no blank lines, no comments.
+/// The lines a shell executes: no blank lines, no comments.
 fn live(run: &[String]) -> Vec<&str> {
     run.iter().map(String::as_str).filter(|line| !line.is_empty() && !line.starts_with('#')).collect()
 }
-
-// ---- VersionTests -------------------------------------------------------------------------------------------------
 
 #[test]
 fn the_executable_and_its_catalog_agree() {
@@ -162,8 +157,6 @@ fn changelog_names_the_version_family() {
     let needle = format!("({}.{}.0", family[0], family[1]);
     assert!(read("CHANGELOG.md").contains(&needle), "{needle}");
 }
-
-// ---- ChangelogTests -----------------------------------------------------------------------------------------------
 
 #[test]
 fn carries_the_050_note() {
@@ -191,8 +184,6 @@ fn no_strong_claims_or_gui() {
     }
 }
 
-// ---- VersioningTests ----------------------------------------------------------------------------------------------
-
 #[test]
 fn policy_sections() {
     let text = read("docs/versioning.md");
@@ -213,8 +204,6 @@ fn policy_sections() {
 fn current_pin_is_in_the_table() {
     assert!(read("docs/versioning.md").contains(&pin("RELEASE")));
 }
-
-// ---- WorkflowTests ------------------------------------------------------------------------------------------------
 
 fn release_yml() -> String {
     read(".github/workflows/release.yml")

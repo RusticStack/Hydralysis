@@ -1,6 +1,6 @@
-//! `backends.py` and `hydra.install`: discover or privately install the engines Hydralysis uses, never their MCPs.
+//! Discover or privately install the engines Hydralysis uses, never their MCPs.
 //!
-//! SETTINGS is the JSON object `hy_store::config::load` gives, as in Python.
+//! SETTINGS is the JSON object `hy_store::config::load` gives.
 
 use std::collections::HashMap;
 use std::fs;
@@ -24,7 +24,7 @@ use crate::http::Fetch;
 
 type Res<T> = Result<T, Fail>;
 
-/// A pinned release asset (`backends.ASSETS`, `hydra.ASSETS`).
+/// A pinned release asset.
 #[derive(Debug, Clone)]
 pub struct Asset {
     pub url: String,
@@ -32,7 +32,6 @@ pub struct Asset {
     pub size: u64,
 }
 
-/// `backends.ASSETS["jdk"]`.
 #[must_use]
 pub fn jdk_asset() -> Asset {
     Asset {
@@ -45,7 +44,6 @@ pub fn jdk_asset() -> Asset {
 
 const RELEASE_BASE: &str = "https://github.com/RusticStack/hydra-engine/releases/download/v";
 
-/// `hydra.ASSETS["engine"]`.
 #[must_use]
 pub fn engine_asset() -> Asset {
     Asset {
@@ -55,7 +53,6 @@ pub fn engine_asset() -> Asset {
     }
 }
 
-/// `hydra.ASSETS["client"]`.
 #[must_use]
 pub fn client_asset() -> Asset {
     Asset {
@@ -70,8 +67,6 @@ pub fn pins() -> pure::Pins {
     pure::Pins { release: RELEASE.to_owned(), protocol: PROTOCOL, protocol_min: PROTOCOL_MIN, client_version: CLIENT_VERSION.to_owned() }
 }
 
-/// `backends.sha256`.
-///
 /// # Errors
 /// The file system's.
 pub fn sha256(path: &Path) -> std::io::Result<String> {
@@ -103,7 +98,7 @@ fn path_of(candidate: &Value) -> Res<Option<PathBuf>> {
     candidate.as_str().map(|text| Some(PathBuf::from(text))).ok_or_else(|| Fail::delegate("a backend path that is not a string"))
 }
 
-/// Windows paths compare case-insensitively, as pathlib does.
+/// Windows paths compare case-insensitively.
 fn same_path(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
@@ -133,7 +128,6 @@ fn ignored(settings: &Value) -> Vec<Value> {
     notices
 }
 
-/// `hydra.SESSION_MODULE`.
 fn session_module() -> PathBuf {
     ["Ghidra", "Features", "HeadlessSession"].iter().collect()
 }
@@ -149,7 +143,7 @@ fn client_candidates(settings: &Value, root: &Path, saved: &Map<String, Value>, 
     Ok(found)
 }
 
-/// `hydra.load_client`'s checks on the file: `ValueError` in the original's words. The library is never imported here.
+/// The checks on the client file. The library is never imported here.
 fn check_client(path: &Path, allow: bool) -> Res<pure::Stamps> {
     if !path.is_file() {
         return Err(Fail::value(format!("Hydra client missing: {}; run backend install", path.display())));
@@ -157,7 +151,7 @@ fn check_client(path: &Path, allow: bool) -> Res<pure::Stamps> {
     Ok(pure::check_client_file(path, &path.to_string_lossy(), allow, &pins())?)
 }
 
-/// `shutil.which(name)`: the current directory first (Python on Windows), then PATH; PATHEXT for a name without an extension.
+/// The current directory first, then PATH; PATHEXT for a name without an extension.
 pub(crate) fn which(name: &str) -> Option<PathBuf> {
     let extensions: Vec<String> = if Path::new(name).extension().is_some() {
         vec![String::new()]
@@ -195,13 +189,13 @@ fn program_files() -> PathBuf {
     PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| "C:/Program Files".to_owned()))
 }
 
-/// The leading digits of `JAVA_VERSION` (`re.match(r"(\d+)", ...)`).
+/// The leading digits of `JAVA_VERSION`.
 fn java_major(version: &str) -> i64 {
     let digits: String = version.chars().take_while(char::is_ascii_digit).collect();
     digits.parse().unwrap_or(0)
 }
 
-/// `backends.inspect`: the report of what is installed.
+/// The report of what is installed.
 ///
 /// # Errors
 /// A record that cannot be read, a setting that is not a path.
@@ -287,7 +281,7 @@ fn find_jdk(
     Ok(None)
 }
 
-/// `RACY_NS`: a file changed this close to the inspection may have changed after it was read (racy git).
+/// A file changed this close to the inspection may have changed after it was read (racy git).
 const RACY_NS: i128 = 2_000_000_000;
 
 type Stat = Option<(i128, u64)>;
@@ -331,7 +325,7 @@ pub(crate) fn mtime_ns(metadata: &fs::Metadata) -> i128 {
         .map_or(0, |since| i128::try_from(since.as_nanos()).unwrap_or(i128::MAX))
 }
 
-/// `backends._STAMPED`: what a candidate is judged by.
+/// What a candidate is judged by.
 fn stamped_parts() -> Vec<PathBuf> {
     vec![
         PathBuf::new(),
@@ -344,8 +338,7 @@ fn stamped_parts() -> Vec<PathBuf> {
     ]
 }
 
-/// `backends._stamp`: `None` when the report left failures out, so it cannot be told what to watch. With it, the paths
-/// it was taken of.
+/// `None` when the report left failures out, so it cannot be told what to watch. With it, the paths it was taken of.
 fn stamp(settings: &Value, report: Option<&Value>) -> Res<Option<(Stamp, Vec<PathBuf>)>> {
     let root = root_path(settings)?;
     let mut paths =
@@ -381,9 +374,9 @@ fn stamp(settings: &Value, report: Option<&Value>) -> Res<Option<(Stamp, Vec<Pat
     Ok(Some((Stamp { stats: stats_of(&paths), environment: environment() }, paths)))
 }
 
-/// The write time and size of every path (`None` when it cannot be read), in order. A path under one already found missing (not found), or found to be a file, is missing
-/// without asking the file system: nothing can be found below either (a candidate client is a file, a failed candidate
-/// is often absent, and each comes with six paths below it).
+/// The write time and size of every path (`None` when it cannot be read), in order. A path under one already found missing (not
+/// found), or found to be a file, is missing without asking the file system: nothing can be found below either (a candidate
+/// client is a file, a failed candidate is often absent, and each comes with six paths below it).
 fn stats_of(paths: &[PathBuf]) -> Vec<Stat> {
     let mut leaves: Vec<&Path> = Vec::new();
     paths
@@ -412,7 +405,7 @@ fn resolved_answer(settings: &Value, report: &Value) -> Map<String, Value> {
     answer
 }
 
-/// `backends.resolved`: settings with verified engine paths, or a clear error. Never installs.
+/// Settings with verified engine paths, or a clear error. Never installs.
 ///
 /// A ready answer is kept while nothing it was judged by changed; a failed one is always inspected again.
 ///
@@ -466,13 +459,14 @@ pub fn resolved(settings: &Value) -> Res<Value> {
 /// What a long step asks between blocks.
 pub type Cancelled<'a> = &'a dyn Fn() -> bool;
 
-/// How long one download may take (`backends._download`).
+/// How long one download may take.
 const DOWNLOAD_LIMIT: Duration = Duration::from_secs(1800);
 
-/// `backends._download`: streaming, bounded, size and SHA-256 checked, cancellable; the archive is cached once verified.
+/// Streaming, bounded, size and SHA-256 checked, cancellable; the archive is cached once verified.
 ///
 /// # Errors
-/// `ValueError` for a bad archive, `InterruptedError` when cancelled, `TimeoutError` past the limit; `URLError` with the words of the fetch.
+/// `ValueError` for a bad archive, `InterruptedError` when cancelled, `TimeoutError` past the limit; `URLError` with the words of
+/// the fetch.
 pub fn download(asset: &Asset, directory: &Path, cancelled: Cancelled<'_>, fetch: &dyn Fetch) -> Res<PathBuf> {
     fs::create_dir_all(directory)?;
     let filename = asset.url.rsplit('/').next().unwrap_or_default();
@@ -518,7 +512,7 @@ pub fn download(asset: &Asset, directory: &Path, cancelled: Cancelled<'_>, fetch
     Ok(archive)
 }
 
-/// One member as the central directory has it: Python's `ZipInfo.filename` and `external_attr`.
+/// One member as the central directory has it: its name and its external attributes.
 #[derive(Debug)]
 struct Member {
     name: String,
@@ -563,17 +557,17 @@ fn central_directory(archive: &Path) -> Option<Vec<Member>> {
     Some(members)
 }
 
-/// `Path(filename).parts[0]`, or nothing for a name with no parts.
+/// The first folder of a member's name, or nothing for a name with no parts.
 fn first_part(name: &str) -> Option<&str> {
     name.split('/').find(|part| !part.is_empty() && *part != ".")
 }
 
 const S_IFMT: u32 = 0o170_000;
 const S_IFLNK: u32 = 0o120_000;
-/// `backends._extract`: what an archive may unpack to.
+/// What an archive may unpack to.
 const MAX_UNPACKED: u64 = 8 * 1024 * 1024 * 1024;
 
-/// `backends._extract`: same refusals, same messages; a partial directory is retained, an installation never replaced.
+/// A partial directory is retained, an installation never replaced.
 ///
 /// # Errors
 /// `ValueError` for an unsafe or malformed archive, `InterruptedError` when cancelled.
@@ -632,7 +626,7 @@ pub fn extract(archive: &Path, directory: &Path, cancelled: Cancelled<'_>) -> Re
     Ok(destination)
 }
 
-/// `hydra.install`: download, verify and unpack the pinned engine and its client under root/backends.
+/// Download, verify and unpack the pinned engine and its client under root/backends.
 ///
 /// # Errors
 /// See [`download`], [`extract`]; `ValueError` when what was installed does not validate.
@@ -663,7 +657,7 @@ fn install(settings: &Value, cancelled: Cancelled<'_>, fetch: &dyn Fetch) -> Res
     Ok((engine.to_string_lossy().into_owned(), client_file.to_string_lossy().into_owned()))
 }
 
-/// `backends.ensure`: the settings with engine paths, installing when INSTALL says so, one installer at a time.
+/// The settings with engine paths, installing when INSTALL says so, one installer at a time.
 ///
 /// # Errors
 /// `ValueError` when nothing usable is there and no install was asked for; see [`install`].
@@ -731,7 +725,7 @@ pub enum Install {
     Yes,
 }
 
-/// `hydra.load_client`'s stamp check. The library is never imported: an unpinned one of the older protocol is spoken to by the same
+/// The client library's stamp check. The library is never imported: an unpinned one of the older protocol is spoken to by the same
 /// wire, which negotiates down.
 ///
 /// # Errors
@@ -775,7 +769,7 @@ fn now_ns() -> i128 {
         .map_or(0, |since| i128::try_from(since.as_nanos()).unwrap_or(i128::MAX))
 }
 
-/// `Path(text).resolve()` for a job path given on a command line.
+/// A job path given on a command line, made absolute.
 #[must_use]
 pub fn absolute(path: &Path) -> PathBuf {
     resolve_path(path)

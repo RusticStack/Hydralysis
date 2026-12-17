@@ -1,7 +1,7 @@
 //! Extraction of build-keyed facts from `ghidra_query` replies.
 //!
-//! The extractor is deliberately conservative: it records only what the engine reply itself states. In particular a Ghidra
-//! name is marked as coming from the engine symbol table, not guessed to be RTTI, import, export or analyst input.
+//! Only what the engine reply itself states is recorded. In particular a Ghidra name is marked as coming from the engine
+//! symbol table, not guessed to be RTTI, import, export or analyst input.
 
 use hy_facts::{
     BuildFingerprint, ChangeEntry, ChangeKind, ChangeLog, CodeChunk, DecompileFact, EngineSource, FactStore, FunctionFact, NameFact,
@@ -220,7 +220,6 @@ fn upsert_vtable_merged(store: &mut FactStore, fact: &VtableFact) -> Result<()> 
     store.upsert_vtable(&merged).map_err(fact_error)
 }
 
-/// Ingest one decoded Ghidra query reply into the typed cross-engine fact store. Only facts stated by the reply are written.
 pub fn ingest_typed_reply(store: &mut FactStore, action: &str, reply: &Value, image: Option<&Image>) -> Result<usize> {
     let sha256 = store.fingerprint().sha256.clone();
     let Some(image_base) = reply.get("image_base").and_then(Value::as_str) else { return Ok(0) };
@@ -358,13 +357,11 @@ pub fn typed_store_for_target(db: &Path, target: &Value) -> Result<Option<(FactS
     Ok(Some((store, Some(image))))
 }
 
-/// Open the target's PE, verify it is the target build, and ingest one decoded reply into the typed shared fact index.
 pub fn ingest_reply_for_target(db: &Path, target: &Value, action: &str, reply: &Value) -> Result<usize> {
     let Some((mut store, image)) = typed_store_for_target(db, target)? else { return Ok(0) };
     ingest_typed_reply(&mut store, action, reply, image.as_ref())
 }
 
-/// Parse and record one serialized query reply in the configured typed shared fact index.
 pub fn ingest_reply_text_for_target(target: &Value, action: &str, reply: &str) -> Result<usize> {
     let value: Value = serde_json::from_str(reply).map_err(|error| EvidenceError::value(format!("query reply is not JSON: {error}")))?;
     let path = hy_store::config::facts_path("")?;

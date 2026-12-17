@@ -1,6 +1,6 @@
-//! The text Python gives for a document it cannot read, so a refusal reads the same from either implementation.
+//! The text Python gives for a document it cannot read.
 //!
-//! `durable._classify` reports an unreadable record file as `unparseable (<reason>)`, where the reason is
+//! [`classify`](crate::sealed::classify) reports an unreadable record file as `unparseable (<reason>)`, where the reason is
 //! `str(exception)[:80]` of the `UnicodeDecodeError` from `raw.decode("utf-8")` or of the `json.JSONDecodeError` from
 //! `json.loads`. serde_json words its refusals differently, and callers (and tests) match on Python's words, so this
 //! module reproduces them. It is only run on the error path, after serde_json has refused the bytes.
@@ -10,7 +10,7 @@
 //! character in "Invalid control character at" and "Invalid \escape", and puts the latter at the backslash); positions
 //! are in characters (code points), as Python indexes a `str`. A document that Python accepts yields `None`. Known gap:
 //! Python also reads `NaN`, `Infinity` and `-Infinity` (a value `serde_json` cannot hold), so such a document is refused
-//! by the Rust reader with serde's wording instead of being read.
+//! with serde's wording instead of being read.
 
 /// A document nested deeper than this is left to the caller (Python raises `RecursionError`, not a decode error).
 const MAX_DEPTH: usize = 900;
@@ -485,8 +485,7 @@ mod tests {
         assert_eq!(super::serde_readable("\"\\", true), "\"\\");
     }
 
-    /// Each expected text was produced by `json.loads` on Python 3.15 (the differential test in tests/test_rust_pyjson.py
-    /// compares thousands of mutated documents; these pin the wording where no Python is at hand).
+    /// Each expected text was produced by `json.loads` on Python 3.15.
     #[test]
     fn json_refusals_read_as_python_words() {
         let cases = [

@@ -1,4 +1,4 @@
-//! The one HTTP GET Hydralysis makes: a pinned release asset, streamed, through WinHTTP (`urllib.request.urlopen` in `backends._download`).
+//! The one HTTP GET Hydralysis makes: a pinned release asset, streamed, through WinHTTP.
 
 use std::io::Read;
 use std::ptr;
@@ -9,12 +9,12 @@ use windows_sys::Win32::Networking::WinHttp::{
     WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
 };
 
-/// `urlopen(request, timeout=30)`: each wait on the network, in milliseconds.
+/// Each wait on the network.
 const TIMEOUT_MS: i32 = 30_000;
 
 /// What a download reads from: the network in production, a byte slice in a test.
 pub trait Fetch {
-    /// `urlopen`: the body of URL.
+    /// The body of URL.
     ///
     /// # Errors
     /// The words of the failure.

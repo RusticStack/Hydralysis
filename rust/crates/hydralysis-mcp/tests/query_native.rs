@@ -1,9 +1,5 @@
-//! `ghidra_query` on `hydralysis.exe` against the Python
-//! server it replaced (its answers recorded at b8dd152), on one world: the reply, the refusal,
-//! and what the engine was asked.
-//!
-//! The world is `native_host`'s RunWorld shape: the fake daemon behind a real socket. A call that
-//! starts a process fails here.
+//! `ghidra_query` on `hydralysis.exe` against the recorded answers of the Python server, on one world ([`RunWorld`], the fake
+//! daemon behind a real socket): the reply, the refusal, and what the engine was asked. A call that starts a process fails here.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -22,7 +18,7 @@ use query_world::{asked, normal, RunWorld};
 const ENTRY: &str = "0x140001000";
 
 // Clock, ids and the digest of a temporary path differ between two runs of the same call.
-// `protocol`: the fake answers Python in-process and the host on the wire, and only the wire says 3.
+// `protocol`: the recorded server asked the fake in-process, and only the wire says 3.
 const MOVING: [&str; 14] = [
     "query_s",
     "script_s",
@@ -168,7 +164,7 @@ fn refusals() -> Vec<(&'static str, Value)> {
             json!({"action": "type_edit", "options": {"kind": "import_archive", "source": "s", "archive": "C:/types.jsonl"}}),
         ),
         ("a batch with a relative file", json!({"action": "type_edit", "options": {"kind": "batch", "source": "s", "file": "edits.json"}})),
-        // the catalog names these two kinds; no route of either implementation dispatches them
+        // the catalog names these two kinds, and nothing dispatches them
         (
             "an annotations export bundle",
             json!({"action": "type_edit", "options": {"kind": "export_bundle", "source": "s", "expect_revision": 0}}),
@@ -177,7 +173,7 @@ fn refusals() -> Vec<(&'static str, Value)> {
             "an annotations import bundle",
             json!({"action": "type_edit", "options": {"kind": "import_bundle", "source": "s", "expect_revision": 0}}),
         ),
-        // `exporting.start` and `normalized`: nothing is asked of the engine before these
+        // refused before anything is asked of the engine
         ("export options not an object", json!({"action": "export", "options": 3})),
         ("export unknown options", json!({"action": "export", "options": {"bogus": 1, "alpha": 2}})),
         ("export mode", json!({"action": "export", "options": {"mode": "c"}})),
@@ -231,7 +227,7 @@ impl RunWorld {
                 .as_list()
                 .unwrap()
                 .iter()
-                // the recorded server ran its query script; the engine now has the `query` command (DECISIONS.md)
+                // the recorded server ran its query script; the engine has the `query` command
                 .map(|c| c.as_str().unwrap().replace("script", "query"))
                 .collect();
             assert_eq!((python_error, same(python_text, &self.root)), (native_error, same(&native_text, &self.root)), "{label}");
@@ -271,7 +267,7 @@ fn an_error_of_the_engine_matches() {
 
 #[test]
 fn an_edit_and_its_revision_match() {
-    // The same edit twice from the same revision: the second is refused the same way on both.
+    // The same edit twice from the same revision: the second is refused.
     let world = world!();
     let options = json!({"source": "cited test evidence", "kind": "rename", "name": "Theirs", "view": "bob", "expect_revision": 0});
     let arguments = json!({"action": "type_edit", "address": ENTRY, "options": options});
@@ -283,7 +279,7 @@ fn an_edit_and_its_revision_match() {
     assert!(hy_test_harness::processes::children_of(host.pid()).is_empty(), "a native type_edit started a worker");
     drop(host);
     let mut recording = world.query_recording("Differential.test_an_edit_and_its_revision_match");
-    let reference = recording.reference("the edit", false).expect("the edit"); // Python's edit of the view `carol`
+    let reference = recording.reference("the edit", false).expect("the edit"); // recorded on the view `carol`
     let tuple = reference.as_tuple().expect("tuple");
     assert!(!tuple[0].as_bool().unwrap(), "{}", tuple[1].as_str().unwrap_or(""));
     assert_eq!(same(tuple[1].as_str().unwrap(), &world.root).replace("carol", "bob"), same(&native, &world.root));
@@ -358,8 +354,6 @@ fn an_address_map_imports_and_resolves_the_same() {
         ],
     );
 }
-
-// ---- ExportJob -------------------------------------------------------------------------------------
 
 fn start(_world: &RunWorld, host: &mut Host, options: Value) -> Value {
     let reply = host.call("ghidra_query", Some(json!({"target": "owned", "action": "export", "options": options})));
@@ -484,8 +478,6 @@ fn a_resume_that_changes_the_recorded_limit_is_refused() {
         "{reply}"
     );
 }
-
-// ---- StartsNoPython ------------------------------------------------------------------------------
 
 #[test]
 fn a_session_of_queries_starts_no_process_and_is_the_only_client() {

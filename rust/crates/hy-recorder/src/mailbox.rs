@@ -1,4 +1,4 @@
-//! The session's mailbox files: sealed JSON with the previous version kept as `.bak`, shared with the Python worker and runner.
+//! The session's mailbox files: sealed JSON with the previous version kept as `.bak`, shared by the worker and the runner.
 
 use crate::error::{Result, RunnerError};
 use hy_core::sealed::{self, ReadOptions};
@@ -7,13 +7,13 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-/// `_write`: sealed, the previous version kept as `.bak`, atomic and fsynced.
+/// Sealed, the previous version kept as `.bak`, atomic and fsynced.
 pub fn write(path: &Path, value: &Value) -> Result<()> {
     sealed::write_sealed(path, value, None, None, None)?;
     Ok(())
 }
 
-/// `_json`: a mailbox record, empty when it was never written. A bad file falls back to its `.bak` and, when that is no
+/// A mailbox record, empty when it was never written. A bad file falls back to its `.bak` and, when that is no
 /// better, the read fails: it never reads as empty. A file from before the seal loads as it is.
 pub fn read(path: &Path) -> Result<Map<String, Value>> {
     match sealed::read_sealed_info(path, &ReadOptions::default(), Some(Value::Object(Map::new()))) {
@@ -29,13 +29,13 @@ pub fn read(path: &Path) -> Result<Map<String, Value>> {
     }
 }
 
-/// `durable.read_sealed(path, default=None)`: None when neither the file nor its `.bak` exists.
+/// None when neither the file nor its `.bak` exists.
 pub fn fetch(path: &Path) -> Result<Option<Value>> {
     let (value, source) = sealed::read_sealed_info(path, &ReadOptions::default(), Some(Value::Null))?;
     Ok((source != sealed::Source::Missing).then_some(value))
 }
 
-/// `_release`'s removal: the previous sealed version goes too, since a missing record with a `.bak` reads as the `.bak`.
+/// The previous sealed version goes too, since a missing record with a `.bak` reads as the `.bak`.
 pub fn remove(path: &Path) -> std::io::Result<()> {
     for candidate in [sealed::backup_path(path), path.to_path_buf()] {
         match std::fs::remove_file(&candidate) {
@@ -46,8 +46,7 @@ pub fn remove(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// `locks.LaneLock`: the non-blocking request lock of one session. A file lock that overlaps the single byte the Python
-/// lock takes, so a Python runner and this one exclude each other. Released on drop.
+/// The non-blocking request lock of one session. Released on drop.
 pub struct LaneLock {
     _file: File,
     _path: PathBuf,

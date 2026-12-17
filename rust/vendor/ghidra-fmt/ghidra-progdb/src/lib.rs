@@ -431,6 +431,7 @@ impl<S: BufferStore> ProgramDb<S> {
     }
 }
 
+/// Text of a string field.
 pub(crate) fn string_of(f: Option<&Field>) -> Option<String> {
     match f {
         Some(Field::String(Some(s))) => Some(s.as_str().to_owned()),
@@ -451,7 +452,7 @@ fn parse_hex_i64(s: &str) -> Result<i64> {
     Ok(if neg { low.wrapping_neg() } else { low })
 }
 
-/// Column accessors by schema position, with the column name checked against the table schema.
+/// Column accessors by schema position, with the column checked by name once per table.
 pub(crate) struct Cols<'a> {
     schema: &'a Schema,
 }

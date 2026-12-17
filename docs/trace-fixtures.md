@@ -20,9 +20,11 @@ default hold). `tests/fixtures/expected/<fixture>.json` states, per fixture: `fu
 map), `runs` (arguments, exit code, exact stdout, files produced), and `answers` (the events, relations, verdicts and
 identities an acceptance test checks a trace or an analysis result against).
 
+Numbers such as 15.2 in the table are sections of the semantic-trace specification; the fixture sources cite the same ones.
+
 | Fixture (expected file) | Programs | For |
 |---|---|---|
-| `trace_app` | `trace_app.exe <work> <A\|B>`, `trace_plugin_1/2.dll` | M1 resources and precedence (files, registry, DLL search order), M2 two-config diff |
+| `trace_app` | `trace_app.exe <work> <A\|B>`, `trace_plugin_1/2.dll` | resources and precedence (files, registry, DLL search order), two-config diff |
 | `interleave` | `interleave.exe`, `interleave_mod.dll` | 14.2 correlated requests across two pools with a dropped request; 14.3 address, handle, module-base and process reuse |
 | `layouts` | `layouts.exe [stream]` | 14.5 a format negotiated mid-run (layout 1, negotiation, layout 2 with 3 trailing bytes) |
 | `frameloop` | `frameloop.exe [--frames= --callback-on= --ours-stage= --no-overwrite --skip-marker=]` | 15.2 roles/phases, 15.3 write survival (54 of 60 frames overwritten by default), 14.8 checks; `--frames=200000` is the overhead benchmark |

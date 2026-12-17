@@ -1,6 +1,3 @@
-//! Rust twin of test_storelog.py::test_a_reader_whose_snapshot_was_replaced_twice_meanwhile_reads_again (it patches
-//! `storelog._identity`); the identity probe of `storelog::read_with` is injectable for the same purpose.
-
 use hy_core::sealed::read_sealed;
 use hy_store::storelog::{self, CACHE_ENTRIES, SNAPSHOT_LOG_BYTES};
 use serde_json::{Value, json};

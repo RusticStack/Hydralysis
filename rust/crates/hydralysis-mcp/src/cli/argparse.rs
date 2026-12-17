@@ -2,14 +2,13 @@
 //!
 //! The order of the steps is observable: which error wins, whether `-h` prints before a later bad value, how an abbreviation or a
 //! `--` is read. So this keeps `_parse_known_args`'s shape on purpose. Usage and help texts are not formatted here:
-//! `cli_help.json` holds what the Python parser wrote.
+//! `cli_help.json` holds them finished.
 
 use hy_store::config::py_repr;
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// `nargs`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Nargs {
     One,
@@ -24,7 +23,7 @@ pub enum Nargs {
 pub enum Kind {
     Text,
     Int,
-    /// `_json_options`: a JSON object.
+    /// A JSON object.
     Options,
     True,
     Help,
@@ -145,7 +144,7 @@ pub fn py_int(text: &str) -> Option<Value> {
     }
 }
 
-/// `_json_options`: the object, or the text of the error.
+/// The object, or the text of the error.
 pub fn json_options(text: &str) -> Result<Map<String, Value>, String> {
     match serde_json::from_str::<Value>(text) {
         Ok(Value::Object(map)) => Ok(map),
@@ -242,7 +241,6 @@ impl Parser {
         }
     }
 
-    /// `_parse_optional`.
     fn parse_optional(&self, text: &str) -> Option<Vec<Reading>> {
         if !text.starts_with('-') {
             return None;
@@ -277,7 +275,6 @@ impl Parser {
         Some(vec![Reading { arg: None, option: text.to_string(), sep: None, explicit: None }])
     }
 
-    /// `_get_option_tuples`.
     fn option_tuples(&self, text: &str, table: &[(&'static str, usize)]) -> Vec<Reading> {
         let mut result = Vec::new();
         let (prefix, sep, explicit) = match text.split_once('=') {
@@ -341,7 +338,6 @@ impl Parser {
         Vec::new()
     }
 
-    /// `parse_known_args`.
     pub fn parse_known(&self, strings: &[String], texts: Texts) -> Result<(Namespace, Vec<String>), Exit> {
         let mut namespace: Namespace =
             self.args.iter().filter(|arg| arg.kind != Kind::Help).map(|arg| (arg.dest, arg.default.clone())).collect();
@@ -362,7 +358,6 @@ impl Parser {
         }
     }
 
-    /// `parse_args`.
     pub fn parse(&self, strings: &[String], texts: Texts) -> Result<Namespace, Exit> {
         let (namespace, extras) = self.parse_known(strings, texts)?;
         if extras.is_empty() {
@@ -538,7 +533,6 @@ impl Run<'_> {
         }
     }
 
-    /// `consume_optional`.
     fn consume_optional(&mut self, start: usize) -> Result<usize, Failure> {
         let parser = self.parser;
         let found = self.readings[&start].clone();
@@ -625,7 +619,6 @@ impl Run<'_> {
         Ok(stop)
     }
 
-    /// `consume_positionals`.
     fn consume_positionals(&mut self, mut start: usize) -> Result<usize, Failure> {
         let parser = self.parser;
         let remaining = self.positionals.clone();

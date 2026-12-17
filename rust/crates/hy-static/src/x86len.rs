@@ -36,9 +36,8 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
             return None;
         }
     }
-    // VEX/EVEX prefixes replace the opcode-map lead in 64-bit mode: after the prefix the
-    // encoding is exactly the 0f / 0f38 / 0f3a map form, so the length decode can recurse on
-    // a synthesised two-byte-map slice.
+    // VEX/EVEX prefixes replace the opcode-map lead in 64-bit mode: after the prefix the encoding is the 0f / 0f38 / 0f3a map
+    // form (for the VEX forms compiled binaries use), so the length decode recurses on a synthesised slice.
     {
         let &lead = bytes.get(i)?;
         if lead == 0xc5 || lead == 0xc4 || lead == 0x62 {
@@ -53,14 +52,10 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
                     (4, b2 & 0x3) // EVEX: mm selects the map
                 }
             };
-            // The opcode byte after the prefix, then the 0f-map operand trail. Rather than
-            // duplicating the table, decode the remainder as if it were a 0f-map instruction
-            // (the operand structure is the same for the VEX forms compiled binaries use).
             let rest_start = i + used;
             if let Some(&opcode) = bytes.get(rest_start) {
-                // Synthesise the equivalent escaped form: the 0f38/0f3a maps carry their
-                // own escape byte so the immediate rules of each map apply. Unknown map
-                // numbers decline rather than guess.
+                // The 0f38/0f3a maps carry their own escape byte so the immediate rules of each map
+                // apply. Unknown map numbers decline rather than guess.
                 let mut fake: Vec<u8> = match map_sel {
                     1 => vec![0x0f, opcode],
                     2 => vec![0x0f, 0x38, opcode],
@@ -132,7 +127,7 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
             modrm = false;
             imm = 0;
         }
-        // int3-with-imm / intn / iret etc.
+        // int n
         0xcd => {
             modrm = false;
             imm = 1;
@@ -281,11 +276,11 @@ pub fn instruction_len(bytes: &[u8]) -> Option<usize> {
                         4
                     }
                 }
-                0xf6 => 0, // group 3: test/neg/etc — imm only for /0,/1; handled after modrm below
+                0xf6 => 0, // the immediate of /0 and /1 is set below
                 0xf7 => 0,
                 _ => 0,
             };
-            // f6/f7 group: /0 and /1 are test with immediate.
+            // group 3: /0 and /1 are test with an immediate
             if op == 0xf6 || op == 0xf7 {
                 let modrm_byte = bytes.get(i).copied().unwrap_or(0);
                 let reg = (modrm_byte >> 3) & 7;

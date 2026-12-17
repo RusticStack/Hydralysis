@@ -1,7 +1,6 @@
-//! The parts of `hydralysis.workcopy` that do not drive the engine: the working-copy folders and their state file, the
-//! shared-base identity, the corpus and type-archive stores, the base-generation lookup, and the mutations of the view
-//! store (`revert`, `edit`, `add_proposals`). The store itself (`load_store`, `_save_store`, `summary`, ...) is
-//! [`crate::store`]; the conflict rules are [`crate::views`] and [`crate::revisions`].
+//! The part of the working copies that does not drive the engine: their folders and state file, the shared-base identity, the
+//! corpus and type-archive stores, the base-generation lookup, and the mutations of the view store (`revert`, `edit`,
+//! `add_proposals`). The store itself is [`crate::store`]; the conflict rules are [`crate::views`] and [`crate::revisions`].
 //!
 //! Engine-bound work is reached through [`Host`].
 
@@ -24,11 +23,11 @@ use crate::store::{
 use crate::views::{Host, rebase_report, reconcile, refuse_stale};
 use hy_core::sealed;
 
-/// The bound on a type archive or corpus (`analysis.MAX_CORPUS_BYTES`).
+/// The bound on a type archive.
 pub const MAX_CORPUS_BYTES: u64 = 1024 * 1024 * 1024;
 const BLOCK: usize = 1 << 22;
 
-/// `str(path)` as Python's `WindowsPath` shows it: backslashes, no trailing separator.
+/// A path as the replies show it: on Windows with backslashes and no trailing separator.
 pub fn shown(path: &Path) -> String {
     let text = path.display().to_string();
     if !cfg!(windows) {
@@ -39,7 +38,7 @@ pub fn shown(path: &Path) -> String {
     keep.to_string()
 }
 
-/// `str(paths.resolved(gpr)).lower()`: the identity under which two spellings of one project path compare equal.
+/// The identity under which two spellings of one project path compare equal.
 pub fn norm(path: &str) -> String {
     let resolved = std::fs::canonicalize(path)
         .map(|p| {
@@ -66,7 +65,7 @@ fn origin_of(target: &Target) -> Option<Value> {
     target.get("origin_key").filter(|v| truthy(v)).or_else(|| target.get("key").filter(|v| truthy(v))).cloned()
 }
 
-/// `workcopy.master_target`: the sealed master as a read target (no overlays, no working copy, no store; D43).
+/// The sealed master as a read target (no overlays, no working copy, no store; D43).
 pub fn master_target(target: &Target) -> Target {
     let mut out = target.clone();
     out.insert("view".into(), json!("master"));
@@ -77,12 +76,12 @@ pub fn master_target(target: &Target) -> Target {
     out
 }
 
-/// `workcopy.view_exists`: does the view of `target` have a store? (A view is created lazily, by its first edit.)
+/// Does the view of `target` have a store? (A view is created lazily, by its first edit.)
 pub fn view_exists(settings: &Settings, target: &Target) -> Result<bool> {
     Ok(sealed::exists(&store_path(settings, target)?))
 }
 
-/// `workcopy.view_folders`: the folders that hold the view's working copies: its own and the one its rebases build in.
+/// The folders that hold the view's working copies: its own and the one its rebases build in.
 pub fn view_folders(settings: &Settings, target: &Target) -> Vec<PathBuf> {
     let own = store::directory(settings, target);
     let name = own.file_name().map(|n| format!("{}r", n.to_string_lossy())).unwrap_or_default();
@@ -95,12 +94,12 @@ fn state_path(settings: &Settings, target: &Target) -> PathBuf {
 }
 
 thread_local! {
-    /// The rebase folders whose lane this thread holds (`workcopy._REBASING`).
+    /// The rebase folders whose lane this thread holds.
     static REBASING: std::cell::RefCell<BTreeSet<String>> = const { std::cell::RefCell::new(BTreeSet::new()) };
 }
 
-/// The rebase lane of a view (`workcopy.rebase_lane`): the `.view.lock` of its rebase folder, held for the whole rebase
-/// and marked as this thread's, so the switch's own sweep still lists the copies in that folder.
+/// The rebase lane of a view: the `.view.lock` of its rebase folder, held for the whole rebase and marked as this thread's, so
+/// the switch's own sweep still lists the copies in that folder.
 pub struct RebaseLane {
     folder: String,
     _lock: hy_core::lock::LockGuard,
@@ -121,8 +120,8 @@ pub fn rebase_lane(settings: &Settings, target: &Target) -> Result<RebaseLane> {
     Ok(RebaseLane { folder, _lock: lock })
 }
 
-/// `workcopy._rebase_building`: `folder` is a rebase folder whose lane another rebase holds, so the copy in it is being
-/// built and a sweep of the view must not close it.
+/// `folder` is a rebase folder whose lane another rebase holds, so the copy in it is being built and a sweep of the view must
+/// not close it.
 fn rebase_building(folder: &Path) -> bool {
     if REBASING.with(|set| set.borrow().contains(&norm(&folder.display().to_string()))) {
         return false;
@@ -139,8 +138,8 @@ fn glob_match(name: &str, prefix: &str, suffix: &str) -> bool {
     }
 }
 
-/// `workcopy._forks_on_disk`: every working copy of the view that is on disk (`w-*/*.gpr` in the view's folders),
-/// referenced or not. The rebase folder is left out while another rebase of the view holds its lane.
+/// Every working copy of the view that is on disk (`w-*/*.gpr` in the view's folders), referenced or not. The rebase folder
+/// is left out while another rebase of the view holds its lane.
 pub fn forks_on_disk(settings: &Settings, target: &Target) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for (index, folder) in view_folders(settings, target).into_iter().enumerate() {
@@ -168,8 +167,8 @@ pub fn forks_on_disk(settings: &Settings, target: &Target) -> Vec<PathBuf> {
     found
 }
 
-/// `workcopy.superseded_forks`: the view's working copies other than `keep`: the ones its state names (current and
-/// retired), `also`, and every other copy on disk. The view lock must be held.
+/// The view's working copies other than `keep`: the ones its state names (current and retired), `also`, and every other copy
+/// on disk. The view lock must be held.
 pub fn superseded_forks(settings: &Settings, target: &Target, keep: &[String], also: &[String]) -> Result<Vec<String>> {
     let kept: BTreeSet<String> = keep.iter().filter(|k| !k.is_empty()).map(|k| norm(k)).collect();
     let state = working_state(settings, target)?;
@@ -192,8 +191,8 @@ pub fn superseded_forks(settings: &Settings, target: &Target, keep: &[String], a
     Ok(out)
 }
 
-/// `workcopy._forget_current`: after a discard, the state file stops naming a copy that was discarded as the view's
-/// current one, so the next use forks a new copy instead of reusing it. `retired`, when given, replaces the retired list.
+/// After a discard, the state file stops naming a copy that was discarded as the view's current one, so the next use forks a
+/// new copy instead of reusing it. `retired`, when given, replaces the retired list.
 pub fn forget_current(settings: &Settings, target: &Target, discarded: &[String], retired: Option<&[String]>) -> Result<()> {
     let state = working_state(settings, target)?;
     if state.is_empty() {
@@ -223,7 +222,7 @@ pub fn forget_current(settings: &Settings, target: &Target, discarded: &[String]
     Ok(())
 }
 
-/// `workcopy._retire`: remove old working copies the engine no longer has open and keep the rest for a later sync.
+/// Remove old working copies the engine no longer has open and keep the rest for a later sync.
 ///
 /// `open_now` is the engine's open project paths, or `None` when `status` failed (then nothing is removed).
 pub fn retire(gprs: &[String], open_now: Option<&[String]>) -> Vec<String> {
@@ -247,7 +246,7 @@ pub fn retire(gprs: &[String], open_now: Option<&[String]>) -> Vec<String> {
     kept
 }
 
-/// `workcopy.base_key`: one key per (master origin, lineage generation, master revision, engine release).
+/// One key per (master origin, lineage generation, master revision, engine release).
 pub fn base_key(target: &Target, binding: Option<&Value>, master_revision: &Value, release: &Value) -> String {
     let default = default_base();
     let binding = binding.filter(|b| truthy(b)).unwrap_or(&default);
@@ -266,7 +265,7 @@ pub fn base_key(target: &Target, binding: Option<&Value>, master_revision: &Valu
     hex::encode(Sha256::digest(&text))[..20].to_string()
 }
 
-/// `workcopy.bases_root`: `bases/` (every master) or, with a target, `bases/<origin key>/`.
+/// `bases/` (every master) or, with a target, `bases/<origin key>/`.
 pub fn bases_root(settings: &Settings, target: Option<&Target>) -> PathBuf {
     let root = root_path(settings).join("bases");
     match target {
@@ -282,7 +281,7 @@ fn py_eq(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// `workcopy._prefix_matches`: how many leading pending records the program already holds, or `None` if it diverged.
+/// How many leading pending records the program already holds, or `None` if it diverged.
 ///
 /// `wanted` is the marker the store asks for (`state_of`): the program must also have been built on the same base and the
 /// same committed set. A marker without `base` is a v2 marker: it matches only generation 0 with an empty committed set.
@@ -312,7 +311,7 @@ pub fn prefix_matches(records: &[Value], marker: Option<&Value>, wanted: Option<
     (marker.get("ids_sha256") == Some(&json!(digest_of(&ids)))).then_some(count)
 }
 
-/// `workcopy._same_base`: was the base record of a state file built on the (lineage, generation) `wanted` names?
+/// Was the base record of a state file built on the (lineage, generation) `wanted` names?
 pub fn same_base(record: Option<&Value>, wanted: &Value) -> bool {
     let pick = |v: Option<&Value>, key: &str, fallback: Value| -> Value {
         v.and_then(|r| r.get(key)).filter(|x| truthy(x)).cloned().unwrap_or(fallback)
@@ -351,7 +350,7 @@ fn hash_file(path: &Path) -> std::io::Result<(String, u64)> {
     Ok((hex::encode(digest.finalize()), size))
 }
 
-/// `workcopy.store_corpus`: copy a corpus under its SHA-256 once; overlay replay never rereads the caller's file.
+/// Copy a corpus under its SHA-256 once; overlay replay never rereads the caller's file.
 pub fn store_corpus(settings: &Settings, source: &Path) -> Result<(String, u64)> {
     let (value, _) = hash_file(source)?;
     let destination = corpus_path(settings, &value);
@@ -367,7 +366,6 @@ pub fn store_corpus(settings: &Settings, source: &Path) -> Result<(String, u64)>
     Ok((value, std::fs::metadata(&destination)?.len()))
 }
 
-/// `workcopy.verify_archive`
 pub fn verify_archive(path: &Path, digest: &str, size: u64) -> Result<()> {
     if std::fs::metadata(path)?.len() != size {
         return Err(Error::value(format!("stored type archive has the wrong size: {}", shown(path))));
@@ -378,7 +376,7 @@ pub fn verify_archive(path: &Path, digest: &str, size: u64) -> Result<()> {
     Ok(())
 }
 
-/// `workcopy.store_archive`: snapshot exactly the hashed bytes, bounded and independent of the original file.
+/// Snapshot exactly the hashed bytes, bounded and independent of the original file.
 pub fn store_archive(settings: &Settings, source: &Path) -> Result<(String, u64)> {
     let mtime = |m: &std::fs::Metadata| m.modified().ok();
     let before = std::fs::metadata(source)?;
@@ -422,7 +420,7 @@ pub fn store_archive(settings: &Settings, source: &Path) -> Result<(String, u64)
     outcome
 }
 
-/// `workcopy._replayable`: what RusticQuery needs to replay one record; bulk records get their files.
+/// What the engine needs to replay one record; bulk records get their files.
 pub fn replayable(settings: &Settings, target: &Target, record: &Value) -> Result<Value> {
     let mut options = record["options"].as_object().cloned().unwrap_or_default();
     let directory = store::directory(settings, target);
@@ -452,9 +450,9 @@ pub fn replayable(settings: &Settings, target: &Target, record: &Value) -> Resul
     Ok(json!({"id": record["id"], "address": record["address"], "options": options}))
 }
 
-/// `workcopy.base_master_gpr`: the project of the generation `store` is based on: the head (`target["gpr"]`) only for a
-/// view on the head generation; a view behind it is built from its own generation's sealed project. A generation whose
-/// project is gone is refused with `base_unavailable`, naming the rebase.
+/// The project of the generation `store` is based on: the head (`target["gpr"]`) only for a view on the head generation; a
+/// view behind it is built from its own generation's sealed project. A generation whose project is gone is refused with
+/// `base_unavailable`, naming the rebase.
 pub fn base_master_gpr(settings: &Settings, target: &Target, store: &Store) -> Result<String> {
     let Some(binding) = store::lineage_binding(target) else {
         return Ok(tstr(target, "gpr").to_string());
@@ -507,8 +505,8 @@ pub fn base_master_gpr(settings: &Settings, target: &Target, store: &Store) -> R
     }))))
 }
 
-/// `workcopy.read_gpr`: the project a read of a view without pending records opens: its base generation. A view that has
-/// no store, or none behind the head, reads the head.
+/// The project a read of a view without pending records opens: its base generation. A view that has no store, or is not
+/// behind the head, reads the head.
 pub fn read_gpr(settings: &Settings, target: &Target) -> Result<String> {
     if !target.get("lineage").is_some_and(truthy) || !sealed::exists(&store_path(settings, target)?) {
         return Ok(tstr(target, "gpr").to_string());
@@ -517,8 +515,7 @@ pub fn read_gpr(settings: &Settings, target: &Target) -> Result<String> {
     if stale_reason(&store, target).is_some() { base_master_gpr(settings, target, &store) } else { Ok(tstr(target, "gpr").to_string()) }
 }
 
-/// `workcopy.require_revision`: `expect_revision` is mandatory for every mutation on every view; the error carries the
-/// current one.
+/// `expect_revision` is mandatory for every mutation on every view; the error carries the current one.
 pub fn require_revision(settings: &Settings, target: &Target, expect: Option<i64>, what: &str) -> Result<i64> {
     match expect {
         Some(e) => Ok(e),
@@ -529,7 +526,7 @@ pub fn require_revision(settings: &Settings, target: &Target, expect: Option<i64
     }
 }
 
-/// `workcopy._selected`: the records whose id, or whose batch, is in `ids`.
+/// The records whose id, or whose batch, is in `ids`.
 pub fn selected(store: &Store, ids: &[String]) -> Vec<Value> {
     let wanted: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
     store
@@ -555,7 +552,7 @@ fn subjects_of_all(edits: &[Value]) -> Vec<String> {
     set.into_iter().collect()
 }
 
-/// `workcopy.revert`: undo records in one step. The working copy is rebuilt from the master on next use.
+/// Undo records in one step. The working copy is rebuilt from the master on next use.
 ///
 /// A record a live commit holds is refused (`already_committed`); a record whose removal would leave a later pending record
 /// on the same (subject, field) with a stale `before` is refused (`has_dependents`) unless `cascade`.
@@ -664,7 +661,7 @@ fn list_change(drop: usize, push: Vec<Value>) -> Value {
     Value::Object(change)
 }
 
-/// `revisions.append` of ENTRIES to a journal of OLD entries, as a list change: the journal keeps the last `MAX_JOURNAL`.
+/// ENTRIES appended to a journal of OLD entries, as a list change: the journal keeps the last `MAX_JOURNAL`.
 fn journal_change(old: usize, mut entries: Vec<Value>) -> Value {
     let over = (old + entries.len()).saturating_sub(revisions::MAX_JOURNAL);
     if over > old {
@@ -699,7 +696,7 @@ fn tail_of(store: &Store) -> (usize, i64) {
     (edits.len(), edits.last().and_then(|e| e["seq"].as_i64()).unwrap_or(0))
 }
 
-/// `workcopy._summary`: the import report's counts; the full report stays in its file.
+/// The import report's counts; the full report stays in its file.
 pub fn summarise_import(report: &Value) -> Value {
     const KEYS: [&str; 17] = [
         "records",
@@ -739,10 +736,9 @@ fn effects_for(state: &Value, id: &str) -> Result<Option<Vec<Value>>> {
     revisions::clean_effects(state.get("effects").and_then(|e| e.get(id)))
 }
 
-/// `workcopy.edit`: validate, apply and record one cited edit (or batch) with an optimistic revision check.
+/// Validate, apply and record one cited edit (or batch) with an optimistic revision check.
 ///
-/// `options` is consumed the way Python's `options.pop(...)` consumes the caller's dict: `expect_revision`, `corpus` and
-/// `archive` are removed from it.
+/// `expect_revision`, `corpus` and `archive` are taken out of `options`: the stored record names a corpus or archive by hash.
 pub fn edit(host: &dyn Host, settings: &Settings, target: &Target, address: &str, options: Value, timeout_s: i64) -> Result<Value> {
     let mut options = options.as_object().cloned().ok_or_else(|| Error::value("options must be an object"))?;
     let expect = options.shift_remove("expect_revision").and_then(|v| v.as_i64());
@@ -821,9 +817,9 @@ pub fn edit(host: &dyn Host, settings: &Settings, target: &Target, address: &str
     Ok(Value::Object(out))
 }
 
-/// `workcopy.add_proposals`: add `records` (id, address, options, optional effects) to a view as pending proposals,
-/// atomically: the engine applies them all first (a record it refuses leaves the view unchanged), then the store takes
-/// them, one revision and one journal entry each, with the effects of this view's program.
+/// Add `records` (id, address, options, optional effects) to a view as pending proposals, atomically: the engine applies them
+/// all first (a record it refuses leaves the view unchanged), then the store takes them, one revision and one journal entry
+/// each, with the effects of this view's program.
 pub fn add_proposals(
     host: &dyn Host,
     settings: &Settings,

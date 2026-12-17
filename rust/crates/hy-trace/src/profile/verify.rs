@@ -23,7 +23,6 @@ impl HookRefused {
     /// The stable error code.
     pub const CODE: &'static str = "required_hook_refused";
 
-    /// Python's `str(error)`.
     pub fn message(&self) -> String {
         let named: Vec<String> = self
             .refusals

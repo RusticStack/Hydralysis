@@ -28,7 +28,6 @@ pub struct NativeHost {
     who: Option<Value>,
 }
 
-/// `views.publish_job_of`.
 pub struct JobStore;
 
 impl JobLookup for JobStore {
@@ -50,13 +49,11 @@ impl NativeHost {
         self
     }
 
-    /// The reader connection.
     #[must_use]
     pub fn link(&self) -> &Link {
         &self.link
     }
 
-    /// The working-copy machinery.
     #[must_use]
     pub fn copies(&self) -> &Copies {
         &self.copies
@@ -68,8 +65,8 @@ impl Host for NativeHost {
         hy_views::lifecycle::heal(settings, target)
     }
 
-    /// The fast path of `views.ensure_lineage`: a lineage that already exists, with its generation 0 registered, is read
-    /// without any lock. A stale or damaged row falls to `lineage.ensure`, which serialises creation per origin key.
+    /// A lineage that already exists, with its generation 0 registered, is read without any lock. A stale or damaged row falls
+    /// to `lineage::ensure`, which serialises creation per origin key.
     fn ensure_lineage(&self, settings: &Settings, selected: &Target) -> Result<Value> {
         let store_settings = Value::Object(settings.clone());
         let key = selected.get("key").cloned().unwrap_or(Value::Null);

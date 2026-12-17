@@ -1,5 +1,5 @@
-//! `tests/testlib.py` ported: the engine pins read from the executable's own source, so a bump of
-//! the pin (`cargo xtask bump-hydra`) moves them too, and the JSON record helpers.
+//! The engine pins read from the executable's own source, so a bump of the pin (`cargo xtask bump-hydra`)
+//! moves them too, and the JSON record helpers.
 
 use std::path::{Path, PathBuf};
 
@@ -46,7 +46,7 @@ pub fn read_json(path: &Path) -> Value {
     serde_json::from_str(&text).expect("parse json")
 }
 
-/// A fresh empty directory under the system temp, removed on drop — the test harness's `tmp_path`.
+/// A fresh empty directory under the system temp, removed on drop.
 pub struct Scratch(PathBuf);
 
 impl Scratch {
@@ -73,7 +73,6 @@ pub fn scratch() -> Scratch {
 }
 
 pub fn repository() -> PathBuf {
-    // the checkout root — three parents above rust/crates/hy-test-harness, as workdir::repository
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(3)
@@ -81,8 +80,7 @@ pub fn repository() -> PathBuf {
         .to_path_buf()
 }
 
-/// A one-entry zip with the entry stored uncompressed, matching `zipfile.ZipFile(path, "w")` +
-/// `writestr` (no compression argument, so ZIP_STORED) as the orch differential seeds its jar.
+/// A one-entry zip with the entry stored uncompressed (ZIP_STORED).
 pub fn write_stored_zip(path: &std::path::Path, name: &str, content: &[u8]) {
     let crc = crc32(content);
     let name_bytes = name.as_bytes();

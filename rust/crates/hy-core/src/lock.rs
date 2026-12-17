@@ -1,9 +1,8 @@
-//! Cross-process exclusive file locks (`hydralysis.locks`), released by the OS if the holder dies.
+//! Cross-process exclusive file locks, released by the OS if the holder dies.
 //!
-//! The locked range is byte 0, length 1, the range `msvcrt.locking` takes in Python's `LaneLock`, so Python and Rust
-//! processes exclude each other. On Windows a waiter queues in the kernel (`LockFileEx` without
-//! `LOCKFILE_FAIL_IMMEDIATELY` on an overlapped handle) and is served in arrival order; the wait is bounded and the
-//! request is cancelled on timeout. Elsewhere the lock is polled every 50 ms.
+//! The locked range is byte 0, length 1: processes exclude each other only while they lock the same range. On Windows a
+//! waiter queues in the kernel (`LockFileEx` without `LOCKFILE_FAIL_IMMEDIATELY` on an overlapped handle) and is served in
+//! arrival order; the wait is bounded and the request is cancelled on timeout. Elsewhere the lock is polled.
 
 use crate::error::{Error, Result};
 use std::path::Path;
@@ -20,7 +19,7 @@ impl std::fmt::Debug for LockGuard {
     }
 }
 
-/// Wait up to `timeout_s` for the exclusive lock at `path` (`locks.locked`). `what` names it in `LockBusy`.
+/// Wait up to `timeout_s` for the exclusive lock at `path`. `what` names it in `LockBusy`.
 pub fn lock(path: &Path, timeout_s: f64, what: &str) -> Result<LockGuard> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
@@ -49,7 +48,7 @@ pub fn lock(path: &Path, timeout_s: f64, what: &str) -> Result<LockGuard> {
     }
 }
 
-/// True when another holder owns the lock at `path` (`locks.held`).
+/// True when another holder owns the lock at `path`.
 pub fn held(path: &Path) -> bool {
     if !path.is_file() {
         return false;

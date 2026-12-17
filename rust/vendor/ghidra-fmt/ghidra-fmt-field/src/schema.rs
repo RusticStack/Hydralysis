@@ -278,6 +278,8 @@ impl Schema {
             && self.sparse == other.sparse
     }
 
+    /// An empty value of column `i`'s type is not constructible generically; this returns the
+    /// column type for validation of values being stored.
     pub(crate) fn check_value(&self, col: usize, value: &Field) -> Result<()> {
         if self
             .fields

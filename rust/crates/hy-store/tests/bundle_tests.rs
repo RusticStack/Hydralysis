@@ -1,4 +1,4 @@
-//! Port of tests/test_evidence_bundle.py (same cases).
+//! Evidence bundles: export, tampering, forged records, comparison, import.
 
 mod evsupport;
 
@@ -12,7 +12,6 @@ fn capture() -> Value {
     json!({"capture_id": "cap_one", "events": [{"seq": 1, "rva": "0x2e3270", "args_hex": "00ff10"}], "dropped_events": 0})
 }
 
-/// The POPULATE script of the Python test, with the writer's harness name.
 fn populate(db: &Path, extra: &[&str], harness: &str) {
     let c = ctx(harness);
     let mut a = Claim::new("cp", "2.31", "function", "ForceMoveTo", "moves the vehicle", "decompile line 12");
@@ -115,8 +114,6 @@ fn set_manifest_entry(folder: &Path, name: &str, data: &[u8]) {
     std::fs::write(path, manifest.to_string()).unwrap();
 }
 
-// ---- ExportAndVerify -------------------------------------------------------------------------------------------------
-
 #[test]
 fn a_bundle_exports_and_verifies() {
     let w = World::new();
@@ -211,8 +208,6 @@ fn an_export_beside_a_busy_writer_is_a_consistent_snapshot() {
     writer.join().unwrap();
 }
 
-// ---- Tampering --------------------------------------------------------------------------------------------------------
-
 fn tampered() -> (World, PathBuf) {
     let w = World::new();
     populate(&w.db, &[], "writer");
@@ -292,8 +287,6 @@ fn a_derived_file_that_says_something_else_is_refused() {
     set_manifest_entry(&folder, "replay.json", &data);
     assert_eq!(verdict_error(&folder)["error"], "bundle_derived_mismatch");
 }
-
-// ---- ForgedRecords ----------------------------------------------------------------------------------------------------
 
 /// Write a bundle whose every hash, derived file and bundle_id is consistent with `records` as given.
 fn forge_bundle(folder: &Path, records: &[Value]) {
@@ -421,8 +414,6 @@ fn meta_that_is_not_an_object_is_a_bundle_error_with_a_code() {
     }
 }
 
-// ---- Compare ---------------------------------------------------------------------------------------------------------
-
 #[test]
 fn two_independent_exports_compare_equal_modulo_volatile_fields() {
     let w = World::new();
@@ -511,8 +502,6 @@ fn compare_refuses_a_bundle_that_does_not_verify() {
     assert!(matches!(bundle::compare_bundles(&w.root().join("one"), &w.root().join("two")).unwrap_err(), EvidenceError::Bundle(_)));
 }
 
-// ---- Import -----------------------------------------------------------------------------------------------------------
-
 #[test]
 fn a_bundle_imports_into_another_ledger_with_its_history() {
     let w = World::new();
@@ -587,8 +576,6 @@ fn a_history_that_diverged_is_reported_not_overwritten() {
     assert_eq!(rows.last().unwrap()["superseded_by"], 2);
 }
 
-// ---- Payloads ---------------------------------------------------------------------------------------------------------
-
 #[test]
 fn no_game_payload_bytes_in_a_claim() {
     let w = World::new();
@@ -658,8 +645,6 @@ fn the_bundle_of_this_suite_holds_only_fixture_text() {
     let bundle_path = folder.to_string_lossy().into_owned();
     assert!(!text.replace(&bundle_path, "").contains(&root), "no local path leaks into a bundle");
 }
-
-// ---- Surface ---------------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_bundle_error_payload_has_the_python_shape() {

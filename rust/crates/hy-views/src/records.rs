@@ -1,4 +1,4 @@
-//! View records: who holds a view and its lease (`views.py` section "agent identity and view records", RECORD_FORMAT=1).
+//! View records: who holds a view and its lease.
 //!
 //! One sealed JSON file per view, `lineages/<id>/views/<name>.json`, written under `<name>.lock`. A holder is live while
 //! its lease holds and its process exists; a view with no live holder is `orphaned`.
@@ -26,7 +26,7 @@ const RECORD_MAX_BYTES: u64 = 65536;
 
 static HARNESS: RwLock<Option<String>> = RwLock::new(None);
 
-/// `hydra.set_harness`: the MCP client name (`clientInfo.name`), sanitised the way Python does.
+/// Set the MCP client name (`clientInfo.name`); other characters than letters, digits, `. _ -` and blank become `-`.
 pub fn set_harness(name: &str) {
     let cleaned: String =
         name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ' ' | '-') { c } else { '-' }).take(64).collect();
@@ -56,7 +56,7 @@ impl Kind {
     }
 }
 
-/// Who a call is (`views.identify`).
+/// Who a call is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Who {
     pub agent: String,
@@ -236,11 +236,11 @@ pub fn holder_state(record: &Map<String, Value>, now: Option<f64>) -> HolderStat
 pub struct Selected<'a> {
     pub key: &'a str,
     pub name: &'a str,
-    /// `workcopy.lineage_binding(selected)`: `{lineage, generation}` or null.
+    /// `{lineage, generation}` or null.
     pub binding: Value,
 }
 
-/// Take (create, refresh or adopt) the record of the view `who` names, under the record's lock (`views.claim`).
+/// Take (create, refresh or adopt) the record of the view `who` names, under the record's lock.
 ///
 /// A process default id belongs to the process that made it: another process that names it with `as` while a holder is
 /// live is refused with `view_in_use`. Explicit and stable ids are shared by every caller that presents them (D59).
@@ -353,7 +353,7 @@ pub fn claim(
     Ok(Some(body))
 }
 
-/// Python truthiness of a JSON value.
+/// Python's truthiness of a JSON value, which the stored formats and recorded answers follow.
 pub fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -365,7 +365,7 @@ pub fn truthy(v: &Value) -> bool {
     }
 }
 
-/// `str()` of a JSON value as Python prints it in a message.
+/// A JSON value as Python's `str()` prints it; the recorded messages have this form.
 pub fn py_str(v: Option<&Value>) -> String {
     match v {
         None | Some(Value::Null) => "None".into(),
@@ -476,8 +476,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let s = settings(dir.path());
         let sel = Selected { key: "k1", name: "prog", binding: Value::Null };
-        // forge a record whose default-kind holder is a different, live process (the parent of this test is not
-        // guaranteed, so use this process under another boot id)
+        // this process under another boot id stands in for a different live process
         let name = "bob";
         let path = record_path(&s, "L-00000001", name).unwrap();
         let holder = json!({"pid": std::process::id(), "pid_started_ms": proc::own_started_ms(), "lease_until": now_f64() + 600.0, "agent_name": "x"});

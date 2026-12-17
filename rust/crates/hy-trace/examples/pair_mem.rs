@@ -1,6 +1,6 @@
 //! The `trace action=diff mode=pair` path of the product on a recorded workload, for the memory and time benchmark of the
-//! pairing (`_logs/h8/opt3`, `benchmarks`): an engine stand-in answers each `trace_query` with the next page of a JSON-lines
-//! file, parsed from its text as the engine client parses a reply, and `trace_info` with a revision.
+//! pairing: an engine stand-in answers each `trace_query` with the next page of a JSON-lines file, parsed from its text
+//! as the engine client parses a reply, and `trace_info` with a revision.
 //!
 //!     pair_mem <owner.jsonl> <replica.jsonl> [repeat]
 //!

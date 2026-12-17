@@ -1,11 +1,8 @@
-//! `hy_trace::pairing::pair_report` against the Python implementation's recorded answers
-//! (`rust/tests-data/python-parity/trace_pairing.json`, recorded by `tools/record_python_parity.py` from
-//! `hydralysis.trace_pairing._pair_report_py`; replaces `tests/test_rust_parity_pairing.py`).
+//! `hy_trace::pairing::pair_report` against Python's recorded answers
+//! (`rust/tests-data/python-parity/trace_pairing.json`), each case with its spec already merged over the defaults.
 //!
-//! Each case's events are read the way the pyo3 binding `pairing_pair_report` read the Python objects
-//! (`native/src/trace/pairing.rs`), with the spec it received (`merged_spec`, the Python `DEFAULT_SPEC` overlaid with the
-//! case's spec). `Error::Unsupported` and any shape the binding did not model are a fallback, which is allowed; an answer
-//! must equal Python's `json.dumps` text byte for byte (key order, int versus float, float digits).
+//! An answer must equal Python's `json.dumps` text byte for byte (key order, int versus float, float digits).
+//! `Error::Unsupported` and any shape the readers here do not model are a [`Fallback`], which is allowed.
 
 use hy_core::json::{self, Layout, Options};
 use hy_trace::pairing::{EventId, Key, PairEvent, Reading, Time, pair_report};
@@ -15,7 +12,7 @@ use std::sync::Arc;
 
 /// `json.dumps(value)` with Python's defaults.
 const DUMPS: Options = Options { layout: Layout::Spaced, sort_keys: false, ensure_ascii: true };
-/// Integers beyond this are not exactly representable as `f64` (the binding's `EXACT`).
+/// Integers beyond this are not exactly representable as `f64`.
 const EXACT: u64 = 1 << 53;
 
 fn fixture() -> Value {
@@ -26,14 +23,13 @@ fn fixture() -> Value {
     document["value"].clone()
 }
 
-/// The binding declined the input (`TraceFallback`); the Python answers instead.
+/// The input has a shape the readers here or the report do not model.
 #[derive(Debug)]
 struct Fallback;
 
 type Read<T> = Result<T, Fallback>;
 
-/// The binding's `to_value_exact`: plain JSON only; the fixture's tags (`{"$tuple"}`, `{"$bigint"}`, ...) are the Python
-/// values it declined.
+/// Plain JSON only; the fixture's tags (`{"$tuple"}`, `{"$bigint"}`, ...) are Python values that are not modelled.
 fn exact(value: &Value) -> Read<Value> {
     match value {
         Value::Array(items) => items.iter().map(exact).collect::<Read<Vec<_>>>().map(Value::Array),
@@ -43,8 +39,8 @@ fn exact(value: &Value) -> Read<Value> {
     }
 }
 
-/// A number as the binding read `t_mono_ns` or a payload value: `Some((float, is_int))`, or `None` when not modelled
-/// (a bool, an integer beyond 2^53, beyond 64 bits).
+/// A `t_mono_ns` or a payload value as a number: `Some((float, is_int))`, or `None` when not modelled (a bool, an integer
+/// beyond 2^53, beyond 64 bits).
 fn number(value: &Value) -> Option<Option<(f64, bool)>> {
     match value {
         Value::Bool(_) => Some(None),
@@ -97,7 +93,6 @@ fn read_event(event: &Value, keys: &[String]) -> Read<PairEvent> {
     })
 }
 
-/// `pairing_pair_report(owner, replica, merged_spec)`, as the binding answered it.
 fn report(owner: &Value, replica: &Value, spec: &Value) -> Read<Value> {
     let keys = ["sync_key", "key", "seq", "value"]
         .iter()

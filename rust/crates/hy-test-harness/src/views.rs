@@ -1,7 +1,4 @@
-//! `ViewWorld`: one target on the fake daemon behind a real socket, registered in the
-//! configuration the executable loads, and one MCP host every call of a test goes through —
-//! python's `test_views_native.ViewWorld`, shared by every view suite the way the python
-//! suites imported it from `test_views_native`.
+//! The world of the view suites: one target on the fake daemon behind a real socket, and one MCP host.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -28,7 +25,7 @@ pub fn payload(reply: &Value) -> Value {
 }
 
 /// One target on the fake daemon (with effects), registered in the configuration the executable
-/// loads, and one MCP host every call of a test goes through. python's setUp, in the constructor.
+/// loads, and one MCP host every call of a test goes through.
 pub struct ViewWorld {
     pub root: PathBuf,
     pub exe: PathBuf,

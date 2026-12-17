@@ -1,9 +1,7 @@
-//! The publish leader and the publish job (`views.py`: `drain`, `reconcile`, `_build`, `_build_locked`, `_count_failure`,
-//! `settle_one`, `run_publish_job`, `await_turn`, `wait_decision`, `outcome_of`).
+//! The publish leader and the publish job.
 //!
-//! Everything that decides, queues, locks and records is native. The one step that needs the engine, building the candidate
-//! generation (`views._publish_candidate`: fork, replay, save, manifest, verification, seal and the `CURRENT.log` line), is
-//! [`Host::publish_candidate`](crate::views::Host::publish_candidate).
+//! The one step that needs the engine, building the candidate generation (fork, replay, save, manifest, verification, seal
+//! and the `CURRENT.log` line), is [`Host::publish_candidate`](crate::views::Host::publish_candidate).
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
@@ -62,7 +60,7 @@ impl From<hy_core::Error> for PublishError {
 }
 
 impl PublishError {
-    /// A simulated kill (`durable.FaultInjected`): nothing more is written, the next leader decides from the files.
+    /// A simulated kill: nothing more is written, the next leader decides from the files.
     fn is_fault(&self) -> bool {
         matches!(self, Self::Other(Error::Core(hy_core::Error::FaultInjected(_))))
     }
@@ -72,9 +70,10 @@ impl PublishError {
 const GATHER_STEP: std::time::Duration = std::time::Duration::from_millis(40);
 const GATHER_STEPS: usize = 4;
 
-/// Group commit. A native worker starts in milliseconds, so without this the first publisher of a burst builds alone and the others wait
-/// for a second build. A lone publish does not wait: one changeset queued and no working copy of the root held by anyone (a seal holds
-/// its view's lock until its changeset is queued, so a publisher sealing right now is seen; one that starts later joins the next build).
+/// Group commit. A worker starts in milliseconds, so without this the first publisher of a burst builds alone and the others
+/// wait for a second build. A lone publish does not wait: one changeset queued and no working copy of the root held by anyone
+/// (a seal holds its view's lock until its changeset is queued, so a publisher sealing right now is seen; one that starts
+/// later joins the next build).
 fn gather(settings: &Settings, lineage_id: &str, mut queue: Vec<String>) -> Result<Vec<String>> {
     if queue.len() == 1 && !any_view_held(settings) {
         return Ok(queue);
@@ -175,7 +174,7 @@ fn point(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// `publishBatchMax`: changesets per generation.
+/// Changesets per generation.
 fn batch_max(settings: &Settings) -> usize {
     match settings.get("publish_batch_max").and_then(Value::as_i64) {
         Some(n) if n >= 1 => n as usize,
@@ -290,7 +289,7 @@ fn s_of_value<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// `views._leader_target`: the master as a target for the leader.
+/// The master as a target for the leader.
 pub fn leader_target(first: &Map<String, Value>, head: &Map<String, Value>) -> Target {
     let t = &first["target"];
     let origin = t["origin_key"].clone();
@@ -305,8 +304,8 @@ pub fn leader_target(first: &Map<String, Value>, head: &Map<String, Value>) -> T
     target
 }
 
-/// `views._settle_all`: a changeset with a generation does not wait for a busy view (`settle` replays it from `CURRENT.log` at
-/// the view's next call); one decided without a generation is in no log row, so it keeps the bounded wait.
+/// A changeset with a generation does not wait for a busy view (`settle` replays it from `CURRENT.log` at the view's next
+/// call); one decided without a generation is in no log row, so it keeps the bounded wait.
 fn settle_all(host: &dyn Host, settings: &Settings, lineage_id: &str, settles: &[Settle]) -> Result<()> {
     for item in settles {
         settle_one(
@@ -833,7 +832,7 @@ pub fn outcome_of(result: &Map<String, Value>, revision: Option<i64>) -> Result<
             records.into_iter().flatten().filter(|(_, kind)| kind.as_str() != Some("conflict")).map(|(id, _)| id.clone()).collect();
         published.sort();
         let error = match &generation {
-            // the clean records of the changeset went into a generation; only the conflicting ones stay pending
+            // the clean records went into a generation; only the conflicting ones stay pending
             Some(generation) if !published.is_empty() => ViewError::new(
                 "publish_conflict",
                 format!(

@@ -1,9 +1,6 @@
-//! views, publish, rebase and merge (PROTOCOL-3.md 4.7, 4.8,
-//! 4.10, D45) through `hydralysis.exe`, on the fake daemon behind a real socket.
+//! Views, publish, rebase and merge through `hydralysis.exe`, on the fake daemon behind a real socket.
 //!
-//! Behavioral, not byte-differential: the same calls with the same assertions as the python suite.
-//! Under nextest every test is its own process, so the fakehydra singleton is naturally isolated
-//! the way python's reset-per-test isolated it.
+//! Under nextest every test is its own process, so the fakehydra singleton is isolated.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -16,7 +13,7 @@ const A: &str = "0x140001000";
 const B: &str = "0x140001100";
 const C: &str = "0x140001200";
 
-/// python's `@needs_binary`: the test body returns early where the executable cannot run.
+/// A world, or an early return from the test where the executable cannot run.
 macro_rules! world {
     () => {
         match ViewWorld::new(json!({})) {
@@ -41,8 +38,6 @@ macro_rules! world {
 fn names(world: &mut ViewWorld, addresses: &[&str], view: &str) -> Vec<String> {
     addresses.iter().map(|address| world.name_of(address, view)).collect()
 }
-
-// ---- Publish ---------------------------------------------------------------------------------------------
 
 #[test]
 fn a_publish_makes_one_generation_that_the_manifest_and_the_log_name() {
@@ -323,8 +318,6 @@ fn a_publish_is_refused_by_a_tampered_generation() {
     assert!(!world.pending("two").is_empty());
 }
 
-// ---- Queue (publish_batch_max 1) -------------------------------------------------------------------------
-
 macro_rules! queue_world {
     () => {
         match ViewWorld::new(json!({"publish_batch_max": 1})) {
@@ -364,8 +357,6 @@ fn the_queue_is_first_in_first_out_and_position_and_eta_are_reported() {
     assert_eq!(world.ok("status", "", json!({"show": "queue", "view": "v0"}))["queue"]["changesets"], json!([]));
     assert_eq!(names(&mut world, &[A, B, C], "shared"), vec!["Name0", "Name1", "Name2"]);
 }
-
-// ---- Batch (publish_batch_max 3) -------------------------------------------------------------------------
 
 macro_rules! batch_world {
     () => {
@@ -418,8 +409,6 @@ fn a_later_changeset_in_a_batch_is_checked_against_the_one_before_it() {
     assert_eq!(outcomes, vec!["rebased", "conflict"]);
     assert_eq!(world.name_of(A, "shared"), "Early");
 }
-
-// ---- Rebase ----------------------------------------------------------------------------------------------
 
 /// View `two` holds a record on generation 0; view `one` publishes generation 1 meanwhile.
 fn stale_view(world: &mut ViewWorld) -> Value {
@@ -573,8 +562,6 @@ fn a_view_with_no_lineage_has_nothing_to_rebase() {
     assert_eq!(world.rebase("one", json!({})).1["outcome"], json!("up_to_date"));
 }
 
-// ---- Merge -----------------------------------------------------------------------------------------------
-
 #[test]
 fn records_move_to_the_destination_with_new_ids_and_merged_from() {
     let mut world = world!();
@@ -673,8 +660,7 @@ fn two_opposite_merges_at_once_do_not_deadlock() {
     let outcomes: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
     let outcomes_left = outcomes.clone();
     let outcomes_right = outcomes.clone();
-    // left runs on this world's host — the host is not Sync, so its half runs inline after starting
-    // the other thread, exactly the interleaving python gets from its two threads
+    // the world's host is not Sync, so its half runs here once the other thread has started
     let right_thread = std::thread::spawn(move || {
         let reply = other.call("ghidra_query", Some(args_right));
         let merged = payload(&reply).get("merged").cloned().unwrap_or(Value::Null);
@@ -706,7 +692,7 @@ fn a_stale_view_is_refused_with_stale_view() {
     assert_eq!(body["error"], json!("stale_view"));
 }
 
-// ---- PerAgentViews: callers that name themselves with `options.as` -----------------------------------------
+// Callers that name themselves with `options.as`.
 
 fn ask(world: &mut ViewWorld, agent: &str, action: &str, address: &str, options: Value) -> (bool, Value) {
     let mut options = options;
@@ -888,6 +874,6 @@ fn status_with_follow_head_answers_from_the_store_the_rebase_wrote() {
     let reply = ask(&mut world, "agent-1", "status", "", json!({"follow": "head"})).1;
     assert_eq!(reply["base"]["generation"], json!(1));
     assert!(reply.get("stale").is_none());
-    // python reads the revision AFTER the follow=head status: the rebase the read wrote is in it
+    // the revision is read after the follow=head status, so it counts the rebase which that read wrote
     assert_eq!(reply["view_revision"], json!(revision_of(&mut world, "agent-1")));
 }

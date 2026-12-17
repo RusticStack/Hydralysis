@@ -1,6 +1,4 @@
-//! `tests/test_golden.py` ported 1:1: the golden harness's normaliser, diff and gate on the same
-//! small synthetic captures. No game data and no engine, exactly as the python original — which
-//! is why these run anywhere, Linux included.
+//! The normaliser, diff and gate on small synthetic captures: no game data and no engine.
 
 use std::path::{Path, PathBuf};
 
@@ -39,7 +37,6 @@ impl Drop for Scratch {
     }
 }
 
-/// `capture()`: rows entry -> (status, c) or (status, c, name, size, ms) as json values.
 fn capture(root: &Path, name: &str, rows: &[(String, RowTuple)], header_extra: Option<Map<String, Value>>) -> PathBuf {
     let mut header = Map::new();
     header.insert("label".into(), json!(name));
@@ -66,8 +63,6 @@ fn capture(root: &Path, name: &str, rows: &[(String, RowTuple)], header_extra: O
     writer.close(None);
     directory
 }
-
-// ---- Normaliser --------------------------------------------------------------------------------
 
 #[test]
 fn whitespace_level_only_touches_layout() {
@@ -131,9 +126,7 @@ fn levels() {
     assert!(normalise(BASE, "aggressive").is_err());
 }
 
-// ---- Diff --------------------------------------------------------------------------------------
-
-/// One capture input row: entry -> (status, c, name, size, ms), mirroring the python tuples.
+/// (status, c, name, size, ms) of one entry.
 type RowTuple = (String, Option<String>, Option<String>, Option<u64>, Option<f64>);
 type Rows = Vec<(String, RowTuple)>;
 
@@ -332,8 +325,6 @@ fn capture_roundtrip_hashes() {
     assert!(!directory.join("rows.jsonl.part").exists());
 }
 
-// ---- Helpers -----------------------------------------------------------------------------------
-
 #[test]
 fn canonical_entries() {
     for text in ["0x00401000", "401000", "ram:00401000", "0X401000"] {
@@ -371,8 +362,6 @@ fn size_buckets_and_timing_table() {
     let rendered = render_timing(&table.values().cloned().collect::<Vec<_>>(), "");
     assert!(rendered.contains("| bucket |"));
 }
-
-// ---- Trees -------------------------------------------------------------------------------------
 
 #[test]
 fn tree_hash_detects_any_change_and_copy_proves_identity() {

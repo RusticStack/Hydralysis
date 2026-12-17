@@ -1,13 +1,9 @@
-//! The evidence ledger (Rust port of `hydralysis.evidence`, evidence v2).
+//! The evidence ledger (evidence v2).
 //!
-//! A claim is a row: target, build, address, prologue and the line that proves it. The public edge works on
-//! `serde_json::Value` (decoded rows, claim content, coverage objects) so a PyO3 layer and other Rust lanes see the
-//! shapes the Python code uses. Ids, the canonical form (keys in UTF-16 order), the SQLite schema and every error
-//! message equal the Python implementation.
+//! A claim is a row: target, build, address, prologue and the line that proves it. Ids, the canonical form (keys in
+//! UTF-16 order) and the SQLite schema must not change: stored ledgers and bundles depend on them.
 //!
-//! Known deviations: integers beyond 64 bits parse as floats (the "float" refusal
-//! instead of the "2**53" one); the text that follows "is not JSON:" is serde's, not Python's; `repr()` of non-ASCII
-//! characters approximates Python's `isprintable`.
+//! An integer beyond 64 bits parses as a float, so it gets the "float" refusal and not the "2**53" one.
 
 use rusqlite::{Connection, OptionalExtension, types::ValueRef};
 use serde_json::{Map, Value, json};
@@ -90,7 +86,7 @@ pub const MAX_TRACE_EVENTS: usize = 64;
 const SAFE_INT: u64 = (1 << 53) - 1;
 /// Content keys a claim may carry or omit.
 pub const OPTIONAL_KEYS: &[&str] = &["from_trace"];
-/// `CONTENT_KEYS` of Python: the keys of `build_content` with no optional field.
+/// The keys every claim's content has.
 pub const CONTENT_KEYS: &[&str] = &[
     "model",
     "subject",
@@ -111,8 +107,6 @@ pub const CONTENT_KEYS: &[&str] = &[
     "from_capture",
     "evidence_links",
 ];
-
-// ---- errors ---------------------------------------------------------------------------------------------------
 
 /// A stored row or a bundle record whose content no longer matches its evidence_id.
 #[derive(Debug, Clone)]
@@ -137,7 +131,6 @@ impl std::fmt::Display for EvidenceIntegrityError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum EvidenceError {
-    /// Python `ValueError`.
     #[error("{0}")]
     Value(String),
     #[error("{0}")]
@@ -180,8 +173,6 @@ impl From<EvidenceIntegrityError> for EvidenceError {
     }
 }
 
-// ---- Python-flavoured helpers -----------------------------------------------------------------------------------
-
 /// Python truthiness of a JSON value.
 pub fn truthy(value: &Value) -> bool {
     match value {
@@ -214,7 +205,7 @@ fn py_strip_is_empty(s: &str) -> bool {
     s.chars().all(py_isspace)
 }
 
-/// `repr(str)`.
+/// The text as Python's `repr` prints it; which non-ASCII characters are escaped is approximate.
 pub fn py_repr_str(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
     let mut out = String::with_capacity(text.len() + 2);
@@ -248,7 +239,7 @@ pub fn py_repr_str(text: &str) -> String {
     out
 }
 
-/// `repr(value)` of a decoded JSON value.
+/// The value as Python's `repr` prints it.
 pub fn py_repr(value: &Value) -> String {
     match value {
         Value::Null => "None".into(),
@@ -271,7 +262,7 @@ pub fn py_repr(value: &Value) -> String {
     }
 }
 
-/// `str(value)`.
+/// A string as it is, any other value as its `repr`.
 pub fn py_str(value: &Value) -> String {
     match value {
         Value::String(s) => s.clone(),
@@ -343,9 +334,6 @@ pub fn is_capture_id(text: &str) -> bool {
     id_like(dollar(text), &['.', '-'], 79)
 }
 
-// ---- time and identity --------------------------------------------------------------------------------------------
-
-/// `datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")`.
 pub fn now() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     format_utc(secs)
@@ -368,8 +356,7 @@ pub fn format_utc(secs: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
-/// The writer's identity (`hydra.identity()`): client `rusticre:<pid>`, harness from `HYDRALYSIS_HARNESS`
-/// (else `RUSTICRE_HARNESS`, else `cli`).
+/// The writer's identity: client `rusticre:<pid>`, harness from `HYDRALYSIS_HARNESS` (else `RUSTICRE_HARNESS`, else `cli`).
 pub fn default_who() -> (String, String) {
     let harness = ["HYDRALYSIS_HARNESS", "RUSTICRE_HARNESS"]
         .iter()
@@ -393,8 +380,6 @@ impl Ctx {
         self.now.clone().unwrap_or_else(now)
     }
 }
-
-// ---- canonical form and identity ----------------------------------------------------------------------------------
 
 fn utf16_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
@@ -469,8 +454,6 @@ pub fn canonical_digest(value: &Value) -> Result<String> {
 pub fn compute_evidence_id(content: &Value) -> Result<String> {
     Ok(format!("ev_{}", canonical_digest(content)?))
 }
-
-// ---- coverage and limitations -------------------------------------------------------------------------------------
 
 pub fn limitation_entry(code: &str) -> Option<&'static (&'static str, bool, &'static str)> {
     LIMITATIONS.iter().find(|entry| entry.0 == code)
@@ -600,8 +583,6 @@ pub fn merge_limitations(coverage: &Value, limitations: &[Value]) -> Result<Vec<
     Ok(codes.into_iter().collect())
 }
 
-// ---- the content that an evidence id commits ------------------------------------------------------------------------
-
 fn is_int(value: &Value) -> bool {
     matches!(value, Value::Number(n) if n.is_i64() || n.is_u64())
 }
@@ -681,7 +662,7 @@ pub struct Claim {
 }
 
 impl Claim {
-    /// The five required fields; everything else defaults.
+    /// The required fields; everything else defaults.
     pub fn new(game: &str, build: &str, kind: &str, name: &str, note: &str, source: &str) -> Self {
         Claim {
             game: game.into(),
@@ -766,8 +747,6 @@ pub fn build_content(claim: &Claim, evidence_links: &[String]) -> Result<Value> 
     canonical_json(&content)?; // refuses a float, an unsafe integer before anything is stored
     Ok(content)
 }
-
-// ---- rows ---------------------------------------------------------------------------------------------------------
 
 /// A stored row: the columns of `FIELDS` as JSON values (NULL stays `null`).
 pub type Row = Map<String, Value>;
@@ -967,8 +946,6 @@ pub fn check_meta(meta: Option<&Value>) -> Result<Value> {
     }
 }
 
-// ---- the database -----------------------------------------------------------------------------------------------
-
 fn is_busy(error: &rusqlite::Error) -> bool {
     match error {
         rusqlite::Error::SqliteFailure(e, message) => {
@@ -1005,7 +982,7 @@ fn present_columns(db: &Connection) -> rusqlite::Result<BTreeSet<String>> {
     Ok(names)
 }
 
-/// An open failure in SQLite's own words, as `sqlite3.connect` raises it: rusqlite adds `: <path>` to the message.
+/// An open failure in SQLite's own words: rusqlite adds `: <path>` to the message.
 fn without_path(error: rusqlite::Error, path: &Path) -> rusqlite::Error {
     match error {
         rusqlite::Error::SqliteFailure(code, Some(message)) => {
@@ -1195,7 +1172,7 @@ fn insert(db: &Connection, content: &Value, evidence_id: &str, stamp: &Stamp<'_>
     Ok(db.last_insert_rowid())
 }
 
-/// Store one claim; returns the message Python's `add_claim` returns.
+/// Returns the message that says what was stored.
 pub fn add_claim(path: &Path, claim: &Claim, ctx: &Ctx) -> Result<String> {
     build_content(claim, &[])?; // refuse a bad claim before a database is opened
     let prov = provenance(claim.provenance.as_ref())?;
@@ -1303,7 +1280,6 @@ pub fn verify_row(row: &Row) -> Result<()> {
     }
 }
 
-/// Row selection (`_select`).
 #[derive(Debug, Clone)]
 pub struct Filter {
     pub game: String,
@@ -1526,7 +1502,7 @@ fn str_of(value: &Value) -> String {
     py_str(value)
 }
 
-/// The human listing (`list_claims`).
+/// The human-readable listing.
 pub fn list_claims(path: &Path, game: &str, limit: i64, filter: &Filter) -> Result<String> {
     let filter = Filter { game: game.into(), limit, ..filter.clone() };
     let rows = query(path, &filter, Verify::Mark)?;

@@ -1,5 +1,4 @@
-//! Process identity: creation time as the OS reports it, so a recycled PID is never mistaken for the holder
-//! (`hydralysis.proc.identity`, `hydralysis.preparation.process_start_ms`).
+//! Process identity: creation time as the OS reports it, so a recycled PID is never mistaken for the holder.
 
 /// Milliseconds since the Unix epoch at which `pid` was created, or 0 when it is not running / cannot be read.
 #[cfg(windows)]
@@ -57,7 +56,6 @@ pub fn own_started_ms() -> i64 {
 
 #[cfg(test)]
 mod tests {
-
     #[test]
     #[cfg(windows)]
     fn own_process_is_live_and_a_wrong_start_is_not() {

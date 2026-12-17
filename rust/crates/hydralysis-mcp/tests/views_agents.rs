@@ -1,7 +1,7 @@
-//! Views through `hydralysis.exe`: the merge spelled as a publish to a view, MergedFrom,
-//! LateRecords, DeadEnds, Storm, Processes, per-agent views and agents in separate processes.
-//! Every caller is a real `hydralysis mcp` process, every publish runs in the executable's own
-//! `publish-job` worker, and assertions read the files the executable writes under its data root.
+//! Views through `hydralysis.exe`: a publish to a view as a merge, records merged from a published one, records made after a seal,
+//! conflicts and their resolution, many publishers at once, per-agent views and agents in separate processes. Every caller is a
+//! real `hydralysis mcp` process, every publish runs in the executable's own `publish-job` worker, and assertions read the files
+//! the executable writes under its data root.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -75,7 +75,7 @@ impl McpHost for Host {
     }
 }
 
-/// `ConcurrentHost`: a host whose replies are matched by id, so several threads can call it at once.
+/// A host whose replies are matched by id, so several threads can call it at once.
 struct ConcurrentHost {
     process: Mutex<std::process::Child>,
     stdin: Mutex<Option<std::process::ChildStdin>>,
@@ -132,7 +132,7 @@ impl ConcurrentHost {
 }
 
 impl ConcurrentHost {
-    /// `Host.call`, matched by id: several threads may call at once.
+    /// As `Host::call`, for several threads at once.
     fn call(&self, tool: &str, arguments: Value) -> Value {
         let params = json!({"name": tool, "arguments": arguments});
         let line = self.request("tools/call", Some(params), Duration::from_secs(60)).unwrap();
@@ -400,7 +400,7 @@ impl AgentsWorld {
     }
 
     fn k12(&self, expect_changesets: &[String]) {
-        // K12: the log is linear; each generation is its parent plus the changesets its manifest lists; none is applied twice.
+        // the log is linear; each generation is its parent plus the changesets its manifest lists; none is applied twice.
         let rows = self.rows();
         let seqs: Vec<i64> = rows.iter().map(|row| row["seq"].as_i64().unwrap_or(-1)).collect();
         let want_seqs: Vec<i64> = (1..=rows.len() as i64).collect();
@@ -632,7 +632,7 @@ fn a_view_with_nothing_left_still_moves_to_the_generation_it_published() {
     assert!(reply.get("stale").is_none());
 }
 
-/// python truthiness of a json value: null, false, 0, "", [] and {} are falsy.
+/// null, false, 0, "", [] and {} are falsy.
 fn py_truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -644,7 +644,7 @@ fn py_truthy(value: &Value) -> bool {
     }
 }
 
-/// `with_second_effect`: the first `apply_overlays` that renames something to NAME reports EFFECT as well.
+/// The first `apply_overlays` that renames something to NAME reports EFFECT as well.
 fn with_second_effect(world: &ViewWorld, name: &str, effect: Value) {
     let used = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let name = name.to_string();
@@ -861,7 +861,7 @@ fn publisher(
     }
 }
 
-/// K16: fold the changesets in CURRENT.log order against a model of the names; the model equals the head.
+/// Fold the changesets in CURRENT.log order against a model of the names; the model equals the head.
 fn k16(agents: &mut AgentsWorld, plan: &Plan, outcomes: &std::collections::BTreeMap<String, (String, Value)>) -> Vec<String> {
     let by_view: std::collections::BTreeMap<&str, (&str, &str)> =
         plan.iter().map(|(v, w, n)| (v.as_str(), (w.as_str(), n.as_str()))).collect();
@@ -951,7 +951,7 @@ fn storm_24_publishers_on_6_subjects_exactly_one_per_subject_wins_and_the_model_
 
 #[test]
 fn storm_a_reader_and_an_unrelated_view_never_wait_for_the_leader() {
-    // K13: while the leader is stopped inside its build, a read of the master, a read and an edit of another view, an edit of a
+    // while the leader is stopped inside its build, a read of the master, a read and an edit of another view, an edit of a
     // new view, the sealing of a new changeset and `status show=queue` all complete.
     let mut agents = agents!(serde_json::json!({"publish_batch_max": 1}));
     agents.world.edit("Publish", A, "writer", json!({}));
@@ -1180,7 +1180,7 @@ fn a_storm_of_24_publisher_processes_with_leaders_killed() {
     assert!(killed.len() >= (leader_kills + 1) as usize);
 }
 
-/// `check_exit_point`: the worker faulted with `publish.<point>:exit` ends; the next leader finishes the queue.
+/// The worker faulted with `publish.<point>:exit` ends; the next leader finishes the queue.
 fn check_exit_point(agents: &mut AgentsWorld, point: &str) {
     let fault = format!("publish.{point}:exit");
     let mut faulty = agents.spawn(None, &[("HYDRALYSIS_TEST_MODE", "1"), ("HYDRALYSIS_TEST_FAULT", &fault)]);
@@ -1263,7 +1263,7 @@ fn av_answer(host: &mut dyn McpHost, agent: Option<&str>, action: &str, address:
     body
 }
 
-/// `rename`: when options lacks expect_revision it is the view_revision of the agent's own status.
+/// A rename; without expect_revision in OPTIONS it is the view_revision of the agent's own status.
 fn av_rename(host: &mut dyn McpHost, agent: Option<&str>, name: &str, address: &str, options: Value) -> Value {
     let mut options = options;
     if options.get("expect_revision").is_none() {
@@ -1287,7 +1287,7 @@ fn av_session(host: &mut dyn McpHost) -> Value {
     av_answer(host, None, "status", "", json!({}))["session"].clone()
 }
 
-/// python `x in value`: array membership or substring containment, by the value's type.
+/// Array membership, object key or substring, by the container's type.
 fn py_contains(container: &Value, needle: &str) -> bool {
     match container {
         Value::Array(rows) => rows.iter().any(|row| row.as_str() == Some(needle)),
@@ -1680,9 +1680,6 @@ fn native_tools_without_an_options_bag_read_the_master_and_never_a_view() {
     assert_eq!(after, before, "a native tool touched a view");
 }
 
-// Agents in separate `hydralysis mcp` processes: K11 with 12 and 24 agents on 3 projects, a killed
-// agent (K15), one-shot processes, sub-agents of one server, and a restart that adopts or keeps its view.
-
 /// The same build imported as three projects.
 fn adopt_extra_projects(agents: &mut AgentsWorld) {
     let digest = {
@@ -1704,8 +1701,8 @@ fn adopt_extra_projects(agents: &mut AgentsWorld) {
     }
 }
 
-/// `k11`: every agent edits its own address on its own project, then reads every agent's address on
-/// every project; the only unpublished tag an agent ever sees is its own, on the project it edited.
+/// Every agent edits its own address on its own project, then reads every agent's address on every project; the only unpublished
+/// tag an agent ever sees is its own, on the project it edited.
 fn k11(agents: &mut AgentsWorld, agent_count: i64, projects: usize) {
     let names: Vec<&str> = ["owned", "owned2", "owned3"][..projects].to_vec();
     let results: Arc<Mutex<serde_json::Map<String, Value>>> = Arc::new(Mutex::new(serde_json::Map::new()));
@@ -1830,7 +1827,7 @@ fn a_killed_agent_process_rebuilds_its_view_from_the_store() {
 
 #[test]
 fn a_one_shot_cli_process_is_a_fresh_agent_unless_it_sets_an_id() {
-    // D59: every process is a new default id `cli@<boot id>`; an edit then a read through two processes only works with
+    // Every process is a new default id `cli@<boot id>`; an edit then a read through two processes only works with
     // HYDRALYSIS_AGENT_ID or `options.as`; without them the second one reads the master and is told where the edit went.
     let mut agents = agents!();
     let mut first = agents.spawn(None, &[]);
@@ -1907,7 +1904,7 @@ fn assert_no_errors(errors: &Arc<Mutex<Vec<String>>>) {
 
 #[test]
 fn subagents_one_process() {
-    // D59, K11p: two sub-agents of one MCP server process (one clientInfo, one boot id).
+    // Two sub-agents of one MCP server process (one clientInfo, one boot id).
     let mut agents = agents!();
     let server = Arc::new(agents.spawn_concurrent(Some("claude-code"), &[]));
     let errors: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1968,7 +1965,7 @@ fn subagents_one_process() {
         );
         assert_eq!(rebased["rebased"], json!(true), "a stale edit on another subject is rebased");
     }
-    // (2) P passes as:"P", Q passes as:"Q": two views, no tag crosses until a publish (K11)
+    // (2) P passes as:"P", Q passes as:"Q": two views, no tag crosses until a publish
     {
         let p = {
             let server = Arc::clone(&server);

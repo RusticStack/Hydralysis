@@ -1,11 +1,10 @@
 //! The capture writer: agent batch bytes in, chained TRACE-1 lines on disk.
 //!
-//! [`Pump`] is the writer half of `hydralysis.trace_capture.TraceSource`. One [`Pump::batch`] call decodes, redacts,
-//! canonically encodes and chains the records ([`SegmentEncoder`]), makes any payload artifact durable, appends the lines
-//! to the segment and keeps the sidecar `agent.seg.head` current. The fsync policy is batched and off the caller: once
-//! `sync_every` bytes are unsynced a background thread flushes them, so a slow disk never delays the agent's
-//! acknowledgement; [`Pump::close`] (and [`Pump::sync`]) flush synchronously, so a finalized segment is durable.
-//! `native/src/trace/pump.rs` is its thin Python wrapper.
+//! One [`Pump::batch`] call decodes, redacts, canonically encodes and chains the records ([`SegmentEncoder`]), makes any
+//! payload artifact durable, appends the lines to the segment and keeps the sidecar `agent.seg.head` current. The fsync
+//! policy is batched and off the caller: once `sync_every` bytes are unsynced a background thread flushes them, so a slow
+//! disk never delays the agent's acknowledgement; [`Pump::close`] flushes synchronously, so a finalized segment is
+//! durable.
 
 use crate::wire::{SegmentEncoder, canon_bytes, genesis_hash, hex};
 use serde_json::{Map, Value, json};
@@ -21,13 +20,9 @@ use std::time::{Duration, Instant};
 
 const KEEP_ERRORS: usize = 5;
 const MAX_PENDING_BYTES: usize = 8 << 20;
-/// `SEGMENT` of `trace_capture.py`.
 pub const SEGMENT: &str = "agent.seg";
-/// `SYNC_EVERY_BYTES` of `trace_capture.py`.
 pub const SYNC_EVERY_BYTES: u64 = 1 << 20;
-/// `MAX_SEGMENT_BYTES` of `trace_capture.py`.
 pub const MAX_SEGMENT_BYTES: u64 = 1 << 30;
-/// `NOTIFY_EVERY_S` of `trace_capture.py`.
 pub const NOTIFY_EVERY: Duration = Duration::from_millis(20);
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -460,7 +455,7 @@ impl Drop for Pump {
     }
 }
 
-/// The CRC frame check of `durable._parse` without the JSON decode.
+/// The CRC frame check, without the JSON decode.
 fn frame_ok(line: &[u8]) -> bool {
     if line.len() < 10 || line[8] != b' ' || !line[..8].iter().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b)) {
         return false;
@@ -469,8 +464,8 @@ fn frame_ok(line: &[u8]) -> bool {
     crc32fast::hash(&line[9..]) == want
 }
 
-/// Walk a raw segment: CRC, numbering, chain (`trace_capture.verify_segment`). The outcomes stay distinct: missing, empty,
-/// clean, torn tail, corrupt, chain break. A file that cannot be read answers `unreadable` with the error.
+/// Walk a raw segment: CRC, numbering, chain. The outcomes stay distinct: missing, empty, clean, torn tail, corrupt,
+/// chain break. A file that cannot be read answers `unreadable` with the error.
 pub fn verify_segment(path: &Path, segment_id: &str) -> Value {
     let data = match std::fs::read(path) {
         Ok(data) => data,
@@ -509,9 +504,9 @@ pub fn verify_segment(path: &Path, segment_id: &str) -> Value {
     json!({"outcome": "clean", "records": records, "head": previous})
 }
 
-/// `trace_canon.body_hash_matches`: whether CLAIMED is the SHA-256 of BODY without its `hash` member, found by cutting the member out
-/// of the bytes instead of canonicalising the parsed record again. It answers false, never "wrong", for any other body (not
-/// canonical, the digest also appearing elsewhere): the caller then asks [`record_hash`], so what is accepted does not change.
+/// Whether CLAIMED is the SHA-256 of BODY without its `hash` member, found by cutting the member out of the bytes instead
+/// of canonicalising the parsed record again. It answers false, never "wrong", for any other body (not canonical, the
+/// digest also appearing elsewhere): the caller then asks [`record_hash`], so what is accepted does not change.
 fn body_hash_matches(body: &[u8], claimed: &str) -> bool {
     if claimed.len() != 64 {
         return false;
@@ -535,7 +530,7 @@ fn body_hash_matches(body: &[u8], claimed: &str) -> bool {
     hex(&digest.finalize()) == claimed
 }
 
-/// `record_hash`: the canonical form of the record without its hash. None when the body is not canonical.
+/// The hash of the record's canonical form without its `hash`; `None` when it has no canonical form.
 fn record_hash(record: &Map<String, Value>) -> Option<String> {
     let mut rest = record.clone();
     rest.remove("hash");
@@ -591,7 +586,7 @@ mod tests {
         Pump::new(dir, enc, max_bytes, SYNC_EVERY_BYTES, Duration::ZERO).unwrap()
     }
 
-    /// `trace_wire.build_batch` for one CreateFileW record.
+    /// An agent batch with one CreateFileW record.
     fn batch(seq: u32, ring_seq: u32) -> Vec<u8> {
         let buf: Vec<u8> = "C:\\x".encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect();
         let padded = buf.len().div_ceil(8) * 8;

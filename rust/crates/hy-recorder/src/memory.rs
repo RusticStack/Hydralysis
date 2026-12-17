@@ -1,6 +1,6 @@
-//! Runtime memory write and hardware watchpoints (`runtime_memory.py` and `MemoryScript` of `rust_frida`): FIXTURE-ONLY by default, or
-//! owner-authorized per build. The gate is the one the client adds; the session's own gate behind it is the fixture gate, as the policy has
-//! been applied here. A `watch` is a state machine whose only way to `clear` is a debug-register readback of every thread.
+//! Runtime memory write and hardware watchpoints: FIXTURE-ONLY by default, or owner-authorized per build. The gate is the one the client
+//! adds; the session's own gate behind it is the fixture gate, as the policy has already been applied here. A `watch` is a state machine
+//! whose only way to `clear` is a debug-register readback of every thread.
 //!
 //! The lock order is state, then memory, then the session. Nothing publishes with the memory lock held.
 
@@ -27,7 +27,7 @@ const DISARM_ATTEMPTS: u32 = 5;
 const DISARM_PAUSE: Duration = Duration::from_millis(20);
 /// What the session's own gate asks of a call the worker has already gated.
 const MEMORY_REASON: &str = "memory agent call (the worker has applied its own gate)";
-/// Python's AuthorizationRefused, a PermissionError with a `[code] detail` text: the class that crosses the wire.
+/// A refused gate crosses the wire as a PermissionError with a `[code] detail` text.
 const AUTHORIZATION_REFUSED: &str = "PermissionError";
 
 fn refused(code: &str, detail: String) -> RunnerError {
@@ -38,7 +38,6 @@ fn now_ms() -> i64 {
     (unix_now() * 1000.0) as i64
 }
 
-/// `parse_hex`.
 fn parse_hex(text: Option<&Value>, what: &str) -> Result<Vec<u8>> {
     let text = text.filter(|t| py_truthy(t)).map(py_str).unwrap_or_default();
     let words: Vec<&str> = text.split_whitespace().collect();
@@ -49,17 +48,16 @@ fn parse_hex(text: Option<&Value>, what: &str) -> Result<Vec<u8>> {
     Ok(words.iter().filter_map(|w| u8::from_str_radix(w, 16).ok()).collect())
 }
 
-/// `hexed`.
 fn hexed(values: &[u8]) -> String {
     values.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ")
 }
 
-/// `fixture_marked`: the target's own file carries the fixture marker (only the verification fixtures do).
+/// The target's own file carries the fixture marker (only the verification fixtures do).
 fn fixture_marked(path: &str) -> bool {
     std::fs::read(path).is_ok_and(|data| data.windows(FIXTURE_MARKER.len()).any(|window| window == FIXTURE_MARKER))
 }
 
-/// `_pid_gone`: the process is absent, or its pid was reused. Any doubt (access denied, odd error) means not gone.
+/// The process is absent, or its pid was reused. Any doubt (access denied, odd error) means not gone.
 fn pid_gone(pid: u32, created_ms: i64) -> bool {
     match target::process_times(pid) {
         Ok((now, exited)) => exited || now != created_ms,
@@ -78,7 +76,6 @@ struct Armed {
     sent: i64,
 }
 
-/// `init_memory`: the writes, the watches and whether the session is tainted.
 #[derive(Default)]
 pub(crate) struct Memory {
     ready: bool,
@@ -90,7 +87,6 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
-    /// `memory_state`.
     pub(crate) fn state(&self) -> Map<String, Value> {
         let mut out = Map::new();
         if !self.writes.is_empty() {
@@ -139,7 +135,7 @@ struct Admitted {
     authorized: Option<Value>,
 }
 
-/// `runtime_authorize.check`, over the gate's normalized JSON.
+/// The same check as `hy_runtime::authorize`, over the gate's normalized JSON.
 fn check_authorized(auth: &Value, action: &str, address: u64, size: u64, module: Option<&Value>) -> Result<()> {
     let actions: Vec<String> = auth["actions"].as_array().into_iter().flatten().map(py_str).collect();
     if !actions.iter().any(|a| a == action) {
@@ -170,13 +166,12 @@ fn check_authorized(auth: &Value, action: &str, address: u64, size: u64, module:
     Err(refused("outside_authorized_range", format!("span {address:#x}+{size} is not inside any declared range of this build")))
 }
 
-/// The fields of a stamp `_stamp` compares; `int(stamp.get("iterations", 0))`.
 fn stamp_iterations(stamp: &Value) -> i64 {
     stamp.get("iterations").map_or(Ok(0), py::int).unwrap_or(-1)
 }
 
 impl Agent {
-    /// `_gate`: admit the request as `fixture` (default) or `authorized` (owner allow-list), else refuse with a coded reason.
+    /// Admit the request as `fixture` (default) or `authorized` (owner allow-list), else refuse with a coded reason.
     fn gate(&self, action: &str, args: &Map<String, Value>) -> Result<Admitted> {
         let (exe, sha256) = {
             let state = self.lock();
@@ -211,7 +206,7 @@ impl Agent {
         ))
     }
 
-    /// `_stamp`: a watch needs the conformance stamp of its architecture, or of this exact build when authorized.
+    /// A watch needs the conformance stamp of its architecture, or of this exact build when authorized.
     fn stamp(&self, admitted: &Admitted, control: &Control) -> Result<()> {
         let gate = &admitted.gate;
         if gate.get("conformance").is_some_and(py_truthy) && admitted.mode != "authorized" {
@@ -256,7 +251,7 @@ impl Agent {
         )
     }
 
-    /// `_memory`: the memory agent is there from the first use; its ready message goes to the log once.
+    /// The memory agent is there from the first use; its ready message goes to the log once.
     fn memory_ready(&self, control: &Control) {
         {
             let mut memory = lock(&self.memory);
@@ -269,7 +264,7 @@ impl Agent {
         self.message("memory", json!({"event": "memory_agent_ready", "arch": control.arch().name()}));
     }
 
-    /// `_target_span`: the address of a request, its module and the range that holds the whole span.
+    /// The address of a request, its module and the range that holds the whole span.
     fn target_span(&self, control: &Control, args: &Map<String, Value>, size: u64) -> Result<(u64, Option<Value>, Value)> {
         let value: i128 = if py::truthy(args, "address") {
             if py::truthy(args, "module") || args.contains_key("rva") {
@@ -307,7 +302,7 @@ impl Agent {
         Ok((address, located.get("module").filter(|m| !m.is_null()).cloned(), range))
     }
 
-    /// `rpc_writeCas`: `Ok(Err(actual))` when memory did not hold `expect`.
+    /// `Ok(Err(actual))` when memory did not hold `expect`.
     fn write_cas(&self, control: &Control, address: u64, expect: &[u8], value: &[u8]) -> Result<std::result::Result<(), Vec<u8>>> {
         let os = |e: std::io::Error| RunnerError::new("OSError", e.to_string());
         let mut session = control.lock();
@@ -323,7 +318,6 @@ impl Agent {
         }
     }
 
-    /// The `write` action.
     pub(crate) fn memory_write(&self, args: &Map<String, Value>) -> Result<Value> {
         let admitted = self.gate("write", args)?;
         let op = args.get("op").filter(|o| py_truthy(o)).map_or_else(|| "write".to_owned(), py_str);
@@ -432,7 +426,6 @@ impl Agent {
         Ok(json!({"undone": true, "status": "UNDONE", "entry": entry}))
     }
 
-    /// The `watch` action.
     pub(crate) fn memory_watch(&self, args: &Map<String, Value>) -> Result<Value> {
         let admitted = self.gate("watch", args)?;
         match args.get("op").filter(|o| py_truthy(o)).map_or_else(|| "list".to_owned(), py_str).as_str() {
@@ -452,7 +445,6 @@ impl Agent {
         }
     }
 
-    /// `_watch_id`.
     fn watch_id(&self, args: &Map<String, Value>, state: Option<&str>) -> Result<String> {
         let id = py::text(args, "watch");
         let memory = lock(&self.memory);
@@ -467,7 +459,7 @@ impl Agent {
         Ok(id)
     }
 
-    /// `_counters`: the seen count of each armed watch; the list still answers when it cannot be read.
+    /// The seen count of each armed watch; the list still answers when it cannot be read.
     fn watch_counters(&self) {
         let control = self.lock().control.clone();
         let mut memory = lock(&self.memory);
@@ -484,7 +476,7 @@ impl Agent {
         }
     }
 
-    /// `_move`: the only way a watch changes state.
+    /// The only way a watch changes state.
     fn move_watch(&self, memory: &mut Memory, id: &str, to: &str) -> Result<()> {
         let Some(watch) = memory.watch_mut(id) else {
             return Err(RunnerError::new("KeyError", format!("'{id}'")));
@@ -567,7 +559,7 @@ impl Agent {
         Ok(json!({"watch": watch}))
     }
 
-    /// `rpc_arm`, `rpc_limit` and the readback that proves the watch is on every armed thread.
+    /// Arms the watch, then reads back that it is on every armed thread.
     #[expect(clippy::too_many_arguments, reason = "the fields of one watch, private to `arm`")]
     fn arm_session(
         &self,
@@ -610,7 +602,7 @@ impl Agent {
         Ok(())
     }
 
-    /// `rpc_readback`: the debug registers of every thread, with the slots named as this worker names them.
+    /// The debug registers of every thread, with the slots named as this worker names them.
     fn readback(&self, control: &Control) -> Value {
         let (rows, unreadable) = control.lock().read_dr7();
         let names: HashMap<usize, i64> = lock(&self.memory).armed.values().map(|a| (a.slot, a.shown_slot)).collect();
@@ -658,7 +650,7 @@ impl Agent {
         Ok(reply)
     }
 
-    /// `_disarm_id`. An unverified readback is retried a few times: a thread inside the exception handler when its register is cleared
+    /// An unverified readback is retried a few times: a thread inside the exception handler when its register is cleared
     /// gets the old one back when the handler returns; one more unset after it has left clears it.
     pub(crate) fn disarm(&self, id: &str, rolling_back: bool) -> Result<Value> {
         {
@@ -721,7 +713,7 @@ impl Agent {
         Ok(reply)
     }
 
-    /// One attempt of `_disarm_id`: `rpc_disarm` and the readback. The problem found, or nothing.
+    /// One disarm attempt and its readback. The problem found, or nothing.
     fn disarm_once(&self, id: &str, slot_shown: i64, evidence: &mut Map<String, Value>) -> Result<String> {
         let control = self.control()?;
         let armed = lock(&self.memory).armed.get(id).copied();
@@ -750,7 +742,6 @@ impl Agent {
             }
         }
         let back = self.readback(&control);
-        // `slot_clear`
         let still: Vec<u64> = back["threads"]
             .as_array()
             .into_iter()
@@ -769,7 +760,7 @@ impl Agent {
         Ok(problem)
     }
 
-    /// `on_event`: the watch hits the agent has signalled, each counted and, up to its limit, sent.
+    /// The watch hits the agent has signalled, each counted and, up to its limit, sent.
     pub(crate) fn memory_events(&self, control: &Control) {
         let events = control.take_watch_events();
         for event in events {
@@ -805,10 +796,9 @@ impl Agent {
         }
     }
 
-    /// `_target_gone`: only when the target process itself is known to be gone. A session that detached for another reason leaves a live
-    /// process that may still hold an armed debug register.
-    /// The target no longer exists, whether or not the exit watcher has seen that yet. While the session holds the process handle a gone pid
-    /// still opens, so the handle is asked first. No pid means no target was ever selected, which is not a gone one.
+    /// Only when the target process itself is known to be gone, whether or not the exit watcher has seen that yet. A session that detached
+    /// for another reason leaves a live process that may still hold an armed debug register. While the session holds the process handle a
+    /// gone pid still opens, so the handle is asked first. No pid means no target was ever selected, which is not a gone one.
     fn target_gone(&self) -> bool {
         let (reason_known, control, pid, created) = {
             let state = self.lock();
@@ -817,7 +807,7 @@ impl Agent {
         reason_known || control.is_some_and(|control| control.exited()) || (pid != 0 && pid_gone(pid, created))
     }
 
-    /// `memory_before_cleanup`: disarm every live watch and prove it clear before the worker lets go of the target.
+    /// Disarm every live watch and prove it clear before the worker lets go of the target.
     pub(crate) fn memory_before_cleanup(&self) -> Result<()> {
         let live: Vec<String> = lock(&self.memory)
             .watches
@@ -859,7 +849,6 @@ impl Agent {
         Ok(())
     }
 
-    /// `memory_cleanup_report`.
     pub(crate) fn memory_cleanup_report(&self) -> Map<String, Value> {
         let memory = lock(&self.memory);
         let mut out = Map::new();
@@ -870,14 +859,13 @@ impl Agent {
         out
     }
 
-    /// Whether this worker has to stay for its target. A debug register cannot kill a process that no longer exists, so a gone target holds
-    /// nobody here and the idle limit applies again.
+    /// Whether this worker has to stay for its target: a gone target holds nobody here and the idle limit applies again.
     pub(crate) fn tainted(&self) -> bool {
         lock(&self.memory).tainted() && !self.target_gone()
     }
 }
 
-/// True when `path` holds the fixture marker: `tools` and tests name the same bytes.
+/// True when `path` holds the fixture marker.
 pub fn marked(path: &Path) -> bool {
     fixture_marked(&path.to_string_lossy())
 }

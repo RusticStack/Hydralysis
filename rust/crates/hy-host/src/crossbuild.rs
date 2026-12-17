@@ -1,7 +1,6 @@
-//! `crossbuild.run`: the body of a `ghidra_query action=diff` job. Each build is fingerprinted once by the engine's `query` (cached
-//! by program SHA-256, view key, fingerprint code and overlay state), matched by `hy_query::crossbuild::match_builds`, and the
-//! report, the names to transfer, the review export of the source's overlays and the prologue candidates are written as the
-//! Python writes them.
+//! The body of a `ghidra_query action=diff` job. Each build is fingerprinted once by the engine's `query` (cached by program
+//! SHA-256, view key, fingerprint code and overlay state) and matched by `hy_query::crossbuild::match_builds`; the report, the
+//! names to transfer, the review export of the source's overlays and the prologue candidates are then written.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -24,10 +23,9 @@ use crate::run::program_for;
 use crate::targets;
 
 /// Names the engine's fingerprint method in the cache file names: change it when `QueryScript` of the engine computes
-/// fingerprints differently. It is the digest the method's source had when Hydralysis still carried it, so caches stay valid.
+/// fingerprints differently. Any other change only throws away valid caches.
 const FINGERPRINT_CODE: &str = "93ccfdca868c235b";
 
-/// `crossbuild.CONFIDENCE`.
 fn base_confidence(method: &str) -> f64 {
     match method {
         "exact" => 1.0,
@@ -41,13 +39,12 @@ fn base_confidence(method: &str) -> f64 {
 
 const DEFAULT_NAME: [&str; 4] = ["FUN_", "LAB_", "thunk_FUN_", "SUB_"];
 
-/// `json.dumps(value)`: ASCII, `, ` and `: `.
+/// As Python's `json.dumps(value)` writes it: ASCII, `, ` and `: `.
 fn dumps(value: &Value) -> String {
     let options = Options { layout: Layout::Spaced, sort_keys: false, ensure_ascii: true };
     String::from_utf8_lossy(&hy_core::json::dumps(value, options)).into_owned()
 }
 
-/// One line of a JSON-lines report: `json.dumps(value)` and a newline.
 fn write_line(out: &mut impl std::io::Write, value: &Value) -> Result<()> {
     let options = Options { layout: Layout::Spaced, sort_keys: false, ensure_ascii: true };
     out.write_all(&hy_core::json::dumps(value, options))?;
@@ -55,7 +52,6 @@ fn write_line(out: &mut impl std::io::Write, value: &Value) -> Result<()> {
     Ok(())
 }
 
-/// `json.dumps(value, indent=2)`.
 fn dumps_indented(value: &Value) -> String {
     let options = Options { layout: Layout::Pretty(2), sort_keys: false, ensure_ascii: true };
     String::from_utf8_lossy(&hy_core::json::dumps(value, options)).into_owned()
@@ -65,7 +61,7 @@ fn text<'v>(map: &'v Map<String, Value>, key: &str) -> &'v str {
     map.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// What the report reads of a fingerprint record besides the row `match` reads: its name and whether it is `_named`.
+/// What the report reads of a fingerprint record besides the row `match_builds` reads.
 struct Info {
     name: Box<str>,
     named: bool,
@@ -97,7 +93,6 @@ impl Build {
     }
 }
 
-/// One fingerprint row: what `match` reads, and what the report reads.
 #[derive(Clone, Copy)]
 struct Function<'b> {
     row: &'b Row,
@@ -113,12 +108,10 @@ impl Function<'_> {
         &self.info.name
     }
 
-    /// `_named`.
     fn named(&self) -> bool {
         self.info.named
     }
 
-    /// `identical_code`.
     fn identical(&self, other: &Function) -> bool {
         if !self.complete() || !other.complete() {
             return false;
@@ -129,13 +122,13 @@ impl Function<'_> {
     }
 }
 
-/// `confidence`: identical bytes of a small body can be another function's (template copies).
+/// Identical bytes of a small body can be another function's (template copies).
 fn confidence(method: &str, function: &Function) -> f64 {
     let value = base_confidence(method);
     if method == "exact" && function.row.size < 64 { value.min(0.85) } else { value }
 }
 
-/// `fingerprints`: the target's fingerprint file, computed once per build, fingerprint code and overlay state.
+/// The target's fingerprint file, computed once per build, fingerprint code and overlay state.
 fn fingerprints(settings: &Settings, name: &str, view: &str) -> Result<PathBuf> {
     let selected = with_view(&targets::resolve(settings, name)?, view)?;
     let state = state_of(&load_store(settings, &selected)?);
@@ -183,8 +176,8 @@ fn fingerprints(settings: &Settings, name: &str, view: &str) -> Result<PathBuf> 
     Ok(path)
 }
 
-/// `load`: rva -> row, in file order (a repeated rva keeps its first place and its last row, as a dict does). The file is read
-/// a line at a time: one record is parsed at once, and its fields move into the row.
+/// The rows in file order (a repeated rva keeps its first place and its last row). The file is read a line at a time: one
+/// record is parsed at once, and its fields move into the row.
 fn load(path: &Path) -> Result<Build> {
     use std::io::{BufRead, Read};
     let not_utf8 = || Error::from(std::io::Error::new(std::io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"));
@@ -196,7 +189,7 @@ fn load(path: &Path) -> Result<Build> {
         if reader.read_until(b'\n', &mut buffer)? == 0 {
             break;
         }
-        // `str.lines()` of the whole text: a line ends at \n or \r\n
+        // a line ends at \n or \r\n
         let line = std::str::from_utf8(&buffer).map_err(|_| not_utf8())?;
         let line = line.strip_suffix('\n').map_or(line, |line| line.strip_suffix('\r').unwrap_or(line));
         match record_of(path, line) {
@@ -205,7 +198,7 @@ fn load(path: &Path) -> Result<Build> {
                 (_, None) => info.push(entry),
             },
             Err(error) => {
-                // the whole file was decoded before any line was parsed: text that is not UTF-8 further on is the error
+                // text that is not UTF-8 further on is the error before any line that does not parse
                 let mut rest = Vec::new();
                 reader.read_to_end(&mut rest)?;
                 return Err(if std::str::from_utf8(&rest).is_ok() { error } else { not_utf8() });
@@ -215,12 +208,12 @@ fn load(path: &Path) -> Result<Build> {
     Ok(Build { rows, info })
 }
 
-/// The fields of a fingerprint record that the diff reads, in the order of [`FIELDS`]; the others are parsed (so a line is valid
-/// JSON exactly when `json.loads` takes it) and dropped. A repeated key keeps its last value, as a dict does.
+/// The fields of a fingerprint record that the diff reads; the others are parsed (so a line must be valid JSON) and dropped.
+/// A repeated key keeps its last value.
 const FIELDS: [&str; 12] =
     ["rva", "name", "source", "size", "instructions", "bytes", "shape", "strings", "imports", "constants", "callees", "heads"];
 
-/// One line of a fingerprint file: an object's fields of [`FIELDS`], or `None` for a line that is JSON but not an object.
+/// The fields of [`FIELDS`], in that order, or `None` for a line that is JSON but not an object.
 struct Record(Option<[Option<Value>; 12]>);
 
 impl Record {
@@ -283,8 +276,7 @@ impl<'de> serde::Deserialize<'de> for Record {
     }
 }
 
-/// One line of a fingerprint file: its rva, what the report reads and the row. Read as `json.loads` reads it, without building
-/// the record's object: only the fields above are kept.
+/// One line of a fingerprint file: its rva, what the report reads and the row.
 fn record_of(path: &Path, line: &str) -> Result<(String, Info, Row)> {
     let record: Record = serde_json::from_str(line)
         .map_err(|_| Error::value(hy_core::pyjson::decode_error(line).unwrap_or_else(|| "a fingerprint row".into())))?;
@@ -307,10 +299,10 @@ fn state(settings: &Settings, target: &Target) -> Result<Value> {
     Ok(state_of(&load_store(settings, target)?))
 }
 
-/// `crossbuild.run`: diff the build the job's options name (`against`) into the job's target; OUTPUT is the job's folder.
+/// Diff the build the job's options name (`against`) into the job's target; OUTPUT is the job's folder.
 ///
 /// # Errors
-/// What the original raises: an unknown target, overlays that change while it runs, a checks table that does not fit its build.
+/// An unknown target, overlays that change while it runs, a checks table that does not fit its build.
 pub fn run(settings: &Settings, record: &Map<String, Value>, output: &Path) -> Result<Value> {
     let started = Instant::now();
     let options = record.get("options").and_then(Value::as_object).cloned().unwrap_or_default();
@@ -420,14 +412,14 @@ pub fn run(settings: &Settings, record: &Map<String, Value>, output: &Path) -> R
     Ok(summary)
 }
 
-/// `int(address, 16)` of an overlay record's address.
+/// Reads the address as Python's `int(address, 16)` does.
 fn hex_of(address: &str) -> Option<i64> {
     let trimmed = address.trim();
     let digits = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")).unwrap_or(trimmed);
     i64::from_str_radix(&digits.replace('_', ""), 16).ok().filter(|_| !digits.starts_with('_') && !digits.ends_with('_'))
 }
 
-/// `_export_overlay_candidates`: the cited source records for review, never applied to another build.
+/// The cited source records for review, never applied to another build.
 fn export_overlay_candidates(
     settings: &Settings,
     source_target: &Target,
@@ -478,7 +470,7 @@ fn export_overlay_candidates(
                    "reverted_events": reverted.as_array().map_or(0, Vec::len), "review_required": true})))
 }
 
-/// `_target_image`: the registered executable, which must be the build the target names.
+/// The registered executable, which must be the build the target names.
 fn target_image(target: &Target) -> Result<Image> {
     let exe = text(target, "exe");
     if exe.is_empty() {
@@ -491,7 +483,6 @@ fn target_image(target: &Target) -> Result<Image> {
     Ok(image)
 }
 
-/// `_number`.
 fn number(value: &Value, label: &str) -> Result<i128> {
     let refuse = || Error::value(format!("{label} must be a non-negative number"));
     let result = match value {
@@ -507,7 +498,6 @@ fn number(value: &Value, label: &str) -> Result<i128> {
     Ok(result)
 }
 
-/// `_source_rva`.
 fn source_rva(value: &Value, image: &Image, kind: &Value) -> Result<i64> {
     let mut kind = kind.clone();
     let mut value = value.clone();
@@ -537,7 +527,7 @@ fn source_rva(value: &Value, image: &Image, kind: &Value) -> Result<i64> {
             to_i64(number - base)
         }
         _ => {
-            // An unqualified legacy offset is usable only when precisely one interpretation is file-backed.
+            // An unqualified offset is usable only when precisely one interpretation is file-backed.
             let mut candidates: Vec<i128> = [number, number - base]
                 .into_iter()
                 .filter(|rva| *rva >= 0 && i64::try_from(*rva).is_ok_and(|rva| image.rva_to_offset(rva).is_some()))
@@ -551,7 +541,6 @@ fn source_rva(value: &Value, image: &Image, kind: &Value) -> Result<i64> {
     }
 }
 
-/// `parse_expect` of a JSON value.
 fn expect_of(value: &Value) -> Result<Expect> {
     let Some(text) = value.as_str() else {
         return Err(Error::value("expect prologue must be a hexadecimal string"));
@@ -559,7 +548,7 @@ fn expect_of(value: &Value) -> Result<Expect> {
     parse_expect(text).map_err(|error| Error::value(error.to_string()))
 }
 
-/// `_prepare_checks`: the whole source table, checked against its build first.
+/// The whole source table, checked against its build first.
 fn prepare_checks(path: &Path, image: &Image) -> Result<Vec<Value>> {
     if std::fs::metadata(path)?.len() > 1024 * 1024 {
         return Err(Error::value("checks file must be at most 1 MiB"));
@@ -634,7 +623,7 @@ fn prepare_checks(path: &Path, image: &Image) -> Result<Vec<Value>> {
     Ok(prepared)
 }
 
-/// `transfer_checks`: candidates with their evidence, never a hook-ready prologue table.
+/// Candidates with their evidence, never a hook-ready prologue table.
 fn transfer_checks(
     prepared: &[Value],
     pairs: &Pairs,
@@ -693,8 +682,7 @@ mod tests {
         assert_eq!(hex_of("zz"), None);
     }
 
-    /// The record reader answers as `json.loads` and a dict would: what is no object, invalid JSON, a missing field and a
-    /// repeated key (its last value).
+    /// What is no object, invalid JSON, a missing field and a repeated key (its last value).
     #[test]
     fn a_fingerprint_line_reads_as_its_object() {
         let path = Path::new("f.jsonl");

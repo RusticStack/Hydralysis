@@ -27,7 +27,7 @@ pub const H_STATUS: usize = 8; // u32: 0 starting, 1 ready, 2 failed
 pub const H_ERROR: usize = 12; // u32
 pub const H_NRINGS: usize = 16; // u32 high-water mark of claimed rings
 pub const H_NO_RING: usize = 20; // u32 hits from threads that found no free ring
-pub const H_NSITES: usize = 24; // u32 (host -> agent, informational)
+pub const H_NSITES: usize = 24; // u32 host: how many sites the agent arms at init
 pub const H_USE_QPC: usize = 28; // u32 agent: 1 when timestamps are QueryPerformanceCounter ticks
 pub const H_TSC0: usize = 32; // u64 agent clock sample at init
 pub const H_QPC0: usize = 40; // u64
@@ -38,7 +38,7 @@ pub const H_EVENT_HEAD: usize = 64; // u32 next event slot to claim
 pub const H_WATCH_SEEN: usize = 68; // u32 nonzero once any watch was ever armed (single-steps are ours from then on)
 pub const H_VEH_FOREIGN: usize = 72; // u32 single-steps seen while no watch was armed
 pub const H_STALL_BUDGET: usize = 80; // u64 how long a hit may wait for a full ring, in the record clock's ticks
-pub const H_WATCH_THREADS: usize = 88; // u32 agent high-water count of threads it has programmed for watches
+pub const H_WATCH_THREADS: usize = 88; // u32 agent: threads currently programmed for watches
 
 pub const SITES_OFF: usize = 0x100;
 pub const MAX_SITES: usize = 64;
@@ -122,7 +122,7 @@ pub const CMD_DETACH: u32 = 4; // retire every site
 pub const PAUSE_OFF: usize = 0x4800;
 pub const MAX_PAUSE: usize = 16;
 pub const PAUSE_SIZE: usize = 512;
-pub const P_STATE: usize = 0; // u32: 0 free, 1 parked, 2 released (agent frees it after waking)
+pub const P_STATE: usize = 0; // u32: 0 free, 1 parked, 3 being claimed by the agent
 pub const P_TID: usize = 4;
 pub const P_SITE: usize = 8;
 pub const P_ACTION: usize = 12; // u32 host: 1 continue, 2 continue (auto, watchdog)
@@ -160,8 +160,7 @@ pub const W_HITS: usize = 20; // u32 agent counter
 pub const W_LIMIT: usize = 24; // u32 events recorded at most
 pub const W_SEEN: usize = 28; // u32
 
-// Rings. Ring header: head@0 (producer), dropped@8, tid@12, state@16, read_failed@20, attempted@24, ring_seq@28,
-// unreturned@32, stalls@36, shed@40, stall_ticks@48 (u64); tail@64 (consumer); per-site counters from RING_CTR.
+// Ring header: the agent writes head, the host tail; per-site counters start at RING_CTR.
 pub const R_HEAD: usize = 0;
 pub const R_DROPPED: usize = 8;
 pub const R_TID: usize = 12;
@@ -236,8 +235,7 @@ fn rd64(b: &[u8], o: usize) -> u64 {
     u64::from_le_bytes(b[o..o + 8].try_into().unwrap())
 }
 
-/// Encode a record into `out` (cleared first). The agent's hot
-/// path writes the same bytes in place.
+/// Encode a record into `out` (cleared first). The agent's hot path writes the same bytes in place.
 pub fn encode_hit(h: &Hit, out: &mut Vec<u8>) {
     out.clear();
     out.resize(REC_HDR, 0);

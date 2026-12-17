@@ -1,4 +1,4 @@
-//! Hydralysis project-mutation machinery, ported from `hydralysis.{locks,jobowner,viewgov,views,...}`.
+//! Hydralysis project-mutation machinery: views, changesets, publishes, commits and the locks they take.
 
 pub mod classify;
 pub mod commits;

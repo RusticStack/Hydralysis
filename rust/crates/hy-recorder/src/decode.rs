@@ -1,5 +1,5 @@
-//! Bytes a probe captured turned into values (`runtime_decode.py`), over JSON rather than Python objects: the capture grammar, a hit's
-//! decoded captures and the fields of a typed read. The pure pieces are `hy_runtime::decode`.
+//! Bytes a probe captured turned into values: the capture grammar, a hit's decoded captures and the fields of a typed read. The pure
+//! pieces are `hy_runtime::decode`.
 
 use crate::error::{Result, RunnerError};
 use crate::py;
@@ -29,7 +29,7 @@ fn type_name(value: &Value) -> &'static str {
     }
 }
 
-/// `normalize`: the checked capture list of a probe.
+/// The checked capture list of a probe.
 pub fn normalize(captures: Option<&Value>) -> Result<Vec<Value>> {
     let Some(captures) = captures.filter(|c| !c.is_null()) else {
         return Ok(Vec::new());
@@ -42,7 +42,7 @@ pub fn normalize(captures: Option<&Value>) -> Result<Vec<Value>> {
 
 /// A struct capture's fields, and how many bytes they need.
 fn struct_fields(index: usize, item: &Map<String, Value>) -> Result<(Vec<Value>, i64)> {
-    // `for field in item.get("fields") or []`: a text or an object is iterated (its characters or keys, none a field)
+    // The refusals are Python's: iterating a text or an object yields characters or keys, none of them a field.
     let listed = match item.get("fields").filter(|f| py_truthy(f)) {
         None => &[][..],
         Some(Value::Array(items)) => items.as_slice(),
@@ -144,7 +144,7 @@ fn unpacked(kind: Scalar, data: &[u8], offset: usize) -> std::result::Result<Val
     unpack(kind, data, offset).map(raw_value).map_err(|error| error.to_string())
 }
 
-/// `decode`: one captured buffer as its declared value.
+/// One captured buffer as its declared value.
 fn decode(spec: &Value, data: &[u8]) -> std::result::Result<Value, String> {
     let kind = spec.get("as").and_then(Value::as_str).unwrap_or("hex");
     match kind {
@@ -163,7 +163,7 @@ fn decode(spec: &Value, data: &[u8]) -> std::result::Result<Value, String> {
                 if offset.saturating_add(size) > length {
                     continue;
                 }
-                // `struct.unpack_from(form, data, offset)`: a negative offset counts from the end of the buffer
+                // A negative offset counts from the end of the buffer, with the refusal texts of Python's `struct`.
                 let at = match usize::try_from(offset) {
                     Ok(at) => at,
                     Err(_) if offset + length < 0 => return Err(format!("offset {offset} out of range for {length}-byte buffer")),
@@ -188,7 +188,7 @@ fn decode(spec: &Value, data: &[u8]) -> std::result::Result<Value, String> {
     Ok(json!({"value": value, "name": names.get(&key)}))
 }
 
-/// `decode_event`: a hit's captures against the probe's specs.
+/// A hit's captures against the probe's specs.
 pub fn decode_event(specs: &[Value], captures: &[Value]) -> Vec<Value> {
     specs
         .iter()
@@ -232,7 +232,7 @@ fn py_slice(data: &[u8], offset: i64, size: i64) -> &[u8] {
     if start < stop { &data[start as usize..stop as usize] } else { &[] }
 }
 
-/// `layout_values`: each field of a layout from the bytes read at its object.
+/// Each field of a layout from the bytes read at its object.
 pub fn layout_values(fields: &[Value], data: &[u8]) -> Result<Vec<Value>> {
     let mut rows = Vec::with_capacity(fields.len());
     for field in fields {

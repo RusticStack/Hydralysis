@@ -83,12 +83,10 @@ fn all_eight_tools_carry_sha256_engine_and_citations() {
     assert_eq!(script["truncated"], false);
     assert!(script["script_sha256"].as_str().unwrap().len() == 64);
 
-    // Verify evidence ledger recorded both ida.open and ida.decompile claims with sha256.
     let claims = list_claims(&evidence_db, "swkotor", 20, &Filter::default()).unwrap();
     assert!(claims.contains("CServerExoApp__Update"), "evidence missing decompile claim: {claims}");
     assert!(claims.contains("ida:9.5.0"), "evidence missing ida source: {claims}");
 
-    // Close cleanly.
     let closed = ctx.close(&idb).unwrap();
     assert_eq!(closed["saved"], true);
     assert_eq!(closed["closed"], true);
@@ -106,23 +104,19 @@ fn decompile_caches_by_sha256_and_rva_and_invalidates_on_types_apply() {
     ctx.open("t", &OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, false)
         .unwrap();
 
-    // First call misses cache -> hits worker.
     let first = ctx.decompile(&idb, "t", &["rva:0x142a0".into()], false, false).unwrap();
     assert_eq!(first["cached"], false);
     assert_eq!(fake.counters.decompiles.load(Ordering::SeqCst), 1);
 
-    // Second call hits cache -> zero extra worker calls.
     let second = ctx.decompile(&idb, "t", &["rva:0x142a0".into()], false, false).unwrap();
     assert_eq!(second["cached"], true);
     assert_eq!(fake.counters.decompiles.load(Ordering::SeqCst), 1);
 
-    // Applying a type invalidates decompile cache.
     ctx.types(&idb, "apply", Some("Foo"), Some("struct Foo { int x; };"), None, (None, None, 10)).unwrap();
     let third = ctx.decompile(&idb, "t", &["rva:0x142a0".into()], false, false).unwrap();
     assert_eq!(third["cached"], false);
     assert_eq!(fake.counters.decompiles.load(Ordering::SeqCst), 2);
 
-    // Batch decompile returns array of 2 items.
     let batch = ctx.decompile(&idb, "t", &["rva:0x142a0".into(), "rva:0x142b0".into()], false, false).unwrap();
     assert_eq!(batch["count"], 2);
     assert_eq!(batch["results"][0]["cached"], true);
@@ -142,24 +136,19 @@ fn sandbox_enforces_size_timeout_denied_patterns_readonly_and_output_cap() {
     ctx.open("s", &OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, false)
         .unwrap();
 
-    // Oversized script refused before touching worker.
     let err = ctx.script(&idb, &"x".repeat(200), &[], None, None).unwrap_err();
     assert!(matches!(err, IdaError::SandboxRefused(_)));
 
-    // Timeout out of bounds refused.
     let err = ctx.script(&idb, "print(1)", &[], Some(99), None).unwrap_err();
     assert!(matches!(err, IdaError::SandboxRefused(_)));
 
-    // Denied pattern refused.
     let err = ctx.script(&idb, "import subprocess; subprocess.run(['id'])", &[], Some(5), None).unwrap_err();
     assert!(matches!(err, IdaError::SandboxRefused(_)));
 
-    // Readonly script calling mutating API refused.
     let err = ctx.script(&idb, "ida_name.set_name(0x401000, 'foo')", &[], Some(5), Some(true)).unwrap_err();
     assert!(matches!(err, IdaError::SandboxRefused(_)));
     assert_eq!(fake.counters.script_calls.load(Ordering::SeqCst), 0);
 
-    // Output capping works on valid script.
     let res = ctx.script(&idb, "# BIG_OUTPUT", &[], Some(5), Some(true)).unwrap();
     assert_eq!(res["truncated"], true);
     assert_eq!(res["output"].as_str().unwrap().len(), 64);
@@ -267,13 +256,11 @@ fn hydra_changelog_replays_into_ida_on_next_open() {
     assert!(methods.iter().any(|method| method == "types"), "type apply replayed: {methods:?}");
     drop(methods);
 
-    // IDA's side of the fact store mirrors the accepted changes.
     let fingerprint = BuildFingerprint { sha256: sha.clone(), pe_timestamp: 0x5f5e1000, pe_size: 4096, image_base: 0x0040_0000, bits: 32 };
     let facts = FactStore::open(&facts_db, &fingerprint).unwrap();
     assert_eq!(facts.names_at(0x142a0, EngineSource::Ida).unwrap()[0].name, "Widget_run");
     assert_eq!(facts.type_named("Widget", EngineSource::Ida).unwrap().unwrap().definition.fields.len(), 2);
 
-    // A second open does not replay anything: the cursor persisted.
     ctx.close(&idb).unwrap();
     fake.counters.methods.lock().unwrap().clear();
     let third = ctx.open("t", &request, false).unwrap();

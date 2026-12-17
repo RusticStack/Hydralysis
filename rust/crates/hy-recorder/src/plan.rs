@@ -1,5 +1,5 @@
-//! Planning a trace start (`runtime_trace.trace_plan`): which probes run, which are refused and why, the sampling policy. Each
-//! probe is verified by the agent; this module owns the request's validation, so it can be tested without a process.
+//! Planning a trace start: which probes run, which are refused and why, the sampling policy. Each probe is verified by the agent; this
+//! module owns the request's validation, so it can be tested without a process.
 
 use crate::error::{Result, RunnerError};
 use crate::py;
@@ -88,7 +88,7 @@ pub struct Probe {
 }
 
 impl Probe {
-    /// The checks of `_trace_probe` that need no process: the name and the fault policy. The name, or the refusal.
+    /// The checks that need no process: the name and the fault policy. The name, or the refusal.
     pub fn name_of(spec: &Map<String, Value>, policy: &str) -> Result<String> {
         let name = {
             let named = py::text(spec, "name");
@@ -103,7 +103,7 @@ impl Probe {
         Ok(name)
     }
 
-    /// What the encoder knows of this probe (the `sites` row of `trace_start`).
+    /// What the encoder knows of this probe.
     pub fn site(&self) -> Site {
         let is_event = self.kind == "event";
         Site {
@@ -127,7 +127,7 @@ pub fn site_table(probes: &[Probe]) -> HashMap<u16, Arc<Site>> {
     probes.iter().map(|p| (p.id as u16, Arc::new(p.site()))).collect()
 }
 
-/// `SITE_ID`: `^[A-Za-z_][A-Za-z0-9_.:<>~$@?-]{0,95}$`.
+/// `^[A-Za-z_][A-Za-z0-9_.:<>~$@?-]{0,95}$`.
 pub fn is_site_id(name: &str) -> bool {
     let mut bytes = name.bytes();
     let Some(first) = bytes.next() else {
@@ -138,7 +138,7 @@ pub fn is_site_id(name: &str) -> bool {
         && bytes.all(|b| b.is_ascii_alphanumeric() || b"_.:<>~$@?-".contains(&b))
 }
 
-/// `_expect`: 5..64 exact bytes in spaced hex.
+/// 5..64 exact bytes in spaced hex.
 pub fn expected_bytes(text: &str) -> Result<Vec<u8>> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let parse = |word: &&str| (word.len() == 2).then(|| u8::from_str_radix(word, 16).ok()).flatten();
@@ -149,7 +149,6 @@ pub fn expected_bytes(text: &str) -> Result<Vec<u8>> {
     }
 }
 
-/// `_hooking`.
 pub fn check_hooking(value: Option<&Value>) -> Result<String> {
     match value {
         None | Some(Value::Null) => Ok("inline".to_owned()),
@@ -158,7 +157,7 @@ pub fn check_hooking(value: Option<&Value>) -> Result<String> {
     }
 }
 
-/// `normalize_sampling`: the declared sampling policy. `None` is the default: adaptive, exact below the rate budget.
+/// The declared sampling policy. `None` is the default: adaptive, exact below the rate budget.
 pub fn normalize_sampling(value: Option<&Value>) -> Result<Value> {
     const SHAPE: &str = "sampling is {mode: adaptive|exact|fixed, rate_budget, stride, exact: [probe names]}";
     let holder;
@@ -204,7 +203,7 @@ pub fn normalize_sampling(value: Option<&Value>) -> Result<Value> {
     Ok(json!({"mode": mode, "rate_budget": numbers[0], "stride": numbers[1], "exact": exact, "interval_ms": numbers[2]}))
 }
 
-/// `_shared_scope`: an explicitly shared correlation scope: `(key, scope)`, or None. Without it every session has its own key
+/// An explicitly shared correlation scope: `(key, scope)`, or None. Without it every session has its own key
 /// and its ids cannot be linked to any other session's.
 pub fn shared_scope(args: &Map<String, Value>) -> Result<Option<(Vec<u8>, String)>> {
     if py::none_or_empty(args.get("scope_key")) {
@@ -231,8 +230,6 @@ pub struct RecorderDefaults {
 }
 
 impl RecorderDefaults {
-    /// The ring checks at the head of `trace_start` and the rest of its `parameters`. Python checks the latter after the plan; a
-    /// request wrong in both says a different thing first here.
     pub fn read(args: &Map<String, Value>) -> Result<Self> {
         let ring_bytes = py::int_or(args, "ring_bytes", DEFAULT_RING_BYTES)?;
         if !(RING_BYTES.0..=RING_BYTES.1).contains(&ring_bytes) || ring_bytes & (ring_bytes - 1) != 0 {
@@ -256,7 +253,6 @@ impl RecorderDefaults {
     }
 }
 
-/// What `trace_plan` returns.
 #[derive(Debug)]
 pub struct Plan {
     pub probes: Vec<Probe>,
@@ -371,7 +367,7 @@ pub fn trace_plan(args: &Map<String, Value>, mut resolve: impl FnMut(&Map<String
     Ok(Plan { probes, refusals, policy, max_payload, authorized: auth.is_some() })
 }
 
-/// The buffer, argument counts and fields of `_trace_probe`: the part that reads only the spec. The name is for the refusals.
+/// The buffer, argument counts and fields: the part that reads only the spec. The name is for the refusals.
 pub fn probe_shape(spec: &Map<String, Value>, name: &str) -> Result<ProbeShape> {
     let buf = match spec.get("buf").filter(|b| !b.is_null()) {
         None => None,
@@ -480,8 +476,6 @@ mod tests {
         let shape = probe_shape(spec, "x")?;
         Ok(probe(&py::text(spec, "name"), id, shape.buf.is_some()))
     }
-
-    // TracePlanTests of tests/test_trace_capture.py
 
     #[test]
     fn the_probe_count_is_bounded() {

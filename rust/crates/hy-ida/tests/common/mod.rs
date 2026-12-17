@@ -23,7 +23,6 @@ pub struct FakeCounters {
     pub methods: Mutex<Vec<String>>,
 }
 
-/// Configurable deterministic fake IDA transport for seam and fault-injection tests.
 pub struct FakeIdaTransport {
     pub reported_sha256: Mutex<String>,
     pub image_base: u64,
@@ -79,7 +78,7 @@ impl IdaTransport for FakeIdaTransport {
     }
 }
 
-/// Arc-backed wrapper implementing `IdaTransport` so handles share the exact `FakeIdaTransport` state.
+/// The handles share the state of the one `FakeIdaTransport`.
 pub struct SharedFakeTransport(pub Arc<FakeIdaTransport>);
 
 impl IdaTransport for SharedFakeTransport {

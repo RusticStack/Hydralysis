@@ -151,8 +151,6 @@ fn alloc_near(site: usize, size: usize) -> Option<usize> {
 pub unsafe fn prepare(site: u16, cfg: *mut u8, addr: usize) -> Result<Prepared, u32> {
     unsafe {
         let flags = (cfg.add(p::S_FLAGS) as *const u32).read_unaligned();
-        // Read through the kernel: the site may be the last bytes before an unmapped page. The checks refuse a function that ends
-        // inside the 5 bytes (the jump would overwrite the next one) and a branch back into them from the code that follows.
         let (site_code, got) = read_code(addr);
         let (stolen, len) = stolen_instructions(64, &site_code[..got], addr, false)?;
         let mem = alloc_near(addr, 4096).ok_or(p::ERR_NO_STUB_ROOM)?;

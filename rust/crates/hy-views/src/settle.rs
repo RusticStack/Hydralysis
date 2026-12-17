@@ -1,9 +1,8 @@
-//! The disk-only half of the publish/commit crash-safety story: finalizing a decided changeset in the view that sealed it,
-//! settling publishes the leader did not finalize, finalizing a commit, and the per-view lock (`views.finalize_changeset`,
-//! `views.settle`, `views._base_move_subjects`, `commits.finalize`, `commits._archive`, `workcopy.view_lock`).
+//! The disk-only half of publish and commit crash safety: finalizing a decided changeset in the view that sealed it,
+//! settling publishes the leader did not finalize, finalizing a commit, and the per-view lock.
 //!
-//! The engine-side effects of these in Python (`workcopy.retire_copies`) are a callback: the host closes the view's working
-//! copies; a failure there never undoes the finalize.
+//! Closing the view's working copies needs the engine, so the host passes it as a callback; a failure there never undoes the
+//! finalize.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -22,7 +21,7 @@ use crate::store::{self, Store, Target, committed_ids, digest_of, load_store, pe
 /// The per-view lock bound (D44).
 pub const SYNC_LOCK_S: f64 = 30.0;
 
-/// `json.dumps(value)` with Python's default separators.
+/// JSON text with `", "` and `": "` separators and non-ASCII escaped.
 pub fn py_dumps(value: &Value) -> String {
     String::from_utf8_lossy(&hy_core::json::dumps(
         value,
@@ -35,8 +34,8 @@ fn tkey(target: &Target) -> &str {
     target.get("key").and_then(Value::as_str).unwrap_or_default()
 }
 
-/// The per-view lock (`workcopy.view_lock`): bounded, OS-held, so a killed holder frees it. A wait that runs out is the
-/// structured `busy`, carried as a `Runtime` error holding the JSON payload, as Python's RuntimeError does.
+/// The per-view lock: bounded, OS-held, so a killed holder frees it. A wait that runs out is the structured `busy`, carried
+/// as a `Runtime` error holding the JSON payload.
 pub fn view_lock(settings: &Settings, target: &Target, wait_s: Option<f64>) -> Result<hy_core::lock::LockGuard> {
     let path = store::directory(settings, target).join(".view.lock");
     hy_core::lock::lock(&path, wait_s.unwrap_or(SYNC_LOCK_S), "working copy").map_err(|e| match e {
@@ -48,7 +47,7 @@ pub fn view_lock(settings: &Settings, target: &Target, wait_s: Option<f64>) -> R
     })
 }
 
-/// `{client, harness}` of the caller (`workcopy._attribution`).
+/// `{client, harness}` of the caller.
 pub fn attribution() -> Value {
     json!({"client": format!("rusticre:{}", std::process::id()), "harness": agent_name()})
 }

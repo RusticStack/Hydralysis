@@ -1,6 +1,3 @@
-//! Ports of the tests that specify `hydralysis/api.py`'s pure parts (test_contracts, test_hydralysis, test_address_maps'
-//! `api` cases) plus its argument checks, which the Python suite exercises only through whole tool calls.
-
 use hy_engine::api::{self, Address, JobKind};
 use hy_engine::failure::{Failure, Kind};
 use serde_json::{Map, Value, json};
@@ -21,8 +18,6 @@ fn refused(result: Result<(), Failure>) -> String {
         other => panic!("{other:?}"),
     }
 }
-
-// ---- the catalog -------------------------------------------------------------------------------------------------
 
 #[test]
 fn the_table_matches_its_epoch_so_a_change_needs_a_new_epoch() {
@@ -102,8 +97,6 @@ fn not_available_is_a_result_with_the_catalog_and_the_detail_in_place() {
     assert!(unicode.contains("a\\u00e7\\u00e3o"));
 }
 
-// ---- the head of call ---------------------------------------------------------------------------------------------
-
 #[test]
 fn arguments_must_be_an_object_and_the_tool_must_exist() {
     let ok = |name: Value, args: Value| api::validate_call(&name, &args, &names());
@@ -124,11 +117,9 @@ fn limit_count_and_size_are_bounded() {
     assert_eq!(refused(check(json!({"count": -3}))), "count must be 1..200");
     assert_eq!(refused(check(json!({"size": 65537}))), "size must be 1..65536");
     assert_eq!(refused(check(json!({"limit": true}))), "limit must be 1..200", "a bool is refused before int() sees it");
-    // int() semantics: numeric strings and floats are accepted
     assert!(check(json!({"limit": "40"})).is_ok());
     assert!(check(json!({"limit": 40.9})).is_ok());
     assert_eq!(refused(check(json!({"limit": 0.5}))), "limit must be 1..200");
-    // the first bad key in limit, count, size order wins
     assert_eq!(refused(check(json!({"size": 0, "limit": 0}))), "limit must be 1..200");
     match check(json!({"limit": "ten"})) {
         Err(Failure::Raise(raise)) => assert_eq!(raise.message, "invalid literal for int() with base 10: 'ten'"),
@@ -139,8 +130,6 @@ fn limit_count_and_size_are_bounded() {
         other => panic!("{other:?}"),
     }
 }
-
-// ---- answers --------------------------------------------------------------------------------------------------
 
 #[test]
 fn bytes_are_upper_case_hex_separated_by_spaces() {
@@ -194,7 +183,7 @@ fn the_evidence_export_is_an_absolute_md_path() {
     ] {
         assert!(!(api::export_path_ok(bad).unwrap()), "{bad}");
     }
-    // pathlib calls each of these absolute with the suffix .md (Python 3.15)
+    // pathlib calls each of these absolute with the suffix .md
     for odd in [r"\\server\share\x.md", r"\\?\C:\x.md", "C:\\x:y.md", "C:\\caf\u{e9}.md"] {
         assert!(api::export_path_ok(odd).unwrap(), "{odd}");
     }
@@ -231,7 +220,7 @@ fn the_job_listing_is_newest_first_projected_and_stable() {
     assert_eq!(parsed["jobs"][3]["log_path"], json!("x"));
     assert_eq!(parsed["detail"], json!("Pass an id to job status for bounded logs and full metadata."));
     assert!(text.starts_with("{\n  \"jobs\": [\n    {\n      \"id\": \"e\""));
-    // a key that is null or text cannot be ordered against numbers: the original raises, so this is not modelled
+    // a key that is null or text cannot be ordered against numbers
     assert!(api::job_listing(&[json!({"created_at": null}), json!({"id": 1})], 5).is_err());
     assert!(api::job_listing(&[json!({"created_at": "2026"}), json!({"id": 1})], 5).is_err());
 }
@@ -257,8 +246,6 @@ fn backups_take_list_verify_or_remove() {
     assert!(op(json!({"op": "delete"})).is_err());
     assert!(op(json!({"op": null})).is_err());
 }
-
-// ---- addresses --------------------------------------------------------------------------------------------------
 
 const BASE: u64 = 0x1_4000_0000;
 

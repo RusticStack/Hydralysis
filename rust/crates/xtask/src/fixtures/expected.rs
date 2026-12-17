@@ -1,6 +1,4 @@
 //! Generates `tests/fixtures/expected/<fixture>.json` from independent models.
-//!
-//! Ported from `tests/fixtures/make_trace_expected.py`.
 
 use crate::fixtures::fnv_names;
 use crate::fixtures::to_json_indent1;

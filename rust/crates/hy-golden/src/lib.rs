@@ -1,7 +1,5 @@
-//! `tools/golden.py` in rust: the golden decompile-diff harness's pure machinery — normaliser,
-//! capture directories, diff and gate, timing tables, tree proofs. The
-//! capture drivers (which run a decompiler) stay in Python's replacement's tooling; what the
-//! tests pin is here.
+//! The golden decompile-diff harness behind `cargo xtask golden`: normaliser, capture directories, diff and gate, timing tables,
+//! tree proofs. The C text comes from `tools/golden/GoldenExport.java`; nothing here runs a decompiler.
 
 pub mod capture;
 pub mod classify;

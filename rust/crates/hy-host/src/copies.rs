@@ -1,6 +1,5 @@
-//! The engine half of a view's working copy (`workcopy.py`: `_apply`, `probe`, `_fork`, `_base`, `_build_base`, `warm_base`,
-//! `_marker`, `_sync`, `_retire`, `discard_forks`, `retire_copies`, `release`, `reader`, `repair`, `refresh`), and the program
-//! opens they share (`query.open_program`, `run_script`).
+//! The engine half of a view's working copy: the shared base, the forks, the sync that replays records, and the discards; and the
+//! program opens they share.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -22,19 +21,18 @@ use serde_json::{Map, Value, json};
 
 use crate::link::{Link, NOT_CONNECTED};
 
-/// `workcopy._GONE`: what says a program or project is no longer there.
+/// What says a program or project is no longer there.
 pub const GONE: [&str; 4] = ["not_found", "no_project", "closed", "no_program"];
 const DISCARD_WAIT_MS: i64 = 30_000;
 const DISCARD_LOCK_S: f64 = 5.0;
-/// `workcopy.BASE_WAIT_S`.
 const BASE_WAIT_S: f64 = 30.0;
 const APPLY_WAIT_MS: i64 = 300_000;
 const SAVE_WAIT_MS: i64 = 600_000;
 
-/// What a process that keeps its own reader rows (the Python extension) closes before a discard.
+/// What a process that keeps its own reader rows closes before a discard.
 pub type ReaderHook = Arc<dyn Fn(&[String]) + Send + Sync>;
 
-/// An `hydra.EngineError` as the view machinery carries it, or `RuntimeError` when no connection could be made.
+/// The engine's error as the view machinery carries it, or `Error::Runtime` when no connection could be made.
 #[must_use]
 pub fn engine_err(error: EngineError) -> Error {
     if error.code == NOT_CONNECTED {
@@ -52,7 +50,6 @@ pub fn engine_err(error: EngineError) -> Error {
     }))
 }
 
-/// `uuid.uuid4().hex`.
 #[must_use]
 pub fn random_hex(bytes: usize) -> String {
     let mut buffer = vec![0u8; bytes];
@@ -60,7 +57,7 @@ pub fn random_hex(bytes: usize) -> String {
     hex::encode(buffer)
 }
 
-/// `round(x, 3)` of seconds.
+/// Rounded to milliseconds.
 #[must_use]
 pub fn seconds_since(started: Instant) -> f64 {
     (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0
@@ -71,7 +68,7 @@ fn registry() -> &'static Registry {
     REGISTRY.get_or_init(Registry::new)
 }
 
-/// `query.forget`: the rows of a connection that was reset. (`Link::reset` does this itself.)
+/// Drops the rows of a connection that was reset. (`Link::reset` does this itself.)
 pub fn forget(link: &Link) {
     registry().forget(link.key());
 }
@@ -81,7 +78,6 @@ pub(crate) fn forget_key(key: &str) {
     registry().forget(key);
 }
 
-/// The cached rows of a connection.
 #[must_use]
 pub fn rows_of(link: &Link) -> Vec<Row> {
     registry().rows(link.key())
@@ -93,20 +89,20 @@ pub fn entries_of(link: &Link) -> Vec<(String, String, bool, Row)> {
     registry().entries(link.key())
 }
 
-/// `query._holding()`: the programs this thread's opens hand out are closed last while the guard lives.
+/// The programs this thread's opens hand out are closed last while the guard lives.
 #[must_use]
 pub fn holding() -> hy_query::session::Holding<'static> {
     registry().holding()
 }
 
-/// `query._drop_rows_under`: a connection's rows of programs whose project lies under one of FOLDERS.
+/// Drops a connection's rows of programs whose project lies under one of FOLDERS.
 pub fn drop_rows_under(link: &Link, folders: &[PathBuf]) {
     let names: Vec<String> = folders.iter().map(|folder| folder.to_string_lossy().into_owned()).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     registry().drop_rows_under(link.key(), &names);
 }
 
-/// `workcopy.close_superseded_readers`: close this process's read-only uses of the view's working copies that are not its current
+/// Close this process's read-only uses of the view's working copies that are not its current
 /// one, and discard what the daemon still holds of them. Cheap when there is nothing to do; a busy view is left to its next use.
 pub fn close_superseded_readers(settings: &Settings, target: &Target, copies: &Copies) {
     let folders: Vec<String> = view_folders(settings, target).iter().map(|folder| norm(&folder.to_string_lossy())).collect();
@@ -145,8 +141,8 @@ pub fn close_superseded_readers(settings: &Settings, target: &Target, copies: &C
     let _ = forget_current(settings, target, &still, None);
 }
 
-/// `viewgov.delete_idle_folders`: delete the fork folder of every view of the lineage that nobody holds and that was idle for
-/// IDLE_DELETE_S. The store is never touched, a fork the engine still has open is kept, and a view with a live holder is skipped.
+/// Delete the fork folder of every view of the lineage that nobody holds and that was idle for IDLE_DELETE_S. The store is
+/// never touched, a fork the engine still has open is kept, and a view with a live holder is skipped.
 pub fn delete_idle_folders(
     settings: &Settings,
     template: &Target,
@@ -213,13 +209,11 @@ pub fn drop_row(link: &Link, program: &str) {
     registry().drop_program(link.key(), program);
 }
 
-/// `query.open_program`.
 pub fn open_program(link: &Link, gpr: &str, target: &Target, options: &OpenOptions) -> Result<Row> {
     let text = |key: &str| target.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
     open_named(link, gpr, &text("program"), &text("sha256"), options)
 }
 
-/// `query.open_program` by program and digest.
 pub fn open_named(link: &Link, gpr: &str, program: &str, sha256: &str, options: &OpenOptions) -> Result<Row> {
     registry().open_program(link, gpr, program, sha256, options).map_err(|error| match error {
         OpenError::Engine(error) => engine_err(error),
@@ -250,7 +244,6 @@ fn request(action: &str, timeout_s: i64) -> Map<String, Value> {
     body
 }
 
-/// `query.run_script` of one RusticQuery request.
 pub fn script(
     settings: &Settings,
     link: &Link,
@@ -263,7 +256,7 @@ pub fn script(
     run_script(link, key, &Value::Object(body.clone()), timeout_s, Some(&requests), wait_ms, None).map_err(script_err)
 }
 
-/// `run_script` of the `functions` listing that the verifications compare.
+/// The `functions` listing that the verifications compare.
 pub fn listing(settings: &Settings, link: &Link, key: &str) -> Result<Vec<Value>> {
     let mut body = request("functions", 60);
     body.insert("limit".into(), json!(200));
@@ -271,12 +264,11 @@ pub fn listing(settings: &Settings, link: &Link, key: &str) -> Result<Vec<Value>
     Ok(reply.get("functions").and_then(Value::as_array).cloned().unwrap_or_default())
 }
 
-/// What `_apply` refused.
 #[derive(Debug)]
 pub enum ApplyError {
-    /// `workcopy.VerifyMismatch`: a value other than the one a record saw; the whole transaction was rolled back.
+    /// A value other than the one a record saw; the whole transaction was rolled back.
     Mismatch { message: String, detail: Value },
-    /// `ValueError` (the engine refused the replay) or `RuntimeError`.
+    /// `Error::Value` (the engine refused the replay) or any other error.
     Refused(Error),
 }
 
@@ -289,7 +281,7 @@ impl From<ApplyError> for Error {
     }
 }
 
-/// `workcopy._apply`: RECORDS in one owner transaction, the marker set to STATE (`null` clears it).
+/// Applies RECORDS in one owner transaction, the marker set to STATE (`null` clears it).
 #[allow(clippy::too_many_arguments)]
 pub fn apply(
     settings: &Settings,
@@ -345,7 +337,7 @@ pub fn apply(
     Ok(response)
 }
 
-/// `workcopy.probe`: the current value of each (subject, field), read-only. A pair the engine cannot probe maps to null.
+/// The current value of each (subject, field), read-only. A pair the engine cannot probe maps to null.
 pub fn probe(
     settings: &Settings,
     link: &Link,
@@ -372,7 +364,7 @@ pub fn probe(
     Ok(found)
 }
 
-/// `workcopy._marker`: the overlay state the program object holds now.
+/// The overlay state the program object holds now.
 pub fn marker(settings: &Settings, link: &Link, key: &str) -> Result<Option<Value>> {
     let (response, _) = script(settings, link, key, &request("overlay_state", 10), 10, 0)?;
     match response.get("overlay_state").and_then(Value::as_str).filter(|t| !t.is_empty()) {
@@ -381,7 +373,6 @@ pub fn marker(settings: &Settings, link: &Link, key: &str) -> Result<Option<Valu
     }
 }
 
-/// `integrity.project_folder`.
 #[must_use]
 pub fn project_folder(path: &str) -> PathBuf {
     let path = Path::new(path);
@@ -391,12 +382,10 @@ pub fn project_folder(path: &str) -> PathBuf {
     }
 }
 
-/// `integrity.scan`.
 pub fn scan(path: &str) -> Result<Value> {
     hy_engine::integrity::scan(&project_folder(path)).map_err(|e| Error::Runtime(format!("{e:?}")))
 }
 
-/// `integrity.is_sealed`.
 fn is_sealed(folder: &Path) -> bool {
     if folder.join("SEALED.json").is_file() {
         return true;
@@ -412,13 +401,13 @@ fn is_sealed(folder: &Path) -> bool {
     })
 }
 
-/// `integrity.CorruptNewest` (a `ValueError`) carries the report; everything else is an ordinary error.
+/// A project whose damage could not be moved aside, with the scan report.
 pub struct Corrupt {
     pub message: String,
     pub report: Value,
 }
 
-/// `integrity.check_fork` of a disposable fork: a damaged newest version is moved aside, never deleted.
+/// For a disposable fork: a damaged newest version is moved aside, never deleted.
 pub fn check_fork(gpr: &str) -> std::result::Result<Value, Corrupt> {
     let corrupt = |message: String, report: Value| Corrupt { message, report };
     let before = scan(gpr).map_err(|e| corrupt(e.to_string(), Value::Null))?;
@@ -481,7 +470,6 @@ fn fork_fields(settings: &Settings, project: &str, destination: &Path, purpose: 
     fields
 }
 
-/// `fork_project` of PROJECT into DESTINATION.
 pub fn fork_project(
     link: &Link,
     settings: &Settings,
@@ -534,7 +522,6 @@ fn fork(
     Ok(forked)
 }
 
-/// `workcopy.engine_release`.
 fn engine_release(link: &Link) -> Value {
     let Ok(hello) = link.hello() else {
         return Value::Null;
@@ -560,7 +547,7 @@ fn read_record(path: &Path) -> Value {
     hy_core::sealed::read_sealed_info(path, &hy_core::sealed::ReadOptions::default(), Some(json!({}))).map_or_else(|_| json!({}), |r| r.0)
 }
 
-/// `workcopy._base_ready`: the base built in FOLDER, or `None` while it has no completion marker.
+/// The base built in FOLDER, or `None` while it has no completion marker.
 fn base_ready(folder: &Path) -> Option<Value> {
     let record = read_record(&folder.join("COMPLETE.json"));
     let gpr = record.get("gpr").and_then(Value::as_str).filter(|g| !g.is_empty())?;
@@ -647,7 +634,7 @@ fn build_base(
     Ok(record)
 }
 
-/// `workcopy._base`: the master in the engine's current format, once per base key for every view and every process.
+/// The master in the engine's current format, once per base key for every view and every process.
 fn base(
     settings: &Settings,
     writer: &Link,
@@ -698,7 +685,7 @@ fn base(
     }
 }
 
-/// `workcopy.warm_base`: best effort, because a base is a cache and the first sync that needs it builds it.
+/// Best effort, because a base is a cache and the first sync that needs it builds it.
 pub fn warm_base(settings: &Settings, writer: &Link, target: &Target, master_gpr: &str, lineage_id: &str, generation: i64) {
     let Ok(opened) = writer.ask("open_project", &[("path", json!(master_gpr))]) else {
         return;
@@ -712,7 +699,7 @@ fn resolved_lower(path: &str) -> String {
     norm(path)
 }
 
-/// `workcopy._retire`: remove old working copies the engine no longer has open; keep the rest for a later sync.
+/// Removes old working copies the engine no longer has open; returns the rest, kept for a later sync.
 fn retire_gprs(link: &Link, gprs: &[String]) -> Vec<String> {
     if gprs.is_empty() {
         return Vec::new();
@@ -758,9 +745,8 @@ impl Copies {
         }
     }
 
-    /// `workcopy.discard_forks`: close each working copy in GPRS in the daemon and discard the edits it holds unsaved. The
-    /// view's writer lane joins the copy as a writer, which adopts the orphaned work, and closes it with discard. The caller
-    /// holds the view lock.
+    /// Close each working copy in GPRS in the daemon and discard the edits it holds unsaved. The view's writer lane joins the
+    /// copy as a writer, which adopts the orphaned work, and closes it with discard. The caller holds the view lock.
     pub fn discard_forks(&self, settings: &Settings, target: &Target, gprs: &[String], writer: Option<&Link>) -> Value {
         let mut closed = Vec::new();
         let mut projects = Vec::new();
@@ -876,7 +862,7 @@ impl Copies {
         finish(json!({"closed": closed, "projects": projects, "failed": failed}))
     }
 
-    /// `workcopy.retire_copies`: close every working copy of the view except KEEP. The caller holds the view lock.
+    /// Close every working copy of the view except KEEP. The caller holds the view lock.
     pub fn retire_copies(&self, settings: &Settings, target: &Target, keep: &[String]) -> Result<Value> {
         let gone = superseded_forks(settings, target, keep, &[])?;
         if gone.is_empty() {
@@ -894,8 +880,8 @@ impl Copies {
         Ok(done)
     }
 
-    /// `workcopy._sync`: bring the working copy to the store (plus EXTRA, the records being added). The caller holds the view
-    /// lock. Changes stay in the daemon after this connection leaves; nothing saves them, and the store is the record.
+    /// Bring the working copy to the store (plus EXTRA, the records being added). The caller holds the view lock. Changes stay
+    /// in the daemon after this connection leaves; nothing saves them, and the store is the record.
     pub fn sync(
         &self,
         settings: &Settings,
@@ -1082,8 +1068,7 @@ impl Copies {
         Ok(Value::Object(state))
     }
 
-    /// `views._abandon_copy`: a rebuilt copy nothing will switch to, closed with discard. Best effort: a later sync finds it on
-    /// disk and closes it then.
+    /// A rebuilt copy nothing will switch to, closed with discard. Best effort: a later sync finds it on disk and closes it then.
     pub fn abandon(&self, settings: &Settings, target: &Target, gpr: &str) {
         let copy = [gpr.to_string()];
         self.discard_and_retire(settings, target, &copy);
@@ -1102,7 +1087,7 @@ impl Copies {
         retired
     }
 
-    /// `workcopy.repair`: re-sync the working copy from the store, whatever its program holds now.
+    /// Re-sync the working copy from the store, whatever its program holds now.
     pub fn repair(&self, settings: &Settings, target: &Target, timeout_s: i64) -> Result<Value> {
         hy_views::lifecycle::heal(settings, target)?;
         let _lock = view_lock(settings, target, None)?;
@@ -1110,8 +1095,7 @@ impl Copies {
         self.sync(settings, target, &store, timeout_s, None, true)
     }
 
-    /// `workcopy.release`'s discard half: close the view's copies and forget the ones the daemon let go of. A running sync of
-    /// the view owns them instead.
+    /// Close the view's copies and forget the ones the daemon let go of. A running sync of the view owns them instead.
     pub fn release(&self, settings: &Settings, target: &Target, start: bool) -> Result<Vec<Value>> {
         let state = working_state(settings, target)?;
         let mut forks: Vec<String> = Vec::new();
@@ -1145,7 +1129,7 @@ impl Copies {
     }
 }
 
-/// `workcopy._still_open`: the GPRS whose program the daemon still holds after a discard. Unknown counts as held.
+/// The GPRS whose program the daemon still holds after a discard. Unknown counts as held.
 fn still_open(link: &Link, gprs: &[String]) -> Vec<String> {
     if gprs.is_empty() {
         return Vec::new();

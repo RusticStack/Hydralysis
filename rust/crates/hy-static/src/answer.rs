@@ -1,8 +1,7 @@
 //! The engine-shaped JSON for the questions the static plane answers exactly.
 //!
-//! `RusticQuery.java` answers with the program envelope (`id`, `program`, `sha256`, `image_base`, `address_kind`),
-//! then the rows of the action (`references`, `function`, `functions`), then `ok`. Anything else the script returns
-//! for other actions needs data this plane does not read, and is not answered here.
+//! The engine answers with the program envelope (`id`, `program`, `sha256`, `image_base`, `address_kind`), then the rows of the
+//! action, then `ok`.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -34,8 +33,8 @@ fn cursor_or_address(info: &ProgramInfo, request: &Value) -> Result<u64> {
     parse_address(info, if cursor.is_empty() { text(request, "address") } else { cursor })
 }
 
-/// `RusticQuery.address(String)` for the default space: `rva:` adds the image base, `va:` and `0x` are dropped,
-/// the rest is a hexadecimal offset. Anything `toAddr` would refuse is declined.
+/// An address of the default space: `rva:` adds the image base, `va:` and `0x` are dropped, the rest is a hexadecimal
+/// offset. Anything Ghidra's `toAddr` would refuse is declined.
 fn parse_address(info: &ProgramInfo, value: &str) -> Result<u64> {
     let value = value.trim();
     let hex = |digits: &str| -> Result<u64> {
@@ -75,7 +74,7 @@ fn head(info: &ProgramInfo, request: &Value) -> Result<(Map<String, Value>, usiz
     Ok((out, limit))
 }
 
-/// Answer `request` (the JSON `RusticQuery` is given) for `program` when this plane can do it exactly.
+/// Answer `request` (the JSON of the engine's `query` command) for `program` when this plane can do it exactly.
 ///
 /// This reads what it needs from `program` and keeps nothing (function rows are rebuilt on every call);
 /// [`answer_in_project`] is the cached path.
@@ -93,8 +92,7 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
         let mut probe = Map::new();
         crate::data::data_answer(program, address, limit, table, &mut probe)?;
         if !table && probe.get("data") == Some(&Value::Null) {
-            // The engine's answer here is its IllegalArgumentException envelope; the plane knows
-            // the same fact from the stored rows and answers it instead of declining.
+            // The engine's own error text: the stored rows establish the same fact, so it is answered, not declined.
             out.insert(
                 "error".into(),
                 json!(
@@ -107,7 +105,7 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
             return Ok(Value::Object(out));
         }
         if probe.get("data") == Some(&Value::Null) {
-            probe.remove("data"); // the script's Gson leaves null members out
+            probe.remove("data"); // the engine leaves null members out
         }
         out.extend(probe);
         out.insert("ok".into(), json!(true));
@@ -132,7 +130,7 @@ pub fn answer(program: &StaticProgram, request: &Value) -> Result<Value> {
     }
     if action == "blocks" {
         let address = parse_address(program.info(), text(request, "address"))?;
-        // The function row rides along, exactly as RusticQuery embeds it; reuse the index path.
+        // The engine's answer carries the function row too.
         index_allowed(program.located().stamp.len)?;
         let data = FunctionData::build(program)?;
         let found =
@@ -215,7 +213,7 @@ fn function_actions(info: &ProgramInfo, data: &FunctionData, request: &Value, li
     if text(request, "action") == "function" { function(info, data, request, out) } else { functions(info, data, request, limit, out) }
 }
 
-/// `RusticQuery`: `getFunctionContaining(address)`, or an error the engine words.
+/// `getFunctionContaining(address)`, or an error the engine words.
 fn function(info: &ProgramInfo, data: &FunctionData, request: &Value, out: &mut Map<String, Value>) -> Result<()> {
     let address = parse_address(info, text(request, "address"))?;
     let found =
@@ -225,7 +223,7 @@ fn function(info: &ProgramInfo, data: &FunctionData, request: &Value, out: &mut 
     Ok(())
 }
 
-/// `RusticQuery` `functions`: entry order from the cursor, at most 2000 scanned and `limit` rows per page.
+/// Entry order from the cursor, at most 2000 scanned and `limit` rows per page.
 fn functions(info: &ProgramInfo, data: &FunctionData, request: &Value, limit: usize, out: &mut Map<String, Value>) -> Result<()> {
     let contains = text(request, "contains");
     if !contains.is_ascii() {
@@ -283,9 +281,7 @@ pub fn answer_in_project_with(cache: &Cache, project: &Path, program: &str, requ
     if !ACTIONS.contains(&action) {
         return Err(Error::unsupported(format!("action {action:?} needs the engine")));
     }
-    // Actions beyond xrefs/function/functions have their dispatch in `answer` alone; routing
-    // them through function_actions answered a functions listing for anything else. Open the
-    // program through the same cache and delegate, keeping the files-changed validation.
+    // `answer` alone dispatches every other action; `function_actions` would answer a functions listing for it.
     if !matches!(action, "xrefs" | "function" | "functions") {
         let opened = cache.open(project, program)?;
         let answered = answer(&opened, request)?;

@@ -1,9 +1,18 @@
-//! The overlay store as a sealed snapshot plus a per-view append log (port of `hydralysis.storelog`, H16).
+//! The overlay store as a sealed snapshot plus a per-view append log: a mutation appends one row instead of writing the
+//! whole store again.
 //!
-//! Formats are byte-identical to the Python implementation: the snapshot is the v3 store record plus `log_anchor` and
-//! `log_prev`; a log row is `{"a": anchor, "n": k, "set": {...}, "lists": {field: {"drop": i, "push": [..]}}}` and the
-//! first row after a snapshot also carries `prev`. See the Python module docstring for the recovery and compaction
-//! rules, which this port keeps unchanged.
+//! The snapshot is the v3 store record plus `log_anchor` (a fresh id per snapshot) and `log_prev` (the anchor of the
+//! snapshot it replaced). A log row is `{"a": anchor, "n": k, "set": {...}, "lists": {field: {"drop": i, "push": [..]}}}`;
+//! `n` counts from 1 within the snapshot that `a` names, and the first row after a snapshot also carries `prev`. Stores on
+//! disk have this format.
+//!
+//! A reader takes no lock: it applies the rows of the snapshot's anchor in order, then those of each later snapshot whose
+//! `prev` chains to it. A torn tail is ignored (the next append repairs it); corruption inside the log is `store_corrupt`.
+//! A snapshot without `log_anchor` takes no rows, so a stale log is never replayed onto it.
+//!
+//! Compaction appends the row first, then writes the new snapshot (the old one becomes `.bak`), then trims the log to the
+//! rows from the `.bak` snapshot on. So `.bak` plus the log also reaches the newest state, and a crash at any point leaves
+//! a chain that reads as the last acknowledged state. The writer must hold the view's lock.
 
 use hy_core::appendlog::{self, AppendLog, frame};
 use hy_core::error::{Error, Result};
@@ -27,7 +36,7 @@ static EVERY: AtomicU64 = AtomicU64::new(SNAPSHOT_EVERY);
 static LOG_BYTES: AtomicUsize = AtomicUsize::new(SNAPSHOT_LOG_BYTES);
 static ENTRIES: AtomicUsize = AtomicUsize::new(CACHE_ENTRIES);
 
-/// Override the compaction thresholds and the cache bound (the Python module's patchable constants, used by tests).
+/// Override the compaction thresholds and the cache bound (used by tests).
 pub fn configure(snapshot_every: u64, snapshot_log_bytes: usize, cache_entries: usize) {
     EVERY.store(snapshot_every, Ordering::Relaxed);
     LOG_BYTES.store(snapshot_log_bytes, Ordering::Relaxed);
@@ -51,8 +60,6 @@ pub fn log_path(path: &Path) -> PathBuf {
 fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
-
-// ------------------------------------------------------------------------------------------------- reading
 
 /// [`apply_row`] for a row the caller gives up: its values are moved into the record, not copied.
 pub fn apply_row_owned(record: &mut Value, row: Value) {
@@ -127,12 +134,11 @@ impl Chainer {
     }
 }
 
-/// Read the log of PATH and apply its rows to RECORD (a snapshot) as they are read: one row is in memory at a time, not
-/// the whole log twice. Returns where the chain ends and, per row, the anchor it names and its framed size. RECORD is
-/// meaningless after an error.
 /// The anchor a log row names and the size of its frame.
 type RowSize = (Option<String>, usize);
 
+/// Read the log of PATH and apply its rows to RECORD (a snapshot) as they are read: one row is in memory at a time, not
+/// the whole log twice. Returns where the chain ends and the size of each row. RECORD is meaningless after an error.
 fn apply_log(path: &Path, record: &mut Value) -> Result<(Position, Vec<RowSize>)> {
     let target = log_path(path);
     let mut chainer = Chainer::of(record);
@@ -188,8 +194,6 @@ pub fn read_with(
     }
     Ok(record)
 }
-
-// ------------------------------------------------------------------------------------------------- writing
 
 type Signature = (Option<(i128, u64)>, Option<(i128, u64)>);
 
@@ -425,8 +429,7 @@ pub fn diff_owned(old: &Value, new: Value) -> Map<String, Value> {
     build_row(sets, lists, first_set, first_list)
 }
 
-/// Python builds `lists` and `set` lazily in the order they first occur; the row keys are written set-then-lists only
-/// when both exist in that first-occurrence order, so reproduce it from the positions of the first of each.
+/// `set` and `lists` go in the order in which their first changed field occurs in NEW: recorded log rows have that order.
 fn build_row(
     sets: Map<String, Value>,
     lists: Map<String, Value>,
@@ -462,7 +465,7 @@ fn is_os(error: &Error) -> bool {
     matches!(error, Error::Io(_))
 }
 
-/// Python `ValueError` and its subclasses (`LockBusy`, `StoreCorrupt`, `LineageCorrupt`, JSON decode errors).
+/// A refused value, a busy lock or damaged data, as opposed to an I/O error.
 fn is_value(error: &Error) -> bool {
     matches!(error, Error::Value(_) | Error::LockBusy { .. } | Error::StoreCorrupt { .. } | Error::LineageCorrupt { .. } | Error::Json(_))
 }
@@ -743,8 +746,6 @@ fn append_row(
     }
     Ok(())
 }
-
-// ------------------------------------------------------------------------------------------------- the store in place
 
 /// The store of one path taken out of the process cache, so its owner reads and changes it without a copy: a mutation of a
 /// store of thousands of records then costs what it changes, not the store. It goes back to the cache when dropped, unless it

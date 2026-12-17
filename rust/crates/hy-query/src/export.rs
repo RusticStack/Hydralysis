@@ -1,8 +1,5 @@
-//! Port of the pure parts of `hydralysis/export_worker.py` and `exporting.py`: JSONL replay with provenance and
-//! C-text digest verification (parallel with rayon), body hashing over the PE, completeness and parity helpers.
-//!
-//! Anything that talks to the engine, locks or the job files stays with the caller; these functions take data and
-//! return data, with the exact `ValueError` messages of the Python code.
+//! The parts of an export that need no engine, lock or job file: JSONL replay with provenance and C-text digest
+//! verification, body hashing over the PE, completeness and parity helpers. The recordings fix the refusal texts.
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -32,7 +29,6 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hex(&Sha256::digest(data))
 }
 
-/// `_sha`: SHA-256 of a file, streamed through a map.
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     let file = File::open(path)?;
     if file.metadata()?.len() == 0 {
@@ -122,7 +118,7 @@ fn check_line(n: usize, line: &[u8], has_nl: bool, job: &str, build: &str, mode:
     Line::Row { key: key.to_string(), post }
 }
 
-/// `replay` over the output file (the caller has checked the file exists and resolved its path).
+/// The caller has checked that the file exists and resolved its path.
 pub fn replay_file(
     path: &Path,
     job: &str,
@@ -221,7 +217,7 @@ fn py_hex(text: &str) -> Result<u128, String> {
     u128::from_str_radix(&clean, 16).map_err(|_| err())
 }
 
-/// The outcome of `body_hash`. `Unsupported` means Python must answer (an input shape it would raise on).
+/// `Unsupported` is an input shape this does not read: the caller raises.
 pub enum BodyHash {
     Done(Value),
     Unsupported,
@@ -310,7 +306,7 @@ fn parse_range(text: &str) -> Option<(u128, u128)> {
     (ok(a) && ok(b)).then(|| (u128::from_str_radix(a, 16).unwrap(), u128::from_str_radix(b, 16).unwrap()))
 }
 
-/// `decompile_row`: the completeness fields of a decompile reply (empty for an engine without them).
+/// The completeness fields of a decompile reply (empty for an engine without them).
 pub fn decompile_row(response: &Value) -> Value {
     let summary = decompile::summarize(response);
     if summary.is_empty() {
@@ -326,7 +322,7 @@ pub fn decompile_row(response: &Value) -> Value {
     Value::Object(out)
 }
 
-/// `partial`: any nested `truncated` or `body_truncated` flag set to true.
+/// Any nested `truncated` or `body_truncated` flag set to true.
 pub fn partial(response: &Value) -> bool {
     let mut pending = vec![response];
     while let Some(v) = pending.pop() {
@@ -348,7 +344,7 @@ pub fn keys_sha256(keys: &[&str]) -> String {
     sha256_hex(keys.join("\n").as_bytes())
 }
 
-/// `parity(snapshot, selected, progress)`; None when an input is not in the shape the Python code reads.
+/// None when an input is not in the shape read here.
 pub fn parity(snapshot: &Value, limit: i64, progress_keys: &[&str], succeeded: i64, failed: i64) -> Option<Value> {
     let keys: Vec<&str> = snapshot.get("keys")?.as_array()?.iter().map(Value::as_str).collect::<Option<_>>()?;
     let count = snapshot.get("count")?.as_i64()?;
@@ -361,7 +357,7 @@ pub fn parity(snapshot: &Value, limit: i64, progress_keys: &[&str], succeeded: i
     let unexpected = progress_keys.iter().filter(|k| !listed.contains(**k)).count() as i64;
     let accounted = succeeded + failed;
     let total = snapshot.get("engine_function_total").cloned().unwrap_or(Value::Null);
-    // Python: isinstance(value, int) is true for bool as well
+    // a bool counts as an integer, as in the recorded answers
     let non_internal = match &total {
         Value::Bool(b) => json!(i64::from(*b) - count),
         v if v.is_i64() => json!(v.as_i64().unwrap_or(0) - count),

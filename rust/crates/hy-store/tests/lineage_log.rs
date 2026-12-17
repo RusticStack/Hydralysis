@@ -1,5 +1,4 @@
-//! Port of tests/test_lineage.py: Log and TwoProcessTornTail (plus the head / tamper-cache / status paths the
-//! Python suite reaches through test_commit and test_doctor).
+//! The lineage log: the hash chain, a torn tail, the head, the tamper cache and the status.
 
 #![allow(clippy::result_large_err)]
 
@@ -51,7 +50,6 @@ fn lines_chain_by_the_hash_of_the_previous_valid_line() {
 
 #[test]
 fn a_target_with_a_lineage_resolves_to_the_head_and_keeps_its_key() {
-    // The pure part of test_a_target_with_a_lineage_resolves_...: lineage.resolve. The registry cache assertions belong to targets.py.
     let w = World::with_lineage();
     let generation = w.root.join("elsewhere").join("Owned.gpr");
     lineage::append_current(
@@ -72,7 +70,7 @@ fn a_target_with_a_lineage_resolves_to_the_head_and_keeps_its_key() {
 
 #[test]
 fn configuration_targets_are_not_given_a_lineage_by_the_cache() {
-    // No registry row to extend (registry None): ensure still creates the lineage with the origin key.
+    // No registry row to extend: the lineage is still created with the origin key.
     let w = World::new();
     let made = lineage::ensure(&w.settings, &w.target, None).unwrap();
     assert_eq!(made["origin_key"], "k-owned-0001");
@@ -115,7 +113,7 @@ fn invalid_ids_are_refused() {
     assert_eq!(lineage::lineage_dir(&w.settings, "L-xyz").unwrap_err().to_string(), "invalid lineage id");
 }
 
-// ---- TwoProcessTornTail: the writer that is killed mid-line is a child process re-running this test binary ----
+// The writer that is killed mid-line is a child process re-running this test binary.
 
 #[test]
 fn torn_writer_child() {
@@ -162,8 +160,6 @@ fn a_long_lived_writer_appends_again_after_a_killed_writer_left_a_fragment() {
     assert!(!String::from_utf8_lossy(&fs::read(&log.path).unwrap()).contains("bbbbbbbb")); // no fragment is left in the log
     assert_eq!(append("rollback", json!("c-0000000a")), 4); // a rollback line goes through the same rule
 }
-
-// ---- head, tamper cache, status ----
 
 #[test]
 fn head_reports_a_torn_tail_and_a_missing_log() {

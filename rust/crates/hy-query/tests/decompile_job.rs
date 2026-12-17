@@ -1,5 +1,3 @@
-//! Ports of `Job` in tests/test_decompile_e2e.py, plus the status/dedupe rules of decompile_job.py.
-
 use hy_query::decompile_job::{JobError, Processes, Store, call_key, find_running, job_path, new_record, run, status};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -8,7 +6,7 @@ use std::time::Duration;
 const NO_PCODE: &str = "No pcode could be generated at 0x143020480";
 const ID: &str = "decompile-0123456789ab";
 
-/// Plain JSON files (the sealed store is Python's `durable`).
+/// Plain JSON files instead of the sealed store.
 struct Files;
 
 impl Store for Files {

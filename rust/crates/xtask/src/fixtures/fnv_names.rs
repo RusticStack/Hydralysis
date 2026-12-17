@@ -1,6 +1,4 @@
-//! Generates `tests/fixtures/fnv_names.c` (spec 15.6 fixture).
-//!
-//! Ported from `tests/fixtures/gen_fnv_names.py`.
+//! Generates `tests/fixtures/fnv_names.c`.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;

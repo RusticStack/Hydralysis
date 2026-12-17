@@ -1,4 +1,4 @@
-//! The options of `type_edit kind=rebase|merge|publish`, checked (`views.validate`).
+//! The options of `type_edit kind=rebase|merge|publish`, checked.
 
 use serde_json::{Map, Value};
 

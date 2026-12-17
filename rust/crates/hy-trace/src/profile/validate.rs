@@ -1,9 +1,7 @@
-//! `_validate`: every check of a manifest, in the Python's order, because the order of `errors` is the reply.
+//! Every check of a manifest, in a fixed order, because the order of `errors` is the reply.
 //!
-//! The Python reads the TOML tree with `isinstance` checks and `dict.get`; so does this, over `Value`, because the point of
-//! the validator is to answer for values of the wrong type. Where the Python crashes on a value of the wrong type (a list
-//! tested against a set of names raises `TypeError`, which escapes `load_text`) the check simply fails here, with the same
-//! message the Python gives for any other wrong value.
+//! The checks read `Value`, because the point of the validator is to answer for values of the wrong type: such a value
+//! fails its check with the message of any other wrong value.
 
 use super::{hex_sha256, resolve};
 use crate::hashes::Registry;
@@ -68,7 +66,7 @@ pub const MAX_HOOKS: usize = 512;
 pub const MAX_KINDS: usize = 256;
 pub const MAX_PROLOGUE: usize = 64;
 
-/// A pattern of the Python, whose `$` also matches before one final newline (spelled out here as `\n?\z`).
+/// A pattern whose end also matches before one final newline, as Python's `$` does (spelled out here as `\n?\z`).
 struct Pattern(LazyLock<Regex>);
 
 impl Pattern {
@@ -97,7 +95,6 @@ pattern!(QUERY_ID, r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,4}\n?\z");
 static EMPTY: LazyLock<Map<String, Value>> = LazyLock::new(Map::new);
 static EMPTY_TABLE: LazyLock<Value> = LazyLock::new(|| Value::Object(Map::new()));
 
-/// `errors`, with its `add`.
 struct Errors<'a>(&'a mut Vec<String>);
 
 impl Errors<'_> {
@@ -105,7 +102,7 @@ impl Errors<'_> {
         self.0.push(format!("{place}: {}", message.as_ref()));
     }
 
-    /// `_table`: VALUE when it is a table, and the unknown and missing keys reported; an empty table when it is not.
+    /// VALUE when it is a table, and the unknown and missing keys reported; an empty table when it is not.
     fn table<'v>(&mut self, value: Option<&'v Value>, place: &str, allowed: &[&str], required: &[&str]) -> &'v Map<String, Value> {
         let Some(table) = value.and_then(Value::as_object) else {
             self.add(place, "must be a table");
@@ -124,7 +121,7 @@ impl Errors<'_> {
         table
     }
 
-    /// `_rows`: the array at KEY, cut to LIMIT. A key that is absent is an empty array.
+    /// The array at KEY, cut to LIMIT. A key that is absent is an empty array.
     fn rows<'v>(&mut self, data: &'v Map<String, Value>, key: &str, limit: usize) -> &'v [Value] {
         match data.get(key) {
             None => &[],
@@ -142,7 +139,7 @@ impl Errors<'_> {
         }
     }
 
-    /// `_ident`: VALUE when it matches, else the empty name.
+    /// VALUE when it matches, else the empty name.
     fn ident(&mut self, value: Option<&Value>, place: &str, pattern: &Pattern) -> String {
         match value.and_then(Value::as_str) {
             Some(text) if pattern.matches(text) => text.to_owned(),
@@ -153,7 +150,7 @@ impl Errors<'_> {
         }
     }
 
-    /// `_prologues`: one or a few accepted prologues, hex bytes with `??` wildcards, at least one concrete byte.
+    /// One or a few accepted prologues, hex bytes with `??` wildcards, at least one concrete byte.
     fn prologues(&mut self, value: Option<&Value>, place: &str) -> Vec<Value> {
         let single;
         let items: &[Value] = match value {
@@ -183,7 +180,7 @@ impl Errors<'_> {
         out
     }
 
-    /// `_hex_int`: a 32-bit RVA, as a number or `0x...` or `rva:0x...` text.
+    /// A 32-bit RVA, as a number or `0x...` or `rva:0x...` text.
     fn hex_int(&mut self, value: Option<&Value>, place: &str) -> Option<i64> {
         let number = match value {
             Some(Value::Bool(_)) => None,
@@ -214,22 +211,20 @@ fn parse_prologue(item: &Value) -> Result<hy_query::prologue::Expect, String> {
     hy_query::prologue::parse_expect(text).map_err(|error| error.to_string())
 }
 
-/// `value in (names)`.
 fn one_of(value: Option<&Value>, names: &[&str]) -> bool {
     value.and_then(Value::as_str).is_some_and(|text| names.contains(&text))
 }
 
-/// `value in {names}`.
 fn in_set(value: Option<&Value>, names: &HashSet<String>) -> bool {
     value.and_then(Value::as_str).is_some_and(|text| names.contains(text))
 }
 
-/// `isinstance(value, int) and not isinstance(value, bool) and low <= value <= high`.
+/// VALUE when it is an integer (not a boolean) within LOW..=HIGH.
 fn int_in(value: &Value, low: i64, high: i64) -> Option<i64> {
     as_int(value).filter(|number| (low..=high).contains(number))
 }
 
-/// `str(row.get(key, ""))[:count]`.
+/// The text at KEY, cut to COUNT characters; empty when absent.
 fn text_field(row: &Map<String, Value>, key: &str, count: usize) -> Value {
     Value::String(head(&row.get(key).map_or_else(String::new, str_of), count))
 }

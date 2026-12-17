@@ -1,8 +1,5 @@
-//! Port of `hydralysis/proc.py`: children never inherit the server's stdin, owned workers are identified by
-//! (pid, creation time) so a recycled PID is never adopted or killed.
-//!
-//! The Python reaper thread has no counterpart here: `std::process::Child` handles are owned by the caller and a
-//! dropped `Child` does not leave a zombie on Windows.
+//! Children never inherit the server's stdin; owned workers are identified by (pid, creation time), so a recycled PID is
+//! never adopted or killed.
 
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -40,7 +37,6 @@ pub fn configure(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-/// `proc.run`: run to completion with captured output.
 pub fn run(program: &str, args: &[&str]) -> std::io::Result<Output> {
     let mut cmd = Command::new(program);
     cmd.args(args);
@@ -48,7 +44,7 @@ pub fn run(program: &str, args: &[&str]) -> std::io::Result<Output> {
     cmd.output()
 }
 
-/// `proc.identity`: is `pid` alive with the creation time `started_ms` (Unix milliseconds)?
+/// Is `pid` alive with the creation time `started_ms` (Unix milliseconds)?
 pub fn identity(pid: u32, started_ms: i64) -> bool {
     if pid == 0 || started_ms == 0 {
         return false;
@@ -107,7 +103,7 @@ fn identity_os(pid: u32, started_ms: i64) -> bool {
     (actual_ms - started_ms as f64).abs() <= 1000.0
 }
 
-/// `proc.terminate_tree` and the kill half of `proc.stop`: end a process and everything it started.
+/// End a process and everything it started.
 fn kill_tree(pid: u32) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -126,12 +122,11 @@ fn kill_tree(pid: u32) -> Result<(), String> {
     }
 }
 
-/// `proc.terminate_tree`.
 pub fn terminate_tree(pid: u32) -> Result<(), String> {
     kill_tree(pid).map_err(|e| format!("owned process tree cleanup failed: {e}"))
 }
 
-/// `proc.stop`: stop an owned worker whose identity still matches; a worker that is already gone is not an error.
+/// Stop an owned worker whose identity still matches; a worker that is already gone is not an error.
 pub fn stop(pid: u32, started_ms: i64) -> Result<(), String> {
     if !identity(pid, started_ms) {
         return Ok(());

@@ -1,6 +1,5 @@
-//! the production decompile path (RusticQuery, as
-//! `hydralysis.exe` runs it) uses the program's own decompiler options. Real engine only, and the
-//! public MSVC fixtures: HYDRALYSIS_INTEGRATION_FIXTURES names the build directory.
+//! Decompilation uses the program's own decompiler options. Real engine only, and the public MSVC fixtures:
+//! HYDRALYSIS_INTEGRATION_FIXTURES names the build directory.
 
 #[path = "engine_real_world.rs"]
 mod world;
@@ -17,11 +16,10 @@ fn have(parts: &[&str]) -> bool {
     parts.iter().all(|part| base.join(part).is_file())
 }
 
-/// `_symbol`: the address the linker map gives NAME (a decorated symbol), as 0x....
+/// The address the linker map gives NAME (a decorated symbol), as 0x....
 fn symbol(stem: &str, name: &str) -> String {
     let build = Path::new(&fixtures_dir().unwrap_or_default()).join("x86").join(format!("{stem}.map"));
     let text = std::fs::read_to_string(&build).unwrap_or_default();
-    // python: re.compile(r"^\s*\d+:[0-9a-f]+\s+%s\s+([0-9a-f]{8})\s+f" % re.escape(name), re.M)
     let pattern = regex::Regex::new(&format!(r"(?m)^\s*\d+:[0-9a-f]+\s+{}\s+([0-9a-f]{{8}})\s+f", regex::escape(name))).unwrap();
     let found = pattern.captures(&text).unwrap_or_else(|| panic!("{name} is not in {stem}.map"));
     format!("0x{}", &found[1])

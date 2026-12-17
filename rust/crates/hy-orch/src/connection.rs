@@ -1,8 +1,7 @@
-//! `hydra.Engine`: one connection per process, root, role and lane, shared by every thread.
+//! One connection per process, root, role and lane, shared by every thread.
 //!
-//! Only library 1.1.0's shape: the session times its own waits (`deadline_mode() == "native"`), so the pool, the abandon helper
-//! and the supervisor of hydra.2/3 (`hydra.Pool`, `Entry`, `Supervisor`) have no counterpart. An engine of protocol 2 still works:
-//! the session negotiates down and a feature is used only when `hello` advertises it.
+//! The session times its own waits. An engine of protocol 2 still works: the session negotiates down and a feature is used only when
+//! `hello` advertises it.
 
 use hy_engine::hydra as pure;
 use hy_query::session::{Engine as EngineClient, EngineError};
@@ -15,35 +14,30 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-/// `hydra.RELEASE`.
 pub const RELEASE: &str = "12.3-hydra.8";
-/// `hydra.PROTOCOL`.
 pub const PROTOCOL: i64 = 3;
-/// `hydra.PROTOCOL_MIN`.
 pub const PROTOCOL_MIN: i64 = 2;
-/// `hydra.CLIENT_VERSION`.
 pub const CLIENT_VERSION: &str = "1.1.0";
-/// `hydra.INSTANCE`.
 pub const INSTANCE: &str = "rusticre";
-/// `hydra.STALE_S`: after this much idleness a call that may mutate is preceded by a `ping`.
+/// After this much idleness a call that may mutate is preceded by a `ping`.
 const STALE_S: f64 = 30.0;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Why no connection could be made: `str(exception)` of what `hydra.Engine._connect` raises.
+/// Why no connection could be made; each kind is the Python class it is reported as.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConnectError {
     /// `RuntimeError`.
     Runtime(String),
     /// `ValueError` (a bad `expected_agents`).
     Value(String),
-    /// An `OSError` whose words are the file system's.
+    /// `OSError`: the words are the file system's.
     Os(String),
 }
 
-/// `hydra._IDENTITY`: the labels of every request of this process.
+/// The labels of every request of this process.
 #[derive(Debug, Clone)]
 struct Identity {
     client: String,
@@ -61,14 +55,13 @@ fn identity_cell() -> &'static Mutex<Identity> {
     })
 }
 
-/// `hydra.set_harness`: NAME, sanitised already by the caller (`tools::harness_label`).
+/// NAME, sanitised already by the caller (`tools::harness_label`).
 pub fn set_harness(name: &str) {
     if !name.is_empty() {
         name.clone_into(&mut lock(identity_cell()).harness);
     }
 }
 
-/// `hydra.identity()`.
 #[must_use]
 pub fn identity() -> Value {
     let found = lock(identity_cell());
@@ -92,19 +85,19 @@ fn shared() -> &'static Mutex<Shared> {
     SHARED.get_or_init(Mutex::default)
 }
 
-/// `Engine._preparing`: `write_daemon_config` writes a fixed path, connects of different keys take turns.
+/// `write_daemon_config` writes a fixed path, so connects of different keys take turns.
 fn preparing() -> &'static Mutex<()> {
     static PREPARING: Mutex<()> = Mutex::new(());
     &PREPARING
 }
 
-/// `Engine._starting`: state folder -> the lock of this process's connects that may start its daemon.
+/// State folder -> the lock of this process's connects that may start its daemon.
 fn starting(state: &str) -> Arc<Mutex<()>> {
     static STARTING: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
     lock(STARTING.get_or_init(Mutex::default)).entry(state.to_owned()).or_default().clone()
 }
 
-/// `hydra.Engine(settings, role, start, lane)`. The connections live in the process; this value is cheap to make.
+/// The connections live in the process; this value is cheap to make.
 #[derive(Debug, Clone)]
 pub struct Engine {
     settings: Map<String, Value>,
@@ -115,7 +108,6 @@ pub struct Engine {
     key: String,
 }
 
-/// `hydra.state_dir`.
 #[must_use]
 pub fn state_dir(root: &Path) -> PathBuf {
     root.join("hydra").join("state")
@@ -126,7 +118,7 @@ fn user_scripts(root: &Path) -> PathBuf {
     root.join("hydra").join("user-scripts")
 }
 
-/// `hydra.write_daemon_config`: durable, not sealed, written only when it changed.
+/// Durable, not sealed, written only when it changed.
 fn write_daemon_config(settings: &Map<String, Value>, root: &Path) -> Result<(), ConnectError> {
     let state = state_dir(root);
     let io = |error: std::io::Error| ConnectError::Os(error.to_string());
@@ -146,7 +138,7 @@ fn write_daemon_config(settings: &Map<String, Value>, root: &Path) -> Result<(),
 }
 
 impl Engine {
-    /// `hydra.Engine(settings, role=ROLE, start=START, lane=LANE)`. SETTINGS is `backends.resolved`'s answer.
+    /// SETTINGS is `backends::resolved`'s answer.
     #[must_use]
     pub fn new(settings: &Map<String, Value>, root: &Path, role: &str, start: bool, lane: &str) -> Self {
         let mut key = root.to_string_lossy().to_lowercase();
@@ -179,7 +171,7 @@ impl Engine {
         })?)
     }
 
-    /// `Engine._connect`: the scripts and the daemon's configuration, the launcher, then the pin of what answered.
+    /// The scripts' folder and the daemon's configuration, the launcher, then the pin of what answered.
     fn open(&self) -> Result<Arc<Session>, ConnectError> {
         {
             let _turn = lock(preparing());
@@ -242,8 +234,6 @@ impl Engine {
         }
     }
 
-    /// `Engine.session`.
-    ///
     /// # Errors
     /// See [`ConnectError`].
     pub fn session(&self) -> Result<Arc<Session>, ConnectError> {
@@ -267,7 +257,7 @@ impl Engine {
         Ok(session)
     }
 
-    /// `Engine.reset`: drop the shared connection.
+    /// Drop the shared connection.
     pub fn reset(&self) {
         let link = lock(shared()).links.remove(&self.key);
         if let Some(link) = link {
@@ -275,7 +265,7 @@ impl Engine {
         }
     }
 
-    /// `Engine.hello`: without the token.
+    /// The daemon's hello without the token.
     ///
     /// # Errors
     /// See [`ConnectError`].
@@ -286,7 +276,7 @@ impl Engine {
         Ok(info)
     }
 
-    /// `Engine.capabilities`: what the engine advertises, nothing on protocol 2.
+    /// What the engine advertises, nothing on protocol 2.
     ///
     /// # Errors
     /// See [`ConnectError`].
@@ -301,7 +291,7 @@ impl Engine {
         Ok(found.iter().filter(|(_, value)| value.is_i64() || value.is_u64()).map(|(k, v)| (k.clone(), v.clone())).collect())
     }
 
-    /// `Engine.stop`: `{"stopped": ...}`.
+    /// `{"stopped": ...}`.
     ///
     /// # Errors
     /// The launcher's.
@@ -313,7 +303,7 @@ impl Engine {
     pub fn stop(&self, force: bool) -> Result<Value, ClientError> {
         const STOP_S: f64 = 30.0;
         self.reset();
-        // `pool.close_all`: every other connection of this process too, or the engine counts them as other clients and refuses
+        // every other connection of this process too, or the engine counts them as other clients and refuses
         let links: Vec<Link> = lock(shared()).links.drain().map(|(_, link)| link).collect();
         for link in links {
             link.session.close_ref();
@@ -369,7 +359,7 @@ impl Engine {
         }))
     }
 
-    /// `hydra._probe`: ping a connection idle for `STALE_S` before a call that may mutate; reconnect if it is dead.
+    /// Ping a connection idle for `STALE_S` before a call that may mutate; reconnect if it is dead.
     fn probe(&self, session: Arc<Session>) -> Result<Arc<Session>, ConnectError> {
         let idle = {
             let mut all = lock(shared());
@@ -398,7 +388,7 @@ impl Engine {
         }
     }
 
-    /// Send a long request without waiting (`Engine.send`): an import, an export script.
+    /// Send a long request without waiting: an import, an export script.
     ///
     /// # Errors
     /// See [`ConnectError`]; a failed send is the client's.
@@ -410,7 +400,7 @@ impl Engine {
         Ok((session, rid))
     }
 
-    /// `Engine.wait`: the answer to a [`Engine::send`], never retried; a lost connection leaves the outcome unknown unless it was a read.
+    /// The answer to a [`Engine::send`], never retried; a lost connection leaves the outcome unknown unless it was a read.
     ///
     /// # Errors
     /// The engine's refusal, as [`EngineError`].
@@ -420,7 +410,7 @@ impl Engine {
                 matches!(error, ClientError::Session(found) if found.code == code::CLOSED) || !matches!(error, ClientError::Session(_));
             client_failure(error, command, closed && !pure::idempotent_command(command))
         };
-        // `Session::wait` gives the whole answer, unlike the library's `wait`: its `ok` is still to be looked at.
+        // `Session::wait` gives the whole answer: its `ok` is still to be looked at
         let mut answer = session.wait(rid, None).map_err(|error| refused(&error))?;
         if answer.get("ok") != Some(&Value::Bool(true)) {
             let found = answer.get("error").cloned().unwrap_or(Value::Null);
@@ -432,8 +422,6 @@ impl Engine {
         }
     }
 
-    /// `Engine.cancel`: `cancel target=RID`.
-    ///
     /// # Errors
     /// The engine's refusal.
     pub fn cancel(&self, rid: u64) -> Result<Value, EngineError> {
@@ -442,7 +430,7 @@ impl Engine {
         self.call("cancel", &fields)
     }
 
-    /// One request and its whole answer, `deadline` taken out of the fields as `_cancellable_call` does.
+    /// One request and its whole answer, `deadline` taken out of the fields.
     fn exchange(session: &Session, command: &str, fields: &Map<String, Value>) -> Result<Value, ClientError> {
         let mut request = labels();
         let mut deadline = None;
@@ -543,7 +531,7 @@ fn labels() -> Map<String, Value> {
     fields
 }
 
-/// `EngineError(code, message, details, command, retry_after_ms, next)` from a reply's `error` object.
+/// From a reply's `error` object.
 #[must_use]
 pub fn engine_error(error: &Value, command: &str, ambiguous: bool) -> EngineError {
     let code = error.get("code").and_then(Value::as_str).unwrap_or_default();
@@ -594,7 +582,7 @@ fn client_failure(error: &ClientError, command: &str, ambiguous: bool) -> Engine
 }
 
 /// A connect that failed, carried through `EngineClient::call`: this code never comes from an engine. `details.kind` is the
-/// Python class (`RuntimeError`, `ValueError`, `OSError`), `text` is `str(exception)`.
+/// Python class it is reported as (`RuntimeError`, `ValueError`, `OSError`).
 pub const CONNECT_FAILED: &str = "connect_failed";
 
 fn connect_error(error: &ConnectError, command: &str) -> EngineError {
@@ -608,7 +596,7 @@ fn connect_error(error: &ConnectError, command: &str) -> EngineError {
     EngineError { code: CONNECT_FAILED.to_owned(), message: message.clone(), details, command: command.to_owned(), text: message.clone() }
 }
 
-/// `hydra.idempotent`: whether sending COMMAND again after a lost reply cannot do harm.
+/// Whether sending COMMAND again after a lost reply cannot do harm.
 #[must_use]
 pub fn idempotent(command: &str, fields: &Map<String, Value>) -> bool {
     if command == "query" {
@@ -625,8 +613,8 @@ impl EngineClient for Engine {
         &self.key
     }
 
-    /// `Engine.call`: a labelled, parallel request. A read is sent again once if the daemon went away; a call that may have
-    /// changed something never is: its reply was lost, not its effect.
+    /// A labelled, parallel request. A read is sent again once if the daemon went away; a call that may have changed something never
+    /// is: its reply was lost, not its effect.
     fn call(&self, command: &str, fields: &Map<String, Value>) -> Result<Value, EngineError> {
         let retry = idempotent(command, fields);
         for attempt in 0..2 {

@@ -1,5 +1,4 @@
-//! The MCP server: mcp.py's `Server.handle` and `Server.serve` (JSON-RPC over stdio, three lanes, cancellation, output
-//! cap). Every tool is answered here: there is no Python worker to hand a call to.
+//! The MCP server: JSON-RPC over stdio, three lanes, cancellation, output cap.
 
 use crate::catalog::{granted_cpus, lane_sizes, Catalog, Lane, LaneSize};
 use crate::env::{self, EnvSlot};
@@ -27,7 +26,7 @@ enum Key {
     Text(String),
 }
 
-/// mcp.py `_request_key`: 1 and "1" are different ids; booleans and floats are not cancellable.
+/// 1 and "1" are different ids; booleans and floats are not cancellable.
 fn request_key(id: &Value) -> Option<Key> {
     match id {
         Value::String(text) => Some(Key::Text(text.clone())),
@@ -86,7 +85,7 @@ fn decode_ignore(mut bytes: &[u8]) -> String {
     }
 }
 
-/// mcp.py `_tool_result`: the cap on the reply, head and tail kept, the marker between them, and `isError` set.
+/// The cap on the reply, head and tail kept, the marker between them, and `isError` set.
 pub fn tool_result(text: &str, mut is_error: bool, structured: Option<Value>, max_output: usize) -> Value {
     let encoded = text.as_bytes();
     let text = if encoded.len() > max_output {
@@ -203,7 +202,7 @@ impl Server {
         }
     }
 
-    /// One `tools/call`: the native tool's reply or refusal.
+    /// One `tools/call`: the tool's reply or refusal.
     fn tool_call(&self, id: &Value, params: &Map<String, Value>, state: &Arc<CallState>) -> String {
         let name = match params.get("name") {
             Some(Value::String(name)) if self.catalog.tool_names.contains(name) => name,
@@ -228,7 +227,7 @@ impl Server {
             "runtime" => self.trace.runtime_call(params.get("arguments"), harness.as_deref()),
             "prologue" => self.trace.prologue_call(params.get("arguments"), harness.as_deref()),
             "backend" if is_stop(params.get("arguments")) => {
-                // as Python's `Engine.stop` closes its pool: this host's own connections are not "other clients"
+                // This host's own connections are not "other clients" of the engine, so they close before it is asked to stop.
                 self.trace.reset();
                 hy_host::link::close_all();
                 crate::ida_tool::close_all();
@@ -386,7 +385,7 @@ impl Server {
         }
         drop(open);
         // The launch banner goes out on the thread that resolves the report: a session shorter than that (stdin closed at once)
-        // still prints it once, as the Python server does before it reads anything.
+        // still prints it once.
         self.environment.get(Duration::from_secs(60), &self.catalog.version);
     }
 }

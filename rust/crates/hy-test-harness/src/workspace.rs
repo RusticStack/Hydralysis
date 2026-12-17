@@ -1,4 +1,4 @@
-//! Byte-identical port of `Workspace` in `tests/test_mcp_differential.py`.
+//! The workspace the recorded answers were made on.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -71,7 +71,7 @@ impl Workspace {
         for (name, bytes) in pe::mutants(&std::fs::read(&plain).unwrap()) {
             std::fs::write(self.root.join(name), bytes).unwrap();
         }
-        // Python wrote json.dumps defaults: ", "/": " separators and ensure_ascii escapes.
+        // `json.dumps` defaults: ", "/": " separators and ensure_ascii escapes.
         std::fs::write(
             self.root.join("data").join("jobs").join("job-0123456789ab.json"),
             "{\"id\": \"job-0123456789ab\", \"state\": \"done\", \"note\": \"caf\\u00e9\"}",
@@ -80,7 +80,7 @@ impl Workspace {
         std::fs::write(self.root.join("broken.json"), "{").unwrap();
     }
 
-    /// The scrubbed environment Python passes to the server: no HYDRALYSIS_/RUSTICRE_ variables
+    /// The scrubbed environment of the server: no HYDRALYSIS_/RUSTICRE_ variables
     /// (case-insensitive), the home variables all pointing at the workspace home.
     pub fn environment(&self) -> BTreeMap<OsString, OsString> {
         let mut env: BTreeMap<OsString, OsString> = std::env::vars_os().collect();

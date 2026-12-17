@@ -1,5 +1,3 @@
-//! The error type of the fact store.
-
 use thiserror::Error;
 
 pub type Result<T> = std::result::Result<T, FactError>;

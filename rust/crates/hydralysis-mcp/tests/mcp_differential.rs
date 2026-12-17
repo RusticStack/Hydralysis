@@ -1,17 +1,13 @@
-//! the same JSON-RPC lines to
-//! `hydralysis.exe mcp`, replies compared against Python's frozen recorded answers with the
-//! documented normalisation. Case tables are the mechanically transcribed oracle of the Python
-//! case constructors run against the sentinel root `/SR`, substituted at runtime.
+//! The same JSON-RPC lines to `hydralysis.exe mcp`, replies compared against the recorded Python answers after [`normalise`]. The
+//! case tables (`mcp_cases.json`) name files under the sentinel root `/SR`, substituted at run time.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// What `tests/recordings.py` sets into the process environment at import when the run has none:
-/// the recordings were made with a stock-Ghidra variable set and `backend inspect` answers list it
-/// as ignored, so a replay must see what they saw. Mutates this test process exactly as the import
-/// did, so `Workspace::environment` inherits it wherever it builds. Lives here rather than in the
-/// harness crate because the no-stock-Ghidra source guard scans every rust crate's src for the name.
+/// The recordings were made with a stock-Ghidra variable set and `backend inspect` answers list it as ignored, so a replay must see
+/// it too. Set in this test process, where `Workspace::environment` inherits it. Lives here rather than in the harness crate because
+/// the no-stock-Ghidra source guard scans every rust crate's src for the name.
 fn witness_process_environment() {
     if std::env::var_os("GHIDRA_INSTALL_DIR").is_none_or(|value| value.is_empty()) {
         std::env::set_var("GHIDRA_INSTALL_DIR", r"C:\stock-ghidra-the-recordings-saw-set");
@@ -28,8 +24,7 @@ fn binary() -> PathBuf {
     hy_test_harness::host::exe_path().unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hydralysis")))
 }
 
-// The server's process id in a claim's author, and the creation time of a claim. Python's bytes
-// regexes are ASCII-only, so these use [0-9] rather than \d.
+// The server's process id in a claim's author, and the creation time of a claim.
 fn normalise(raw: &[u8]) -> Vec<u8> {
     let pid = regex::bytes::Regex::new(r"rusticre:[0-9]+").unwrap();
     let time =
@@ -66,8 +61,8 @@ fn changed_images(recorded: &BTreeMap<String, String>) -> Vec<String> {
     recorded.iter().filter(|(name, digest)| now.get(*name) != Some(*digest)).map(|(name, _)| name.clone()).collect()
 }
 
-/// (label, tool, arguments) rows of a case table, with the sentinel root substituted. Python's
-/// `None` arguments — which `requests_of` sends as an omitted key — are null in the table.
+/// (label, tool, arguments) rows of a case table, with the sentinel root substituted. Null arguments in the table are sent as an
+/// omitted key.
 fn cases(table: &str, root: &Path) -> Vec<(String, String, Option<Value>)> {
     let mut data: Value = serde_json::from_str(include_str!("mcp_cases.json")).expect("case tables parse");
     substitute_value(&mut data, root);
@@ -79,9 +74,8 @@ fn cases(table: &str, root: &Path) -> Vec<(String, String, Option<Value>)> {
         rows.push((label, tool, arguments));
     }
     if table == "native_cases" {
-        // Python generates these thirteen rows in `native_cases` when System32\\kernel32.dll exists — after the
-        // re-only fingerprint row, before the help topics. The oracle table was transcribed where no kernel32
-        // exists, so the generation is ported rather than the rows: the exe path is the machine's own.
+        // These rows name this machine's System32\kernel32.dll, so they are made here and not in the table. The recording has them
+        // after the re-only fingerprint row, before the help topics.
         let system = system_dir().join("kernel32.dll");
         if system.is_file() {
             let exe = system.to_string_lossy().to_string();
@@ -222,8 +216,8 @@ impl Differential {
         recording
     }
 
-    /// Python's replies (recorded), then the executable's. A request on a system image that changed
-    /// since the recording is left out of both, by name.
+    /// The recorded replies, then the executable's. A request on a system image that changed since the recording is left out of
+    /// both, by name.
     fn both(&self, case: &str, requests: &[Vec<u8>]) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
         let mut recording = self.recording(case);
         let recorded = recording.reference("replies", false).expect("replies");
@@ -371,7 +365,7 @@ fn address_maps_with_no_engine_byte_identical() {
     let reference = recording.reference("replies", false).expect("replies");
     let expected = as_bytes_list(&reference);
     fixture.workspace.rebuild();
-    // the two maps Python's address_maps.import_map wrote, with their recorded bytes
+    // the two maps of the recording, byte for byte
     recording.tree("maps", &fixture.root.join("data").join("address-maps"), true).expect("the maps are written");
     let env = fixture.workspace.environment();
     let mut server = Pipe::spawn(&binary(), &["mcp"], Some(&env), &fixture.root).expect("the server starts");
@@ -380,8 +374,7 @@ fn address_maps_with_no_engine_byte_identical() {
     compare(&labels, &expected, &actual);
 }
 
-// `DIFFERS_HERE`: the corners where native differs on purpose, each with whether it is an error and
-// the start of its text.
+// The corners that differ from the recording on purpose, each with whether it is an error and the start of its text.
 fn differs_here() -> BTreeMap<&'static str, (bool, &'static str)> {
     BTreeMap::from([
         ("unsorted fingerprint", (false, "# exe unsorted.exe ")),
@@ -511,7 +504,7 @@ fn system_images_byte_identical() {
     compare(&labels, &expected, &actual);
 }
 
-/// Every native case and every corner a Python worker used to answer: none starts a child process.
+/// None of the native and corner cases starts a child process.
 #[test]
 fn no_call_starts_a_process() {
     witness_process_environment();
@@ -546,7 +539,7 @@ fn no_call_starts_a_process() {
         ask(&mut server, &line);
         assert!(hy_test_harness::processes::children_of(server.pid()).is_empty(), "{tool} started a child process");
     }
-    // A regular expression only Python's `re` read is native too (`hy_query::pyre`).
+    // Nor does a regular expression in the dialect of Python's `re` (`hy_query::pyre`).
     let answered = ask(
         &mut server,
         &request_line(9000, "strings", Some(&json!({"exe": root.join("plain.exe").to_string_lossy(), "pattern": "(?i)hello"})), false),

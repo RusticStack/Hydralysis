@@ -1,5 +1,4 @@
-//! `hydralysis environment` and `hydralysis evidence-bundle`: `environment.main` and `evidence_bundle.main`.
-//! The first is how a new install pins its data root.
+//! `hydralysis environment` and `hydralysis evidence-bundle`. The first is how a new install pins its data root.
 
 use super::argparse::{Exit, Parser, Val};
 use super::{print_err, print_out, table};
@@ -26,7 +25,7 @@ fn text<'n>(namespace: &'n super::argparse::Namespace, key: &str) -> &'n str {
     }
 }
 
-/// `environment.init`: pin the data root in the per-user configuration and create the folder. Keeps an existing file unless FORCE.
+/// Pin the data root in the per-user configuration and create the folder. Keeps an existing file unless FORCE.
 fn init(root: &str, config_file: &str, force: bool, report: impl Fn() -> Value) -> Result<Value, String> {
     let words = |error: &dyn std::fmt::Display| error.to_string();
     let target = if config_file.is_empty() {
@@ -91,7 +90,7 @@ fn shown(path: &Path) -> String {
     path.to_string_lossy().replace('/', "\\")
 }
 
-/// `hydralysis environment ARGS`. `None`: a configuration that cannot be read, which Python words.
+/// `hydralysis environment ARGS`. `None`: a configuration that cannot be read, which the caller words.
 pub fn environment_main(args: &[String], texts: &dyn Fn(&str) -> (String, String)) -> Option<i32> {
     let parser = table::environment();
     let namespace = match run(&parser, args, texts) {

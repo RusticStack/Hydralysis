@@ -55,7 +55,6 @@ pub fn timed_path<T>(kind: &str, path: &Path, work: impl FnOnce() -> T) -> T {
     timed(kind, path.to_string_lossy(), work)
 }
 
-/// Record an instant.
 pub fn mark(kind: &str, name: &str) {
     if let Some(sink) = sink() {
         write(sink, 0, kind, name);

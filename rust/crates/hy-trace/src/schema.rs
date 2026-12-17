@@ -1,13 +1,11 @@
-//! Whether an instance satisfies a TRACE-1 JSON Schema: the yes/no of `hydralysis.trace_schema.errors`.
+//! Whether an instance satisfies a TRACE-1 JSON Schema, and the reasons when it does not.
 //!
-//! The Python validator returns the list of reasons; this port decides only whether that list would be empty, which is what
-//! the importer needs to accept a line. A caller that wants the reasons asks the Python validator when the answer here is
-//! "no", so the wording stays the Python's. Supported keywords are exactly the validator's: type, enum, const, pattern,
-//! minimum, maximum, minLength, maxLength, required, properties, additionalProperties, items, minItems, maxItems, oneOf,
-//! anyOf. A schema that uses another keyword, a pattern this port cannot translate faithfully, or a keyword value of an
-//! unexpected type is [`Error::Unsupported`] (the Python then raises or answers as it always did).
+//! [`Schema::accepts`] is the quick yes or no; [`Schema::errors`] gives the reasons, worded as the recordings have them.
+//! The keywords are type, enum, const, pattern, minimum, maximum, minLength, maxLength, required, properties,
+//! additionalProperties, items, minItems, maxItems, oneOf and anyOf. A schema that uses another keyword, a pattern that
+//! cannot be translated faithfully, or a keyword value of an unexpected type is [`Error::Unsupported`].
 //!
-//! Python's equality is kept where the validator uses it: `const` and `enum` compare `1 == 1.0 == True`.
+//! Equality is Python's: `const` and `enum` compare `1 == 1.0 == True`.
 
 use crate::pyload::{Py, PyStr};
 use crate::pyvalue::{repr, str_of};
@@ -32,7 +30,7 @@ enum Kind {
 
 #[derive(Debug)]
 enum Additional {
-    /// Absent, `true` or anything the Python ignores.
+    /// Absent, `true` or any other value that is neither `false` nor a schema.
     Allowed,
     Forbidden,
     Schema(Box<Node>),
@@ -478,7 +476,7 @@ impl Node {
     }
 }
 
-/// `_is(kind, value)` of the Python validator, over a value `json.loads` read.
+/// `is_kind` for a value `pyload` read.
 fn is_kind_py(kind: Kind, value: &Py) -> bool {
     match kind {
         Kind::Object => matches!(value, Py::Dict(_)),
@@ -496,7 +494,7 @@ fn plain_key(key: &PyStr) -> Option<&str> {
     (!key.has_surrogate()).then_some(key.text.as_str())
 }
 
-/// `value == schema_value` in Python, for a value `json.loads` read.
+/// `py_eq` for a value `pyload` read.
 fn py_eq_loaded(value: &Py, other: &Value) -> bool {
     match (value, other) {
         (Py::Null, Value::Null) => true,
@@ -520,7 +518,7 @@ fn py_eq_loaded(value: &Py, other: &Value) -> bool {
     }
 }
 
-/// `value <=> number` in Python, for a number (or a boolean) `json.loads` read; `None` for NaN.
+/// The order of VALUE (a number or a boolean) against NUMBER; `None` for NaN.
 fn compare_loaded(value: &Py, number: &Number) -> Option<Ordering> {
     let whole = number.as_i64().map(i128::from).or_else(|| number.as_u64().map(i128::from));
     let int = match value {
@@ -542,7 +540,7 @@ fn compare_loaded(value: &Py, number: &Number) -> Option<Ordering> {
 }
 
 impl Node {
-    /// `trace_schema.errors(value, schema, path)`.
+    /// The reasons VALUE fails, each starting with its path.
     fn errors(&self, value: &Py, path: &str) -> Result<Vec<String>> {
         if let Some(kinds) = &self.kinds
             && !kinds.iter().any(|kind| is_kind_py(*kind, value))
@@ -658,12 +656,12 @@ impl Schema {
         Ok(Self { root: compile_node(schema)? })
     }
 
-    /// Whether `trace_schema.errors(instance, schema)` would be empty.
+    /// Whether INSTANCE satisfies the schema: true when [`Schema::errors`] would be empty.
     pub fn accepts(&self, instance: &Value) -> Result<bool> {
         self.root.accepts(instance)
     }
 
-    /// `trace_schema.errors(instance, schema)`: the reasons, in Python's order and words.
+    /// The reasons INSTANCE fails, in the recorded order and words.
     ///
     /// # Errors
     ///

@@ -1,4 +1,4 @@
-//! CRC-framed JSON-line append logs (`durable.AppendLog`).
+//! CRC-framed JSON-line append logs.
 //!
 //! A line is `crc-hex8 SP json LF` with the CRC-32 (IEEE) of the JSON bytes. Readers never write and ignore a torn
 //! final fragment; writers check the tail on every acquisition of the writer lock and repair a torn tail under that
@@ -31,7 +31,7 @@ pub fn scan_count() -> u64 {
     SCANS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Forget every "verified up to" memo (tests that rewrite logs behind this process; `durable._VERIFIED.clear()`).
+/// Forget every "verified up to" memo (for tests that rewrite logs behind this process).
 pub fn clear_verified() {
     if let Ok(mut map) = VERIFIED.lock() {
         map.clear();
@@ -478,7 +478,7 @@ impl AppendLog {
             handle.read_exact(&mut tail)?;
         }
         let digest = sha256_hex(&tail);
-        // (c) preserve the fragment and force the copy; every step is idempotent.
+        // Preserve the fragment and force the copy; every step is idempotent.
         let aside = with_suffix(&self.path, &format!(".torn-{offset}-{}", &digest[..8]));
         atomic_write_point(&aside, &tail, "log.copy", true)?;
         fault("log.repair.after_copy")?;

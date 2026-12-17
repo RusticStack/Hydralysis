@@ -1,5 +1,5 @@
 //! The store a mutation holds in place (`store::OpenStore`): its log row must be the one `storelog::diff` gives for the same
-//! change, byte for byte, because the Python reader and writer share the files; and what is cached must be what is on disk.
+//! change, byte for byte, and what is cached must be what is on disk.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -209,7 +209,7 @@ fn files_replaced_while_held_go_through_the_writer() {
     let mut body = Map::new();
     body.insert("set".into(), Value::Object(set));
     open.commit(&s, &target, body).unwrap();
-    // The caller's store wins, as it does in Python: `stale` goes back to what the mutation loaded.
+    // The caller's store wins: `stale` goes back to what the mutation loaded.
     let read = on_disk(&path);
     assert_eq!(read["revision"], json!(99));
     assert_eq!(read["stale"], Value::Null);

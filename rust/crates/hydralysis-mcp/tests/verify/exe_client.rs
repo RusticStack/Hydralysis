@@ -1,6 +1,5 @@
-//! Tool calls of the fixture scripts through hydralysis.exe (`hydralysis call <tool> --args-file
-//! <json>`), and target naming. Compile-only verified: the fixture verification chain runs only
-//! where MSVC fixtures are prepared by hand.
+//! Tool calls of the fixture checks through hydralysis.exe (`hydralysis call <tool> --args-file <json>`), and target naming. They
+//! run only where MSVC fixtures are prepared by hand.
 #![allow(dead_code)]
 #![allow(unused_assignments, unused_variables, unused_mut, unused_imports, dead_code, clippy::all)]
 use serde_json::{json, Value};
@@ -223,17 +222,16 @@ pub fn hex_upper(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ")
 }
 
-/// python's hex bytes.hex(" ").upper().
 pub fn hex_space_upper(bytes: &[u8]) -> String {
     hex_upper(bytes)
 }
 
-/// python's int(text, 16), accepting the 0x prefix.
+/// Base 16, with or without the 0x prefix.
 pub fn int16(text: &str) -> u64 {
     u64::from_str_radix(text.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).unwrap_or(0)
 }
 
-/// python's int(text, 0): 0x-prefixed hex or decimal.
+/// 0x-prefixed hex, or decimal.
 pub fn int0(text: &str) -> i64 {
     let text = text.trim();
     if text.starts_with("0x") || text.starts_with("0X") {
@@ -247,7 +245,7 @@ pub fn unique_nanos() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64
 }
 
-/// prepare_fixtures' target_name: fx-<arch>-<name>-<sha8>.
+/// The name a fixture is registered under: fx-<arch>-<name>-<sha8>.
 pub fn target_name(key: &str, build: &Value) -> String {
     let (arch, exe) = key.split_once('/').unwrap_or((key, ""));
     let stem = exe.strip_suffix(".exe").unwrap_or(exe).replace("_fixture", "");

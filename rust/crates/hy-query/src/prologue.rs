@@ -1,4 +1,4 @@
-//! Port of `hydralysis/prologue.py`: expect-prologue parsing, wildcard matching, anchor search, table compare.
+//! Expected prologue bytes: parsing, wildcard matching, anchor search, table compare.
 
 use hy_pe::{Image, PeError, Result};
 use serde_json::{Map, Value, json};
@@ -14,7 +14,7 @@ fn is_hex_run(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// `parse_expect`: whitespace/comma/`\x` separated bytes, `0x` prefixes, packed hex runs, `?`/`??` wildcards.
+/// Whitespace/comma/`\x` separated bytes, `0x` prefixes, packed hex runs, `?`/`??` wildcards.
 pub fn parse_expect(text: &str) -> Result<Expect> {
     let cleaned = text.replace(',', " ").replace("\\x", " ").replace("\\X", " ");
     let parts: Vec<&str> = cleaned.split_whitespace().collect();
@@ -66,7 +66,7 @@ pub fn matches(data: &[u8], expect: &[Option<u8>]) -> bool {
     expect.iter().enumerate().all(|(i, want)| want.is_none_or(|w| data[i] == w))
 }
 
-/// `find_pattern`: all start offsets (first `limit`) of `pattern` in `haystack`, anchored on its longest literal run.
+/// All start offsets (first `limit`) of `pattern` in `haystack`, anchored on its longest literal run.
 pub fn find_pattern(haystack: &[u8], pattern: &[Option<u8>], limit: usize) -> Result<Vec<usize>> {
     if pattern.is_empty() || limit == 0 {
         return Ok(Vec::new());
@@ -116,7 +116,7 @@ pub fn find_pattern(haystack: &[u8], pattern: &[Option<u8>], limit: usize) -> Re
     Ok(hits)
 }
 
-/// Fingerprint dict as ordered JSON (same key order as the Python dict).
+/// The fingerprint as JSON; its key order is part of the recorded replies.
 pub fn fingerprint_json(image: &Image) -> Value {
     let f = image.fingerprint();
     let mut m = Map::new();
@@ -139,7 +139,7 @@ pub fn fingerprint_json(image: &Image) -> Value {
     Value::Object(m)
 }
 
-/// `compare_table`: verify bounded rows against an open PE; never modifies bytes.
+/// Verify bounded rows against an open PE; never modifies bytes.
 pub fn compare_table(
     image: &Image,
     rows: &Value,
@@ -234,7 +234,7 @@ pub fn compare_table(
     Ok(Value::Object(out))
 }
 
-/// `compare`: one-line match/mismatch text.
+/// One-line match/mismatch text.
 pub fn compare(data: &[u8], expect_text: &str) -> Result<String> {
     let expect = parse_expect(expect_text)?;
     let got = &data[..data.len().min(expect.len())];
@@ -245,7 +245,7 @@ pub fn compare(data: &[u8], expect_text: &str) -> Result<String> {
     })
 }
 
-/// `parse_rva`: `rva:` / `va:` prefixed or bare, VAs reduced by the image base.
+/// `rva:` / `va:` prefixed or bare, VAs reduced by the image base.
 pub fn parse_rva(text: &str, image_base: u64) -> Result<i64> {
     let lower = hy_core::pyint::strip(text).to_lowercase();
     let (prefix, rest) = match lower.split_once(':') {

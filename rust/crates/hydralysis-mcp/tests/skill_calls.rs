@@ -1,11 +1,7 @@
-//! what an agent sees on `hydralysis.exe` — every call the
-//! skills show runs, and the agent-facing surface around it (listings that say whether more
-//! exists, refusals that name the next call, descriptions, help topics, the command-line flags
-//! the skills use).
+//! What an agent sees on `hydralysis.exe`: every call the skills show runs, and the agent-facing surface around it (listings that
+//! say whether more exists, refusals that name the next call, descriptions, help topics, the command-line flags the skills use).
 //!
-//! Behavioral, not byte-differential: the same calls with the same assertions as the python
-//! suite. Under nextest every test is its own process. Tests skip when the executable is missing
-//! (python: `needs_binary`), as the other native suites do — never gated at compile time.
+//! It checks behavior, not bytes. Under nextest every test is its own process. Tests skip when the executable is missing.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -32,7 +28,7 @@ fn trace_app() -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
-/// python's read_text(encoding="utf-8"): universal newlines — CRLF becomes LF, which the regexes assume.
+/// CRLF becomes LF, which the regexes assume.
 fn read_unix(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap().replace("\r\n", "\n")
 }
@@ -70,8 +66,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
-
-// ---- the call form of the skills and of `next:` lines ---------------------------------------------------
 
 /// `tool key=value key="a b" key={"json":1}`, the form the skills and `next:` lines write calls in.
 fn parse_call(line: &str) -> (String, Value) {
@@ -188,8 +182,6 @@ fn substitute(value: &Value, mapping: &HashMap<&str, String>) -> Value {
     }
 }
 
-// ---- the executable ---------------------------------------------------------------------------------------------------
-
 /// One `hydralysis.exe mcp` with its own data root and configuration: `call` gives (refused, text).
 struct Exe {
     #[allow(dead_code)]
@@ -211,7 +203,6 @@ impl Exe {
             }
         }
         let config = folder.join("config.json");
-        // python: json.dumps(self.settings, indent=2) — no trailing newline
         std::fs::write(&config, hy_test_harness::pyjson::py_dumps_indent(&merged, 2)).unwrap();
         let host = Host::new(&[
             ("HYDRALYSIS_ROOT".to_owned(), merged["root"].as_str().unwrap().to_owned()),
@@ -243,7 +234,7 @@ fn tool_list() -> Option<Vec<Value>> {
     Some(reply["result"]["tools"].as_array().unwrap().clone())
 }
 
-/// The tools of the executable, from its own `tools/list`.
+/// [`tool_list`] by name.
 fn tool_table() -> Option<HashMap<String, Value>> {
     let mut table = HashMap::new();
     for tool in tool_list()? {
@@ -257,7 +248,7 @@ trait Partition {
 }
 
 impl Partition for str {
-    /// python's str.partition: (before, sep, after); sep empty when absent.
+    /// The text before the first NEEDLE, the needle, and the text after it; the last two are empty when it is absent.
     fn partition(&self, needle: char) -> (&str, &str, &str) {
         match self.find(needle) {
             Some(at) => (&self[..at], &self[at..at + needle.len_utf8()], &self[at + needle.len_utf8()..]),
@@ -265,8 +256,6 @@ impl Partition for str {
         }
     }
 }
-
-// ---- the skills ------------------------------------------------------------------------------------------------------
 
 fn all_calls() -> Vec<(String, String, Value, Vec<String>)> {
     let mut out = Vec::new();
@@ -413,7 +402,7 @@ fn the_engine_examples_run_on_an_engine() {
     let Some(mut exe) = Exe::new(settings) else {
         return;
     };
-    // the wire daemon on this host's data root, as python wires it after the Exe exists
+    // the wire daemon on this host's data root
     let wire = fakehydra::wire_daemon(Path::new(exe.settings["root"].as_str().unwrap()), &install);
     let mapping: HashMap<&str, String> = [(SHOWN_FLOW, flow_path.to_string_lossy().to_string())].into_iter().collect();
     let mut ran = 0;
@@ -521,7 +510,6 @@ fn the_shell_form_the_skills_name_works() {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    // python: timeout=60 — a simple poll loop with a kill at the deadline
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         match child.try_wait() {
@@ -538,10 +526,7 @@ fn the_shell_form_the_skills_name_works() {
     assert!(serde_json::from_slice::<Value>(&output.stdout).unwrap()["ok"].as_bool().unwrap_or(false));
 }
 
-// ---- the surface around the calls: listings -------------------------------------------------------------------------
-
-/// One host over the flow fixture for the listing tests (python shares it per class; the tests
-/// are independent of one another's state).
+/// One host over the flow fixture for the listing tests.
 struct Listing {
     host: Host,
     exe: String,
@@ -817,9 +802,7 @@ fn not_a_pe_is_a_plain_refusal() {
     assert!(result["content"][0]["text"].as_str().unwrap_or("").contains("is not a PE file"));
 }
 
-// ---- exports --------------------------------------------------------------------------------------------------------
-
-/// python's Exports.setUp: an Exe with a configured fake engine install in its settings.
+/// An Exe with a configured fake engine install in its settings.
 fn exports_world() -> Option<Exe> {
     if !kernel32().is_file() {
         eprintln!("no system image with exports");
@@ -835,9 +818,7 @@ fn exports_world() -> Option<Exe> {
             target.insert(key.clone(), value.clone());
         }
     }
-    // the scratch holding the install must outlive the Exe: leak it as python's addCleanup does
-    // (the test process exits soon after; the tempdir crate in python cleans at test end — the
-    // files are never read after the host spawns, but the engine may probe them at any call)
+    // leaked on purpose: the folder holding the install must outlive the Exe, which may probe it at any call
     std::mem::forget(install_scratch);
     Exe::new(settings)
 }
@@ -885,8 +866,6 @@ fn an_unknown_name_is_refused_with_where_names_are() {
     assert!(hint.contains("detail=exports"), "{hint}");
     assert!(hint.contains(&k32), "{hint}");
 }
-
-// ---- refusals -------------------------------------------------------------------------------------------------------
 
 /// A common mistake is refused with the call to make next, after `Type: message`.
 fn expect_refusal(exe: &mut Exe, tool: &str, arguments: Value, needle: &str) {
@@ -987,8 +966,6 @@ fn hints_are_well_formed() {
     }
 }
 
-// ---- descriptions ---------------------------------------------------------------------------------------------------
-
 #[test]
 fn each_description_says_when_to_use_and_promotes_nothing() {
     let Some(tools) = tool_table() else { return };
@@ -1010,11 +987,8 @@ fn the_listed_tools_are_the_catalog_file() {
     let Some(listed) = tool_list() else { return };
     let catalog: Value =
         serde_json::from_str(&std::fs::read_to_string(repository().join("rust/crates/hydralysis-mcp/catalog.json")).unwrap()).unwrap();
-    // python: list(tool_table().values()) == catalog["tools"] — the same objects in list order
     assert_eq!(json!(listed), catalog["tools"]);
 }
-
-// ---- help -----------------------------------------------------------------------------------------------------------
 
 fn help(host: &mut Host, topic: Option<&str>) -> String {
     let mut arguments = json!({"action": "help"});
@@ -1089,8 +1063,6 @@ fn an_unknown_topic_lists_the_topics() {
         assert!(text.contains(topic), "{topic}");
     }
 }
-
-// ---- the command line -----------------------------------------------------------------------------------------------
 
 fn run_cli(args: &[String]) -> (bool, String) {
     let Some(binary) = hy_test_harness::host::exe_path() else {

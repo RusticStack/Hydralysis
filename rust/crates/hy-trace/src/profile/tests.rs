@@ -1,5 +1,3 @@
-//! Twins of `tests/test_trace_profiles.py`, one per Python test, named after it.
-
 use super::test_support::pe_bytes;
 use super::*;
 use hy_pe::Image;
@@ -459,10 +457,8 @@ fn test_a_manifest_text_cannot_carry_modules() {
     );
 }
 
-// BaselineAgainstTheRealFixtures, with stand-ins
-//
-// The Python class builds the fixtures with MSVC. These twins stand a synthetic image and a linker map in for
-// `frameloop.exe`, so they exercise the same path (baseline, map beside the image, required and optional hooks).
+// The baseline against a synthetic image and a linker map that stand in for `frameloop.exe`: the same path (baseline, map
+// beside the image, required and optional hooks).
 
 /// A synthetic `frameloop.exe` plus its `.map`, every frameloop hook of the baseline at its own site with its first prologue.
 fn frameloop(folder: &Path, profile: &Profile, map: bool, tamper: Option<&str>) -> Vec<(String, Image, PathBuf)> {

@@ -1,5 +1,5 @@
-//! The parser of `hydralysis`, as cli.py builds it. Order is observable: it decides which option an abbreviation can match and in
-//! which order missing arguments are named.
+//! The parser of `hydralysis`. Order is observable: it decides which option an abbreviation can match and in which order missing
+//! arguments are named.
 
 use super::argparse::{Arg, Kind, Nargs, Parser, Val};
 use serde_json::{Map, Value};
@@ -8,7 +8,7 @@ const HELP: Arg =
     Arg { dest: "help", flags: &["-h", "--help"], nargs: Nargs::Zero, kind: Kind::Help, required: false, choices: &[], default: Val::None };
 
 const BACKEND_ACTIONS: &[&str] = &["inspect", "install", "status", "stop", "help", "doctor", "backups"];
-/// `sorted({...} | ADVANCED_ACTIONS)`.
+/// Sorted: a refusal lists the choices in this order.
 const QUERY_ACTIONS: &[&str] = &[
     "address_map",
     "blocks",
@@ -34,7 +34,6 @@ const QUERY_ACTIONS: &[&str] = &[
     "writes",
     "xrefs",
 ];
-/// `api.TOOL_NAMES`.
 const TOOL_NAMES: &[&str] = &[
     "fingerprint",
     "imports",
@@ -120,7 +119,7 @@ const ADDRESS: &[&str] = &["--address"];
 const SUBSYSTEM: &[&str] = &["--subsystem"];
 const BUILD: &[&str] = &["--build"];
 
-/// `_options_arguments`: `--options` and `--options-file`, exclusive.
+/// Adds `--options` and `--options-file`, exclusive.
 fn with_options(mut parser: Parser) -> Parser {
     let first = parser.args.len();
     parser.args.push(flag("options", &["--options"], Kind::Options, Val::Options(Map::new())));
@@ -336,7 +335,6 @@ fn with_commands(prog: &'static str, required: bool, commands: Vec<(&'static str
     top
 }
 
-/// `environment.main`'s parser.
 pub fn environment() -> Parser {
     with_commands(
         "hydralysis environment",
@@ -356,7 +354,6 @@ pub fn environment() -> Parser {
     )
 }
 
-/// `evidence_bundle.main`'s parser.
 pub fn evidence_bundle() -> Parser {
     with_commands(
         "hydralysis evidence-bundle",
@@ -385,7 +382,7 @@ pub fn evidence_bundle() -> Parser {
     )
 }
 
-/// `api.TOOL_NAMES`, what `hydralysis tools` prints.
+/// What `hydralysis tools` prints.
 pub fn tool_names() -> &'static [&'static str] {
     TOOL_NAMES
 }

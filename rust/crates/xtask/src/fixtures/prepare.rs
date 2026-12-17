@@ -1,6 +1,4 @@
 //! Prepares every built fixture in `manifest.json` as an analysis target (`fx-<arch>-<name>-<sha8>`).
-//!
-//! Ported from `tests/fixtures/prepare_fixtures.py`.
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};

@@ -1,4 +1,4 @@
-//! High-level Rust handlers for the 8 IDA Pro 9.5 tools with provenance, caching, and evidence recording.
+//! The handlers of the `ida` actions, with provenance, caching and evidence recording.
 
 use crate::cache::{AnalysisCache, CacheMeta, CachedDecompile};
 use crate::error::{IdaError, Result};
@@ -85,12 +85,11 @@ impl IdaContext {
         Ok(Some(reply))
     }
 
-    /// `ida.open`: open/analyze or resume an IDB, persist build metadata in `AnalysisCache`, and optionally record evidence.
+    /// Open or resume a database and analyse it; the changelog's new entries are replayed into it.
     pub fn open(&self, target: &str, req: &OpenIdbRequest, record_evidence: bool) -> Result<Value> {
         self.open_with_cancel(target, req, record_evidence, None)
     }
 
-    /// [`IdaContext::open`] with MCP cancellation propagated into the worker open/analysis call.
     pub fn open_with_cancel(
         &self,
         target: &str,
@@ -158,7 +157,7 @@ impl IdaContext {
         }))
     }
 
-    /// `ida.open(action="close")` / `ida.close`: save IDB, close worker, release lease.
+    /// Save the database, end its worker and release the lease.
     pub fn close(&self, idb: &Path) -> Result<Value> {
         let closed = self.pool.close(idb)?;
         Ok(json!({
@@ -169,7 +168,6 @@ impl IdaContext {
         }))
     }
 
-    /// `ida.functions`: bounded function inventory.
     pub fn functions(&self, idb: &Path, contains: Option<&str>, limit: usize, cursor: Option<&str>) -> Result<Value> {
         let limit = bound_limit(limit, "limit")?;
         let meta = self.require_meta(idb)?;
@@ -198,7 +196,7 @@ impl IdaContext {
         ))
     }
 
-    /// `ida.decompile`: Hex-Rays pseudocode for one or many addresses, backed by `AnalysisCache`.
+    /// Hex-Rays pseudocode, from the cache unless REFRESH.
     pub fn decompile(&self, idb: &Path, target: &str, addresses: &[String], refresh: bool, record_evidence: bool) -> Result<Value> {
         if addresses.is_empty() || addresses.len() > MAX_LIMIT {
             return Err(IdaError::InvalidArgument(format!("addresses must contain 1..={MAX_LIMIT} entries")));
@@ -285,7 +283,6 @@ impl IdaContext {
         }
     }
 
-    /// `ida.disasm`: bounded disassembly with operand detail.
     pub fn disasm(&self, idb: &Path, address: &str, count: usize) -> Result<Value> {
         let count = bound_limit(count, "count")?;
         let meta = self.require_meta(idb)?;
@@ -314,7 +311,7 @@ impl IdaContext {
         }))
     }
 
-    /// `ida.xrefs`: callers, callees, data xrefs, and IDA-resolved indirect edges.
+    /// Callers, callees, data references and the indirect edges IDA resolved.
     pub fn xrefs(&self, idb: &Path, address: &str, direction: &str, limit: usize) -> Result<Value> {
         if !matches!(direction, "to" | "from" | "both") {
             return Err(IdaError::InvalidArgument("direction must be `to`, `from`, or `both`".into()));
@@ -346,7 +343,6 @@ impl IdaContext {
         ))
     }
 
-    /// `ida.strings`: string table with xref-based triage.
     pub fn strings(
         &self,
         idb: &Path,
@@ -379,7 +375,7 @@ impl IdaContext {
         }))
     }
 
-    /// `ida.types`: local types list/get/apply/export (`ida_typeinf`); PAGE is the name filter, the cursor and the limit.
+    /// PAGE is the name filter, the cursor and the limit.
     pub fn types(
         &self,
         idb: &Path,
@@ -431,7 +427,6 @@ impl IdaContext {
         ))
     }
 
-    /// `ida.script`: run a sandbox-validated IDAPython script over `execute_python`.
     pub fn script(&self, idb: &Path, code: &str, args: &[String], timeout_s: Option<u64>, readonly: Option<bool>) -> Result<Value> {
         let validated = self.sandbox.validate(code, timeout_s, readonly)?;
         let meta = self.require_meta(idb)?;

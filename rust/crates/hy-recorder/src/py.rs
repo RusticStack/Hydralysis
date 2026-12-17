@@ -84,13 +84,13 @@ pub fn hex(value: u64) -> String {
     format!("{value:#x}")
 }
 
-/// Equal without an early exit (`hmac.compare_digest`).
+/// Equal without an early exit.
 pub fn same_secret(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |sum, (x, y)| sum | (x ^ y)) == 0
 }
 
-/// N random bytes as lowercase hex (`secrets.token_hex`).
+/// N random bytes as lowercase hex.
 pub fn token_hex(n: usize) -> Result<String> {
     let bytes = random(n)?;
     Ok(hy_trace::wire::hex(&bytes))

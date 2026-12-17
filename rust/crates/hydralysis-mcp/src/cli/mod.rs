@@ -41,7 +41,7 @@ fn print_err(text: &str) {
     let _ = err.flush();
 }
 
-/// `(usage, help)` of a parser, as the Python parser wrote them at 80 columns.
+/// `(usage, help)` of a parser, laid out for 80 columns.
 fn texts_of(all: &Value) -> impl Fn(&str) -> (String, String) + '_ {
     move |prog: &str| {
         let entry = &all[prog];
@@ -51,7 +51,6 @@ fn texts_of(all: &Value) -> impl Fn(&str) -> (String, String) + '_ {
     }
 }
 
-/// One tool call, on the native route.
 struct Dispatcher {
     trace: TraceHost,
 }
@@ -77,7 +76,7 @@ impl Dispatcher {
     }
 }
 
-/// `_await_decompile_job`: a decompile that became an engine job is followed, with progress on stderr, and its result is the answer.
+/// A decompile that became an engine job is followed, with progress on stderr, and its result is the answer.
 fn await_decompile_job(dispatcher: &Dispatcher, output: String, wait_s: i64) -> Result<String, String> {
     let Ok(Value::Object(mut reply)) = serde_json::from_str::<Value>(&output) else {
         return Ok(output);
@@ -124,7 +123,7 @@ fn await_decompile_job(dispatcher: &Dispatcher, output: String, wait_s: i64) -> 
     }
 }
 
-/// `client.parse`: a tool's answer as data, JSON when it is JSON, else the text.
+/// A tool's answer as data, JSON when it is JSON, else the text.
 fn parsed(text: &str) -> Value {
     let stripped = pytext::py_lstrip(text);
     if stripped.starts_with(['{', '[']) {
@@ -140,7 +139,7 @@ fn dumps_ascii(value: &Value) -> String {
     pytext::dumps_with(value, Layout::Spaced, false, true)
 }
 
-/// `_call_json`: the stable machine contract.
+/// `hydralysis call`: a stable contract for programs, one JSON line with `ok` and `result` or `error`.
 fn call_json(dispatcher: &Dispatcher, args: &Namespace) -> i32 {
     let tool = match args.get("tool") {
         Some(Val::Text(tool)) => tool.as_str(),
@@ -171,7 +170,6 @@ fn finish(exit: Exit) -> i32 {
 
 /// The process for `hydralysis ARGS`. SERVE runs the MCP server in this process.
 pub fn main(args: &[String], serve: &dyn Fn() -> i32) -> i32 {
-    // No variable chooses an implementation (HYDRALYSIS_IMPL, HYDRALYSIS_MCP, HYDRALYSIS_NATIVE are not read): there is only this one.
     tools::plain_refusals();
     let all: Value = serde_json::from_str(HELP_TEXTS).unwrap_or(Value::Null);
     let texts = texts_of(&all);

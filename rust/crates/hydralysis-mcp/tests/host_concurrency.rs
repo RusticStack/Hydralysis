@@ -119,8 +119,7 @@ fn read_json_sealed(path: &std::path::Path) -> Value {
     value
 }
 
-/// Run each callable on a thread of its own, released at once. Returns their results; the first
-/// exception raised is raised here (a panic in rust).
+/// Run each callable on a thread of its own, released at once, and return their results.
 fn together<T: Send + 'static>(work: Vec<Box<dyn FnOnce() -> T + Send>>) -> Vec<T> {
     let count = work.len();
     let gate = Arc::new(Barrier::new(count));

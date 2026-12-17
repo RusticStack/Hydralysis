@@ -25,7 +25,7 @@ fn notice_lines(repo: &Path) -> (usize, usize) {
             while end < lines.len() && lines[end] != "}" {
                 end += 1;
             }
-            return (index + 1, end + 1); // 1-based inclusive, matching the Python range
+            return (index + 1, end + 1); // 1-based inclusive
         }
     }
     panic!("backends.rs no longer defines ignored");

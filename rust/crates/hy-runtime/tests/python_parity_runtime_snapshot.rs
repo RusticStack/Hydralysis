@@ -1,15 +1,12 @@
 //! `hy_runtime::snapshot` against the Python implementation's recorded answers
-//! (`rust/tests-data/python-parity/runtime_snapshot.json`, recorded by `tools/record_python_parity.py` from
-//! `hydralysis.runtime_snapshot`; replaces the snapshot half of `tests/test_rust_parity_runtime.py`).
+//! (`rust/tests-data/python-parity/runtime_snapshot.json`).
 //!
-//! * `snapshot_id`: `snap_` and the SHA-256 of `snapshot::canonical` of the record without its top-level `snapshot` key (the
-//!   Python test's binding wrote that canonical text straight from the Python objects; the exe's path, `hy-recorder`, uses
-//!   `canonical`), against `_snapshot_id_py`.
-//! * `stable_sha256(record, volatile)` against `_stable_sha256_py(record, mask)`.
-//! * `compare(a, b, patterns, volatile, predicates, limit)` with the arguments Python's own checks produced, against
-//!   `_compare_py`; where those checks raised, Rust was never called and there is nothing to compare.
+//! * `snapshot_id`: `snap_` and the SHA-256 of `snapshot::canonical` of the record without its top-level `snapshot` key.
+//! * `stable_sha256(record, volatile)`.
+//! * `compare(a, b, patterns, volatile, predicates, limit)` with the arguments Python's own checks produced; where those checks
+//!   raised there is nothing to compare.
 //!
-//! `Unmodelled` (the Python answered instead) is allowed; an answer must equal Python's `json.dumps` text byte for byte.
+//! `Unmodelled` is allowed; an answer must equal Python's `json.dumps` text byte for byte.
 
 use hy_runtime::decode::float_repr;
 use hy_runtime::snapshot::{self, canonical, sha256_hex, write_string};
@@ -79,7 +76,7 @@ fn ok_text(value: &Value) -> Value {
     json!({"ok": text})
 }
 
-/// `snapshot_id(record)`: `Err` where the binding declined (a record that is not a dict, or outside `canonical`).
+/// `Err` for a record that is not an object, or is outside `canonical`.
 fn snapshot_id(record: &Value) -> Result<String, snapshot::Unmodelled> {
     let mut body = record.as_object().ok_or(snapshot::Unmodelled)?.clone();
     body.remove("snapshot");
@@ -164,7 +161,7 @@ fn check_compare(name: &str, cases: &[Value]) -> Tally {
     for (number, case) in cases.iter().enumerate() {
         let args = &case["rust_args"];
         if args.is_null() {
-            // Python's argument checks raised before Rust was called (as in the Python test's `rust_compare`).
+            // Python's argument checks raised: there is no call to compare.
             tally.checked_by_python += 1;
             continue;
         }

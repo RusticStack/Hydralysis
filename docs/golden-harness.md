@@ -1,15 +1,15 @@
 # Golden decompile diff harness
 
-The golden harness (`cargo xtask golden`) records what a decompiler says about every function of an analysed program and
-compares two such records. It is the evidence gate for anything that can change decompiler
+The golden harness (`cargo xtask golden`) compares two captures of what a decompiler says about every function of an
+analysed program. It is the evidence gate for anything that can change decompiler
 output: a Hydra Engine release, an upstream Ghidra merge (the decompiler's C++ and the type
 system change there), a change of the engine's `query` command. The question it answers is not "does it build" but
 "did the C that agents read change, and did any function stop decompiling".
 
-Stock Ghidra is **not** a dependency of Hydralysis or Hydra. The harness can also run a stock
+Stock Ghidra is **not** a dependency of Hydralysis or Hydra. The export script also runs in a stock
 Ghidra install, only so that a baseline from the old engine can be compared with the new one.
 
-## What it records
+## What a capture holds
 
 A capture is a directory:
 
@@ -21,8 +21,7 @@ A capture is a directory:
 
 The header names the engine (Ghidra version and build date, Hydra release, revision), the SHA-256
 of the native `decompile.exe` and of `Decompiler.jar`, the program's SHA-256, the function count
-and its breakdown, the decompile path, the decompiler options (and their SHA-256), the date given
-on the command line, and the SHA-256 of the harness code that made it. Each row is
+and its breakdown, the decompile path, the decompiler options (and their SHA-256), and the date. Each row is
 `{entry, name, size, status, ms, c_sha256, normalized_c_sha256, error}`; the production path
 adds `engine_ms` (time inside the engine, without the request round trip).
 
@@ -32,30 +31,31 @@ line up.
 
 ### Two decompile paths, labelled separately
 
-| `--path` | What runs | Why it exists |
+| `path` | What runs | Why it exists |
 | --- | --- | --- |
-| `production` | One `query` `decompile` request per function through the same `query.run_script` the MCP tools and the export job use. It calls `DecompileOptions.grabFromProgram` (through one helper, before `openProgram`), so it decompiles on the program's own options (`DecompileOptions.grabFromProgram`). Before 0.5.0 it opened `DecompInterface` without `setOptions` and ran on the native defaults, so a capture made then is not comparable with one made now. Hydra only. | This is what agents get. |
-| `explicit` | `tools/golden/GoldenExport.java`, one script run for the whole program, with `DecompileOptions` set explicitly. `--options-mode fixed` (default) sets a documented list and reads nothing from the program; `--options-mode program` also calls `grabFromProgram`, which is `DecompileOptions.grabFromProgram`. The header carries every option value and a hash of them. | The same source runs under Hydra's `script` command and under stock `analyzeHeadless`, so two engines are compared with one driver and identical options. |
+| `production` | One `query` `decompile` request per function, as the MCP tools and the export job send it. It decompiles on the program's own options (`DecompileOptions.grabFromProgram`). Hydra only. | This is what agents get. |
+| `explicit` | `tools/golden/GoldenExport.java`, one script run for the whole program, with `DecompileOptions` set explicitly. Its argument `fixed` (default) sets the list in the script and reads nothing from the program; `program` also calls `grabFromProgram`. The header carries every option value. | The same source runs under Hydra's `script` command and under stock `analyzeHeadless`, so two engines are compared with one driver and identical options. |
 
 The options change the output (calling conventions printed on the signature, `in_ECX` versus a
 `this` parameter, constants in read-only memory folded or left as `DAT_` names). `production` and
-`explicit --options-mode program` use the same options and produce the same C (see
-[Parity](#parity-of-the-production-path-with-decompileoptionsgrabfromprogram)); `explicit` with the default
-`--options-mode fixed` reads nothing from the program and differs from both. Never diff captures
-of different options for a gate; `diff` refuses unless `--allow-mismatch`. Compare like with like.
+`explicit` in `program` mode use the same options and produce the same C; `explicit` in the default
+`fixed` mode reads nothing from the program, so it loses the calling conventions (`in_ECX` locals instead of
+`this`) and differs from both. Never diff captures of different options for a gate: `diff` only warns about them.
 
 ## Running it
 
-`cargo xtask golden` compares captures: `diff`, `timing`, `treehash`, `project-copy` and `classify`. A capture is made by running
-`tools/golden/GoldenExport.java` in the engine to be recorded, stock Ghidra included.
+The commands of `cargo xtask golden` are `diff`, `timing`, `treehash`, `project-copy`, `classify` and `fixtures`. The C text comes
+from `tools/golden/GoldenExport.java`, run in the engine to be recorded, stock Ghidra included. The script writes one JSONL file
+with the C text inline. **No command turns that file into a capture directory**, and none drives the production path. Do not pass
+the file off as `rows.jsonl`: its rows have no `normalized_c_sha256`, and without `c.jsonl.gz` `diff` then counts every changed
+function as `identical_after_normalisation`.
 
 ```text
 rem A COPY of the analysed project, proven identical, source proven untouched:
-cargo xtask golden project-copy <kotor project> <goldens>\kotor-src-copy
+cargo xtask golden project-copy <project> <copy>
 
-cargo xtask golden diff <baselines>\hydra-2\kotor\explicit <new>\kotor\explicit ^
-    --profile corpus --report report.json
-cargo xtask golden timing <baselines>\hydra-2\kotor\production
+cargo xtask golden diff <baseline capture> <new capture> --profile corpus --report report.json
+cargo xtask golden timing <capture>
 ```
 
 Always capture from a **copy** of the project: open the original
@@ -75,7 +75,7 @@ Every function present in either capture lands in exactly one class:
 | `changed` | Different after normalisation. The report keeps a bounded list with a unified diff. |
 | `failed_only_in_B` | Decompiled in A, not in B. The regression that matters most. |
 | `failed_only_in_A` | The opposite (a fix). |
-| `failed_in_both` | |
+| `failed_in_both` | Decompiled in neither. |
 | `missing_in_B` / `missing_in_A` | The function set differs (analysis changed, or a different sample). |
 
 ### The normaliser
@@ -106,37 +106,7 @@ or the text of a WARNING (so "could not recover jumptable" appearing is a change
 
 `--min-match-pct` and `--max-failed-only-in-b` override them. A different program SHA-256 or
 decompile path between the two captures fails the gate (`--allow-mismatch` makes it a warning).
-The thresholds are a starting proposal: tune them after the first real merge gate, and write down
-why.
-
-## Parity of the production path with `DecompileOptions.grabFromProgram`
-
-The query code (then `RusticQuery.java`) used to open its decompiler without `setOptions`. The first baselines (2026-10-27,
-Hydra 12.3-hydra.2) showed what that cost, and the comparison that shows it is the easy one to
-get wrong: `explicit` in its default `fixed` mode reads nothing from the program, so it loses the
-calling conventions (`in_ECX` locals instead of `this`) and is the wrong oracle for the program's own options.
-The right one is `explicit --options-mode program`.
-
-Counts only; the C text of a game stays local. KotOR 1 (8,616 functions), hydra-2 engine:
-
-| A | B | identical | changed | failed only in B |
-| --- | --- | ---: | ---: | ---: |
-| `explicit --options-mode program` | `production`, before the change (native defaults) | 7,253 | 1,363 | 0 |
-| `explicit --options-mode program` | `production`, after the change (`grabFromProgram`) | 8,616 | 0 | 0 |
-| `production` before | `production` after | 7,253 | 1,363 | 0 |
-
-All eight public MSVC fixtures (x86 and x64, 3,959 functions in all): after the change `production` and
-`explicit --options-mode program` are identical on every function (the `fixtures` gate passes at 100%).
-
-What the 1,363 changes are: a function whose C read a constant or string from read-only memory.
-Respecting the read-only flag is one of the program's options, off on the native defaults and on in the
-program. On the public fixture it is `df_scale`: `param_1 * DAT_004161c4 - DAT_004161c0` becomes
-`param_1 * 1.5 - 0.25`. The same change turns a copy from a read-only string into
-`builtin_strncpy(...)`, turns array locals that were several 4-byte pieces into one array, and the
-`Globals starting with '_' overlap smaller symbols` warning goes away where the constant is folded.
-The signatures also change: 318 more `__thiscall` and 132 more `__fastcall` signatures (3,055 to 3,373 and 2,238 to
-2,370; the option behind each one was not isolated). Decompile time is unchanged (median 20.0 ms before, 21.3 ms after on this machine's one
-sequential run each; the distributions overlap and a one-off run is not a benchmark).
+The thresholds are a starting proposal: when you tune them after a real merge gate, write down why.
 
 ## Tiers
 

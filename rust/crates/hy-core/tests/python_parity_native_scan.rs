@@ -1,9 +1,4 @@
-//! Port of tests/test_native.py: the frame check and the log scan give what the Python twin gave.
-//!
-//! The Python test compared `hydralysis._native.frame_lines` (`hy_core::appendlog::frame_lines`
-//! is the same function) and the scan built on it with `durable._frame_lines_py` and the Python scan. Python's answers for
-//! both corpora of the test (`corpus(7)` and `corpus(11)`, 309 cases each) are frozen in
-//! rust/tests-data/python-parity/native_scan.json (tools/python_parity/native_scan.py).
+//! The frame check and the log scan against Python's recorded answers (rust/tests-data/python-parity/native_scan.json).
 
 mod parity_common;
 

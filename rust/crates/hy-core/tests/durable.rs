@@ -1,5 +1,4 @@
-//! Rust twins of the white-box cases of tests/test_durable.py.
-//! Crash cases run a child process (this test binary re-invoked with `HY_CHILD=<case>`), as the Python tests do.
+//! Crash cases run a child process: this test binary re-invoked with `HY_CHILD=<case>`.
 
 use hy_core::appendlog::{self, AppendLog, frame, scan_bytes};
 use hy_core::error::Error;
@@ -306,8 +305,8 @@ fn a_cut_at_every_offset_of_the_last_line_is_read_then_repaired_then_clean() {
 }
 
 fn appendlog_forget() {
-    // The per-process "verified" memo is keyed by path and size; tests that rewrite a log by hand drop it by appending
-    // through a fresh log whose size differs, which `check_tail` notices (size mismatch forces a scan).
+    // Nothing to do: the per-process "verified" memo is the end of the last valid line, and `check_tail` scans from the
+    // start when the rewritten log is shorter than that.
 }
 
 #[test]

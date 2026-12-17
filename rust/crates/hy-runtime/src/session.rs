@@ -17,7 +17,7 @@ use windows_sys::Win32::System::Memory::*;
 use windows_sys::Win32::System::Threading::*;
 const SYNCHRONIZE: u32 = 0x0010_0000;
 
-/// What to hook and what to record. Mirrors the probe parameters of the Frida template.
+/// What to hook and what to record.
 #[derive(Clone, Debug)]
 pub struct SiteSpec {
     /// Module file name; empty means the main module.
@@ -376,8 +376,7 @@ impl Session {
         Session::spawn_opts(exe, args, sites, &opts)
     }
 
-    /// Spawn suspended with a working directory and an environment block when given (the environment replaces the
-    /// parent's, as Frida's `envp` does).
+    /// Spawn suspended with a working directory and an environment block when given (the environment replaces the parent's).
     pub fn spawn_opts(exe: &Path, args: &[String], sites: &[SiteSpec], opts: &SpawnOpts) -> io::Result<Session> {
         use windows_sys::Win32::Storage::FileSystem::CreateFileW;
         let stdout = opts.stdout.as_deref();

@@ -5,11 +5,11 @@ use std::fmt;
 /// Why a question was not answered from the database files.
 ///
 /// Both variants mean "ask the engine instead"; they differ in what they tell the caller. `Unsupported` is a
-/// property of the question or of the program (a feature this reader does not port), `Failed` is a property of
-/// the files at this moment (unreadable, changing, damaged).
+/// property of the question or of the program, `Failed` is a property of the files at this moment (unreadable,
+/// changing, damaged).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// This reader cannot answer exactly: an unported table version, address space, record kind or layout.
+    /// This reader cannot answer exactly: a table version, address space, record kind or layout it does not know.
     Unsupported(String),
     /// The files could not be read or are inconsistent right now.
     Failed(String),

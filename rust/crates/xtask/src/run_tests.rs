@@ -1,8 +1,6 @@
-//! `cargo xtask run-tests`: the parallel unittest runner, ported from `tools/run_tests.py`.
-//!
-//! CI's serial `python -m unittest discover` remains the gate. This command is the fast local runner: it plans test
-//! classes and slow tests into independent unittest processes, keeps each in its own temporary root, reruns failures
-//! alone, and rewrites `tests/timings.json` only when asked.
+//! `cargo xtask run-tests`: a parallel runner for Python unittest suites under `tests/`. It plans test classes and slow
+//! tests into independent unittest processes, keeps each in its own temporary root, reruns failures alone, and rewrites
+//! `tests/timings.json` only when asked.
 
 use regex::Regex;
 use serde_json::{Value, json};
@@ -503,7 +501,7 @@ pub fn run(root: &Path, options: &Options) -> Result<i32, String> {
     let planned = ids.len();
     if options.record {
         let mut seconds = timings.clone();
-        // As in the Python runner, timings come from the first parallel and serial passes, not the diagnostic reruns.
+        // Timings come from the first parallel and serial passes, not the diagnostic reruns.
         seconds.extend(recorded_durations);
         write_timings(root, &serial, &seconds)?;
         println!("timings recorded: {}", timings_path(root).display());

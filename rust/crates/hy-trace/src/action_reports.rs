@@ -1,9 +1,9 @@
-//! `options.report` and `options.mode=pair` of `trace`: `trace._report`, `_report_events`, `_rows`, `_pair` and
-//! `trace_reports.from_engine_rows`, over the builders of `reports`, `pairing`, `bindings`, `footprint` and `hashes`.
+//! `options.report` and `options.mode=pair` of `trace`, over the builders of `reports`, `pairing`, `bindings`,
+//! `footprint` and `hashes`.
 //!
-//! An event stays the JSON object `from_engine_rows` makes (a thread generation is the pair `[process, thread]`) until a
-//! builder asks for its typed form. A shape the builders do not model (a frame that is a float, a payload that is not an
-//! object, ...) is [`Stop::Delegate`]: nothing here guesses at what Python would do with it.
+//! An event stays a JSON object (a thread generation is the pair `[process, thread]`) until a builder asks for its typed
+//! form. A shape the builders do not model (a frame that is a float, a payload that is not an object, ...) is
+//! [`Stop::Delegate`]: nothing here guesses at an answer.
 
 use super::{Step, Stop, Tool, fields, get, object, present, strings_or_null, text_of};
 use crate::Error;
@@ -40,12 +40,12 @@ fn unmodelled<T>(found: crate::Result<T>) -> Step<T> {
     })
 }
 
-/// `params[key]`: a key that is absent is the `KeyError` Python raises.
+/// An absent key is a `KeyError`, as the recordings have it.
 fn required<'p>(params: &'p Row, key: &str) -> Step<&'p Value> {
     params.get(key).ok_or_else(|| Stop::Raise { kind: "KeyError".into(), message: format!("'{key}'") })
 }
 
-/// `int(value)` of a report parameter, for the forms a client sends.
+/// A report parameter as Python's `int` reads it, for the forms a client sends.
 fn int_of(value: &Value) -> Step<i64> {
     match value {
         Value::Bool(flag) => Ok(i64::from(*flag)),
@@ -70,7 +70,7 @@ fn text_list(value: Option<&Value>) -> Step<Vec<String>> {
     }
 }
 
-/// `value or []`, a list.
+/// A falsy value (`0`, an empty text) counts as an empty list.
 fn list_or_empty(value: Option<&Value>) -> Step<Vec<Value>> {
     match value.filter(|value| truthy(value)) {
         None => Ok(Vec::new()),
@@ -79,7 +79,7 @@ fn list_or_empty(value: Option<&Value>) -> Step<Vec<Value>> {
     }
 }
 
-/// `from_engine_rows`' `NAMES` and its `rename`.
+/// The names for `FUN_<address>` functions, by address.
 struct Names(HashMap<i128, Value>);
 
 impl Names {
@@ -125,7 +125,7 @@ fn payload_of(row: &Row) -> Step<Row> {
     }
 }
 
-/// `from_engine_rows`, one row.
+/// One engine row as the event the builders read.
 fn event_of_row(row: &Row, names: &Names, symbols: &HashMap<i64, Row>) -> Step<Row> {
     let payload = payload_of(row)?;
     let seq = get(row, "seq");
@@ -141,7 +141,7 @@ fn event_of_row(row: &Row, names: &Names, symbols: &HashMap<i64, Row>) -> Step<R
     }
     let thread = row.get("thread_gen").filter(|thread| !thread.is_null());
     let thread_gen = thread.map_or(Value::Null, |thread| json!([get(row, "process_gen"), thread]));
-    // `int(str(payload["rva"]), 0)`: an RVA past 64 bits is not modelled (no module is that large)
+    // A text RVA is read as Python's `int(text, 0)` reads it; one past 64 bits is not modelled (no module is that large)
     let rva = match payload.get("rva").filter(|rva| !rva.is_null()) {
         None => Value::Null,
         Some(Value::Number(number)) if number.is_i64() => Value::Number(number.clone()),
@@ -189,7 +189,6 @@ fn shared_text(value: Option<&Value>) -> Step<Option<Arc<str>>> {
     }
 }
 
-/// `payload.get("state_key", payload.get("key")) == field`.
 fn key_is(payload: &Row, field: &str) -> bool {
     payload.get("state_key").or_else(|| payload.get("key")).and_then(Value::as_str) == Some(field)
 }
@@ -210,7 +209,7 @@ fn usable(event: &Row, rows: &Rows<'_>) -> bool {
     }
 }
 
-/// `normalize_event(event)`, with the payload keys the builder reads.
+/// The typed event, with only the payload keys the builder reads.
 fn typed(event: &Row, wanted: &[&'static str], of_field: bool) -> Step<Event> {
     let mut payload = Payload::with_capacity(wanted.len());
     if of_field {
@@ -288,7 +287,7 @@ fn survival(events: &[Row], params: &Row, gaps: &[Value]) -> Step<Value> {
     Ok(unmodelled(reports::write_survival_tree(&typed, field, consumer, &phases, &gaps, 3))?.to_value())
 }
 
-/// `trace_reports._entry`: an int is itself, anything else `int(str(value), 16)`, or nothing.
+/// A function's entry address: an integer, or hexadecimal text; `None` for null, a float or other text.
 fn entry_of(value: &Value) -> Step<Option<i128>> {
     match value {
         Value::Null | Value::Number(_) if value.as_i64().is_none() => Ok(None),
@@ -455,7 +454,7 @@ fn dict_key(value: &Value) -> Step<String> {
     }
 }
 
-/// `int(value[4:], 16)` of a table's RVA: `None` for a value past 64 bits (no event's RVA is that large).
+/// A table's RVA, the hexadecimal text after `rva:`: `None` for a value past 64 bits (no event's RVA is that large).
 fn table_rva(value: &Value) -> Step<Option<i64>> {
     let digits: String = match value {
         Value::String(text) => text.chars().skip(4).collect(),
@@ -471,8 +470,8 @@ fn table_rva(value: &Value) -> Step<Option<i64>> {
     }
 }
 
-/// `by_name` of `link_events`: for each resolved row, its script name (a dict key) and its two RVAs, with the errors
-/// Python raises on a table of another shape.
+/// For each resolved row, its script name (a dict key) and its two RVAs, with the errors Python raises on a table of
+/// another shape.
 fn binding_table(table: &Value) -> Step<BindingTable> {
     let mut out = BindingTable::default();
     for row in py_iter(py_item(table, "rows")?)? {
@@ -489,7 +488,8 @@ fn binding_table(table: &Value) -> Step<BindingTable> {
     Ok(out)
 }
 
-/// `str(thread_gen)` of an event: the pair `(process, thread)` or `None`.
+/// An event's thread generation as Python writes it (`(process, thread)` or `None`): the threads are ordered by this
+/// text.
 fn thread_text(thread: &Value) -> Step<String> {
     let scalar = |value: &Value| match value {
         Value::Null => Ok("None".to_owned()),
@@ -507,7 +507,7 @@ fn links(events: &mut [Row], params: &Row) -> Step<Value> {
     if let Some(field) = params.get("script_field").filter(|field| truthy(field)) {
         name_script_calls(events, field.as_str().ok_or(UNMODELLED)?);
     }
-    // `link_events(events, params["table"], window=int(params.get("window", 8)))`: both arguments before the table is read
+    // The window is checked before the table is read: the recorded errors come in that order
     let table = required(params, "table")?;
     let window = int_of(params.get("window").unwrap_or(&json!(8)))?;
     let table = binding_table(table)?;
@@ -520,7 +520,7 @@ fn links(events: &mut [Row], params: &Row) -> Step<Value> {
         let thread = thread_text(event.get("thread_gen").unwrap_or(&Value::Null))?;
         spelled.insert(thread.clone());
         let script = match event.get("payload").and_then(|payload| payload.get("script_function")).filter(|name| truthy(name)) {
-            // `by_name.get(name)`: any hashable name (a number too) is looked up, a list or an object raises
+            // any hashable name (a number too) is looked up, a list or an object is an error
             Some(name) => table.slot(&dict_key(name)?).unwrap_or(UNBOUND),
             None => NO_SCRIPT,
         };
@@ -660,7 +660,6 @@ fn discovery(events: &[Row], params: &Row, gaps: Vec<Value>) -> Step<Value> {
     unmodelled(reports::discovery_report(&exercised, &candidates, &gaps))
 }
 
-/// `trace_pairing.DEFAULT_SPEC`.
 fn default_spec() -> Row {
     fields([
         ("owner_sync", json!("app.sync")),
@@ -688,8 +687,8 @@ impl Tool<'_> {
         Ok((rows, symbols))
     }
 
-    /// The pages of `_rows`/`_report_events`, one engine reply at a time: ON_ROWS sees each page's rows (every one an object)
-    /// while the reply is held, so a caller that keeps less than the rows never holds a whole session of them.
+    /// The session's pages, one engine reply at a time: ON_ROWS sees each page's rows (every one an object) while the
+    /// reply is held, so a caller that keeps less than the rows never holds a whole session of them.
     fn each_page(
         &self,
         session: &str,
@@ -744,7 +743,7 @@ impl Tool<'_> {
         Ok(())
     }
 
-    /// `_report`: a builder over the session's live data. Every answer carries the revision it read.
+    /// A builder over the session's live data. Every answer carries the revision it read.
     pub(super) fn report(&self, session: &str, options: &Map<String, Value>) -> Step<Value> {
         let kind = options.get("report").and_then(Value::as_str).filter(|kind| REPORTS.contains(kind));
         let Some(kind) = kind else {
@@ -777,9 +776,9 @@ impl Tool<'_> {
         Ok(json!({"report": kind, "result": result, "events_read": events.len(), "revision": get(&info, "revision")}))
     }
 
-    /// `_rows`: every row of KINDS of a session, as `pair_report` reads them. Each page becomes its events while it is held (an
-    /// event is a small fraction of its row). Every page is still read before a row that this port does not model is answered,
-    /// as when the rows were read first: an engine refusal on a later page comes first.
+    /// Every row of KINDS of a session, as [`pairing::pair_report`] reads them. Each page becomes its events while it is
+    /// held (an event is a small fraction of its row). Every page is still read before a row of an unmodelled shape is
+    /// answered: an engine refusal on a later page comes first.
     fn pair_rows(&self, session: &str, kinds: Vec<Value>, spec_keys: [&str; 4]) -> Step<Vec<PairEvent>> {
         let kinds = Value::Array(kinds);
         let [sync_key, key, seq, value] = spec_keys;
@@ -838,7 +837,7 @@ impl Tool<'_> {
         }
     }
 
-    /// `_pair`: SESSION is the owner, the other the replica; `options.pair` names the event kinds.
+    /// SESSION is the owner, the other the replica; `options.pair` names the event kinds.
     pub(super) fn pair(&self, owner: &str, replica: &str, options: &Map<String, Value>) -> Step<Value> {
         let mut spec = default_spec();
         spec.extend(object(options.get("pair"), "options.pair")?);

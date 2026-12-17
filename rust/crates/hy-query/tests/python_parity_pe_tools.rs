@@ -1,25 +1,14 @@
-//! The PE text tools and prologue helpers against Python's recorded answers (replaces tests/test_rust_parity.py).
+//! The PE text tools and prologue helpers against Python's recorded answers (rust/tests-data/python-parity/pe_tools.json):
+//! each case is one call with Python's answer, `{"ok": value}` or `{"error": [type, message]}`.
 //!
-//! Fixture: `rust/tests-data/python-parity/pe_tools.json` (tools/python_parity/pe_tools.py). Each case is one call of the
-//! Python test's `check_image` with Python's answer: `{"ok": value}` or `{"error": [type, message]}`. The Rust half is the
-//! call `native/src/pe.rs` made (`NativeImage`, with its pyo3 defaults) plus the glue of `hydralysis.pe._delegating`, kept
-//! here as the Python test saw it:
+//! Two kinds of call are fallbacks, counted instead of compared, and their number may not grow: every call on an image
+//! hy-pe does not read exactly as pefile does (`pefile_exact` fails), and `PeError::Overflow` or a `regex parse error`.
+//! Each fallback is checked on the path the exe (`rust/crates/hydralysis-mcp/src/tools.rs`) takes instead:
 //!
-//! * an image hy-pe does not read exactly as pefile does (`pefile_exact` fails) is answered by Python: every call falls back;
-//! * `OverflowError` (`PeError::Overflow`) and a `regex parse error` ValueError fall back to Python as well;
-//! * `PeError::Io` was `OSError`, every other error `ValueError`, with the error's text.
-//!
-//! A fallback is allowed (the Python test accepted it); a different answer is not. The number of fallbacks may not grow.
-//!
-//! Without Python there is no fallback, so every fallback case is also checked against what the exe
-//! (`rust/crates/hydralysis-mcp/src/tools.rs`) does with it, with Python's answer as the reference:
-//!
-//! * an image `pefile_exact` refuses: `image_of` opens it with `Image::open_checked`, and on `OpenError::Unsure` with
-//!   `Image::open`, then calls the same `hy_query::tools` functions. The test writes the image to a file under its recorded
-//!   name, opens it that way and asserts every call against Python's answer (errors raised, no fallback);
-//! * `PeError::Overflow`: the exe turns it into `OverflowError: <message>` (`impl From<PeError> for Stop`); the test asserts
-//!   the type and message equal Python's. (The only such inputs here are xrefs of a negative target, which the exe's
-//!   address parser refuses before `xrefs` is reached: `address must be non-negative`.)
+//! * an image `pefile_exact` refuses is opened as `image_of` does, with `Image::open_checked` and on `OpenError::Unsure`
+//!   with `Image::open`, and every call must give Python's answer;
+//! * `PeError::Overflow` must have the type and message of Python's `OverflowError`. (The only such inputs here are xrefs of
+//!   a negative target, which the exe's address parser refuses before `xrefs` is reached.)
 //!
 //! System PEs are read live: their sha256 is in the fixture, and a file that differs (a Windows update) or is absent is
 //! skipped with a printed reason. On Windows at least one of them must match.
@@ -29,13 +18,11 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
-/// The optional extra image of the Python test (`HYDRALYSIS_PARITY_EXTRA`, this default otherwise).
+/// An optional extra image: `HYDRALYSIS_PARITY_EXTRA`, this default otherwise.
 const EXTRA_DEFAULT: &str = "D:/Projects/Hydra/_data/scratch/jvmfix-di/diff1.exe";
 
-/// Calls answered by Python through the fallback rules above, per image, as the Rust implementation stood when the fixture
-/// was ported. The test fails if an image falls back more often.
-/// The synthetic images are layouts `pefile_exact` refuses (a virtual .text tail that would alias .data on disk): every call
-/// is Python's. The 32-bit system images fall back twice: `xrefs` of a negative call target (OverflowError in both).
+/// The most fallbacks per image. The synthetic images are layouts `pefile_exact` refuses (a virtual .text tail that would
+/// alias .data on disk): every call is one. The 32-bit system images fall back twice: `xrefs` of a negative call target.
 const MAX_FALLBACKS: &[(&str, usize)] = &[
     ("SysWOW64/cmd.exe", 2),
     ("SysWOW64/kernel32.dll", 2),
@@ -65,7 +52,7 @@ fn sha256(raw: &[u8]) -> String {
     hex(&Sha256::digest(raw))
 }
 
-/// What the Python test saw from the Rust side: an answer in the fixture's spelling, or a fallback to Python.
+/// An answer in the fixture's spelling, or a fallback (module docs).
 enum Answer {
     Value(Value),
     Fallback,
@@ -75,7 +62,7 @@ fn ok(value: Value) -> Answer {
     Answer::Value(json!({ "ok": value }))
 }
 
-/// `native/src/pe.rs::py`: the exception the binding raised, as `(type, message)`.
+/// The error as the recordings write an exception: `(type, message)`.
 fn raised(e: &PeError) -> Value {
     let kind = match e {
         PeError::Io(_) => "OSError",
@@ -85,8 +72,7 @@ fn raised(e: &PeError) -> Value {
     json!({ "error": [kind, e.to_string()] })
 }
 
-/// `_delegating`: OverflowError and a `regex parse error` ValueError fall back to Python, anything else is raised.
-/// With `exe`, nothing falls back: every error is raised (the exe's path).
+/// OverflowError and a `regex parse error` ValueError are fallbacks. With `exe` nothing falls back: every error is raised.
 fn answer<T>(exe: bool, result: hy_query::Result<T>, convert: impl FnOnce(T) -> Value) -> Answer {
     match result {
         Ok(v) => ok(convert(v)),
@@ -105,7 +91,7 @@ fn text<'a>(args: &'a [Value], index: usize, default: &'a str) -> &'a str {
     args.get(index).map_or(default, |v| v.as_str().expect("a str argument"))
 }
 
-/// `NativeImage.<method>(*args)` with the binding's defaults; `exe`: no fallback (see `answer`).
+/// METHOD with the defaults the recordings were made with; `exe`: no fallback (see [`answer`]).
 fn call(img: &Image, method: &str, args: &[Value], exe: bool) -> Answer {
     let string = |s: String| Value::String(s);
     match method {
@@ -129,7 +115,7 @@ fn call(img: &Image, method: &str, args: &[Value], exe: bool) -> Answer {
             let limit = usize::try_from(int(args, 1, 80));
             match limit {
                 Ok(limit) => ok(img.string_at_limit(int(args, 0, 0), limit).into()),
-                Err(_) => Answer::Fallback, // pyo3: a negative usize is an OverflowError
+                Err(_) => Answer::Fallback, // a negative count is Python's OverflowError
             }
         }
         "rva_to_offset" => ok(img.rva_to_offset(int(args, 0, 0)).into()),
@@ -164,7 +150,7 @@ fn check_image(label: &str, name: &str, data: Vec<u8>, cases: &[Value]) -> (usiz
     let mut exe: Option<(Image, PathBuf)> = None;
     let raw = data.clone();
     let image = Image::from_vec(name, data);
-    // `_reads_like_pefile`: NativeImage.from_bytes raising is the Rust answer of every call; an inexact layout is Python's.
+    // an image that cannot be opened gives its refusal for every call; an inexact layout is a fallback
     let exact = image.as_ref().map(|img| img.pefile_exact().is_ok());
     for case in cases {
         let method = case["method"].as_str().expect("method");
@@ -192,7 +178,7 @@ fn check_image(label: &str, name: &str, data: Vec<u8>, cases: &[Value]) -> (usiz
             }
             Answer::Value(rust) => {
                 compared += 1;
-                // Value equality: an object compares as a dict (key order aside), as the Python test compared `fingerprint`.
+                // value equality: objects compare with key order aside
                 if rust != case["python"] {
                     mismatches.push(format!(
                         "{label} {method}{}\n  python: {}\n  rust:   {}",
@@ -214,7 +200,7 @@ fn check_image(label: &str, name: &str, data: Vec<u8>, cases: &[Value]) -> (usiz
     (compared, fallbacks, mismatches)
 }
 
-/// A failure line when LABEL falls back to Python more often than when the fixture was ported.
+/// A failure line when LABEL falls back more often than [`MAX_FALLBACKS`] allows.
 fn fallback_growth(label: &str, fallbacks: usize) -> Option<String> {
     let allowed = MAX_FALLBACKS.iter().find(|(name, _)| *name == label).map_or(0, |(_, n)| *n);
     (fallbacks > allowed).then(|| format!("{label}: {fallbacks} calls fall back to Python, at most {allowed} did when this was ported"))
@@ -279,7 +265,7 @@ fn synthetic_images_and_errors() {
     report(all);
 }
 
-/// `test_rust_parity._capture`: a ValueError subclass is spelled ValueError.
+/// A result as the recordings write it: every refusal is a ValueError.
 fn captured<T: Into<Value>>(result: hy_query::Result<T>) -> Value {
     match result {
         Ok(v) => json!({ "ok": v.into() }),

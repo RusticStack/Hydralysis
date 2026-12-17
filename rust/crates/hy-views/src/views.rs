@@ -1,8 +1,8 @@
-//! Rebase, merge and the sealing half of publish (`views.py`), written against the [`Host`] collaborators.
+//! Rebase, merge and the sealing half of publish, written against the [`Host`] collaborators.
 //!
-//! Everything that touches disk (the stores, the queue, the locks and their order) is native; everything that needs the
-//! engine or another lane's module (a working-copy sync, a program open, a probe, target resolution, lineage creation) is
-//! a `Host` call, so these functions run against a fake in tests and against the real engine in the MCP host.
+//! Everything that touches disk (the stores, the queue, the locks and their order) is here; everything that needs the engine
+//! or the target list (a working-copy sync, a program open, a probe, target resolution, lineage creation) is a `Host` call,
+//! so these functions run against a fake in tests and against the real engine in the MCP host.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -23,20 +23,20 @@ use crate::store::{
     stale_reason, with_view,
 };
 
-/// What the views need from the rest of the system: the engine-backed working copy and the other lanes' modules.
+/// What the views need from the rest of the system.
 pub trait Host: Send + Sync {
-    /// `workcopy.heal`: settle a commit/revert/publish that died before its store write.
+    /// Settle a commit, revert or publish that died before its store write.
     fn heal(&self, settings: &Settings, target: &Target) -> Result<bool>;
-    /// `lineage.ensure` (with the fast path of `views.ensure_lineage`): the lineage record `{id, ...}` of the target.
+    /// The lineage record `{id, ...}` of the target, made when there is none.
     fn ensure_lineage(&self, settings: &Settings, selected: &Target) -> Result<Value>;
-    /// `targets.resolve(settings, name)`.
+    /// The target registered under `name`.
     fn resolve_target(&self, settings: &Settings, name: &str) -> Result<Target>;
-    /// `query.open_program(engine, gpr, program, sha256, refresh=...)`: a program handle for `probe`.
+    /// A program handle for `probe`.
     fn open_program(&self, gpr: &str, program: &str, sha256: &str, refresh: bool) -> Result<Value>;
-    /// `workcopy.probe`: the live value of each (subject, field) in the program; a pair it cannot probe is absent or null.
+    /// The live value of each (subject, field) in the program; a pair it cannot probe is absent or null.
     fn probe(&self, program: &Value, pairs: &[Pair]) -> Result<HashMap<Pair, Value>>;
-    /// `workcopy._sync`: bring the target's working copy to `store` (plus `extra` records); returns the state
-    /// (`fork_gpr`, `effects`, `last_sync`, ...). `sweep` false keeps other copies of the view open.
+    /// Bring the target's working copy to `store` (plus `extra` records); returns the state (`fork_gpr`, `effects`,
+    /// `last_sync`, ...). `sweep` false keeps other copies of the view open.
     fn sync(
         &self,
         settings: &Settings,
@@ -46,11 +46,11 @@ pub trait Host: Send + Sync {
         extra: Option<&[Value]>,
         sweep: bool,
     ) -> Result<Value>;
-    /// `views._abandon_copy`: close a copy that was built but not switched to (best effort).
+    /// Close a copy that was built but not switched to (best effort).
     fn abandon_copy(&self, settings: &Settings, selected: &Target, state: Option<&Value>);
-    /// `views._adopt_copy`: the switch to the rebased copy; closes every other copy of the view.
+    /// The switch to the rebased copy; closes every other copy of the view.
     fn adopt_copy(&self, settings: &Settings, selected: &Target, built: &Value) -> Result<()>;
-    /// `workcopy._attribution`: who the caller is (`{client, harness}`), recorded on every edit and revert.
+    /// Who the caller is (`{client, harness}`), recorded on every edit and revert.
     fn attribution(&self) -> Value {
         crate::settle::attribution()
     }
@@ -58,15 +58,15 @@ pub trait Host: Send + Sync {
     fn jobs(&self) -> &dyn JobLookup {
         &NoJobs
     }
-    /// `workcopy.retire_copies`: close the view's working copies after a finalize (best effort; the default does nothing).
+    /// Close the view's working copies after a finalize (best effort; the default does nothing).
     fn retire_copies(&self, _settings: &Settings, _target: &Target) -> Result<()> {
         Ok(())
     }
-    /// `workcopy.warm_base`: build the shared base of a generation a publish just made (best effort; the default does nothing).
+    /// Build the shared base of a generation a publish just made (best effort; the default does nothing).
     fn warm_base(&self, _settings: &Settings, _lineage_id: &str, _warm: &crate::publish::Warm) {}
-    /// `views._publish_candidate`: the engine-bound half of a publish. Builds the candidate generation for the accepted
-    /// changesets (fork, replay, save, manifest, verification, seal), appends its `CURRENT.log` line and writes the results,
-    /// and pushes what the leader must settle. The default refuses: only a host with an engine can publish.
+    /// The engine-bound half of a publish. Builds the candidate generation for the accepted changesets (fork, replay, save,
+    /// manifest, verification, seal), appends its `CURRENT.log` line and writes the results, and pushes what the leader must
+    /// settle. The default refuses: only a host with an engine can publish.
     fn publish_candidate(
         &self,
         _request: &crate::publish::CandidateRequest<'_>,
@@ -96,7 +96,7 @@ fn base_generation(store: &Store) -> i64 {
     store.get("base").and_then(|b| b.get("generation")).and_then(Value::as_i64).unwrap_or(0)
 }
 
-/// `views.describe`: one row of `status show=views`: the record, its holder state and what the store holds for it.
+/// One row of `status show=views`: the record, its holder state and what the store holds for it.
 #[must_use]
 pub fn describe(settings: &Settings, template: &Target, record: &Map<String, Value>) -> Value {
     let mut target = template.clone();
@@ -108,7 +108,7 @@ pub fn describe(settings: &Settings, template: &Target, record: &Map<String, Val
     }
 }
 
-/// `views.adoptable`: the orphaned views of this lineage with the same agent name that still hold pending records.
+/// The orphaned views of this lineage with the same agent name that still hold pending records.
 #[must_use]
 pub fn adoptable(settings: &Settings, template: &Target, lineage_id: &str, name: Option<&str>) -> Vec<Value> {
     let name = name.map_or_else(records::agent_name, str::to_string);
@@ -130,8 +130,7 @@ pub fn adoptable(settings: &Settings, template: &Target, lineage_id: &str, name:
     found
 }
 
-/// `views.views_status`: `status show=views`: every view of the lineage with its holder state, the adoptable orphans and this
-/// process's identity.
+/// `status show=views`: every view of the lineage with its holder state, the adoptable orphans and this process's identity.
 pub fn views_status(settings: &Settings, template: &Target, lineage_id: Option<&str>, me: Option<&records::Who>) -> Result<Value> {
     let (default_id, kind) = records::default_agent_id()?;
     let mut out = Map::new();
@@ -154,7 +153,7 @@ pub fn views_status(settings: &Settings, template: &Target, lineage_id: Option<&
     Ok(Value::Object(out))
 }
 
-/// `workcopy.reconcile`: current, rebased, or a conflict raised as the structured `RuntimeError`.
+/// Current, rebased, or a conflict raised as a structured `Runtime` error.
 pub fn reconcile(store: &Store, expect: i64, subjects: &[String]) -> Result<Value> {
     let journal = store["journal"].as_array().map_or(&[][..], Vec::as_slice);
     let decision = revisions::reconcile(Some(expect), revision_of(store), journal, subjects);
@@ -164,7 +163,6 @@ pub fn reconcile(store: &Store, expect: i64, subjects: &[String]) -> Result<Valu
     Ok(decision)
 }
 
-/// `workcopy._rebase_report`
 pub fn rebase_report(expect: i64, decision: &Value) -> Map<String, Value> {
     let rebased = decision["outcome"] == "rebased";
     let mut out = Map::new();
@@ -680,7 +678,7 @@ pub fn merge(
     Ok(Value::Object(out))
 }
 
-/// `commits._plan_confirmation(options)` without an engine: a one-way upgrade needs the explicit confirmation.
+/// A one-way upgrade needs the explicit confirmation.
 fn plan_confirmation(options: &Map<String, Value>) -> Result<()> {
     if options.get("confirm_one_way_upgrade").is_some_and(truthy) {
         return Ok(());
@@ -688,9 +686,9 @@ fn plan_confirmation(options: &Map<String, Value>) -> Result<()> {
     Err(CommitError::new("confirmation_required", CONFIRMATION).with("confirm", json!("confirm_one_way_upgrade")).into())
 }
 
-/// Seal `pending/<csid>.json` (the view's pending records, their base, the agent) and return at once. No
-/// engine call, no other view and no reader is involved. A second publish of the same pending records while the first waits
-/// returns the first (`reused`).
+/// Seal `pending/<csid>.json` (the view's pending records, their base, the agent) and return at once: no engine call, no
+/// other view and no reader is involved. A second publish of the same pending records while the first waits returns the first
+/// (`reused`).
 pub fn seal_changeset(host: &dyn Host, settings: &Settings, selected: &Target, options: &Value) -> Result<Value> {
     let mut opts = options.as_object().cloned().unwrap_or_default();
     opts.insert("kind".into(), json!("publish"));

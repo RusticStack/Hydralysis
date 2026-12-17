@@ -1,10 +1,6 @@
-//! The filesystem leaves of `backends` / `doctor` against Python's recorded answers (replaces
-//! tests/test_rust_parity_system.py).
-//!
-//! Fixture: `rust/tests-data/python-parity/system_leaves.json` (tools/python_parity/system_leaves.py). Each case rebuilds the
-//! Python test's scratch folder from the recorded tree in a temp dir of its own; paths in Python's answers are recorded
-//! relative to that folder. The binding (`native/src/pe.rs::system_*_rs`) converted paths to `str` and the properties map to a
-//! list of pairs that the Python test turned back into a dict; the comparisons below do the same.
+//! The filesystem leaves of the backend and doctor tools against Python's recorded answers
+//! (rust/tests-data/python-parity/system_leaves.json). Each case rebuilds the recorded tree in a temp dir of its own; paths
+//! in the answers are relative to it.
 
 use hy_query::system;
 use serde_json::{Map, Value, json};
@@ -59,7 +55,7 @@ fn properties() {
     let dir = rebuild("properties", &case["tree"]);
     let got: Map<String, Value> =
         system::properties(&dir.0.join(case["file"].as_str().expect("file"))).into_iter().map(|(k, v)| (k, v.into())).collect();
-    // dict(list of pairs) == dict: equal as maps, key order aside (serde_json's map equality ignores order as well)
+    // equal as maps, key order aside
     assert_eq!(Value::Object(got), case["python"]);
     let missing = system::properties(&dir.0.join(case["missing"].as_str().expect("missing")));
     assert!(missing.is_empty() && case["python_missing"] == json!({}));
@@ -73,7 +69,7 @@ fn children() {
     for item in case["cases"].as_array().expect("cases") {
         let pattern = item["pattern"].as_str().expect("pattern");
         let got: Vec<String> = system::children(&dir.0, pattern).iter().map(|p| p.to_string_lossy().into_owned()).collect();
-        // Python compared str(path); the recorded names are relative to the folder
+        // the recorded names are relative to the folder
         let want: Vec<String> = item["python"]
             .as_array()
             .expect("python")
@@ -103,8 +99,7 @@ fn native_compatible() {
     assert!(!system::native_compatible(&dir.0));
 }
 
-/// `backends._machine`'s rule: on Windows PROCESSOR_ARCHITEW6432, else PROCESSOR_ARCHITECTURE, else platform.machine()
-/// (see `machine_without_processor_variables`). Compared with the live machine, as the Python test did.
+/// On Windows PROCESSOR_ARCHITEW6432, else PROCESSOR_ARCHITECTURE, else the native architecture, on the live machine.
 #[test]
 fn machine() {
     let got = system::machine();
@@ -122,7 +117,6 @@ fn read_json_and_instances() {
     let dir = rebuild("doctor", &case["tree"]);
     for item in case["read_json"].as_array().expect("read_json") {
         let name = item["file"].as_str().expect("file");
-        // json.loads(rust text) == python dict
         let text = system::read_json_object(&dir.0.join(name)).to_string();
         let got: Value = serde_json::from_str(&text).expect("JSON text");
         assert_eq!(got, item["python"], "{name}");
@@ -145,8 +139,7 @@ fn dir_size_and_count_key() {
     }
 }
 
-/// `backends._machine` answers `platform.machine()` ("AMD64" on x64 Windows) when neither PROCESSOR_ARCHITEW6432 nor
-/// PROCESSOR_ARCHITECTURE is set, and so does `system::machine()`: the native architecture.
+/// The native architecture ("AMD64" on x64 Windows) when neither PROCESSOR_ARCHITEW6432 nor PROCESSOR_ARCHITECTURE is set.
 #[test]
 fn machine_without_processor_variables() {
     if !cfg!(all(windows, target_arch = "x86_64")) {

@@ -1,4 +1,4 @@
-//! The `scan` lane: decoded instruction rows with Ghidra-style text over the stored listing.
+//! `scan`: decoded instruction rows with Ghidra-style text over the stored listing.
 //!
 //! Bytes and extents come from the program database; the text is rendered from capstone's
 //! semantic operand detail in Ghidra's exact conventions (uppercase registers and mnemonics,

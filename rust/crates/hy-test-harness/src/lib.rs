@@ -1,6 +1,4 @@
-//! Shared test-only helpers ported from `tests/support.py`, `tests/testlib.py`,
-//! `tests/recordings.py`, and the stdio MCP host helpers of `tests/test_mcp_differential.py`
-//! and `tests/engine_world.py`.
+//! Shared test-only helpers.
 
 pub mod clidriver;
 pub mod engineclient;

@@ -1,5 +1,5 @@
-//! The tool-mapping page, the surface counts and the numbers the documents quote (Z13b), as plain
-//! functions of text — plus the planted-violation checks that show each one can fail.
+//! The tool-mapping page, the surface counts and the numbers the documents quote, as plain functions of text, plus the
+//! planted-violation checks that show each one can fail.
 
 use regex::Regex;
 use serde_json::Value;
@@ -109,7 +109,7 @@ fn run_surfaces(arguments: &[String]) -> i32 {
     output.status.code().unwrap_or(-1)
 }
 
-/// `section`: the body of the section whose heading line starts with HEADING, up to the next '## '.
+/// The body of the section whose heading line starts with HEADING, up to the next '## '.
 fn section(text: &str, heading: &str) -> String {
     let mut body: Vec<&str> = Vec::new();
     let mut inside = false;
@@ -182,7 +182,7 @@ fn check_tool_counts(text: &str, live: usize) -> Vec<String> {
     problems
 }
 
-/// Python's `" ".join(text.split())`: whitespace runs collapse to single spaces, ends trimmed.
+/// Whitespace runs collapse to single spaces, ends trimmed.
 fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<&str>>().join(" ")
 }
@@ -373,7 +373,7 @@ fn the_catalog_size_and_tool_count_in_the_documents_come_from_tool_table() {
     assert!(flat_reference.contains(&format!("{formatted} bytes as the catalog test counts them")));
 }
 
-/// Python's `"{:,}".format(n)`: thousands separators.
+/// NUMBER with a `,` between thousands.
 fn format_thousands(number: usize) -> String {
     let digits = number.to_string();
     let mut out = String::new();
@@ -422,7 +422,7 @@ fn the_catalog_hash_is_the_hash_of_its_tool_table() {
 
 #[test]
 fn ida_is_the_only_catalog_change_from_epoch_7() {
-    // Epoch 8 adds one feature; every legacy tool schema stays byte-for-byte the frozen Python one.
+    // Epoch 8 adds one tool; every other tool schema stays byte for byte that of epoch 7.
     let legacy: Value = serde_json::from_str(&read("tests/data/catalog-epoch7-tools.json")).expect("epoch-7 tools JSON");
     let legacy = legacy.as_array().expect("legacy list");
     let current = tool_table();

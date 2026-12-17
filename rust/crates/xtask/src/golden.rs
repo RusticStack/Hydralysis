@@ -1,5 +1,4 @@
-//! The stock-Ghidra `capture` is not portable: the source scan forbids even
-//! naming the stock hooks in the crates.
+//! The stock-Ghidra `capture` is not here: the source scan forbids even naming the stock hooks in the crates.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -19,8 +18,7 @@ fn has_flag(argv: &[String], flag: &str) -> bool {
 }
 
 fn positional(argv: &[String]) -> Vec<&String> {
-    // argparse consumes the value of a known flag; the flags here all take exactly one value, except
-    // the booleans --no-text/--allow-mismatch/--json
+    // the flags here take exactly one value, except the booleans --no-text/--allow-mismatch/--json
     let value_flags = [
         "--report",
         "--level",
@@ -53,7 +51,7 @@ fn positional(argv: &[String]) -> Vec<&String> {
     out
 }
 
-/// json.dumps with indent=1 as python writes it (files) or prints it (stdout).
+/// `json.dumps` with indent=1, for files and stdout.
 fn dump(value: &Value) -> String {
     indent_json_pub(value, 1)
 }
@@ -91,7 +89,7 @@ pub fn main(argv: &[String]) -> ExitCode {
             match diff_captures(Path::new(pos[0]), Path::new(pos[1]), &options) {
                 Ok(report) => {
                     if let Some(out) = flag_value(rest, "--report") {
-                        // python: json.dumps(report, indent=1, ensure_ascii=False), no trailing newline
+                        // no trailing newline
                         let _ = std::fs::write(out, dump(&Value::Object(report.clone())));
                     }
                     println!("{}", render_report(&report));

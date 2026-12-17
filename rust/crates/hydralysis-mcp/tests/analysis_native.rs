@@ -1,6 +1,5 @@
-//! the `runtime` calls that read a target's saved analysis —
-//! a typed read, a snapshot region naming a type, and `writers` — on `hydralysis.exe` against the Python server's
-//! recorded answers. The target is the live fixture; the analysis is the fake daemon on a real socket.
+//! The `runtime` calls that read a target's saved analysis (a typed read, a snapshot region naming a type, and `writers`) on
+//! `hydralysis.exe` against the recorded answers. The target is the live fixture; the analysis is the fake daemon on a real socket.
 
 #[path = "runtime_world.rs"]
 mod runtime_world;
@@ -17,7 +16,7 @@ use serde_json::{json, Value};
 
 const INTERPRETERS: [&str; 3] = ["python.exe", "pythonw.exe", "py.exe"];
 
-/// What `writers` and a typed read ask of the analysis, exactly python's TYPES.
+/// The types the analysis knows.
 fn types() -> Value {
     json!({
         "/Declared": {"path": "/Declared", "length": 8, "fields": [
@@ -28,12 +27,11 @@ fn types() -> Value {
     })
 }
 
-/// Python's class attributes `LANDINGS` and `CALLERS`, reset per run.
+/// What the scenario makes the analysis answer to `xrefs`; reset per run.
 static LANDINGS: Mutex<Vec<i64>> = Mutex::new(Vec::new());
 static CALLERS: Mutex<Vec<(i64, Value)>> = Mutex::new(Vec::new());
 
-/// `AnalysisEngine`: the fake engine with `query` extended exactly as python's
-/// subclass overrides it — the super answer first, then the action's rows.
+/// The fake engine with `query` extended: its own answer first, then the action's rows.
 struct AnalysisEngine {
     inner: FakeEngine,
 }
@@ -86,7 +84,6 @@ impl Engine for AnalysisEngine {
     }
 }
 
-/// The PE's image base, python's `root.base`.
 fn image_base(root: &Root) -> i64 {
     let machine = std::fs::read(&root.marked).unwrap();
     let at = u32::from_le_bytes(machine[0x3C..0x40].try_into().unwrap()) as usize;
@@ -97,7 +94,7 @@ fn hexu64(value: i64) -> String {
     format!("{:#x}", value)
 }
 
-/// `analysis`: the scenario — a typed read, a snapshot of regions that name a type, and `writers`.
+/// The scenario: a typed read, a snapshot of regions that name a type, and `writers`.
 fn analysis(s: &mut Script, root: &Root) {
     LANDINGS.lock().unwrap().clear();
     CALLERS.lock().unwrap().clear();
@@ -217,7 +214,7 @@ fn analysis(s: &mut Script, root: &Root) {
     }
 }
 
-/// `run_on`: one pass of the scenario on a fresh rebuild, with the analysis daemon on the wire.
+/// One pass of the scenario on a fresh rebuild, with the analysis daemon on the wire.
 fn run_on(root: &mut Root, temp: &Path, watch: bool, seen: &mut Vec<String>) -> Vec<(String, bool, Value)> {
     root.rebuild();
     let shared = fakehydra::reset();
@@ -289,8 +286,8 @@ fn threads_masked(rows: &mut [Value]) {
     }
 }
 
-/// `plain`: the module inventory proves the snapshot walks the target's modules; the exact build of
-/// Windows' own DLLs belongs to the runner image, and the agent DLL's size to the current build.
+/// The module inventory proves the snapshot walks the target's modules; the exact build of Windows' own DLLs belongs to the
+/// runner image, and the agent DLL's size to the current build.
 fn plain(rows: &Value) -> Value {
     let mut rows = rows.clone();
     if let Value::Array(items) = &mut rows {
@@ -342,14 +339,11 @@ fn test_every_reply_matches_the_python_server_and_the_host_starts_no_python() {
     let host_json: Vec<Value> = host_rows_raw.iter().map(|(l, r, v)| json!([l, r, v])).collect();
     let (host_stable, _) = stable_apart(&json!(host_json));
     let host_rows: Vec<Value> = host_stable.as_array().unwrap().clone();
-    // no interpreter under the server
     let offenders: Vec<&str> = seen.iter().map(String::as_str).filter(|name| INTERPRETERS.contains(name)).collect();
     assert!(offenders.is_empty(), "the executable started an interpreter: {offenders:?}");
-    // the labels in order
     let python_labels: Vec<String> = python_rows.iter().map(|row| row.0.clone()).collect();
     let host_labels: Vec<String> = host_rows.iter().map(|row| row[0].as_str().unwrap().to_string()).collect();
     assert_eq!(python_labels, host_labels, "the labels");
-    // python rows as json arrays
     let python_json: Vec<Value> = python_rows.iter().map(|(l, r, v)| json!([l, r, v])).collect();
     let mut host_masked = host_rows;
     threads_masked(&mut host_masked);

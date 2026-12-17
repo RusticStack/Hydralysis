@@ -1,4 +1,4 @@
-//! Revisions, subjects, effects and the dependency rule (`hydralysis.revisions`). Pure functions over JSON values.
+//! Revisions, subjects, effects and the dependency rule. Pure functions over JSON values.
 
 use std::collections::BTreeSet;
 
@@ -18,7 +18,7 @@ const BULK_KINDS: [&str; 2] = ["import_types", "import_archive"];
 
 pub type Pair = (String, String);
 
-/// `"address:" + hex(int(text.removeprefix("0x"), 16))`; `None` when the text is not hexadecimal.
+/// `address:0x<hex>`, without leading zeros; `None` when the text is not hexadecimal.
 fn address_subject(text: &str) -> Option<String> {
     let digits = text.strip_prefix("0x").unwrap_or(text);
     let value = u128::from_str_radix(digits, 16).ok()?;
@@ -66,7 +66,7 @@ pub fn journal_entry(revision: i64, op: &str, subjects: &[String], by: Option<&V
     json!({"revision": revision, "op": op, "subjects": subjects, "by": by.cloned().unwrap_or(Value::Null), "at": at})
 }
 
-/// `(journal + [entry])[-MAX_JOURNAL:]`
+/// The journal with `entry` added, cut to its last `MAX_JOURNAL` entries.
 pub fn append(journal: &[Value], entry: Value) -> Vec<Value> {
     let mut all: Vec<Value> = journal.to_vec();
     all.push(entry);
@@ -224,7 +224,7 @@ pub fn clean_effects(raw: Option<&Value>) -> Result<Option<Vec<Value>>> {
     Ok(Some(clean))
 }
 
-/// `%r` of a JSON value for the common cases (str, None, number).
+/// A JSON value as Python's `%r` prints it (text, None, bool, number); the recorded messages have this form.
 fn py_repr(v: &Value, s: Option<&str>) -> String {
     match (v, s) {
         (_, Some(s)) => format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'")),
@@ -298,9 +298,8 @@ pub fn dependents(records: &[Value], selected: &BTreeSet<String>, committed: &BT
     chain.sort_by_key(|r| seq(r));
     let mut taken: BTreeSet<String> = selected.clone();
     let mut found: Vec<String> = Vec::new();
-    // What each record touches is read once, and what the taken records touch is kept as the lowest `seq` per pair: the
-    // question "does a taken record of a lower seq touch one of my pairs" is then one lookup per pair. The records are visited
-    // in the same order, and a record taken is seen by the later ones of the same pass, as in the original double loop.
+    // The lowest `seq` per pair that the taken records touch, so "does a taken record of a lower seq touch one of my pairs" is
+    // one lookup per pair. A record taken is seen by the later ones of the same pass.
     let touched: Vec<BTreeSet<Pair>> = chain.iter().map(|r| touches(r).into_iter().filter(|p| p.1 != REPORT).collect()).collect();
     let mut lowest: std::collections::HashMap<&Pair, i64> = std::collections::HashMap::new();
     for (record, pairs) in chain.iter().zip(&touched) {

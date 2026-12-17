@@ -83,7 +83,7 @@ re-run on the final commit. `bump_hydra.py` was not run because the release zips
 and the engine's `docs/release-notes-12.3-hydra.6.md`.
 
 Not met or not run: the bare-loop trace overhead with every hit kept; aggregate counters (not built); hosted CI; reproduction of the
-issue-6 overflow on the reporter's real binary; the soak on the final engine install. See `docs/trace-overhead.md`.
+issue-6 overflow on the reporter's real binary; the soak on the final engine install.
 
 Semantic trace (for 0.8.0, which pins engine 12.3-hydra.6; the version is bumped at release with `tools/bump_hydra.py`).
 
@@ -214,7 +214,7 @@ All numbers are from the engine's round-4 reports and the Hydralysis lanes named
   first (the history cap of 4096 records or 20 MiB, no rotation of the append logs, abandoned calls
   on hydra.2/3, the leave stall, the trusted quick hint, no semantic dependency tracking in subset
   commits, backups verified through the OS cache, the upgrade gate is not a security boundary) are
-  in `README.md`, "Limits of this client with hydra.4".
+  in [docs/reference.md](docs/reference.md#limits).
 
 ## 0.6.0
 
@@ -275,7 +275,7 @@ Each fix has a test that failed before it and passes with it.
   the ones this client owns or sees first (the history cap of 4096 records or 20 MiB, no rotation of the append
   logs, abandoned calls on hydra.2/3, the leave stall, the trusted quick hint, no semantic dependency tracking in
   subset commits, backups verified through the OS cache, the upgrade gate is not a security boundary) are in
-  `README.md`, "Limits of this client with hydra.4".
+  [docs/reference.md](docs/reference.md#limits).
 
 ## 0.5.0 ("qualified", not tagged)
 

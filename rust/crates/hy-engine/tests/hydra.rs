@@ -1,6 +1,3 @@
-//! Ports of the tests that specify `hydralysis/hydra.py`'s pure parts (test_client, test_deadline, test_query,
-//! test_supervisor, test_trace, test_concurrency) plus the cases the Python suite leaves to the differential tests.
-
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -19,8 +16,6 @@ fn object(value: Value) -> Map<String, Value> {
         other => panic!("not an object: {other}"),
     }
 }
-
-// ---- retry classification (test_client.test_which_commands_are_idempotent, test_trace) -------------------------
 
 #[test]
 fn which_commands_are_idempotent() {
@@ -61,7 +56,6 @@ fn a_script_is_idempotent_only_for_a_read_action() {
     for name in ["apply_overlays", "type_edit", "anything_new"] {
         assert!(!hydra::read_action(&action(&json!({"action": name}).to_string()).unwrap()), "{name}");
     }
-    // no action, a non-string action, a list, a bare string: not an action
     assert_eq!(action("{}"), None);
     assert_eq!(action(&json!({"action": null}).to_string()), None);
     assert_eq!(action(&json!({"action": 4}).to_string()), None);
@@ -80,14 +74,12 @@ fn a_request_file_names_the_action_and_a_missing_one_is_not_an_action() {
     assert_eq!(hydra::script_action(&body).unwrap().as_deref(), Some("apply_overlays"));
     let missing = format!("@{}", dir.path().join("missing.json").display());
     assert_eq!(hydra::script_action(&missing).unwrap(), None);
-    // invalid UTF-8 in the file is a ValueError in Python, which the original swallows
     fs::write(&file, [0xff, 0xfe, 0x00]).unwrap();
     assert_eq!(hydra::script_action(&body).unwrap(), None);
 }
 
 #[test]
 fn json_python_reads_but_serde_does_not_is_read_as_python_reads_it() {
-    // json.loads reads NaN, Infinity and 1e999; the action beside them is still the action
     assert_eq!(hydra::script_action("{\"action\": NaN}").unwrap(), None);
     for body in ["{\"action\": \"x\", \"q\": Infinity}", "{\"action\": \"x\", \"q\": 1e999}"] {
         assert_eq!(hydra::script_action(body).unwrap().as_deref(), Some("x"), "{body}");
@@ -96,7 +88,6 @@ fn json_python_reads_but_serde_does_not_is_read_as_python_reads_it() {
 
 #[test]
 fn a_huge_integer_does_not_matter_to_the_action_but_it_does_to_exactness() {
-    // the action is read from the same body whatever the integers next to it are
     let body = "{\"action\": \"decompile\", \"n\": 123456789012345678901234567890}";
     assert_eq!(hydra::script_action(body).unwrap().as_deref(), Some("decompile"));
     assert!(hy_engine::pytext::parse_json("{\"n\": 123456789012345678901234567890}").is_err());
@@ -106,8 +97,6 @@ fn a_huge_integer_does_not_matter_to_the_action_but_it_does_to_exactness() {
     );
     assert!(hy_engine::pytext::parse_json("[\"a\\\"b\", 99999999999999999999]").is_err());
 }
-
-// ---- the engine error text --------------------------------------------------------------------------------------
 
 fn text_of(
     code: &str,
@@ -184,10 +173,8 @@ fn a_failed_script_shows_the_tail_of_its_output_and_text_stays_unicode() {
     let parsed: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(parsed["output_tail"].as_str().unwrap().chars().count(), 2000);
     assert!(text.contains("ação"), "ensure_ascii is False");
-    // only a `failed` error has the tail
     let other = text_of("busy", "m", json!({"output": "x"}), "c", None, None, None);
     assert!(!other.contains("output_tail"));
-    // an output that is not text is shown as its str()
     let details = object(json!({"output": {"a": 1}}));
     let parts = ErrorParts { code: "failed", message: "m", details: &details, command: "c", retry_after_ms: None, next: None, queue: None };
     let text = hydra::engine_error_text(&parts).unwrap();
@@ -204,9 +191,6 @@ fn held_ms_comes_from_details_then_from_the_holder() {
     assert!(!neither.contains("heldMs"));
 }
 
-// ---- engine inspection -------------------------------------------------------------------------------------------
-
-/// A jar with `hydra.properties`, as the engine ships it.
 fn write_jar(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut writer = zip::ZipWriter::new(fs::File::create(path).unwrap());
@@ -316,8 +300,6 @@ fn properties_keep_quotes_and_skip_comments() {
     assert_eq!(hydra::properties(&file), vec![("a".to_string(), "last".to_string()), ("b".to_string(), "x=y".to_string())]);
 }
 
-// ---- the client library (test_deadline.Negotiation) -------------------------------------------------------------
-
 fn library(protocol: &str, release: &str) -> String {
     format!("PROTOCOL = {protocol}\nCLIENT_VERSION = \"1.1.0\"\nHYDRA_RELEASE = \"{release}\"\n")
 }
@@ -362,7 +344,6 @@ fn a_missing_or_malformed_protocol_stamp_prints_what_was_found() {
         refused(hydra::check_client_text("p", "PROTOCOL = x3\n", false, &pins())),
         "Hydra client p speaks protocol x3; Hydralysis needs 3"
     );
-    // leading zeros are digits; a number far past every range is refused, not parsed
     assert!(hydra::check_client_text("p", &library("003", "12.3-hydra.6"), false, &pins()).is_ok());
     let huge = "9".repeat(40);
     assert!(refused(hydra::check_client_text("p", &library(&huge, "12.3-hydra.6"), false, &pins())).contains(&huge));
@@ -385,8 +366,6 @@ fn stamps_survive_crlf_and_quotes_and_prefixed_names_do_not_match() {
     assert_eq!(stamps.client_version.as_deref(), Some("1.1.0"));
 }
 
-// ---- the daemon config (test_query.LaunchConfiguration) ---------------------------------------------------------
-
 fn config(settings: Value) -> Result<Value, Failure> {
     hydra::daemon_config(&object(settings), Path::new(r"C:\data\root"))
 }
@@ -405,7 +384,7 @@ fn the_caps_scale_with_expected_agents_and_never_fall_below_the_floor() {
     let large = config(json!({"expected_agents": 40})).unwrap();
     assert_eq!((small["maxLong"].clone(), small["maxQuick"].clone()), (json!(8), json!(16)));
     assert_eq!((large["maxLong"].clone(), large["maxQuick"].clone()), (json!(60), json!(80)));
-    // 10 agents: ceil(30 / 2) = 15 and 20 (the launch test)
+    // 10 agents: ceil(30 / 2) = 15 and 20
     let ten = config(json!({"expected_agents": 10})).unwrap();
     assert_eq!((ten["maxLong"].clone(), ten["maxQuick"].clone()), (json!(15), json!(20)));
     // an odd count rounds up: ceil(33 / 2) = 17
@@ -447,17 +426,14 @@ fn paths_java_and_heap_follow_the_settings() {
     );
     let keys: Vec<&str> = c.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(keys, ["scriptPath", "tmpdir", "idleTimeout", "keepWarm", "java", "vmargs", "maxHeap", "maxLong", "maxQuick"]);
-    // an empty java_home is not set; a number is its str()
     assert!(config(json!({"java_home": ""})).unwrap().get("java").is_none());
     assert_eq!(config(json!({"java_home": 7})).unwrap().get("java"), Some(&json!("7")));
-    // int(None) is a TypeError, the error order is idle, keep-warm, then the agent count
+    // the error order is idle, keep-warm, then the agent count
     match config(json!({"hydra_idle_s": null, "expected_agents": 0})) {
         Err(Failure::Raise(raise)) => assert_eq!(raise.kind, Kind::TypeError),
         other => panic!("{other:?}"),
     }
 }
-
-// ---- the supervisor's signals -----------------------------------------------------------------------------------
 
 #[test]
 fn each_wedge_signal_counts_as_a_miss() {

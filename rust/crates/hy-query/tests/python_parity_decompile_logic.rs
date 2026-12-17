@@ -1,10 +1,6 @@
-//! Python parity of `decompile` (summarize, limitations, coverage, fragments, from_error, merge, annotate) and
-//! `analysis::validate_options`, against the answers of the Python implementation recorded in
-//! `rust/tests-data/python-parity/decompile_logic.json` (`tools/python_parity/decompile_logic.py`).
-//!
-//! Replaces the in-process comparison of `tests/test_rust_parity_logic.py`; same inputs (its hand-written cases and its
-//! seeded mutations: seed 7 x 400, seed 11 x 300 + 30, seed 3 x 1500). Each answer is compared as JSON text (key order,
-//! int vs float), or as the exception class and message, after the conversion the pyo3 binding did.
+//! `decompile` and `analysis::validate_options` against Python's recorded answers
+//! (rust/tests-data/python-parity/decompile_logic.json), compared as JSON text (key order, int vs float) or as the exception
+//! class and message.
 
 use hy_query::analysis::{Invalid, validate_options};
 use hy_query::decompile;
@@ -18,7 +14,7 @@ fn fixture() -> Value {
     expand(&document["value"])
 }
 
-/// The recorder's `{"$str_repeat": [c, n]}` / `{"$list_repeat": [item, n]}` spelled out.
+/// The fixture's `{"$str_repeat": [c, n]}` / `{"$list_repeat": [item, n]}` spelled out.
 fn expand(value: &Value) -> Value {
     match value {
         Value::Object(map) if map.len() == 1 && map.contains_key("$str_repeat") => {
@@ -74,7 +70,7 @@ fn summarize_limitations_coverage_fragments_from_error() {
         assert_same(&ok(Value::Object(decompile::summarize(reply))), &case["summarize"], &format_args!("summarize, {at}"));
         assert_same(&ok(json!(decompile::limitations(reply))), &case["limitations"], &format_args!("limitations, {at}"));
         assert_same(&ok(decompile::coverage(reply)), &case["coverage"], &format_args!("coverage, {at}"));
-        // the binding hands Python's `reply.get("fragments")` over as JSON text: a missing key is `null`
+        // a missing key was recorded as `null`
         let fragments = reply.get("fragments").cloned().unwrap_or(Value::Null);
         let (kept, note) = decompile::fragments(Some(&fragments));
         assert_same(&ok(json!([kept, note])), &case["fragments"], &format_args!("fragments, {at}"));
@@ -98,7 +94,7 @@ fn merge_and_annotate() {
         for (e, reply) in replies.iter().enumerate() {
             let expected = &table[r][e];
             let expected = if expected == "unchanged" { ok(response.clone()) } else { expected.clone() };
-            // the binding's None is "unchanged": Python returns the response object itself
+            // None means the response comes back unchanged
             let merged = decompile::merge(response, reply).unwrap_or_else(|| response.clone());
             assert_same(
                 &ok(merged),
@@ -117,8 +113,7 @@ fn merge_and_annotate() {
     }
 }
 
-/// The binding: `Ok` is the answer, `Invalid::Value` a ValueError; `Invalid::Raise` was handed back to the Python
-/// validator (NotImplementedError), so it is a fallback: counted, and its class and message checked too.
+/// `Invalid::Value` is the recordings' ValueError; `Invalid::Raise` is another class, compared as well and counted.
 fn validate(action: &str, options: &Value, record: bool, expected: &Value, context: &str, fallbacks: &mut Vec<String>) {
     let options = match options {
         Value::Null => None,
@@ -168,6 +163,6 @@ fn validate_options_mutations() {
     assert!(fallbacks.len() <= FALLBACK_MUTATIONS, "more fallbacks than the port had: {fallbacks:?}");
 }
 
-/// Answers the port gave as `Invalid::Raise` (Python answered them through the binding) when this test was written.
+/// The most answers that may be `Invalid::Raise`.
 const FALLBACK_CASES: usize = 1;
 const FALLBACK_MUTATIONS: usize = 14;

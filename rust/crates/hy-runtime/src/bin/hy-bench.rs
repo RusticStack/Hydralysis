@@ -1,5 +1,5 @@
-//! Rust counterpart of benchmarks/trace_overhead.py for the recorder alone (no TRACE-1 encoder, no Python worker):
-//! frameloop with capture off versus capture on, interleaved rounds, the fixture timing its own frames.
+//! The recorder's overhead alone (no TRACE-1 encoder, no worker): frameloop with capture off versus capture on, interleaved rounds, the
+//! fixture timing its own frames.
 //!
 //!   hy-bench <agent.dll> <fixtures-dir> [--rounds N] [--workloads tight,paced] [--hooks N]
 //!

@@ -1,5 +1,5 @@
-//! `tests/test_mcp_native.py`'s `Host` and PE builder: the native host on pipes, replies read by a
-//! thread so a test can wait with a timeout, plus the handcrafted PE32+ the suites build.
+//! The native host on pipes, replies read by a thread so a test can wait with a timeout, plus the
+//! handcrafted PE32+ the suites build.
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 /// The native host on pipes: `HYDRALYSIS_MCP_ENV_TTL_S=0`, the checkout as the working folder (a
-/// relative path in a request resolves there, as when Python's answers were recorded).
+/// relative path in a request resolves there, as when the answers were recorded).
 pub struct Host {
     process: Child,
     stdin: Option<ChildStdin>,
@@ -95,7 +95,7 @@ impl Host {
         serde_json::from_slice::<Value>(&line).unwrap()["result"].clone()
     }
 
-    /// The process killed and reaped, its stdin dropped, as python's `process.kill(); wait(); close()` of the doomed host.
+    /// The process killed and reaped, its stdin dropped.
     pub fn kill(&mut self) {
         let _ = self.process.kill();
         let _ = self.process.wait();
@@ -104,7 +104,7 @@ impl Host {
 
     pub fn close(&mut self) {
         drop(self.stdin.take());
-        // python: wait 30s, kill if still running
+        // wait 30 s, then kill
         let started = std::time::Instant::now();
         loop {
             match self.process.try_wait() {
@@ -174,8 +174,7 @@ pub fn version_resource(version: &str, copyright_text: &str) -> Vec<u8> {
     block("VS_VERSION_INFO", &fixed, &pad4(info), 0, fixed.len() as u16)
 }
 
-/// A strictly aligned PE32+ whose .text calls 0x1100, loads a string and returns; imports from
-/// KERNEL32. Byte-transcribed from the python builder.
+/// A strictly aligned PE32+ whose .text calls 0x1100, loads a string and returns; imports from KERNEL32.
 pub fn build_pe(path: &std::path::Path, version: Option<&str>) {
     let mut text = vec![0u8; 0x200];
     text[0..5].copy_from_slice(&[0x48, 0x89, 0x5c, 0x24, 0x08]);
@@ -300,8 +299,7 @@ mod tests {
         sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
-    /// The builder reproduces python's bytes exactly: hashes pinned from the python builder itself.
-    /// The versioned hash b4143f4c… is the same exe the frozen workspace recordings carry.
+    /// Pinned hashes: the frozen workspace recordings name the versioned exe (b4143f4c…) by its SHA-256.
     #[test]
     fn the_built_pe_matches_the_python_bytes() {
         let scratch = crate::testlib::scratch();

@@ -1,7 +1,7 @@
-//! Reading a capture's segment back: `trace_capture.read_events` and `export_jsonl`, what `stop` ingests into the engine.
+//! Reading a capture's segment back: what `stop` ingests into the engine.
 //!
 //! A segment line is `<crc32 hex, 8 digits> <JSON>\n`. The clean prefix counts: reading stops at the first line that does
-//! not parse, as the Python reader does (`durable._parse`, then `break`).
+//! not parse.
 
 use serde_json::{Map, Value};
 use std::io::{self, BufRead, BufReader};

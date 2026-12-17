@@ -1,12 +1,12 @@
 //! The threads that run tool calls, kept between calls.
 //!
-//! Starting a thread for a call is not free on Windows (every loaded DLL is told
-//! about it, and security software often watches it): on a busy machine it measured 1.6 ms at the median and several ms at
-//! p95. A thread that has finished a call waits for the next one instead of ending.
+//! Starting a thread for a call is not free on Windows (every loaded DLL is told about it, and security software often watches
+//! it): on a busy machine it measured 1.6 ms at the median and several ms at p95. A thread that has finished a call waits for the
+//! next one instead of ending.
 //!
-//! The pool grows on demand, so concurrency is one thread per running call; the lanes still decide how
-//! many run. At most [`MAX_IDLE`] threads are kept waiting, and a waiting thread ends after [`IDLE_FOR`] without work, so an
-//! idle host goes back to its main thread alone. A waiting thread is blocked on its channel: it uses no CPU.
+//! The pool grows on demand, so concurrency is one thread per running call; the lanes still decide how many run. At most
+//! [`MAX_IDLE`] threads are kept waiting, and a waiting thread ends after [`IDLE_FOR`] without work, so an idle host goes back to
+//! its main thread alone.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};

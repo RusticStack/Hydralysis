@@ -1,9 +1,6 @@
-//! The pure parts of `hydralysis/api.py`: the advertised catalog (tool table, epoch hash, instructions, the
-//! `not_available` reply), the argument validation of `call`, and the shaping of the tool answers that need no engine.
-//!
-//! The tool table is `rust/crates/hydralysis-mcp/catalog.json`, which `tools/gen_mcp_catalog.py` writes from `api.py` (the
-//! native MCP host answers `tools/list` from it); `tests/test_mcp_native.py` fails when it is stale. The tool handlers
-//! themselves (PE reads, the engine, jobs, evidence) are not ported: they call modules that are other lanes' work.
+//! The advertised catalog (tool table, epoch hash, instructions, the `not_available` reply), the argument validation of a
+//! call, and the shaping of the tool answers that need no engine. The tool table is
+//! `rust/crates/hydralysis-mcp/catalog.json`.
 
 use std::sync::OnceLock;
 
@@ -15,7 +12,6 @@ use crate::pytext::{self, Dumps, py_int_value, py_strip};
 
 const RAW_CATALOG: &str = include_str!("../../../../rust/crates/hydralysis-mcp/catalog.json");
 
-/// The checked-in catalog (`catalog.json`).
 pub struct Catalog {
     pub version: String,
     pub epoch: i64,
@@ -23,11 +19,10 @@ pub struct Catalog {
     pub instructions: String,
     pub tool_names: Vec<String>,
     pub tools: Value,
-    /// `api.ERROR_HINTS`: (tool or `*`, text the error contains, the next call).
+    /// (tool or `*`, text the error contains, the next call).
     pub error_hints: Vec<(String, String, String)>,
 }
 
-/// The embedded catalog, parsed once.
 pub fn catalog() -> &'static Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
     CATALOG.get_or_init(|| {
@@ -55,8 +50,7 @@ pub fn catalog() -> &'static Catalog {
     })
 }
 
-/// `api.catalog_hash(table)`: SHA-256 over the canonical JSON of the advertised tools
-/// (`sort_keys`, `(",", ":")`, `ensure_ascii`).
+/// SHA-256 over the canonical JSON of the advertised tools (`sort_keys`, `(",", ":")`, `ensure_ascii`).
 pub fn catalog_hash(table: &Value) -> String {
     let canonical = pytext::dumps(table, Dumps::CanonicalAscii);
     let mut hasher = Sha256::new();
@@ -64,16 +58,15 @@ pub fn catalog_hash(table: &Value) -> String {
     hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// `api.catalog_hash()` of the table this build carries, computed once.
 pub fn default_catalog_hash() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
     HASH.get_or_init(|| catalog_hash(&catalog().tools))
 }
 
-/// The arguments a next-call hint can quote (`api._HINT_FIELDS`).
+/// The arguments a next-call hint can quote.
 const HINT_FIELDS: [&str; 7] = ["exe", "address", "target", "session", "id", "action", "pattern"];
 
-/// `api.refusal_next`: the next call for the refusal MESSAGE of TOOL, or `""`. A reply that is a JSON object carries its own.
+/// The next call for the refusal MESSAGE of TOOL, or `""`. A reply that is a JSON object carries its own.
 pub fn refusal_next(tool: &str, message: &str, args: Option<&Map<String, Value>>) -> String {
     if message.starts_with('{') {
         return String::new();
@@ -92,8 +85,7 @@ pub fn refusal_next(tool: &str, message: &str, args: Option<&Map<String, Value>>
     String::new()
 }
 
-/// `api.not_available(capability, message, **detail)`: the reply of a carrier whose capability is not there yet.
-/// EPOCH is `api.CATALOG_EPOCH`; the hash is that of the table in CATALOG_HASH.
+/// The reply of a carrier whose capability is not there yet.
 pub fn not_available(capability: &str, message: &str, detail: &Map<String, Value>, epoch: i64, catalog_hash: &str) -> String {
     let mut reply = Map::new();
     reply.insert("not_available".into(), capability.into());
@@ -108,16 +100,13 @@ pub fn not_available(capability: &str, message: &str, detail: &Map<String, Value
     pytext::dumps(&Value::Object(reply), Dumps::Indent2)
 }
 
-// ---- the head of `api.call` -------------------------------------------------------------------------------------
-
-/// The backward-compatible terminal commands that are not MCP tools (`api.CLI_ONLY`).
+/// The terminal commands that are not MCP tools.
 pub const CLI_ONLY: [&str; 4] = ["sections", "exports", "ghidra_scripts", "ghidra_jobs"];
 
-/// The `(key, maximum)` pairs `call` bounds before it looks at the tool (`limit`, `count`, `size`).
+/// The `(key, maximum)` pairs a call is bounded by before the tool is looked at.
 pub const BOUNDS: [(&str, i64); 3] = [("limit", 200), ("count", 200), ("size", 65536)];
 
-/// `api.call`'s checks before dispatch: the arguments are an object, the tool exists, `limit`, `count` and `size` are in
-/// range. ARGS is the JSON `null` for Python's `None`.
+/// The checks before dispatch. ARGS is the JSON `null` when there are none.
 pub fn validate_call(name: &Value, args: &Value, tool_names: &[String]) -> Res<()> {
     let object = match args {
         Value::Null => None,
@@ -158,9 +147,6 @@ pub fn validate_call(name: &Value, args: &Value, tool_names: &[String]) -> Res<(
     Ok(())
 }
 
-// ---- shaping of tool answers ------------------------------------------------------------------------------------
-
-/// `" ".join("%02X" % byte for byte in data)`.
 pub fn hex_bytes_upper_spaced(data: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = Vec::with_capacity(data.len().saturating_mul(3));
@@ -171,11 +157,9 @@ pub fn hex_bytes_upper_spaced(data: &[u8]) -> String {
         out.push(DIGITS[usize::from(byte >> 4)]);
         out.push(DIGITS[usize::from(byte & 15)]);
     }
-    // only ASCII was pushed
     String::from_utf8(out).unwrap_or_default()
 }
 
-/// The `sha256` argument of `prologue`: a full hexadecimal build hash, returned lowercased.
 pub fn prologue_sha256(value: &Value) -> Res<String> {
     match value {
         Value::String(text) if text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit()) => Ok(text.to_ascii_lowercase()),
@@ -183,7 +167,7 @@ pub fn prologue_sha256(value: &Value) -> Res<String> {
     }
 }
 
-/// The `image_base` argument of `prologue`: `int(str(value), 0)`.
+/// `int(str(value), 0)` as Python reads it.
 pub fn prologue_image_base(value: &Value) -> Res<i128> {
     let text = hy_store::config::py_str(value);
     match hy_query::decompile::py_int0(&text) {
@@ -192,13 +176,12 @@ pub fn prologue_image_base(value: &Value) -> Res<i128> {
     }
 }
 
-/// `evidence_list export`: the path is absolute and ends in `.md` (Windows path rules).
+/// The path is absolute and ends in `.md` (Windows path rules, UNC paths, device paths and a colon in a part included).
 pub fn export_path_ok(path: &str) -> Res<bool> {
-    // `Path(text).is_absolute() and Path(text).suffix == ".md"` (UNC paths, device paths and a colon in a part included)
     Ok(hy_store::config::py_windows_is_absolute(path) && hy_store::config::py_windows_suffix(path) == ".md")
 }
 
-/// The family of record a job id names (`api._workflow`, action `status`/`cancel`).
+/// The family of record a job id names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobKind {
     Export,
@@ -223,14 +206,13 @@ pub fn job_kind(job_id: &str) -> JobKind {
     }
 }
 
-/// `re.fullmatch(r"job-[0-9a-f]{12}", job_id)`.
 pub fn script_job_id_ok(job_id: &str) -> bool {
     job_id
         .strip_prefix("job-")
         .is_some_and(|rest| rest.len() == 12 && rest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
-/// The projected fields of a job listing, in this order (`api._workflow`, job status without an id).
+/// The projected fields of a job listing, in this order.
 pub const JOB_FIELDS: [&str; 18] = [
     "id",
     "job_id",
@@ -269,7 +251,7 @@ fn job_time(record: &Value) -> Res<f64> {
 }
 
 /// The answer of `job` without an id: the newest LIMIT records, projected onto [`JOB_FIELDS`], as the
-/// `indent=2` JSON text the tool returns. RECORDS are the already collected job dicts, newest-first order not assumed.
+/// `indent=2` JSON text the tool returns. RECORDS are in any order.
 pub fn job_listing(records: &[Value], limit: usize) -> Res<String> {
     let mut keyed: Vec<(f64, &Value)> = Vec::with_capacity(records.len());
     for record in records {
@@ -278,7 +260,7 @@ pub fn job_listing(records: &[Value], limit: usize) -> Res<String> {
         }
         keyed.push((job_time(record)?, record));
     }
-    // reverse=True keeps the order of equal keys
+    // a stable sort: equal keys keep their order
     keyed.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     let mut jobs = Vec::new();
     for (_, record) in keyed.into_iter().take(limit) {
@@ -296,7 +278,7 @@ pub fn job_listing(records: &[Value], limit: usize) -> Res<String> {
     Ok(pytext::dumps(&Value::Object(answer), Dumps::Indent2))
 }
 
-/// `api._list`: None is `[]`, a string splits on whitespace, anything iterable becomes a list.
+/// Null is `[]`, a string splits on whitespace, an object gives its keys.
 pub fn list_of(value: &Value) -> Res<Vec<Value>> {
     match value {
         Value::Null => Ok(Vec::new()),
@@ -311,7 +293,7 @@ pub fn list_of(value: &Value) -> Res<Vec<Value>> {
     }
 }
 
-/// `api._options_bag`: the tool's `options` object, `{}` when absent; anything else is refused.
+/// The tool's `options` object, `{}` when absent; anything else is refused.
 pub fn options_bag(args: &Map<String, Value>) -> Res<Map<String, Value>> {
     match args.get("options") {
         None | Some(Value::Null) => Ok(Map::new()),
@@ -320,7 +302,6 @@ pub fn options_bag(args: &Map<String, Value>) -> Res<Map<String, Value>> {
     }
 }
 
-/// `backend action=backups`: `options.op` is list, verify or remove (default list).
 pub fn backups_op(options: &Map<String, Value>) -> Res<String> {
     match options.get("op") {
         None => Ok("list".into()),
@@ -330,9 +311,7 @@ pub fn backups_op(options: &Map<String, Value>) -> Res<String> {
     }
 }
 
-// ---- addresses --------------------------------------------------------------------------------------------------
-
-/// What `api._addr` makes of an address text before it asks the image which RVAs are mapped.
+/// An address text before the image is asked which RVAs are mapped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Address {
     /// `name:` or `hash:` text: the address-map lookup (settings, files) decides.
@@ -341,13 +320,12 @@ pub enum Address {
     Parsed { rva: i64, bare: Option<i128> },
 }
 
-/// The first half of `api._addr` for the text `str(args["address"])` and the image BASE.
+/// Reads TEXT against the image BASE.
 pub fn parse_address(text: &str, base: u64) -> Res<Address> {
     let text = py_strip(text);
     if text.starts_with("name:") || text.starts_with("hash:") {
         return Ok(Address::Mapped);
     }
-    // an integer past what the reader holds
     if text.len() > 30 {
         return Err(Failure::fallback("an address longer than 30 characters"));
     }

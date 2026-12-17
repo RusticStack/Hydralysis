@@ -1,5 +1,3 @@
-//! Rust re-expressions (same cases) of the white-box Python tests: tests/test_pe.py and tests/test_prologue_table.py.
-
 use hy_query::prologue::{self, compare, compare_table, find_pattern, matches, parse_expect};
 use hy_query::{Image, PeError, tools};
 use serde_json::json;
@@ -22,7 +20,7 @@ fn put(d: &mut [u8], at: usize, bytes: &[u8]) {
     d[at..at + bytes.len()].copy_from_slice(bytes);
 }
 
-/// Port of `image()` in tests/test_pe.py: two sections, virtual .text tail would alias .data on disk.
+/// Two sections; the virtual .text tail would alias .data on disk.
 #[allow(clippy::type_complexity)]
 fn image_bytes(spec: Spec) -> Vec<u8> {
     let default_text: Vec<u8> = [vec![0x90u8; 31], vec![0xC3]].concat();
@@ -76,8 +74,6 @@ fn value_err<T: std::fmt::Debug>(r: Result<T, PeError>) -> String {
     }
 }
 
-// ---- tests/test_pe.py::FileBackedReads ----
-
 #[test]
 fn string_search_returns_full_string_start_and_wide_text() {
     let mut text = b"\0prefixSuffix\0\0".to_vec();
@@ -118,8 +114,6 @@ fn other_pe_architecture_is_not_silently_decoded_as_x64() {
     assert!(value_err(tools::disasm(&pe, 0x1000, 40)).contains("x86/x64 only"));
 }
 
-// ---- tests/test_pe.py::ProvenanceAndCandidates ----
-
 #[test]
 fn header_keeps_full_build_hash() {
     let pe = image(Spec::default());
@@ -156,8 +150,6 @@ fn last_possible_call_site_is_included_and_labelled_candidate() {
     assert!(tools::callees(&pe, 0x1000, 30, 0).unwrap().contains("rva:0x101b call rva:0x1000"));
 }
 
-// ---- tests/test_pe.py::SignatureVerification ----
-
 #[test]
 fn all_wildcards_cannot_validate_a_hook() {
     assert!(value_err(compare(&[0x90, 0x90], "?? ??")).contains("concrete byte"));
@@ -175,8 +167,6 @@ fn anchored_search_handles_edges_overlap_and_limits() {
     assert_eq!(find_pattern(b"aXb", &p("61 ?? 62 ??"), 10).unwrap(), Vec::<usize>::new());
     assert_eq!(find_pattern(b"XaYb", &p("?? 61 ?? 62"), 10).unwrap(), vec![0]);
 }
-
-// ---- tests/test_prologue_table.py ----
 
 #[test]
 fn common_hook_table_forms_normalize_to_the_same_bytes() {
@@ -206,7 +196,7 @@ fn wildcards_are_whole_bytes_and_need_a_literal() {
     }
 }
 
-/// A 0x20-byte image whose .text is all 0x90, base 0x400000 (the Mock in the Python test).
+/// A 0x20-byte image whose .text is all 0x90, base 0x400000.
 fn table_image() -> Image {
     image(Spec { text: &[0x90; 32], ..Spec::default() })
 }
@@ -298,8 +288,6 @@ fn parse_rva_matches_python() {
     assert!(prologue::parse_rva("zz:1", base).is_err());
     assert!(prologue::parse_rva("-3", base).is_err());
 }
-
-// ---- tests/test_client.py::ImportSlots (white-box: patched pefile objects) ----
 
 #[test]
 fn each_import_names_its_iat_slot_and_a_pattern_filters() {

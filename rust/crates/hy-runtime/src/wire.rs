@@ -1,5 +1,4 @@
-//! The agent's records as TRACE-1 wire batches (the format of `trace_wire.py`), so the encoder on the host takes the same
-//! bytes the CModule recorder produced.
+//! The agent's records as TRACE-1 wire batches, the format `hy_trace::wire` decodes.
 
 use crate::clock::Clock;
 use crate::proto;

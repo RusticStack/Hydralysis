@@ -1,7 +1,5 @@
-//! the verification checks against the prepared
-//! fixtures. Ground truth is the linker map, the C sources and the PE headers parsed here, never an
-//! answer of the tool under test. Compile-only verified, exactly as dormant as the python original
-//! (HYDRALYSIS_FIXTURES + prepared targets; nothing in CI sets them).
+//! What the verification checks against the prepared fixtures share. Ground truth is the linker map, the C sources and the PE
+//! headers parsed here, never an answer of the tool under test.
 #![allow(dead_code)]
 #![allow(unused_assignments, unused_variables, unused_mut, unused_imports, dead_code, clippy::all)]
 #[path = "exe_client.rs"]
@@ -107,8 +105,6 @@ impl Running {
     }
 }
 
-// ---- the ground-truth tables ---------------------------------------------------------------------
-
 pub const EXES: [&str; 4] = ["flow_fixture.exe", "vcall_fixture.exe", "diff1.exe", "diff2.exe"];
 
 /// Functions the saved analysis does not list (fx_detour is only ever reached through a stored pointer).
@@ -149,8 +145,6 @@ pub fn some_imports(exe: &str) -> &'static [&'static str] {
 
 pub const IDENTICAL: [&str; 8] = ["df_parse", "df_checksum", "df_format", "df_scale", "df_lookup", "df_walk", "df_render", "df_mix"];
 pub const CHANGED: [&str; 2] = ["df_limit", "df_banner"];
-
-// ---- PE ground truth, parsed straight from the file (no Hydralysis code) -------------------------
 
 pub fn sections(path: &str) -> Vec<Value> {
     let data = std::fs::read(path).unwrap_or_default();

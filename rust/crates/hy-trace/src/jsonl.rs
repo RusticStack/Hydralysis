@@ -1,9 +1,8 @@
-//! The clean case of `hydralysis.trace.read_jsonl`: a JSONL file of producer events in which every line is a JSON object
-//! that satisfies the event schema and has a canonical form.
+//! Reads a JSONL file of producer events: every line a JSON object that satisfies the event schema and has a canonical
+//! form.
 //!
-//! Anything else (a torn tail, a corrupt line, an over-the-bound file, a line that is not canonical) is left to the Python
-//! implementation, which writes the reasons the callers show: [`read_clean`] answers `None` and the Python reads the file
-//! again from the top. A clean file is by far the common case and the one that is large.
+//! [`read_clean`] reads a clean file, by far the common case and the one that is large; [`read_jsonl`] also answers a
+//! damaged one, with its valid prefix and the reason.
 
 use crate::Result;
 use crate::canon::check;
@@ -12,14 +11,14 @@ use crate::schema::Schema;
 use hy_core::pyjson;
 use serde_json::{Value, json};
 
-/// The events of a clean file and the number of lines the Python reports (`len(lines)`).
+/// The events of a clean file and its number of lines, blank ones counted.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Clean {
     pub events: Vec<Value>,
     pub lines: usize,
 }
 
-/// `bytes.strip()` is empty: only ASCII white space.
+/// Empty or only ASCII white space (vertical tab and form feed too).
 fn blank(line: &[u8]) -> bool {
     line.iter().all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c))
 }
@@ -33,9 +32,9 @@ pub enum Visit<E> {
     Sink(E),
 }
 
-/// Offer each event of DATA to SINK while the file is clean; the number of lines (`len(lines)` of the Python) when it was, else
-/// `None` (the caller then discards what the sink took). DATA is not blank (the Python answers `empty` for that first) and
-/// has at most MAX_EVENTS events. Events are handed over one at a time so the caller never holds them all as parsed values.
+/// Offer each event of DATA to SINK while the file is clean; the number of lines when it was, else `None` (the caller
+/// then discards what the sink took). DATA is not blank and has at most MAX_EVENTS events. Events are handed over one at
+/// a time so the caller never holds them all as parsed values.
 pub fn read_clean_with<E>(
     data: &[u8],
     max_events: usize,
@@ -76,22 +75,23 @@ pub fn read_clean(data: &[u8], max_events: usize, schema: &Schema) -> Result<Opt
     }
 }
 
-/// What `read_jsonl` reads from a file: the valid prefix of its events, the damage that ended it, and `len(lines)`.
+/// What [`read_jsonl`] reads from a file: the valid prefix of its events, the damage that ended it, and the number of
+/// lines.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Read {
     pub events: Vec<Value>,
-    /// `{"kind": "torn_tail" | "corrupt" | "over_bound", "line": n, "reason": text}`, in Python's words.
+    /// `{"kind": "torn_tail" | "corrupt" | "over_bound", "line": n, "reason": text}`; the reason is worded as Python's
+    /// parser words it.
     pub damage: Option<Value>,
     pub lines: usize,
 }
 
-/// `read_jsonl`'s events of DATA (not blank): a clean file is read whole; any other is scanned line by line as
-/// `_scan_lines` scans it, up to the first damaged line or past MAX_EVENTS events.
+/// The events of DATA (not blank): a clean file is read whole; any other is scanned line by line, up to the first damaged
+/// line or past MAX_EVENTS events.
 ///
 /// # Errors
 ///
-/// [`crate::Error::Unsupported`] when the schema cannot be judged, or a line is nested deeper than Python reads (it raises
-/// `RecursionError` there, and the import fails).
+/// [`crate::Error::Unsupported`] when the schema cannot be judged, or a line is nested deeper than Python's parser goes.
 pub fn read_jsonl(data: &[u8], max_events: usize, schema: &Schema) -> Result<Read> {
     if let Some(clean) = read_clean(data, max_events, schema)? {
         return Ok(Read { events: clean.events, damage: None, lines: clean.lines });
@@ -124,7 +124,7 @@ pub fn read_jsonl(data: &[u8], max_events: usize, schema: &Schema) -> Result<Rea
     Ok(Read { events, damage, lines: count })
 }
 
-/// One line of `_scan_lines`: the event, or why it is not one (`None` and the reason).
+/// One line: the event, or why it is not one (`Null` and the reason).
 fn judge(raw: &[u8], schema: &Schema) -> Result<(Value, Option<String>)> {
     let refused = |reason: String| Ok((Value::Null, Some(reason)));
     let text = match std::str::from_utf8(raw) {

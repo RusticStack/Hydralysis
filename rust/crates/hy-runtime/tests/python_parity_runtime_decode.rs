@@ -1,14 +1,10 @@
 //! `hy_runtime::decode` against the Python implementation's recorded answers
-//! (`rust/tests-data/python-parity/runtime_decode.json`, recorded by `tools/record_python_parity.py` from
-//! `hydralysis.runtime_decode`).
+//! (`rust/tests-data/python-parity/runtime_decode.json`).
 //!
-//! The Python test called the pyo3 bindings `decode_normalize`, `decode_value`, `decode_event` and `decode_layout_values`
-//! (`rust/crates/hy-rt-py/src/decode.rs`), which read the Python objects with exact-type checks and build the answer
-//! around the `hy_runtime::decode` primitives (`scalar`, `unpack`, `utf8_text`, `utf16_text`, `hex_spaced`, `from_hex`,
-//! `parse_int_base0`, `is_register_name`, `float_repr`). That reading is reproduced here over the fixture's tagged JSON,
-//! step for step and in the binding's order, so the primitives are held to Python's answers as before. `Unmodelled` (the
-//! binding declined; Python answered) is allowed unless a case says `must_answer`; a `ValueError` or an answer must equal
-//! Python's type and message or `json.dumps` text byte for byte (`NaN` and `Infinity` included).
+//! The recordings are of whole calls (`decode_normalize`, `decode_value`, `decode_event`, `decode_layout_values`), so the reading of
+//! their arguments is written here over the fixture's tagged JSON, around the `hy_runtime::decode` primitives under test. `Unmodelled`
+//! (an input this reading declines) is allowed unless a case says `must_answer`; a `ValueError` or an answer must equal Python's type
+//! and message or `json.dumps` text byte for byte (`NaN` and `Infinity` included).
 
 use hy_runtime::decode::{
     self as core, MAX_ARG, MAX_CAPTURES, MAX_FIELD_OFFSET, MAX_LABEL, MAX_NAMES, MAX_OFFSET, MAX_SIZE, Raw, Scalar, ShortBuffer,
@@ -25,7 +21,7 @@ fn fixture() -> Value {
     document["value"].clone()
 }
 
-/// A fixture value as the Python object it stands for (see `tools/python_parity/_tagged.py`).
+/// A fixture value as the Python object it stands for; the `$` tags name what JSON cannot hold.
 enum In<'a> {
     Null,
     Bool(bool),
@@ -92,8 +88,6 @@ fn truthy(value: &Value) -> bool {
         In::Dict(map) => !map.is_empty(),
     }
 }
-
-// ---- the answer, as Python objects -----------------------------------------------------------------------------------
 
 /// A Python answer: what `json.dumps` writes.
 #[derive(Clone)]
@@ -179,11 +173,9 @@ fn dumps(value: &Out, out: &mut String) {
     }
 }
 
-// ---- the binding (rust/crates/hy-rt-py/src/decode.rs), over the fixture's values -----------------------------------------
-
-/// How the binding ended other than with an answer.
+/// How a call ended other than with an answer.
 enum Fail {
-    /// `Unmodelled`: the Python answers instead.
+    /// An input this reading declines.
     Unmodelled,
     /// A `ValueError` with Python's text.
     Value(String),
@@ -195,7 +187,7 @@ fn invalid<T>(message: String) -> Res<T> {
     Err(Fail::Value(message))
 }
 
-/// The binding's `plain`: the exact JSON-like types; a big integer, bytes or a tuple is not modelled.
+/// The exact JSON-like types; a big integer, bytes or a tuple is not modelled.
 fn plain(value: &Value) -> Res<In<'_>> {
     match view(value) {
         In::BigInt | In::Bytes(_) | In::Tuple(_) => Err(Fail::Unmodelled),
@@ -449,7 +441,6 @@ fn normalize_one(index: usize, item: &Value) -> Res<Out> {
     ]))
 }
 
-/// `decode_normalize(captures)`.
 fn normalize(captures: &Value) -> Res<Out> {
     let items = match plain(captures)? {
         In::Null => return Ok(Out::List(Vec::new())),
@@ -575,7 +566,6 @@ fn decode_spec(spec: &Spec<'_>, data: &[u8]) -> Result<Out, Failure> {
     })
 }
 
-/// `decode_value(spec, data)`.
 fn decode_value(spec: &Value, data: &Value) -> Res<Out> {
     let spec = Spec::read(spec)?;
     decode_spec(&spec, &bytes_of(data)?).map_err(|failure| match failure {
@@ -620,7 +610,6 @@ fn event_row(spec: &Value, captured: &Value) -> Res<Out> {
     Ok(row)
 }
 
-/// `decode_event(specs, captures)`.
 fn decode_event(specs: &Value, captures: &Value) -> Res<Out> {
     let specs = exact_list(specs)?;
     let captures = match plain(captures)? {
@@ -631,7 +620,6 @@ fn decode_event(specs: &Value, captures: &Value) -> Res<Out> {
     specs.iter().zip(captures).map(|(spec, captured)| event_row(spec, captured)).collect::<Res<Vec<_>>>().map(Out::List)
 }
 
-/// `decode_layout_values(fields, data)`.
 fn layout_values(fields: &Value, data: &Value) -> Res<Out> {
     let data = bytes_of(data)?;
     let mut out = Vec::new();
@@ -684,8 +672,6 @@ fn layout_values(fields: &Value, data: &Value) -> Res<Out> {
     }
     Ok(Out::List(out))
 }
-
-// ---- the comparison ------------------------------------------------------------------------------------------------------
 
 #[derive(Default, Debug)]
 struct Tally {

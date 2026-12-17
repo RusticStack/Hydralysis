@@ -1,6 +1,5 @@
-//! `exporting.start` and `export_worker.run`: a bulk export is a job whose worker is this binary
-//! (`hydralysis-mcp export-job <job.json> <generation>`). The pure parts (replay, body hash, parity) are `hy_query::export`;
-//! `status` and `cancel` are `hy_orch::jobs`.
+//! A bulk export is a job whose worker is this binary (`hydralysis export-job <job.json> <generation>`). The pure parts (replay,
+//! body hash, parity) are `hy_query::export`; `status` and `cancel` are `hy_orch::jobs`.
 
 use std::collections::HashSet;
 use std::io::Write;
@@ -31,7 +30,7 @@ const SNAPSHOT_VERSION: i64 = 1;
 const HASH_BUDGET: u64 = 512 * 1024 * 1024;
 const C_SCOPE: &str = "exact exported UTF-8 C text; inspect truncated before claiming a complete body";
 
-/// An exception of a library this port calls, as the class Python would raise and its words.
+/// A library error as a raise: the exception class a client reads, and its words.
 fn raised(error: hy_views::error::Error) -> Fail {
     Fail::raise(hy_host::jobs::error_class(&error), error.to_string())
 }
@@ -79,12 +78,10 @@ fn exe_stat(exe: &str) -> Res<Value> {
     Ok(json!({"size": metadata.len(), "mtime_ns": mtime_ns(&metadata)}))
 }
 
-/// Python `str[:n]`.
 fn clipped(message: &str, limit: usize) -> String {
     message.chars().take(limit).collect()
 }
 
-/// `exporting.job_path`.
 fn job_path(settings: &Settings, job_id: &str) -> Res<PathBuf> {
     let valid = job_id
         .strip_prefix("export-")
@@ -115,7 +112,6 @@ fn numeric_va(value: &str) -> Option<u64> {
     u64::from_str_radix(hex, 16).ok()
 }
 
-/// `exporting.normalized`.
 fn normalized(options: &Map<String, Value>) -> Res<Map<String, Value>> {
     let mut unknown: Vec<&str> = options.keys().map(String::as_str).filter(|key| !OPTION_NAMES.contains(key)).collect();
     if !unknown.is_empty() {
@@ -199,7 +195,7 @@ fn normalized(options: &Map<String, Value>) -> Res<Map<String, Value>> {
     Ok(result)
 }
 
-/// `exporting.code_sha256`: what answers the export. The Python hashes its own modules; this binary is that code here.
+/// What answers the export: this binary.
 fn code_sha256() -> &'static str {
     static DIGEST: OnceLock<String> = OnceLock::new();
     DIGEST.get_or_init(|| {
@@ -207,7 +203,7 @@ fn code_sha256() -> &'static str {
     })
 }
 
-/// `exporting.master_revision`: the saved state the export reads, as the engine computes it.
+/// The saved state the export reads, as the engine computes it.
 fn master_revision(link: &Link, selected: &Map<String, Value>) -> Res<Value> {
     let opened =
         link.ask("open_project", &[("path", json!(text(selected, "gpr")))]).map_err(|error| raised(hy_host::copies::engine_err(error)))?;
@@ -223,7 +219,7 @@ fn overlay_state(settings: &Settings, selected: &Map<String, Value>) -> Res<Valu
     Ok(json!(expected_state(settings, selected).map_err(raised)?))
 }
 
-/// `exporting.provenance`: the configured project and what the export stands on.
+/// The configured project and what the export stands on.
 fn provenance(settings: &Settings, link: &Link, target: &str, view: &str) -> Res<(Value, Map<String, Value>)> {
     let selected = selected_of(settings, target, view)?;
     let project = hy_host::targets::configured(settings).map_err(raised)?.get(target).cloned().unwrap_or(Value::Null);
@@ -250,7 +246,7 @@ fn provenance(settings: &Settings, link: &Link, target: &str, view: &str) -> Res
     Ok((project, result))
 }
 
-/// The `job.json` files of the exports folder, newest first, at most 200 (`sorted(glob, key=mtime, reverse=True)[:200]`).
+/// The `job.json` files of the exports folder, newest first, at most 200.
 fn newest(directory: &Path) -> Vec<PathBuf> {
     let mut found: Vec<(u128, PathBuf)> = std::fs::read_dir(directory)
         .into_iter()
@@ -295,10 +291,10 @@ fn ending_worker_holds(lock: &Path) -> bool {
     false
 }
 
-/// `exporting.start`: resume a job, reuse an equal one that is running or done, or start a new one.
+/// Resume a job, reuse an equal one that is running or done, or start a new one.
 ///
 /// # Errors
-/// What the original raises.
+/// A refused option, a resume that no longer matches its job, or a file or engine failure.
 pub fn start(settings: &Settings, target: &str, options: Option<&Value>) -> Res<Map<String, Value>> {
     let options = match options {
         None | Some(Value::Null) => Map::new(),
@@ -370,7 +366,6 @@ fn start_with(settings: &Settings, link: &Link, target: &str, options: &Map<Stri
     new_job(settings, target, project, identity, selected)
 }
 
-/// `exporting._new`.
 fn new_job(
     settings: &Settings,
     target: &str,
@@ -406,7 +401,7 @@ fn new_job(
     Ok(shown)
 }
 
-/// `exporting._launch`: a new generation, and this binary's `export-job` as its worker.
+/// A new generation, and this binary's `export-job` as its worker.
 fn launch(settings: &Settings, path: &Path, previous: &Map<String, Value>) -> Res<Map<String, Value>> {
     let generation = hy_host::copies::random_hex(16);
     let record = export_update(
@@ -467,7 +462,7 @@ fn spawn(path: &Path, generation: &str, log: &Path) -> std::io::Result<u32> {
     Ok(child.spawn()?.id())
 }
 
-/// `output_path`: the job's own file, or the caller's absolute path recorded when the job started.
+/// The job's own file, or the caller's absolute path recorded when the job started.
 fn output_path(path: &Path, record: &Map<String, Value>) -> Res<PathBuf> {
     let options = object(record, "options");
     let folder = path.parent().unwrap_or(Path::new(""));
@@ -485,7 +480,6 @@ fn build_sha256(record: &Map<String, Value>) -> Value {
     record.get("provenance").and_then(|p| p.get("sha256")).cloned().unwrap_or(Value::Null)
 }
 
-/// `validate_imports`.
 fn validate_imports(path: &Path, record: &Map<String, Value>, required: bool) -> Res<PathBuf> {
     let destination = path.parent().unwrap_or(Path::new("")).join("imports.json");
     let recorded = record.get("imports_path").map_or_else(|| destination.clone(), |p| PathBuf::from(py_str(p)));
@@ -534,7 +528,7 @@ impl Progress {
     }
 }
 
-/// `replay`: the rows already written, checked against the job.
+/// The rows already written, checked against the job.
 fn replay(path: &Path, record: &Map<String, Value>) -> Res<Progress> {
     let output = output_path(path, record)?;
     if !output.exists() {
@@ -572,7 +566,7 @@ fn sha_text(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// `validate_completed`: reusing a completed artifact verifies its recorded file digests.
+/// Reusing a completed artifact verifies its recorded file digests.
 fn validate_completed(path: &Path, record: &Map<String, Value>) -> Res<()> {
     replay(path, record)?;
     let imports_file = validate_imports(path, record, true)?;
@@ -597,8 +591,7 @@ fn keys_sha256(keys: &[String]) -> String {
     pure::keys_sha256(&keys)
 }
 
-/// `load_snapshot`: the snapshot taken at export start, verified against the digest the job recorded; `None` when none
-/// was built yet.
+/// The snapshot taken at export start, verified against the digest the job recorded; `None` when none was built yet.
 fn load_snapshot(path: &Path, record: &Map<String, Value>) -> Res<Option<Map<String, Value>>> {
     let destination = snapshot_path(path);
     let recorded = record.get("snapshot_sha256").filter(|digest| truthy(digest));
@@ -630,7 +623,7 @@ fn load_snapshot(path: &Path, record: &Map<String, Value>) -> Res<Option<Map<Str
     Ok(Some(snapshot))
 }
 
-/// `imports`: the configured binary's import directory, written once per job.
+/// The configured binary's import directory, written once per job.
 fn imports(path: &Path, record: &Map<String, Value>) -> Res<()> {
     let destination = path.parent().unwrap_or(Path::new("")).join("imports.json");
     if destination.exists() {
@@ -706,7 +699,7 @@ fn project_of(record: &Map<String, Value>) -> Map<String, Value> {
     object(&object(&settings, "targets"), text(record, "target"))
 }
 
-/// Why the worker stopped before the end: `Paused` keeps the output for a resume; `Raised` is an exception of the original.
+/// Why the worker stopped before the end: `Paused` keeps the output for a resume; `Raised` fails the job.
 enum Halt {
     Paused(String),
     Raised(Fail),
@@ -813,7 +806,7 @@ impl Worker<'_> {
         export_update(self.path, changes)
     }
 
-    /// `finish`: the closing fields, with how long this run took.
+    /// The closing fields, with how long this run took.
     fn finish(&self, changes: Vec<(&str, Value)>) -> Res<Map<String, Value>> {
         let seconds = (self.started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
         let mut all = vec![("finished_at", json!(unix_now())), ("elapsed_run_s", json!(seconds))];
@@ -825,7 +818,7 @@ impl Worker<'_> {
         Ok(read_json(self.path)?.get("cancel_requested").is_some_and(truthy))
     }
 
-    /// `frozen`: refuse to go on when what the export stands on moved.
+    /// Refuse to go on when what the export stands on moved.
     fn frozen(&self) -> Result<(), Halt> {
         let identity = self.identity();
         if identity.get("code_sha256").and_then(Value::as_str) != Some(code_sha256()) {
@@ -847,7 +840,7 @@ impl Worker<'_> {
         Ok(())
     }
 
-    /// `_query`: one question, retried once when the backend is busy.
+    /// One question, retried once when the backend is busy.
     fn ask(&self, action: &str, mut arguments: Map<String, Value>) -> Result<Map<String, Value>, Asked> {
         let view = text(&self.options, "view");
         if !view.is_empty() {
@@ -897,7 +890,6 @@ impl Worker<'_> {
         self.ask(action, arguments.as_object().cloned().unwrap_or_default())
     }
 
-    /// `item_key`.
     fn item_key(&self, item: &Value) -> String {
         if self.mode() == "types" {
             return py_str(item.get("path").unwrap_or(&Value::Null));
@@ -905,7 +897,7 @@ impl Worker<'_> {
         item.get("address").filter(|address| truthy(address)).map(py_str).unwrap_or_default()
     }
 
-    /// `filtered`: the rows of one enumeration page that the options select.
+    /// The rows of one enumeration page that the options select.
     fn filtered(
         &self,
         page: Map<String, Value>,
@@ -949,7 +941,7 @@ impl Worker<'_> {
         Ok((items, page))
     }
 
-    /// `engine_total`: the engine's own count of every function in the program; `None` when it does not say.
+    /// The engine's own count of every function in the program; null when it does not say.
     fn engine_total(&self) -> Value {
         let found = (|| -> Option<i64> {
             let target = self.runner.target(self.target()).ok()?;
@@ -968,7 +960,7 @@ impl Worker<'_> {
         found.map_or(Value::Null, |total| json!(total))
     }
 
-    /// `build_snapshot`: enumerate the selected corpus once, before the first row. `None` when a cancel arrived.
+    /// Enumerate the selected corpus once, before the first row. `None` when a cancel arrived.
     fn build_snapshot(&self, pattern: Option<&PyRegex>, end: Option<u128>) -> Result<Option<Map<String, Value>>, Halt> {
         let mut keys: Vec<String> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
@@ -1329,7 +1321,7 @@ fn body_hash(response: &Value, image: Option<&Image>) -> Result<Value, Halt> {
     }
 }
 
-/// `export_worker.run` for `hydralysis-mcp export-job <job.json> <generation>`. The record says how it ended.
+/// The process of `hydralysis export-job <job.json> <generation>`. The record says how it ended.
 pub fn main(path: &Path, generation: &str) -> i32 {
     let path = resolved(path);
     let mut lease = LaneLock::new(path.parent().unwrap_or(Path::new("")).join(".run.lock"));
@@ -1472,8 +1464,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
     }
 
-    /// `export_worker.replay` when the output file is not there: a job that recorded completed rows refuses (its work
-    /// would be lost or redone), one that did not starts from nothing once its imports metadata checks out.
+    /// Without the output file, a job that recorded completed rows refuses (its work would be lost or redone); one that did not
+    /// starts from nothing once its imports metadata checks out.
     #[test]
     fn a_replay_without_its_output_file_is_pythons() {
         let folder = std::env::temp_dir().join(format!("hy-export-replay-{}", std::process::id()));

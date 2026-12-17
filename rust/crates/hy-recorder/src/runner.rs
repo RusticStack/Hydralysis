@@ -1,6 +1,6 @@
-//! The client side of a runtime session (`runtime.RuntimeRunner`): spawn and attach a worker, forward everything else to the
-//! session's worker. The same refusals as the Python on validated inputs. What needs the Python analysis stack or its installer
-//! answers `NotNative` for the host to hand over: `setup`, and with no [`Analysis`](crate::writers::Analysis) `writers` and a read or snapshot region that names a type.
+//! The client side of a runtime session: spawn and attach a worker, forward everything else to the session's worker. What needs the
+//! host answers `NotNative`: `setup`, and with no [`Analysis`](crate::writers::Analysis) `writers` and a read or snapshot region that
+//! names a type.
 
 use crate::capture;
 use crate::error::{Result, RunnerError};
@@ -51,7 +51,7 @@ const ACTION_NAMES: [&str; 24] = [
 const MUTATING: [&str; 11] =
     ["observe", "break", "continue", "unload", "resume", "detach", "writers", "write", "watch", "trace_start", "trace_stop"];
 const ATTRIBUTION: &str = "rusticre";
-/// The pinned Frida release a conformance stamp names: `runtime.FRIDA_VERSION`, so a stamp is good for both implementations.
+/// The pinned Frida release a conformance stamp names; a stamp on disk is compared with it.
 const STAMP_RELEASE: &str = "17.24.3";
 
 /// Owner tokens of the sessions this process started (an MCP server keeps its own).
@@ -68,7 +68,7 @@ fn sha256_hex(data: &[u8]) -> String {
     hy_trace::wire::hex(&Sha256::digest(data))
 }
 
-/// `time.strftime("%Y-%m-%dT%H:%M:%S")`: local time as the C runtime gives it.
+/// Local time as `%Y-%m-%dT%H:%M:%S`.
 fn local_now() -> String {
     let mut now = SYSTEMTIME { wYear: 0, wMonth: 0, wDayOfWeek: 0, wDay: 0, wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0 };
     // SAFETY: the pointer is to a live SYSTEMTIME the call fills in.
@@ -76,7 +76,7 @@ fn local_now() -> String {
     format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond)
 }
 
-/// `dict(ready, without ipc)`: authentication material belongs only in the worker's local ready record.
+/// Authentication material belongs only in the worker's local ready record.
 fn public_ready(ready: &Map<String, Value>) -> Value {
     Value::Object(ready.iter().filter(|(k, _)| k.as_str() != "ipc").map(|(k, v)| (k.clone(), v.clone())).collect())
 }
@@ -92,7 +92,7 @@ fn live(ready: &Map<String, Value>) -> Result<bool> {
     Ok(pid != 0 && identity(pid, started))
 }
 
-/// `hydra.identity()`: the harness the MCP client named, else `HARNESS`, else `cli`.
+/// The harness the MCP client named, else `HARNESS`, else `cli`.
 fn identity_who(harness: Option<&str>) -> (String, String) {
     let named = harness.map(str::to_owned).or_else(|| env("HARNESS").filter(|h| !h.is_empty()));
     (format!("{ATTRIBUTION}:{}", std::process::id()), named.unwrap_or_else(|| "cli".to_owned()))
@@ -102,7 +102,6 @@ fn not_native(why: &str) -> RunnerError {
     RunnerError::new("NotNative", why)
 }
 
-/// The `processes` action, as `runtime_worker --processes` prints it.
 fn processes(args: &Map<String, Value>) -> Result<Value> {
     let limit = py::int_or(args, "limit", 40)?;
     if !(1..=200).contains(&limit) {
@@ -113,7 +112,7 @@ fn processes(args: &Map<String, Value>) -> Result<Value> {
     Ok(json!({"ok": true, "processes": rows, "total": all.len(), "truncated": all.len() as i64 > limit}))
 }
 
-/// `json.dumps(response)` with Python's default separators: the text of an error reply, keys as the wire orders them.
+/// The text of an error reply, with Python's default separators and the keys as the wire orders them.
 fn error_text(response: &Map<String, Value>) -> String {
     let mut ordered = Map::new();
     for key in ["id", "ok", "error", "error_type"] {
@@ -168,7 +167,6 @@ impl Runner {
         self.analysis.as_deref().ok_or_else(|| not_native(what))
     }
 
-    /// `RuntimeRunner.call`.
     pub fn call(&self, action: &str, args: &Map<String, Value>) -> Result<Value> {
         let mut args = args.clone();
         if !ACTION_NAMES.contains(&action) {
@@ -301,7 +299,7 @@ impl Runner {
         Ok(response.get("result").cloned().unwrap_or(Value::Null))
     }
 
-    /// `_memory_gate`: the fixture gate of `write` and `watch`. The caller cannot supply it: the client adds it from its own settings
+    /// The fixture gate of `write` and `watch`. The caller cannot supply it: the client adds it from its own settings
     /// and the conformance stamps it holds.
     fn memory_gate(&self, directory: &Path, args: &mut Map<String, Value>) -> Result<()> {
         args.remove("_gate");
@@ -460,8 +458,6 @@ impl Runner {
         }
         Err(RunnerError::timeout(format!("runtime startup timed out; target state unknown; inspect {}", log.display())))
     }
-
-    // ---- one driving session per executable, and an optional external game lock ----------------
 
     fn lock_path(&self, exe: &Path) -> PathBuf {
         let key = sha256_hex(target::normcase(&exe.to_string_lossy()).as_bytes());

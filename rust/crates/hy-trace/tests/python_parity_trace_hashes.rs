@@ -1,11 +1,8 @@
-//! `hy_trace::hashes` against the Python implementation's recorded answers (`rust/tests-data/python-parity/trace_hashes.json`,
-//! recorded by `tools/record_python_parity.py` from `hydralysis.trace_hashes`; replaces `tests/test_trace_hashes_native.py`).
+//! `hy_trace::hashes` against Python's recorded answers (`rust/tests-data/python-parity/trace_hashes.json`).
 //!
-//! The Python test ran `trace_hashes` twice, once in Python and once routed to the pyo3 binding (`native/src/trace/hashes.rs`),
-//! where the Python module still did the glue around each call: the profile codec's parse, `add_lines` / `add_manifest`, the
-//! number parse of `resolve`, and the shaping of `interpretation` and `interpret_events`. That glue is rebuilt here over the public `hy_trace::hashes` API (the codec parse is
-//! `Registry::add_codec`, the Rust port of `Registry.add_codec`), and every answer is compared with Python's as JSON text,
-//! so key order and int-versus-text count. A refusal is compared as `[type, HashError code, str(error)]`.
+//! The helpers here build the recorded shapes (`add_lines`, `add_manifest`, `resolve`, `interpretation`,
+//! `interpret_events`) over the public API. Every answer is compared as JSON text, so key order and int-versus-text
+//! count. A refusal is compared as `[type, HashError code, str(error)]`.
 
 use hy_trace::hashes::{self, CodecError, CrcParams, Dictionary, FnvVariant, Registry, Resolution, format_hash, parse_hash};
 use hy_trace::pyfmt::{IntParse, is_py_space, parse_int_base0};
@@ -43,7 +40,7 @@ fn strings(value: &Value) -> Vec<String> {
     value.as_array().unwrap().iter().map(|item| s(item).to_owned()).collect()
 }
 
-/// A Python exception as the test compared it: the type, the `HashError` code, `str(error)`.
+/// A Python exception as the recordings have it: the type, the `HashError` code, `str(error)`.
 #[derive(Debug)]
 struct PyErr {
     kind: &'static str,
@@ -107,8 +104,6 @@ fn ok<T: Into<Value>>(value: hy_trace::Result<T>) -> Answer {
     value.map(Into::into).map_err(PyErr::from)
 }
 
-// ---- the glue of `trace_hashes.py` around the binding ----------------------------------------------------------------
-
 /// `str.splitlines()`.
 fn splitlines(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
@@ -136,7 +131,7 @@ fn splitlines(text: &str) -> Vec<&str> {
     out
 }
 
-/// A `Dictionary` of `trace_hashes` with its registry: the Rust store plus the checks the Python wrapper made before it.
+/// A [`Dictionary`] with its registry and the checks the recorded calls made before it.
 struct Dict {
     registry: Registry,
     listed: Vec<String>,
@@ -221,7 +216,6 @@ fn revision_value(revision: &hashes::Interpretation, rows: bool) -> Value {
     Value::Object(out)
 }
 
-/// `interpretation(dictionary, algorithm, values, parent=)`.
 fn interpretation(d: &mut Dict, algorithm: &str, values: &[Value], parent: Option<&str>) -> Answer {
     if !values.is_empty() {
         d.check_listed(algorithm)?;
@@ -231,7 +225,7 @@ fn interpretation(d: &mut Dict, algorithm: &str, values: &[Value], parent: Optio
     Ok(revision_value(&revision, true))
 }
 
-/// The binding's `hash_of`: a payload value as a hash, or `None` when it is not one.
+/// A payload value as a hash, or `None` when it is not one.
 fn hash_of(value: &Value) -> Option<u64> {
     match value {
         Value::Bool(_) | Value::Null => None,
@@ -245,7 +239,6 @@ fn hash_of(value: &Value) -> Option<u64> {
     }
 }
 
-/// `interpret_events(dictionary, algorithm, events, fields)`, as the binding's `interpret_events` built it.
 fn interpret_events(d: &mut Dict, algorithm: &str, events: &[Value], fields: &[String]) -> Answer {
     d.check_listed(algorithm)?;
     let mut wanted = BTreeSet::new();
@@ -290,7 +283,7 @@ fn codec_registry(fixture: &Value) -> Registry {
     registry
 }
 
-/// `Dictionary(registry, algorithms)` filled as the Python test's `dictionary()` fills it.
+/// The dictionary the recordings were made with.
 fn test_dictionary(fixture: &Value, algorithms: Vec<String>) -> Dict {
     let section = &fixture["dictionary"];
     let mut d = Dict::new(codec_registry(fixture), algorithms);
@@ -307,13 +300,10 @@ fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|name| (*name).to_owned()).collect()
 }
 
-// ---- the tests, one per method of the Python test ----------------------------------------------------------------------
-
 fn crc(width: i64, poly: u64, init: u64, xorout: u64, refin: bool, refout: bool) -> CrcParams {
     CrcParams { width, poly, init, xorout, refin, refout }
 }
 
-/// One of the primitive calls of the Python test.
 type Primitive = dyn Fn(&[u8]) -> hy_trace::Result<u64>;
 
 #[test]
@@ -349,7 +339,7 @@ fn the_same_errors_come_out() {
     let fixture = fixture();
     let errors = fixture["errors"].as_array().unwrap();
     same(&errors[0], ok(hashes::fnv(b"x", 16, FnvVariant::V1a, None, None)), "fnv width 16");
-    // the binding's `fnv` for a variant other than 1 / 1a: the width is checked first, then the variant
+    // a variant other than 1 / 1a: the width is checked first, then the variant
     let variant = hashes::fnv(b"x", 32, FnvVariant::V1a, None, None)
         .and_then(|_| Err::<u64, _>(hy_trace::Error::hash("bad_variant", "FNV variant is 1 or 1a")));
     same(&errors[1], ok(variant), "fnv variant 2");
@@ -450,7 +440,7 @@ fn a_forced_collision_is_ambiguous_in_both() {
     let section = &fixture["collision"];
     let mut d = Dict::new(codec_registry(&fixture), names(&["crc16"]));
     let value = section["value"].as_u64().unwrap();
-    // the pair the Python search found really collides here too
+    // the recorded pair really collides here too
     assert_eq!(d.compute("crc16", s(&section["first"])).unwrap(), value);
     assert_eq!(d.compute("crc16", s(&section["second"])).unwrap(), value);
     d.add(&section["first"], &json!("list one")).unwrap();

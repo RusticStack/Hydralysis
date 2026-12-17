@@ -1,11 +1,9 @@
-//! The report builders of `hy_trace::reports` against the Python implementation's recorded answers
-//! (`rust/tests-data/python-parity/trace_reports.json`, recorded by `tools/record_python_parity.py` from
-//! `hydralysis.trace_reports`; replaces `tests/test_trace_reports_native.py`).
+//! The report builders of `hy_trace::reports` against Python's recorded answers
+//! (`rust/tests-data/python-parity/trace_reports.json`).
 //!
-//! Each case's inputs are read the way the pyo3 binding read the Python objects (`native/src/trace/reports.rs`): only the
-//! fields and payload keys a report needs, and only from the rows it can use; a shape the binding did not model is a
-//! fallback (the Python then answered), which is allowed. An answer must equal Python's `json.dumps(..., default=repr)` text
-//! byte for byte (key order, int versus float, escapes). Inputs are `_tagged` JSON: `{"$tuple": [...]}` is a tuple,
+//! An answer must equal Python's `json.dumps(..., default=repr)` text byte for byte (key order, int versus float,
+//! escapes). Only the fields and payload keys a report needs are read, and only from the rows it can use; a shape the
+//! readers here do not model is a [`Fallback`], which is allowed. Inputs are tagged JSON: `{"$tuple": [...]}` is a tuple,
 //! `{"$bigint": ...}` an integer beyond 64 bits; a dict with non-text keys is a list of `[key, value]` pairs.
 
 use hy_core::json::{self, Layout, Options};
@@ -34,7 +32,7 @@ fn dumps(value: &Value) -> String {
     String::from_utf8(json::dumps(value, DUMPS)).expect("ASCII")
 }
 
-/// The binding declined the input (`TraceFallback`); the Python answers instead.
+/// The input has a shape the readers here or the report do not model.
 #[derive(Debug)]
 struct Fallback;
 
@@ -61,7 +59,7 @@ fn as_dict(value: &Value) -> Read<&Map<String, Value>> {
     dict(value).ok_or(Fallback)
 }
 
-/// `isinstance(value, int)`: bool included, as `is_instance_of::<PyInt>` includes it.
+/// `isinstance(value, int)`: bool included.
 fn is_py_int(value: &Value) -> bool {
     value.is_boolean() || value.is_i64() || value.is_u64() || special(value, "$bigint").is_some()
 }
@@ -80,7 +78,7 @@ fn truthy(value: &Value) -> bool {
     hy_trace::reports::truthy(value)
 }
 
-/// `to_value` of the binding: plain JSON, a tuple read as an array; anything else declines.
+/// Plain JSON, with a tuple read as an array; anything else is not modelled.
 fn to_value(value: &Value) -> Read<Value> {
     if let Some(items) = tuple(value) {
         return items.iter().map(to_value).collect::<Read<Vec<_>>>().map(Value::Array);
@@ -143,7 +141,7 @@ fn json_object(value: &Value) -> Read<Option<Map<String, Value>>> {
     }
 }
 
-/// `_entry(value)`: an int is itself, anything else `int(str(value), 16)` or None.
+/// An entry address: an int is itself, anything else `int(str(value), 16)` or None.
 fn entry_of(value: &Value) -> Read<Option<i128>> {
     if value.is_null() || value.is_f64() || special(value, "$float").is_some() {
         return Ok(None);
@@ -199,7 +197,7 @@ fn stack_of<'a>(row: &'a Map<String, Value>, static_row: Option<&'a Map<String, 
     }
 }
 
-/// What `normalize_event` raises on, for any row: returns the payload.
+/// The payload; a [`Fallback`] for a row that cannot be normalised, even one the report does not use.
 fn checked_row(row: &Map<String, Value>) -> Read<Option<&Map<String, Value>>> {
     let static_row = static_dict(row)?;
     if stack_of(row, static_row).is_some_and(|s| !is_sequence(s)) {
@@ -250,7 +248,7 @@ fn int_field(row: &Map<String, Value>, key: &str, unsigned: bool) -> Read<Option
     }
 }
 
-/// `normalize_event(row)`, reading only FIELDS of the row and the WANTED keys of the payload.
+/// The row as an event, reading only FIELDS of the row and the WANTED keys of the payload.
 fn extract_event(
     row: &Map<String, Value>,
     payload: Option<&Map<String, Value>>,
@@ -341,7 +339,7 @@ fn extract_events(events: &Value, wanted: &[&'static str], rows: &Rows<'_>, fiel
     Ok(out)
 }
 
-/// A builder's error: `Unsupported` is the binding's `TraceFallback`; any other would have been raised to the caller.
+/// A builder's error: `Unsupported` is a [`Fallback`]; any other is an exception.
 fn built(result: hy_trace::Result<Value>) -> Read<Result<Value, String>> {
     match result {
         Ok(value) => Ok(Ok(value)),
@@ -467,7 +465,7 @@ fn edges_from_dispatch(case: &Value) -> Answer {
     let candidates = json_object(&case["candidates"])?;
     let fields = Fields { seq: true, thread_gen: true, function: true, ..Fields::default() };
     let events = extract_events(events_of(case), &["receiver"], &Rows::All, fields)?;
-    // `receiver_class` was `lambda address: receivers.get(address)`: the recorded map; an unhashable key raised.
+    // The recorded map from receiver to class; Python raises on an unhashable receiver.
     let receivers = case["receiver_class"].as_array();
     let mut class = |receiver: &Value| -> hy_trace::Result<Value> {
         let Some(receivers) = receivers else { return Ok(Value::Null) };
@@ -578,7 +576,7 @@ fn the_discovery_report_agrees() {
 
 #[test]
 fn shapes_the_port_does_not_model_give_the_python_answer() {
-    // A fallback is the Python answer; what must never happen is a different answer (checked inside).
+    // A fallback is allowed; what must never happen is a different answer (checked inside).
     let (cases, fallbacks) = check("weird", None);
     assert_eq!(cases, 6);
     assert!(fallbacks <= 5, "no more fallbacks than the port had when Python was recorded (5 of 6: the observed_edges page answers)");

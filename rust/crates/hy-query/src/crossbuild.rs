@@ -1,7 +1,5 @@
-//! Port of `hydralysis/crossbuild.py::match`: the whole-program function matching between two builds.
-//!
-//! Phases and tie rules are the Python ones, including dict insertion order (an `IndexMap` stands in for each dict),
-//! so the pairs come out in the same order with the same methods.
+//! The whole-program function matching between two builds. The recordings fix the phases, the tie rules and the order of
+//! the pairs (insertion order, hence the `IndexMap`s).
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
@@ -58,7 +56,7 @@ fn atoms(items: Vec<Value>) -> Box<[Atom]> {
     items.into_iter().map(Atom::of).collect()
 }
 
-/// One function fingerprint row. Fields are the ones `match` reads.
+/// One function fingerprint row: the fields the matching reads.
 #[derive(Debug, Clone)]
 pub struct Row {
     pub bytes: Atom,
@@ -84,13 +82,13 @@ fn truthy(v: &Value) -> bool {
 }
 
 impl Row {
-    /// None when a field `match` needs is missing or has another type (Python would raise; the caller falls back).
+    /// None when a field the matching needs is missing or has another type.
     pub fn from_json(v: &Value) -> Option<Row> {
         let o = v.as_object()?;
         Row::from_fields(|k| o.get(k).cloned())
     }
 
-    /// The row whose fields `field` gives: only the ones `match` reads are asked for, once each.
+    /// The row whose fields `field` gives: only the ones the matching reads are asked for, once each.
     pub fn from_fields(mut field: impl FnMut(&str) -> Option<Value>) -> Option<Row> {
         let mut int = |k: &str| field(k)?.as_i64();
         let (size, instructions) = (int("size")?, int("instructions")?);
@@ -135,11 +133,11 @@ fn similar(a: &Row, b: &Row, ratio: f64) -> bool {
 }
 
 pub type Rows = IndexMap<String, Row>;
-/// source RVA -> (destination RVA, method), in insertion order.
+/// Source RVA -> (destination RVA, method), in insertion order.
 pub type Pairs = IndexMap<String, (String, &'static str)>;
 
-/// The multiply-rotate hash of rustc (`FxHasher`) with a finaliser: the keys here are short texts and integers of one program, hashed millions of
-/// times in one match, and their order never shows (every map that is iterated is an `IndexMap`).
+/// The multiply-rotate hash of rustc (`FxHasher`) with a finaliser: the keys here are short texts and integers of one program,
+/// hashed millions of times in one match, and their order never shows (every map that is iterated is an `IndexMap`).
 #[derive(Default, Clone, Copy)]
 struct Fx(u64);
 
@@ -197,8 +195,8 @@ type FxMap<K, V> = HashMap<K, V, FxBuild>;
 type FxSet<K> = HashSet<K, FxBuild>;
 type FxIndex<K, V> = IndexMap<K, V, FxBuild>;
 
-/// A field value as part of a matching key. Two are the same key exactly when their JSON texts are (the Python port matched on
-/// those texts): text and integers compare as themselves, any other value by its text.
+/// A field value as part of a matching key. Two are the same key exactly when their JSON texts are: text and integers
+/// compare as themselves, any other value by its text.
 #[derive(Clone, Copy)]
 struct A<'r>(&'r Atom);
 
@@ -255,8 +253,7 @@ impl Hash for L<'_> {
     }
 }
 
-/// The key of one phase, borrowed from the rows: the tuple whose JSON text the Python port keyed its dicts on. A phase compares
-/// keys of one shape only.
+/// The key of one phase, borrowed from the rows. A phase compares keys of one shape only.
 #[derive(PartialEq, Eq, Hash)]
 enum Key<'r> {
     One(A<'r>),
@@ -272,7 +269,7 @@ enum Key<'r> {
 /// The pairs while they are made: borrowed from the rows, owned at the end.
 type Made<'r> = FxIndex<&'r str, (&'r str, &'static str)>;
 
-/// `_unique`: key -> rva, None for the keys that occur more than once among the rows not excluded. The source side is iterated
+/// Key -> rva, None for the keys that occur more than once among the rows not excluded. The source side is iterated
 /// (in row order); the destination side is only looked up.
 fn unique<'r, M: Default + Extend<(Key<'r>, Option<&'r str>)>>(
     rows: &'r Rows,
@@ -296,19 +293,18 @@ fn floor_div(a: i64, b: i64) -> i64 {
     a.div_euclid(b)
 }
 
-/// `match(source, destination)`: source RVA -> (destination RVA, method), in Python's insertion order.
 pub fn match_builds(source: &Rows, destination: &Rows) -> Pairs {
     let pairs = match_borrowed(source, destination);
     pairs.into_iter().map(|(rva, (other, method))| (rva.to_owned(), (other.to_owned(), method))).collect()
 }
 
-#[allow(clippy::too_many_lines)] // the phases of the Python `match`, in its order
+#[allow(clippy::too_many_lines)] // the phases, in the order the recordings fix
 fn match_borrowed<'r>(source: &'r Rows, destination: &'r Rows) -> Made<'r> {
     let mut pairs: Made<'r> = FxIndex::default();
     let mut taken: FxSet<&'r str> = FxSet::default();
 
     // The same code for every phase: `check` compares the two rows of one candidate pair.
-    #[allow(clippy::type_complexity, clippy::too_many_arguments)] // mirrors the Python closure `phase`
+    #[allow(clippy::type_complexity, clippy::too_many_arguments)] // what one phase needs
     fn phase<'r>(
         method: &'static str,
         source: &'r Rows,
@@ -493,7 +489,7 @@ fn match_borrowed<'r>(source: &'r Rows, destination: &'r Rows) -> Made<'r> {
     pairs
 }
 
-/// Parse a JSON object of rva -> row; None when any row is not in the shape `match` reads.
+/// Parse a JSON object of rva -> row; None when any row is not in the shape the matching reads.
 pub fn rows_from_json(v: &Value) -> Option<Rows> {
     let o = v.as_object()?;
     o.iter().map(|(k, r)| Row::from_json(r).map(|row| (k.clone(), row))).collect()

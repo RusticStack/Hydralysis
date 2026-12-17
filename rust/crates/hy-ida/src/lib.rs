@@ -1,5 +1,4 @@
-//! Cross-platform IDA Pro 9.5 backend crate: configuration, wire protocol, transport seams,
-//! per-database worker lifecycle, SHA-256 analysis cache, script sandbox, and tool handlers.
+//! The IDA Pro backend: one worker per database, and what the tools ask it.
 
 pub mod cache;
 pub mod config;

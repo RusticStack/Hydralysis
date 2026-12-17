@@ -1,8 +1,6 @@
-//! Gate 9.17 (soak) on `hydralysis.exe`: a view behind the head is built from its own base
-//! generation (H), a read of such a view with no working copy answers from that base (G), and
-//! publish and rebase cycles leave no superseded working copy open in the engine (round 2, A).
-//! Behavioral, not byte-differential. Under nextest every test is its own process, so the fakehydra
-//! singleton is isolated per test.
+//! Views over many publish and rebase cycles on `hydralysis.exe`: a view behind the head is built from its own base generation, a
+//! read of such a view with no working copy answers from that base, and the cycles leave no superseded working copy open in the
+//! engine. Under nextest every test is its own process, so the fakehydra singleton is isolated per test.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -24,10 +22,9 @@ fn sha256_hex(bytes: &[u8]) -> String {
     sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// python's `str(Path(gpr).resolve()).lower()` for paths inside the test's own root.
+/// The path as the fake engine keys it: resolved, lower case, without the `\\?\` prefix `canonicalize` adds.
 fn norm(gpr: &Path) -> String {
     let resolved = gpr.canonicalize().unwrap_or_else(|_| gpr.to_path_buf());
-    // rust canonicalize on windows yields `\\?\C:\...` verbatim paths; python's resolve does not.
     let text = resolved.to_string_lossy().replace("\\\\?\\", "");
     text.to_lowercase()
 }
@@ -81,7 +78,7 @@ impl CallerEngine {
         let (ident, path) = program.split_once(':').unwrap_or((program, ""));
         let project = daemon.projects.values().find(|project| project.get("id").and_then(Value::as_str) == Some(ident))?;
         let entry = &project["programs"][path];
-        // python: self._view(entry) if program in self.writable or entry["live"] is not None else entry["saved"]
+        // a program opened for writing, or with live changes, shows its live view
         let view = if self.inner.writable.contains(&program.to_owned()) || !entry["live"].is_null() {
             if entry["live"].is_null() {
                 entry["saved"].clone()
@@ -105,7 +102,7 @@ impl Engine for CallerEngine {
             if let Some(calls) = self.calls_text(&program, &address) {
                 let name = out["name"].as_str().unwrap_or("");
                 let text = format!("void {name}(void) {{\n{calls}}}\n");
-                // as the engine answers: the length of the whole text (gate 9.17)
+                // as the engine answers: the length of the whole text
                 out["chars"] = json!(text.chars().count());
                 out["c"] = json!(text.chars().take(max_chars).collect::<String>());
             }
@@ -191,7 +188,6 @@ impl ExeWorld {
         }
         let wire = wire(Path::new(settings["root"].as_str().unwrap()), &install);
         let config = root.join("config.json");
-        // python: json.dumps(self.settings) — the one-line spaced flavor, no trailing newline
         std::fs::write(&config, hy_test_harness::pyjson::py_dumps(&settings)).unwrap();
         let host = Self::new_host(&settings, &config)?;
         let mut world = Self { root, settings, host, keys: HashMap::new(), wire, scratch };
@@ -497,7 +493,7 @@ fn a_new_process_rebuilds_a_view_behind_the_head_on_its_own_base_generation() {
 fn a_lost_state_file_rebuilds_the_view_on_its_own_base_generation() {
     let Some(mut world) = world() else { return };
     behind(&mut world);
-    std::fs::remove_file(world.working("h").join("state.json")).unwrap(); // K15
+    std::fs::remove_file(world.working("h").join("state.json")).unwrap();
     world.end_host();
     assert_on_base(&mut world, "after K15");
 }
@@ -640,9 +636,8 @@ fn a_copy_retired_by_the_publish_worker_is_let_go_by_the_process_that_reads_it()
 
 #[test]
 fn a_discarded_copy_another_reader_still_holds_is_not_reused() {
-    // The daemon keeps a discarded program's edits for a reader of another connection, and its
-    // marker no longer says what it holds (soak K8): the view forks a new copy instead of
-    // replaying into it.
+    // The daemon keeps a discarded program's edits for a reader of another connection, and its marker no longer says what it
+    // holds: the view forks a new copy instead of replaying into it.
     let Some(mut world) = world() else { return };
     let reply = world.edit("One", A, "one");
     world.remember("one", &reply);
@@ -719,8 +714,7 @@ fn a_publish_with_records_left_in_the_view_closes_the_copy_its_base_moved_from()
 
 #[test]
 fn a_lost_state_file_does_not_strand_the_copy_it_named() {
-    // K15 removes the state file and the next read rebuilds the view: the copy the file named is
-    // found on disk.
+    // The next read rebuilds the view, and finds on disk the copy that the lost file named.
     let Some(mut world) = world() else { return };
     let reply = world.edit("Mine", A, "one");
     world.remember("one", &reply);
@@ -793,8 +787,7 @@ fn stop_closes_the_views_copy_with_discard() {
 
 #[test]
 fn a_program_the_engine_closed_under_the_reader_is_opened_again() {
-    // c1139d7: a program that is gone (the engine's per-connection cap closed it) drops only its
-    // own rows.
+    // A program that is gone (the engine's per-connection cap closed it) drops only its own rows.
     let Some(mut world) = world() else { return };
     world.edit("One", A, "one");
     assert_eq!(world.name_of(A, "shared"), "FUN_140001000");

@@ -1,7 +1,8 @@
-//! The Ghidra database B-tree nodes (`db.NodeMgr` and the node family).
+//! Read path of the Ghidra database B-tree nodes (`db.NodeMgr` and the node family).
 //!
 //! Node types 0-2 (long keys) are in [`longkey`]; types 3-7 (variable-length and fixed-length
 //! field keys) are in [`fieldkey`]. Types 8 and 9 are chained buffer nodes (`ghidra-fmt-chain`).
+//! Only the read path is implemented.
 
 use std::fmt;
 

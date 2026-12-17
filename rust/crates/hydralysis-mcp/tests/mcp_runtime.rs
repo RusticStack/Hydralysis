@@ -1,7 +1,5 @@
-//! the `runtime` tool of `hydralysis.exe mcp` against the
-//! real fixture and the native agent — explicit behavioral assertions, Windows-only. Python shares
-//! one server per class for speed; the tests are independent of one another, so here each test
-//! owns its workdir, server and targets, which keeps the same assertions parallel-safe.
+//! The `runtime` tool of `hydralysis.exe mcp` against the real fixture and the native agent, on Windows only. Each test owns its
+//! workdir, server and targets, so the tests can run in parallel.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -38,14 +36,13 @@ fn ready() -> bool {
     cfg!(windows) && hy_fixture().is_file() && agent_dll().is_file() && exe().is_some()
 }
 
-/// `support.workdir`: test directories under the explicit root, never the ambient TEMP.
+/// Test directories go under the explicit root, never the ambient TEMP.
 fn test_root() -> PathBuf {
     let root = std::env::var("HYDRALYSIS_TEST_ROOT")
         .or_else(|_| std::env::var("RUSTICRE_TEST_ROOT"))
         .map_or_else(|_| repository().join("test-work"), PathBuf::from);
-    // Python's resolve(): absolute and symlink-free, but without the `\\?\` verbatim
-    // prefix Rust's canonicalize adds — the runtime compares this path with a process
-    // image path, which never carries the prefix either.
+    // Absolute and symlink-free, without the `\\?\` prefix `canonicalize` adds: the runtime compares this path with a process
+    // image path, which never carries the prefix.
     let resolved = root.canonicalize().unwrap_or(root);
     let text = resolved.to_string_lossy().into_owned();
     let root = PathBuf::from(text.strip_prefix("\\\\?\\").unwrap_or(&text));
@@ -198,17 +195,16 @@ fn hex_sha256(bytes: &[u8]) -> String {
     sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// A target the test started itself: the child, its pid, and its stdout kept open exactly as the
-/// Python Popen keeps it.
-#[allow(dead_code)] // pid and stdout are held open exactly as the Python Popen holds them
+/// A target the test started itself.
+#[allow(dead_code)] // stdout is only held open
 struct Target {
     child: std::process::Child,
     pid: u32,
     stdout: BufReader<std::process::ChildStdout>,
 }
 
-/// `FixtureCase`: a work root with its own copy of `hy-fixture.exe`, the targets the test started,
-/// the servers it ends, and the sessions it detaches.
+/// A work root with its own copy of `hy-fixture.exe`, the targets the test started, the servers it ends, and the sessions it
+/// detaches.
 struct Fixture {
     work: WorkDir,
     root: PathBuf,
@@ -300,7 +296,7 @@ impl Fixture {
         (text, error)
     }
 
-    /// `on`: one runtime call, error expected or not; the parsed object or the refusal text.
+    /// One runtime call, error expected or not; the parsed object or the refusal text.
     fn on(&mut self, server: usize, action: &str, error: bool, options: Value) -> Value {
         let (text, is_error) = self.tool(server, "runtime", json!({"action": action, "options": options}));
         assert_eq!(is_error, error, "{:.2000}", text);
@@ -327,8 +323,7 @@ impl Fixture {
             .collect()
     }
 
-    /// `released`: detach when the test ends, so a failing test cannot hold the program for the
-    /// next one.
+    /// Detach when the test ends, so a failing test cannot hold the program for the next one.
     fn released(&mut self, server: usize, started: Value) -> Value {
         let session = started["session"].as_str().unwrap_or_default().to_owned();
         let owner = started.get("owner").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -360,8 +355,6 @@ impl Drop for Fixture {
         let _ = &self.work;
     }
 }
-
-// ---- RuntimeOverMCP --------------------------------------------------------------------------------
 
 fn spawned(fixture: &mut Fixture, server: usize, argv: &[String]) -> Value {
     let started = fixture.on(server, "spawn", false, json!({"exe": fixture.exe, "sha256": fixture.digest, "argv": argv}));
@@ -579,8 +572,6 @@ fn probe_samples_a_numeric_capture() {
     assert_eq!(f.on(server, "detach", false, json!({"session": session}))["state"], json!("detached"));
 }
 
-// ---- TwoHarnessesOneGame ---------------------------------------------------------------------------
-
 #[test]
 fn the_second_harness_reads_but_cannot_drive_or_attach() {
     if !ready() {
@@ -657,8 +648,6 @@ fn the_projects_own_game_lock_can_refuse() {
     let leftover: Vec<_> = std::fs::read_dir(&sessions).map(|d| d.flatten().collect()).unwrap_or_default();
     assert!(leftover.is_empty(), "a refused call starts no session");
 }
-
-// ---- PatchedFunctionOverMCP ------------------------------------------------------------------------
 
 fn attached_live(f: &mut Fixture, server: usize) -> (String, PathBuf, String) {
     let go = f.root.join(format!("go-{}", f.targets.len()));

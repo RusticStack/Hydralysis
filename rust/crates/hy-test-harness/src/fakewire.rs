@@ -1,6 +1,5 @@
-//! `tests/fakewire.py` ported: the seeding half — what makes a folder read as a Hydra release and
-//! as a runtime configuration to `backends.resolved`. The wire daemon itself lands with the
-//! `fakehydra` engine it serves (the two are coupled through the shared daemon state).
+//! What makes a folder read as a Hydra release and as a runtime configuration, and a wire daemon that serves one fake
+//! engine per connection.
 
 use std::path::{Path, PathBuf};
 
@@ -8,8 +7,7 @@ use serde_json::{Value, json};
 
 use crate::testlib;
 
-/// `MZ` + the PE header the Python module writes for every fake executable: enough for the
-/// format sniffers to read PE, x86-64.
+/// `MZ` and a PE header: enough for the format sniffers to read PE, x86-64.
 pub const EXECUTABLE: &[u8] = &{
     let mut bytes = [0u8; 70];
     bytes[0] = b'M';
@@ -52,7 +50,7 @@ pub fn fake_install(folder: &Path) -> PathBuf {
 }
 
 /// The rest of what `backends.resolved` wants of a configuration: a pinned client file and a JDK.
-/// Their settings, to merge, exactly the Python dict's shape.
+/// Their settings, to merge.
 pub fn fake_runtime(folder: &Path) -> Value {
     std::fs::create_dir_all(folder).unwrap();
     let client = folder.join("ghidra_session.py");
@@ -81,7 +79,6 @@ mod tests {
 
     #[test]
     fn executable_header_is_the_python_bytes() {
-        // python: b"MZ" + b"\0" * 58 + (64).to_bytes(4, "little") + b"PE\0\0\x64\x86"
         assert_eq!(EXECUTABLE.len(), 70);
         assert_eq!(&EXECUTABLE[..2], b"MZ");
         assert_eq!(&EXECUTABLE[60..64], &64u32.to_le_bytes());
@@ -114,8 +111,7 @@ mod tests {
     }
 }
 
-/// An engine refusal: its code, message and details, as the wire puts them. `tests/fakehydra.py`'s
-/// EngineError, defined here because the wire layer is what serializes it.
+/// An engine refusal: its code, message and details, as the wire puts them.
 #[derive(Debug)]
 pub struct EngineError {
     pub code: String,
@@ -132,9 +128,8 @@ impl EngineError {
     }
 }
 
-/// One connection's engine, as `fakehydra.FakeEngine` is constructed per connection: `call` answers
-/// one command with its fields, `reset` runs when the connection ends so what it left unsaved stays
-/// in the shared daemon exactly as in the real one.
+/// One connection's engine: `call` answers one command with its fields, `reset` runs when the connection ends so what it
+/// left unsaved stays in the shared daemon, as in the real one.
 pub trait Engine {
     fn call(&mut self, command: &str, fields: Value) -> Result<Value, Box<EngineError>>;
     fn reset(&mut self);
@@ -149,7 +144,7 @@ use std::thread;
 use crate::processes::lock_file_exclusive;
 use crate::pyjson::py_dumps;
 
-/// `secrets.token_hex(16)`: sixteen bytes of randomness as hex, from whatever the platform gives.
+/// Sixteen bytes of randomness as hex, from whatever the platform gives.
 fn token_hex_16() -> String {
     use sha2::Digest;
     use std::time::SystemTime;
@@ -189,15 +184,14 @@ pub struct WireDaemon {
     rewrites: Rewrites,
     hello: HelloOf,
     endpoint: PathBuf,
-    // dropped when the daemon closes, exactly as python's close() unlocks and closes the lock file:
-    // the servers probe the byte-range lock to tell a live daemon from a dead one
+    // dropped when the daemon closes: the servers probe the byte-range lock to tell a live daemon from a dead one
     lock: Arc<Mutex<Option<crate::processes::FileLock>>>,
     streams: Arc<Mutex<Vec<TcpStream>>>,
 }
 
 impl WireDaemon {
     /// `release` answers hello's hydraVersion; `make_engine` is the per-connection engine factory,
-    /// given the connection's role name exactly as Python passes `role=`.
+    /// given the connection's role name.
     pub fn new(root: &Path, install: &Path, instance: &str, release: &str, make_engine: EngineFactory) -> Self {
         let token = token_hex_16();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -247,7 +241,7 @@ impl WireDaemon {
             lock: Arc::new(Mutex::new(Some(lock))),
             streams: Arc::new(Mutex::new(Vec::new())),
         };
-        // The acceptor thread: one thread per connection, each with its own engine.
+        // One thread per connection, each with its own engine.
         let accept_shared = shared.clone();
         let accept_streams = daemon.streams.clone();
         let (hooks, before, rewrites, hello) = (daemon.hooks.clone(), daemon.before.clone(), daemon.rewrites.clone(), daemon.hello.clone());
@@ -272,50 +266,45 @@ impl WireDaemon {
         daemon
     }
 
-    /// The (client, command) pairs as the wire saw them, in order.
-    /// `wire.commands.clear()`.
     pub fn clear_commands(&self) {
         self.shared.lock().unwrap().commands.clear();
     }
 
+    /// The (client, command) pairs as the wire saw them, in order.
     pub fn commands(&self) -> Vec<(String, String)> {
         self.shared.lock().unwrap().commands.clone()
     }
 
     /// Replaces the hello handler — `fakehydra::wire_daemon` installs one that reads the live
-    /// daemon release and hello_extra on every call, as python's module-global coupling does.
+    /// daemon release and hello_extra on every call.
     pub fn set_hello(&self, handler: impl FnMut(&Value) -> Result<Value, Box<EngineError>> + Send + 'static) {
         *self.hello.lock().unwrap() = Box::new(handler);
     }
 
-    /// `wire.before[command] = before`: runs before each such command, with its fields.
+    /// Runs before each such command, with its fields.
     pub fn before(&self, command: &str, before: impl Fn(&mut Value) + Send + Sync + 'static) {
         self.before.lock().unwrap().insert(command.to_owned(), Arc::new(before));
     }
 
-    /// `wire.before.pop(command, None)`.
     pub fn remove_before(&self, command: &str) {
         self.before.lock().unwrap().remove(command);
     }
 
-    /// `wire.rewrites[command] = rewrite`: post-processes (fields, reply) into the answer, or
-    /// refuses it — python's "(fields, reply) -> reply, or raises".
+    /// Post-processes (fields, reply) into the answer, or refuses it.
     pub fn rewrite(&self, command: &str, rewrite: impl Fn(&Value, Value) -> Result<Value, Box<EngineError>> + Send + Sync + 'static) {
         self.rewrites.lock().unwrap().insert(command.to_owned(), Arc::new(rewrite));
     }
 
-    /// `wire.rewrites.pop(command, None)`.
     pub fn remove_rewrite(&self, command: &str) {
         self.rewrites.lock().unwrap().remove(command);
     }
 
-    /// Whether the daemon has been closed: python's `wire.closing`.
+    /// Whether the daemon has been closed.
     pub fn closing(&self) -> bool {
         self.shared.lock().unwrap().closing
     }
 
-    /// A cloneable handle that closes the daemon, for a rewrite that ends it on a timer the way
-    /// python's `threading.Timer(0.2, wire.close)` does.
+    /// A cloneable handle that closes the daemon, for a rewrite that ends it on a timer.
     pub fn close_handle(&self) -> CloseHandle {
         CloseHandle { shared: self.shared.clone(), streams: self.streams.clone(), endpoint: self.endpoint.clone(), lock: self.lock.clone() }
     }
@@ -332,8 +321,7 @@ impl WireDaemon {
             let _ = stream.shutdown(Shutdown::Both);
         }
         let _ = std::fs::remove_file(&self.endpoint);
-        // python: `msvcrt.locking(LK_UNLCK)` then the lock file closes — the lock is released here,
-        // not when the test eventually drops the daemon
+        // released here, not when the test drops the daemon: the servers probe the lock to tell a live daemon from a dead one
         self.lock.lock().unwrap().take();
     }
 }
@@ -366,8 +354,7 @@ impl CloseHandle {
             let _ = stream.shutdown(Shutdown::Both);
         }
         let _ = std::fs::remove_file(&self.endpoint);
-        // python: `msvcrt.locking(LK_UNLCK)` then the lock file closes — the lock is released here,
-        // not when the test eventually drops the daemon
+        // released here, not when the test drops the daemon: the servers probe the lock to tell a live daemon from a dead one
         self.lock.lock().unwrap().take();
     }
 }
@@ -441,8 +428,7 @@ fn serve(
                 }
             }
             // the lock is dropped before the hook runs: a blocking hook (the publish hold) must not
-            // hold the map mutex, or remove_before/let_go deadlocks against it — python's plain dict
-            // has no such lock
+            // hold the map mutex, or remove_before/let_go deadlocks against it
             let before_hook = before.lock().unwrap().get(&command).cloned();
             if let Some(hook) = before_hook {
                 hook(&mut fields);
@@ -455,7 +441,7 @@ fn serve(
             Ok(result)
         })();
         // a fake's bug must reach the test as a failed call, not as a hung client: panics land in
-        // the fake_bug envelope exactly like python's generic-Exception arm
+        // the fake_bug envelope
         let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| outcome)) {
             Ok(outcome) => outcome,
             Err(_) => {

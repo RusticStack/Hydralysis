@@ -2,8 +2,8 @@
 //!
 //! `HYDRALYSIS_EMBED_AGENTS` names a folder holding `hy_agent_dll.dll` (x64) and `hy_agent_dll32.dll` (x86); `cargo xtask dist`
 //! builds both and sets it. The libraries go into the executable with the SHA-256 computed here, which the runtime checks on every
-//! injection (`hy_recorder::unpack`). Without the variable nothing is embedded: a development build finds the libraries beside it,
-//! as `tools/build_native.py` lays them out.
+//! injection (`hy_recorder::unpack`). Without the variable nothing is embedded: a development build finds the libraries beside it
+//! (`cargo xtask dev`).
 
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -26,8 +26,8 @@ fn main() {
 
 /// The system libraries that only some commands use are loaded on their first call, not when the process starts: WinHTTP (an
 /// engine download), Winsock (the engine connection), PSAPI, USERENV and BCRYPT. `--version`, `help` and the MCP server up to its
-/// first engine call never load them (24 to 32% fewer CPU cycles to the first reply, measured in `_logs/h8/opt3`). They are
-/// Windows' own libraries, always present, so a delayed load cannot fail where the import would have.
+/// first engine call never load them, which makes the first reply cheaper. They are Windows' own libraries, always present, so a
+/// delayed load cannot fail where the import would have.
 fn delay_load() {
     let target = std::env::var("TARGET").unwrap_or_default();
     if !target.ends_with("-windows-msvc") {

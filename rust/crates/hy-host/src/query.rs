@@ -1,7 +1,7 @@
-//! `query.QueryRunner` without a Python worker: bounded, address-based queries on saved analysis.
+//! Bounded, address-based queries on saved analysis.
 //!
 //! The analysed project opens in place through the engine's read-only view, every process on the root shares one daemon, and a
-//! query is one contained run of `RusticQuery.java` (or an answer of the static read plane, no engine at all). A target with cited
+//! query is one `query` command of the engine (or an answer of the static read plane, no engine at all). A target with cited
 //! overlays is answered from its working copy.
 
 use std::collections::{HashMap, HashSet};
@@ -31,7 +31,7 @@ use crate::link::{Cancel, Link, identity};
 use crate::run::program_for;
 use crate::targets;
 
-/// `query.ACTIONS`, without what is not a `QueryRunner` action (`export`, `address_map`).
+/// What a [`Runner`] answers; `export` and `address_map` are not its actions.
 const ACTIONS: [&str; 22] = [
     "decompile",
     "function",
@@ -59,26 +59,23 @@ const ACTIONS: [&str; 22] = [
 const ADDRESS_ACTIONS: [&str; 11] =
     ["decompile", "function", "xrefs", "variables", "dossier", "blocks", "pcode", "trace", "data", "scan", "vtables"];
 const BULK_KINDS: [&str; 2] = ["import_types", "import_archive"];
-/// `query._NO_NEW_RECORDS`: edits that make no new record, so a view is not created by them.
+/// Edits that make no new record, so a view is not created by them.
 const NO_NEW_RECORDS: [&str; 6] = ["revert", "commit", "commit_revert", "commit_abort", "publish", "rebase"];
-/// `query.BUSY_WAIT_MS`.
 const STATUS_WAIT_S: f64 = 0.5;
-/// `query._NO_LINEAGE_S`: a lineage found stays found; "none" is asked again after this.
+/// A lineage found stays found; "none" is asked again after this.
 const NO_LINEAGE_S: f64 = 5.0;
-/// `hydra.DEADLINE_S`.
 const DEADLINE_S: f64 = 60.0;
 const READER_GONE: [&str; 4] = ["no_program", "not_found", "no_project", "closed"];
 /// A decompile's engine errors that do not fall back to the engine's own command.
 const DECOMPILE_FATAL: [&str; 7] = ["no_program", "not_found", "no_project", "closed", "busy", "sealed", "corrupt_newest"];
 
-/// `json.dumps(value, ensure_ascii=False)`.
+/// As Python's `json.dumps(value, ensure_ascii=False)` writes it.
 #[must_use]
 pub fn py_dumps_text(value: &Value) -> String {
     let options = Options { layout: Layout::Spaced, sort_keys: false, ensure_ascii: false };
     String::from_utf8_lossy(&hy_core::json::dumps(value, options)).into_owned()
 }
 
-/// One `QueryRunner.query`.
 #[derive(Debug, Clone)]
 pub struct Call {
     pub target: String,
@@ -88,12 +85,12 @@ pub struct Call {
     pub cursor: String,
     pub contains: String,
     pub timeout_s: i64,
-    /// `None` is Python's `None`; anything else is what the caller gave.
+    /// `None` when absent; anything else is what the caller gave.
     pub options: Option<Value>,
 }
 
 impl Call {
-    /// `QueryRunner.query`'s `call`: what a `next` call and a decompile job carry.
+    /// What a `next` call and a decompile job carry.
     #[must_use]
     pub fn arguments(&self) -> Value {
         let mut call = Map::new();
@@ -136,13 +133,11 @@ impl Call {
 /// What ends a query short of a reply.
 #[derive(Debug)]
 pub enum Stop {
-    /// An exception of the original.
     Error(Error),
-    /// `DeferDecompile`: the engine's long path runs as a job.
+    /// The engine's long path runs as a job.
     Defer(String),
-    /// `viewgov.Capacity`.
     Capacity(Capacity),
-    /// A part of this call has no Rust body yet. Nothing has been changed: the caller hands the whole call over.
+    /// This entry point does not do that call: the caller handles it elsewhere or refuses it. Nothing has been changed.
     NotNative(&'static str),
     /// `Type: message` of an exception `Error` has no class for.
     Refused(String),
@@ -160,7 +155,7 @@ impl From<hy_core::Error> for Stop {
     }
 }
 
-/// What `_run` knows about the store it is using.
+/// What a run knows about the store it is using.
 struct Context {
     selected: Target,
     mode: Mode,
@@ -178,7 +173,6 @@ struct Rebuilt {
     started: Instant,
 }
 
-/// `_route`'s second answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Master,
@@ -192,7 +186,7 @@ struct Memory {
     announced: HashSet<String>,
     /// origin key -> (lineage id or none, when it was looked up).
     lineages: HashMap<String, (Option<String>, Instant)>,
-    /// What a session's end closes (`viewgov.arm_session_end`).
+    /// What a session's end closes.
     session: Option<Settings>,
 }
 
@@ -205,7 +199,7 @@ fn remember() -> std::sync::MutexGuard<'static, Memory> {
     memory().lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// `viewgov.end_session`: the views this process used are closed when its input ends. Does nothing when no view was used.
+/// The views this process used are closed when its input ends. Does nothing when no view was used.
 pub fn end_session() {
     let settings = remember().session.clone();
     if settings.is_some() {
@@ -217,7 +211,7 @@ fn text_of<'a>(target: &'a Target, key: &str) -> &'a str {
     target.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// `value in ("", first, second)` of an option, with its text.
+/// An option that must be one of ALLOWED; empty when absent.
 fn one_of(options: &mut Map<String, Value>, key: &str, allowed: &[&str], message: &str) -> Result<String> {
     match options.remove(key) {
         None => Ok(String::new()),
@@ -226,7 +220,7 @@ fn one_of(options: &mut Map<String, Value>, key: &str, allowed: &[&str], message
     }
 }
 
-/// `_ADDRESS.fullmatch(address)`: `(rva:|va:)?(0x)?` and hexadecimal digits.
+/// `(rva:|va:)?(0x)?` and hexadecimal digits.
 fn is_address(text: &str) -> bool {
     let rest = text.strip_prefix("rva:").or_else(|| text.strip_prefix("va:")).unwrap_or(text);
     is_cursor(rest)
@@ -238,7 +232,6 @@ fn is_cursor(text: &str) -> bool {
     !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-/// `int(text, 16)` of what [`is_address`] let through, past `0x`.
 fn parse_rva_value(value: &Value) -> std::result::Result<u32, Error> {
     let parse = |text: &str| {
         let trimmed = text.trim();
@@ -338,12 +331,10 @@ fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-/// `str(value)[:limit]`.
 fn cut(text: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
 }
 
-/// `round(value, places)`.
 fn rounded(value: f64, places: i32) -> f64 {
     let scale = 10_f64.powi(places);
     (value * scale).round() / scale
@@ -359,7 +350,6 @@ pub struct Runner {
 }
 
 impl Runner {
-    /// A runner over `backends.resolved`'s settings.
     #[must_use]
     pub fn new(settings: &Settings) -> Self {
         Self { settings: settings.clone(), host: NativeHost::new(settings), cancelled: None, inline: false }
@@ -372,17 +362,14 @@ impl Runner {
         self
     }
 
-    /// `runner.inline = True`.
     #[must_use]
     pub fn inline(mut self) -> Self {
         self.inline = true;
         self
     }
 
-    /// `QueryRunner.target`.
-    ///
     /// # Errors
-    /// What `targets.resolve` raises.
+    /// What [`targets::resolve`] raises.
     pub fn target(&self, name: &str) -> Result<Target> {
         targets::resolve(&self.settings, name)
     }
@@ -398,7 +385,7 @@ impl Runner {
         self.with_cancel(self.host.link().clone())
     }
 
-    /// `QueryRunner.reader`: the connection that reads TARGET. A view always reads on the same lane; lane 0 is the shared one.
+    /// The connection that reads TARGET. A view always reads on the same lane; lane 0 is the shared one.
     fn reader(&self, target: &Target) -> Link {
         let lanes = session::reader_lanes(&Value::Object(self.settings.clone()));
         if lanes < 2 {
@@ -412,7 +399,7 @@ impl Runner {
         self.with_cancel(Link::new(&self.settings, "reader", &format!("shard-{lane}"), true))
     }
 
-    /// `query.readers`: the shared connection and the lanes beside it.
+    /// The shared connection and the lanes beside it.
     fn readers(&self) -> Vec<Link> {
         let lanes = session::reader_lanes(&Value::Object(self.settings.clone()));
         let mut found = vec![self.engine()];
@@ -420,10 +407,8 @@ impl Runner {
         found
     }
 
-    /// `QueryRunner.query`.
-    ///
     /// # Errors
-    /// [`Stop`]: what the original raises, or that a part of the call has no Rust body.
+    /// Every [`Stop`] but [`Stop::Capacity`], which is worded as a busy refusal.
     pub fn query(&self, call: &Call) -> std::result::Result<String, Stop> {
         let arguments = call.arguments();
         for attempt in 0..2 {
@@ -541,7 +526,7 @@ impl Runner {
         Ok(self.announce(reply?, &base, &who))
     }
 
-    /// `_store`: the view's store, loaded once for this call.
+    /// The view's store, loaded once for this call.
     fn store_of<'a>(&self, context: &'a mut Context) -> Result<&'a Map<String, Value>> {
         if context.store.is_none() {
             context.store = Some(load_store(&self.settings, &context.selected)?);
@@ -549,7 +534,7 @@ impl Runner {
         Ok(context.store.as_ref().expect("the store was just loaded"))
     }
 
-    /// `_release`: the governor's callback, closing this process's programs of one view.
+    /// The governor's callback, closing this process's programs of one view.
     fn release_callback(&self) -> Release {
         let settings = self.settings.clone();
         Arc::new(move |entry: &EntryInfo| {
@@ -591,7 +576,7 @@ impl Runner {
         Ok((selected, mode))
     }
 
-    /// `_register`: the first edit of an agent creates its view: the lineage, then the view's record.
+    /// The first edit of an agent creates its view: the lineage, then the view's record.
     fn register(&self, base_name: &str, selected: Target, who: &Who, mode: Mode) -> Result<Target> {
         if mode != Mode::Agent {
             return Ok(selected);
@@ -611,7 +596,7 @@ impl Runner {
         Ok(selected)
     }
 
-    /// `_lineage_id`: the lineage that holds the view records of this target.
+    /// The lineage that holds the view records of this target.
     fn lineage_id(&self, selected: &Target) -> Option<String> {
         if let Some(id) = selected.get("lineage").filter(|link| truthy(link)).and_then(|link| link.get("id")).and_then(Value::as_str) {
             return Some(id.to_string());
@@ -639,7 +624,7 @@ impl Runner {
         value.filter(|value| !value.is_boolean()).and_then(Value::as_f64).filter(|value| *value >= 5.0).unwrap_or(records::LEASE_S)
     }
 
-    /// `_touch`: a read of an agent's existing view keeps its lease (never creates a record).
+    /// A read of an agent's existing view keeps its lease (never creates a record).
     fn touch(&self, selected: &Target, who: &Who, mode: Mode) -> Result<()> {
         if mode != Mode::Agent {
             return Ok(());
@@ -650,7 +635,7 @@ impl Runner {
         Ok(())
     }
 
-    /// `_frame`: what every reply says about where it came from.
+    /// What every reply says about where it came from.
     fn frame(&self, context: &Context, store: Option<&Map<String, Value>>) -> Map<String, Value> {
         let selected = &context.selected;
         let link = selected.get("lineage").filter(|link| truthy(link));
@@ -686,7 +671,7 @@ impl Runner {
         frame
     }
 
-    /// `_stamp`: add the frame (without overwriting what the reply already says) and the one-time `view_rebuilt`.
+    /// Add the frame (without overwriting what the reply already says) and the one-time `view_rebuilt`.
     fn stamp(&self, payload: Value, context: &Context) -> Value {
         let store = if context.store_fresh { context.store.as_ref() } else { None };
         let frame = self.frame(context, store);
@@ -705,7 +690,7 @@ impl Runner {
         Value::Object(payload)
     }
 
-    /// `_announce`: the first reply of a default-id process on a lineage names the orphaned views of the same agent with records.
+    /// The first reply of a default-id process on a lineage names the orphaned views of the same agent with records.
     fn announce(&self, response: String, base: &Target, who: &Who) -> String {
         if who.kind != Kind::Default {
             return response;
@@ -731,8 +716,8 @@ impl Runner {
         py_dumps_text(&Value::Object(decoded))
     }
 
-    /// `_housekeeping`: close the views idle past `viewIdleEvictS`, and now and then delete the folders of views nobody holds.
-    /// A failure here never fails the call.
+    /// Close the views idle past `viewIdleEvictS`, and now and then delete the folders of views nobody holds. A failure here never
+    /// fails the call.
     fn housekeeping(&self, base: &Target) {
         GOVERNOR.sweep(Some(&self.settings), Some(&self.release_callback()));
         if let Some(lineage_id) = self.lineage_id(base)
@@ -743,7 +728,7 @@ impl Runner {
         }
     }
 
-    /// `_auto_rebase`: a view that is behind the head and holds records is rebased first, clean-only.
+    /// A view that is behind the head and holds records is rebased first, clean-only.
     fn auto_rebase(&self, selected: &Target, expect: Option<i64>, timeout_s: i64) -> Result<(Option<Value>, Option<i64>)> {
         let store = load_store(&self.settings, selected)?;
         if stale_reason(&store, selected).is_none() {
@@ -854,7 +839,8 @@ impl Runner {
             return Ok(py_dumps_text(&public(&self.stamp(status, context))));
         }
         if action == "stop" {
-            // The caller's own view is released and the master stays open; a caller with no view releases the master (and the shared view's copy).
+            // The caller's own view is released and the master stays open; a caller with no view releases the master (and the shared
+            // view's copy).
             let mut stopping = selected.clone();
             if context.mode == Mode::Master {
                 stopping.insert("view".into(), json!("shared"));
@@ -967,7 +953,7 @@ impl Runner {
         Ok(py_dumps_text(&public(&self.stamp(response, context))))
     }
 
-    /// `_commit`: a commit is a job; a dry run and a revert answer at once.
+    /// A commit is a job; a dry run and a revert answer at once.
     fn commit(&self, options: &Map<String, Value>, selected: &Target, timeout_s: i64) -> Result<String> {
         let view = selected.get("view").cloned().unwrap_or(Value::Null);
         let with_view = |value: Value| {
@@ -1036,8 +1022,8 @@ impl Runner {
         }
     }
 
-    /// `_views`: rebase and the merge of a view into another answer at once; a publish to the master seals a changeset and
-    /// answers with a job and its position in the queue.
+    /// Rebase and the merge of a view into another answer at once; a publish to the master seals a changeset and answers with a job
+    /// and its position in the queue.
     fn views(&self, target: &str, options: &Map<String, Value>, selected: &Target, timeout_s: i64) -> Result<String> {
         let view = selected.get("view").cloned().unwrap_or(Value::Null);
         let mut sealed: Option<Value> = None;
@@ -1111,7 +1097,7 @@ impl Runner {
         }
     }
 
-    /// `QueryRunner.queue`: `status show=queue`, the publish queue of the target's lineage.
+    /// `status show=queue`, the publish queue of the target's lineage.
     fn queue(&self, selected: &Target, csid: Option<&str>) -> Result<Value> {
         let target: Map<String, Value> =
             ["name", "view"].iter().map(|key| ((*key).to_string(), selected.get(*key).cloned().unwrap_or(Value::Null))).collect();
@@ -1141,7 +1127,7 @@ impl Runner {
         Ok(Value::Object(out))
     }
 
-    /// `_scripted`: the RusticQuery answer, with the engine's decompile where the script cannot answer.
+    /// The engine's query answer, with its decompile command where the query cannot answer.
     fn scripted(
         &self,
         engine: &Link,
@@ -1180,7 +1166,6 @@ impl Runner {
         Ok((answer, json!({})))
     }
 
-    /// `engine_decompile`.
     fn complete(
         &self,
         engine: &Link,
@@ -1193,13 +1178,13 @@ impl Runner {
             DecompileError::Defer(deferred) => Stop::Defer(deferred.reason),
             DecompileError::Type(message) => Stop::Refused(format!("TypeError: {message}")),
             DecompileError::Value(message) => Error::value(message).into(),
-            // Python sends such a number on to the engine, which cannot hold it either.
+            // the engine cannot hold such a number either
             DecompileError::Unsupported(what) => Stop::Refused(format!("OverflowError: a decompile option is an {what}")),
         })
     }
 
-    /// `_static`: the answer of the static read plane, or `None` and the engine answers. Only for a read that no overlay touches,
-    /// and only for what the plane answers exactly.
+    /// The answer of the static read plane, or `None` and the engine answers. Only for a read that no overlay touches, and only for
+    /// what the plane answers exactly.
     fn static_answer(&self, selected: &Target, request: &Value, expected: Option<&str>) -> Result<Option<Value>> {
         if expected.is_some() || std::env::var_os("HYDRALYSIS_TEST_FAULT").is_some_and(|fault| !fault.is_empty()) {
             return Ok(None);
@@ -1232,7 +1217,6 @@ impl Runner {
         Ok(Some(reply))
     }
 
-    /// `_ask`.
     fn ask(&self, selected: &Target, request: &Value, timeout_s: i64, context: &mut Context) -> std::result::Result<Value, Stop> {
         let master = selected.get("master_read").is_some_and(truthy);
         let expected = if master { None } else { expected_state(&self.settings, selected)? };
@@ -1301,7 +1285,7 @@ impl Runner {
         Err(Error::Runtime("program could not be reopened".into()).into())
     }
 
-    /// `QueryRunner.status`. STORE is the copy this call already loaded.
+    /// STORE is the copy this call already loaded.
     fn status(
         &self,
         selected: &Target,
@@ -1362,7 +1346,7 @@ impl Runner {
         )
     }
 
-    /// `QueryRunner.stop`: release this process's use of the target's programs; the shared daemon keeps serving others.
+    /// Release this process's use of the target's programs; the shared daemon keeps serving others.
     fn stop(&self, selected: &Target) -> Result<Value> {
         let mut released: Vec<Value> = Vec::new();
         let mut failed: Vec<Value> = Vec::new();
@@ -1426,7 +1410,6 @@ impl Runner {
     }
 }
 
-/// `str(failure)` of what `run_script` raised.
 fn failure_text(failure: &ScriptError) -> String {
     match failure {
         ScriptError::Engine(error) => error.text.clone(),
@@ -1441,7 +1424,7 @@ fn claim(settings: &Settings, selected: &Target, who: &Who, lineage_id: &str, le
     Ok(())
 }
 
-/// `_structured`: the engine's refusals that have a ready answer to a `next` call. The payload keeps everything the engine said.
+/// The engine's refusals that have a ready answer to a `next` call. The payload keeps everything the engine said.
 fn structured(error: &hy_views::error::EngineFailure, call: &Value) -> String {
     let mut payload = serde_json::from_str::<Value>(&error.text).ok().and_then(|value| value.as_object().cloned()).unwrap_or_default();
     let reason = payload
@@ -1469,8 +1452,8 @@ fn structured(error: &hy_views::error::EngineFailure, call: &Value) -> String {
     py_dumps_text(&Value::Object(payload))
 }
 
-/// `workcopy.release`: close this process's open programs of the view's working copy, discarding what the daemon holds unsaved,
-/// and keep the folder. Returns the project ids closed.
+/// Close this process's open programs of the view's working copy, discarding what the daemon holds unsaved, and keep the folder.
+/// Returns the project ids closed.
 ///
 /// # Errors
 /// An engine refusal that is not "gone"; a failed discard is `release_failed`.
@@ -1524,8 +1507,8 @@ pub fn release(settings: &Settings, target: &Target) -> Result<Vec<Value>> {
     Ok(closed)
 }
 
-/// `api`'s `_analysed_name`: `name:<function>` that no address map holds: the function of that exact name in the saved analysis,
-/// read in the caller's view so a name set by `type_edit` resolves.
+/// `name:<function>` that no address map holds: the function of that exact name in the saved analysis, read in the caller's view
+/// so a name set by `type_edit` resolves.
 fn analysed_name(runner: &Runner, target: &str, selector: &str, options: Option<&Value>) -> std::result::Result<Option<Value>, Stop> {
     let Some(name) = selector.strip_prefix("name:").filter(|name| !name.is_empty()) else {
         return Ok(None);
@@ -1569,10 +1552,10 @@ fn analysed_name(runner: &Runner, target: &str, selector: &str, options: Option<
                    "evidence": [{"source": "function name in the saved analysis", "view": reply.get("view").cloned().unwrap_or(json!(""))}]})))
 }
 
-/// `api.call`'s `ghidra_query` branch. SETTINGS is `backends.resolved`'s answer.
+/// The `ghidra_query` tool. SETTINGS are the resolved settings.
 ///
 /// # Errors
-/// [`Stop`]: what the original raises, or that a part of the call has no Rust body.
+/// Any [`Stop`]; `export` is [`Stop::NotNative`], being a job of its own.
 pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>) -> std::result::Result<String, Stop> {
     if call.action == "export" {
         return Err(Stop::NotNative("export runs a Python worker"));
@@ -1633,8 +1616,8 @@ pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>)
         return Ok(py_dumps_text(&value));
     }
     let reply = runner.query(&call)?;
-    // The shared fact index is derived state: ingestion must never change the byte-compatible query reply when a target's
-    // executable is absent, fake, or otherwise unreadable in a test harness.
+    // The shared fact index is derived state: ingestion must never change the query reply when a target's executable is absent or
+    // unreadable.
     let _ = crate::facts::ingest_reply_text_for_target(&Value::Object(target), &call.action, &reply);
     if resolution.is_none() {
         return Ok(reply);
@@ -1648,7 +1631,7 @@ pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>)
     Ok(py_dumps_text(&decoded))
 }
 
-/// `_layout_source`: the view a target's layout is read from and its revision.
+/// The view a target's layout is read from and its revision.
 ///
 /// # Errors
 /// What keeps them from being read: the caller says so in its reply.
@@ -1672,7 +1655,6 @@ mod tests {
         }
     }
 
-    // zlib.crc32
     #[test]
     fn a_lane_is_chosen_by_the_same_checksum_as_zlib() {
         assert_eq!(crc32(b""), 0);

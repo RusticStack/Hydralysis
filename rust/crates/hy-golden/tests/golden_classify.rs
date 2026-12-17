@@ -1,5 +1,4 @@
-//! `tests/test_golden_classify.py` ported 1:1: the cause classifier on the same small synthetic
-//! captures (invented C text, no engine, no game data).
+//! The cause classifier on small synthetic captures (invented C text, no engine, no game data).
 
 use std::path::{Path, PathBuf};
 
@@ -82,7 +81,6 @@ impl Drop for Scratch {
     }
 }
 
-/// `capture()`: rows of entry -> (status, c), extra header keys as json.
 fn capture(root: &Path, name: &str, rows: &[(&str, (&str, Option<&str>))], extra: &[(String, Value)]) -> PathBuf {
     let mut header = Map::new();
     header.insert("label".into(), json!(name));
@@ -111,8 +109,6 @@ fn capture(root: &Path, name: &str, rows: &[(&str, (&str, Option<&str>))], extra
     writer.close(None);
     directory
 }
-
-// ---- Causes ------------------------------------------------------------------------------------
 
 #[test]
 fn each_cause_is_recognised() {
@@ -148,8 +144,6 @@ fn every_cause_has_a_policy_entry() {
         assert!(matches!(hy_golden::classify::policy(name).0, "accepted" | "open"));
     }
 }
-
-// ---- Rules -------------------------------------------------------------------------------------
 
 #[test]
 fn pointer_store_is_code_not_a_comment() {
@@ -304,8 +298,6 @@ fn accepted_primary_with_an_open_secondary_signal_is_not_accepted() {
     assert!(!is_accepted(&found));
     assert!(is_accepted(&signals(BASE, &reorder())));
 }
-
-// ---- Reports -----------------------------------------------------------------------------------
 
 fn pair(tmp: &Path) -> (PathBuf, PathBuf) {
     let a = capture(

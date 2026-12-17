@@ -87,7 +87,6 @@ fn default_idat_for(ida_dir: &Path) -> Option<PathBuf> {
     candidates.iter().map(|name| ida_dir.join(name)).find(|p| p.is_file())
 }
 
-/// Parse the `"ida"` block from a JSON object (such as `backend.json` or `settings`).
 pub fn parse_backend_block(map: &Map<String, Value>) -> Result<Option<IdaConfig>> {
     let Some(block) = map.get("ida") else {
         return Ok(None);

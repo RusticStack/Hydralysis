@@ -1,10 +1,8 @@
-//! `hy_trace::bindings::link_events` against the Python implementation's recorded answers
-//! (`rust/tests-data/python-parity/trace_bindings.json`, recorded by `tools/record_python_parity.py` from
-//! `hydralysis.trace_bindings._link_events_py`; replaces `tests/test_rust_parity_bindings.py`).
+//! `hy_trace::bindings::link_events` against Python's recorded answers
+//! (`rust/tests-data/python-parity/trace_bindings.json`).
 //!
-//! Each case's events and table are read the way the pyo3 binding `bindings_link_events` read the Python objects
-//! (`native/src/trace/bindings.rs`): any shape it did not model is a fallback, which is allowed; an answer must equal
-//! Python's `json.dumps` text byte for byte (key order, int versus float, escapes).
+//! An answer must equal Python's `json.dumps` text byte for byte (key order, int versus float, escapes). A shape the
+//! readers here do not model is a [`Fallback`], which is allowed.
 
 use hy_core::json::{self, Layout, Options};
 use hy_trace::bindings::{BindingTable, Link, LinkEvent, NO_SCRIPT, UNBOUND, link_events};
@@ -26,9 +24,7 @@ fn fixture() -> Value {
     document["value"].clone()
 }
 
-/// The fixture's tagged input as the binding saw it. A tuple (`{"$tuple": [...]}`) reads as a list: the binding hands an
-/// `event_id` back untouched (and `json.dumps` writes a tuple as a list), and it treats a tuple like a list everywhere
-/// else (neither is a dict, an int or text).
+/// The fixture's tagged input as plain JSON. A tuple (`{"$tuple": [...]}`) reads as a list, as `json.dumps` writes it.
 fn untag(value: &Value) -> Value {
     match value {
         Value::Array(items) => Value::Array(items.iter().map(untag).collect()),
@@ -43,7 +39,7 @@ fn untag(value: &Value) -> Value {
     }
 }
 
-/// The binding declined the input (`TraceFallback`); the Python answers instead.
+/// The input has a shape the readers here do not model.
 struct Fallback;
 
 type Read<T> = Result<T, Fallback>;
@@ -52,7 +48,7 @@ fn is_int(value: &Value) -> bool {
     value.is_i64() || value.is_u64()
 }
 
-/// `int(value)` for an exact `int` of at most 64 bits signed; anything else is not modelled.
+/// A signed integer of at most 64 bits; anything else is not modelled.
 fn int64(value: &Value) -> Read<i64> {
     value.as_i64().ok_or(Fallback)
 }
@@ -114,7 +110,7 @@ impl Threads {
     }
 }
 
-/// `int(rva_text[4:], 16)`.
+/// The address in `rva:<hex>` text.
 fn rva_of(value: &Value) -> Read<i64> {
     let text = value.as_str().ok_or(Fallback)?;
     let digits: String = text.chars().skip(4).collect();
@@ -187,7 +183,6 @@ fn script_function(events: &[Value], index: u32) -> Read<Value> {
     events[index as usize].get("payload").and_then(|p| p.get("script_function")).cloned().ok_or(Fallback)
 }
 
-/// `bindings_link_events(events, table, window)`, as the binding answered it.
 fn link(events: &[Value], table: &Value, window: i64) -> Read<Value> {
     let window = usize::try_from(window).map_err(|_| Fallback)?;
     let table_read = read_table(table)?;

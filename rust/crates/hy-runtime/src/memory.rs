@@ -1,6 +1,5 @@
 //! Runtime memory write: compare-and-swap with a required reason, refused in executable ranges, with an undo log
-//! that reports DIVERGED instead of overwriting what changed since. Port of the `write` half of
-//! `runtime_memory.py`; the policy gate is `Gate` (fixture mode, or an owner authorization).
+//! that reports DIVERGED instead of overwriting what changed since. The policy gate is `Gate` (fixture mode, or an owner authorization).
 use crate::authorize::{Action, Authorization, ModuleRef, Refusal};
 use crate::session::Session;
 use std::io;

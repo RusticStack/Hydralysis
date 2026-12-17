@@ -1,6 +1,6 @@
 //! Timestamp calibration: the agent stamps records with `rdtsc` (or QueryPerformanceCounter when the CPU has no
 //! invariant TSC). The agent samples both clocks once at init; the host refines the TSC-to-QPC ratio from the whole
-//! interval since then, on every drain, as the CModule recorder did.
+//! interval since then, on every drain.
 
 #[derive(Clone, Copy, Debug)]
 pub struct Clock {

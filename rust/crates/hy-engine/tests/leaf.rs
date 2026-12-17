@@ -1,6 +1,3 @@
-//! Ports of the tests that specify the small leaf modules: test_address_maps, test_hydralysis (the address table),
-//! test_integrity (the scan), test_jobowner, test_paths (`forbidden_drives`) and test_localio.
-
 use std::fs;
 use std::path::Path;
 
@@ -20,8 +17,6 @@ fn message<T: std::fmt::Debug>(result: Result<T, Failure>) -> String {
     }
 }
 
-// ---- address maps -----------------------------------------------------------------------------------------------
-
 const DIGEST: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 fn file(entries: Value, digest: &str, source: &str) -> Vec<u8> {
@@ -40,7 +35,6 @@ fn an_import_is_build_bound_cited_and_normalised() {
     let keys: Vec<&str> = done.record.keys().map(String::as_str).collect();
     assert_eq!(keys, ["sha256", "map_sha256", "file", "source", "entries", "record_sha256"]);
     assert_eq!(done.record["record_sha256"], json!(address_map::record_hash(&done.record)));
-    // a row without its own source inherits the file's
     let inherit = normalise(&file(json!([{"name": "a", "rva": "0x100"}]), DIGEST, "fixture symbols:12"), DIGEST, "f").unwrap();
     assert_eq!(inherit.record["entries"][0]["source"], json!("fixture symbols:12"));
     assert_eq!(inherit.record["entries"][0]["hash"], json!(""));
@@ -81,7 +75,6 @@ fn the_shape_of_the_file_and_the_row_count_are_bounded() {
     assert_eq!(message(normalise(&file(Value::Array(many), DIGEST, "s"), DIGEST, "f")), "address map requires 1..100000 entries");
     // UTF-16 and the other encodings json.loads sniffs are read as Python reads them: here a lone `{`, not JSON
     assert_eq!(message(normalise(&[0xff, 0xfe, b'{', 0], DIGEST, "f")), "address map must be UTF-8 JSON");
-    // a UTF-8 BOM is read as Python reads it
     let mut bom = vec![0xef, 0xbb, 0xbf];
     bom.extend(file(json!([{"name": "a", "rva": "0x1"}]), DIGEST, "s"));
     assert_eq!(normalise(&bom, DIGEST, "f").unwrap().entries, 1);
@@ -110,8 +103,6 @@ fn hashes_up_to_thirty_two_digits_and_the_zero_hash_are_normalised() {
         "address map hash must be hexadecimal, e.g. 0x1234"
     );
 }
-
-// ---- integrity ----------------------------------------------------------------------------------------------------
 
 fn project(folder: &Path, name: &str, versions: &[u32], bad: &[u32], databases: usize) {
     fs::create_dir_all(folder).unwrap();
@@ -186,12 +177,6 @@ fn nothing_valid_left_makes_the_project_unusable() {
     let report = integrity::scan(&dir.path().join("dead")).unwrap();
     assert_eq!((report["usable"].clone(), report["newest_invalid"][0]["previous_valid"].clone()), (json!(false), Value::Null));
 }
-
-// ---- jobowner ----------------------------------------------------------------------------------------------------
-
-// ---- paths ------------------------------------------------------------------------------------------------------
-
-// ---- localio ------------------------------------------------------------------------------------------------------
 
 #[test]
 fn the_text_writers_agree_with_the_generic_serialiser_on_awkward_text() {

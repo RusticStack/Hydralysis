@@ -1,4 +1,4 @@
-//! `address_maps.py`: source-cited name/hash to RVA maps, scoped to an exact executable build, without a Python worker.
+//! Source-cited name/hash to RVA maps, scoped to an exact executable build.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -11,15 +11,12 @@ use hy_views::layout::{Settings, root_path};
 use hy_views::locks::locked;
 use serde_json::{Value, json};
 
-/// `address_maps.MAX_MAPS`.
 const MAX_MAPS: usize = 32;
 const LOCK_S: f64 = 30.0;
 
-/// Why a map could not be answered here: nothing was written, and only the caller knows what to do next.
 fn failed(failure: Failure) -> Error {
     match failure {
         Failure::Raise(raise) => Error::value(raise.message),
-        // JSON only Python's reader decides (UTF-16, an integer past 64 bits): the exact refusal is not modelled
         Failure::Fallback(_) => Error::value("address map must be UTF-8 JSON"),
     }
 }
@@ -31,7 +28,7 @@ fn directory(settings: &Settings, digest: &str) -> Result<PathBuf> {
     Ok(root_path(settings).join("address-maps").join(digest))
 }
 
-/// The `*.json` of DIRECTORY in file name order (`sorted(directory.glob("*.json"))`).
+/// The `*.json` of DIRECTORY in file name order.
 fn maps_in(directory: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return Vec::new();
@@ -45,7 +42,7 @@ fn maps_in(directory: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// `open()` of a map file, in the words of Python's exception: a refusal this crate carries as a plain `OSError`.
+/// `open()` of a map file, in the words of Python's `OSError`.
 fn open_error(path: &str, error: &std::io::Error) -> Error {
     let shown = hy_store::config::py_repr(&json!(path));
     let text = match error.kind() {
@@ -56,7 +53,7 @@ fn open_error(path: &str, error: &std::io::Error) -> Error {
     Error::Core(hy_core::Error::Io(std::io::Error::new(error.kind(), text)))
 }
 
-/// `address_maps.import_map`. The reply is `json.dumps(result, indent=2)`'s text.
+/// The reply is `json.dumps(result, indent=2)`'s text.
 pub fn import_map(settings: &Settings, digest: &str, path: &str) -> Result<String> {
     let folder = directory(settings, digest)?;
     let source = Path::new(path);
@@ -64,8 +61,8 @@ pub fn import_map(settings: &Settings, digest: &str, path: &str) -> Result<Strin
         return Err(Error::value("address map path must be absolute"));
     }
     let raw = read_bounded(source).map_err(|error| open_error(path, &error))?;
-    // python's import stores the path exactly as it was passed: no canonicalization, so a reply
-    // names the form the caller gave (a short 8.3 path stays short).
+    // The path is stored exactly as it was passed, not canonicalized, so a reply names the form the caller gave (a short
+    // 8.3 path stays short).
     let done = normalise_text(&raw, digest, &source.to_string_lossy()).map_err(failed)?;
     std::fs::create_dir_all(&folder)?;
     let lock = folder.join(".lock");
@@ -92,13 +89,12 @@ fn read_bounded(source: &Path) -> std::io::Result<Vec<u8>> {
     Ok(raw)
 }
 
-/// `hex(int(value, 16))` of `0x` and 1 to 32 hexadecimal digits, or `None` for anything else.
+/// The normal form of `0x` and 1 to 32 hexadecimal digits, or `None` for anything else.
 fn clean_hash(value: &str) -> Option<String> {
     let digits = value.strip_prefix("0x").filter(|digits| (1..=32).contains(&digits.len()))?;
     u128::from_str_radix(digits, 16).ok().map(|number| format!("{number:#x}"))
 }
 
-/// `address_maps.resolve`.
 pub fn resolve(settings: &Settings, digest: &str, selector: &str) -> Result<Value> {
     let folder = directory(settings, digest)?;
     let bad = || Error::value("address selector must be name:<name> or hash:0x<hex>");
@@ -147,7 +143,6 @@ mod tests {
         (temp, settings)
     }
 
-    // test_address_maps
     #[test]
     fn an_imported_map_resolves_with_its_evidence() {
         let (temp, settings) = world();

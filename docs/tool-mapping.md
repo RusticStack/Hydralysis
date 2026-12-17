@@ -67,15 +67,15 @@ Hydralysis operations with no GhidraMCP counterpart: `trace`, `pcode`, `vtables`
 
 ## What an agent can rely on
 
-Catalog epoch 6 and later. `rust/crates/hy-query/tests/agent_surface.rs` holds these for the executable's tool bodies, and `mcp_native.rs` and `mcp_differential.rs` in `rust/crates/hydralysis-mcp/tests` compare its replies with recorded ones (`tests/recordings/`).
+`rust/crates/hy-query/tests/agent_surface.rs` holds these for the executable's tool bodies, and `mcp_native.rs` and `mcp_differential.rs` in `rust/crates/hydralysis-mcp/tests` compare its replies with recorded ones (`tests/recordings/`).
 
 - Every description says when to use the tool, what it costs, its limits and what comes next.
 - A PE listing is complete unless it ends with `[limit reached; results may be incomplete] truncated=true next_cursor=N`; `cursor=N` continues it. `limit` is at most 200.
-- An MCP refusal ends with `next: <call>` when one is known (`error_hints` of `rust/crates/hydralysis-mcp/catalog.json`). A refusal that is a JSON object carries its own `next` or `suggest`. Error types and first lines are unchanged, and the CLI and `hydralysis call` see the exception text alone.
+- An MCP refusal ends with `next: <call>` when one is known (`error_hints` of `rust/crates/hydralysis-mcp/catalog.json`). A refusal that is a JSON object carries its own `next` or `suggest`. The CLI and `hydralysis call` see the exception text alone.
 - `backend action=help options={"topic":"<name>"}` returns one section of the help.
 - Every call the skills show is checked against the tool schemas, and the file tools' examples against their pasted replies, on a checked-in fixture.
 
-What does not get smaller: every `ghidra_query` reply carries about 400 bytes of envelope (build, view, agent, timing), and the catalog grew from 9,049 to about 13 KB (roughly 1,000 tokens more per session) to say the above.
+Every `ghidra_query` reply carries about 400 bytes of envelope (build, view, agent, timing).
 
 ## REA (207) to Hydralysis
 

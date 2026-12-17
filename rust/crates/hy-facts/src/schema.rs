@@ -1,5 +1,3 @@
-//! SQLite schema of one build-keyed fact database.
-
 pub const MODEL: &str = "hydralysis.typed-facts/1";
 
 pub const SCHEMA: &str = "

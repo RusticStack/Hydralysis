@@ -1,7 +1,7 @@
-//! Port of `hydralysis/decompile_job.py`: a decompile that needs the engine's long path runs as a job.
+//! A decompile that needs the engine's long path runs as a job.
 //!
-//! The record store (`backends.read_json` / `write_json`, sealed files), the process start probe and the worker
-//! launch are traits, so the job life cycle is testable without a daemon or a child process.
+//! The record store, the process start probe and the worker launch are traits, so the job life cycle is testable without a
+//! daemon or a child process.
 
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -14,14 +14,13 @@ pub const TICK_S: f64 = 5.0;
 
 #[derive(Debug, thiserror::Error)]
 pub enum JobError {
-    /// Python `ValueError`.
     #[error("{0}")]
     Value(String),
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Json(#[from] serde_json::Error),
-    /// A failure of the record store (`durable.StoreCorrupt` and the like).
+    /// A failure of the record store.
     #[error("{0}")]
     Store(String),
 }
@@ -33,11 +32,11 @@ pub trait Store: Send + Sync {
 }
 
 pub trait Processes: Send + Sync {
-    /// `preparation.process_start_ms`: 0 when the process is gone.
+    /// 0 when the process is gone.
     fn start_ms(&self, pid: i64) -> i64;
 }
 
-/// `job_path`: `<root>/decompile-jobs/<id>/job.json`, the id being `decompile-` and 12 lowercase hex digits.
+/// `<root>/decompile-jobs/<id>/job.json`, the id being `decompile-` and 12 lowercase hex digits.
 pub fn job_path(root: &Path, job_id: &str) -> Result<PathBuf, JobError> {
     let valid = job_id
         .strip_prefix("decompile-")
@@ -48,7 +47,7 @@ pub fn job_path(root: &Path, job_id: &str) -> Result<PathBuf, JobError> {
     Ok(root.join("decompile-jobs").join(job_id).join("job.json"))
 }
 
-/// `_update`: the record with CHANGES applied and `updated_at` stamped.
+/// The record with CHANGES applied and `updated_at` stamped.
 pub fn update(store: &dyn Store, path: &Path, now: f64, changes: &[(&str, Value)]) -> Result<Map<String, Value>, JobError> {
     update_if(store, path, now, |_| true, changes)
 }
@@ -93,7 +92,7 @@ fn round1(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
 }
 
-/// `status`: the job as the caller sees it; an active job whose worker is gone is marked failed.
+/// The job as the caller sees it; an active job whose worker is gone is marked failed.
 pub fn status(store: &dyn Store, procs: &dyn Processes, root: &Path, job_id: &str, now: f64) -> Result<Value, JobError> {
     let path = job_path(root, job_id)?;
     let mut record = store.read(&path)?;
@@ -142,7 +141,7 @@ pub fn status(store: &dyn Store, procs: &dyn Processes, root: &Path, job_id: &st
     Ok(Value::Object(out))
 }
 
-/// The `call_key` of a call: the five fields that make two calls the same decompile.
+/// The five fields that make two calls the same decompile.
 pub fn call_key(call: &Value) -> Value {
     let mut key = Map::new();
     for name in ["target", "action", "address", "timeout_s", "options"] {
@@ -151,8 +150,8 @@ pub fn call_key(call: &Value) -> Value {
     Value::Object(key)
 }
 
-/// `start`, first half: the running job of the same call, if there is one (the newest 50 records are looked at,
-/// newest first). The returned status carries `reused: true`. `records` are the `job.json` paths of the directory.
+/// The running job of the same call, if there is one (the newest 50 records are looked at, newest first). The returned
+/// status carries `reused: true`. `records` are the `job.json` paths of the directory.
 pub fn find_running(
     store: &dyn Store,
     procs: &dyn Processes,
@@ -179,7 +178,7 @@ pub fn find_running(
     Ok(None)
 }
 
-/// `start`, second half: the record of a new queued job (written by the caller before the worker is launched).
+/// The record of a new queued job (written by the caller before the worker is launched).
 pub fn new_record(
     job_id: &str,
     target: &str,
@@ -207,8 +206,7 @@ pub fn new_record(
     r
 }
 
-/// `run`: the worker. QUERY is `QueryRunner(settings).query(**call)` with the runner set inline; it returns the
-/// reply text. Returns the process exit code (0 done, 1 failed).
+/// The worker. QUERY answers a call with the reply text. Returns the process exit code (0 done, 1 failed).
 pub fn run(
     store: &dyn Store,
     procs: &dyn Processes,

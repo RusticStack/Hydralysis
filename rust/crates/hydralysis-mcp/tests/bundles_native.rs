@@ -1,10 +1,6 @@
-//! Annotation bundles (`type_edit kind=export_bundle` / `import_bundle`) through `hydralysis.exe`,
-//! against Python's recorded answers.
+//! Annotation bundles (`type_edit kind=export_bundle` / `import_bundle`) through `hydralysis.exe`, against the recorded answers.
 //!
-//! At b8dd152 the Python package had `annotations.export_bundle` and `annotations.import_bundle`,
-//! but no tool, command or client reached them: `ghidra_query type_edit` validated `options.kind`
-//! against its edit kinds first, and the help listed both kinds as planned. A caller of the Python
-//! server or CLI got the refusal recorded here, and so does a caller of the executable.
+//! The help lists both kinds as planned, so a caller gets the refusal of an unknown edit kind.
 
 use hy_test_harness::pyjson::py_dumps_sorted;
 use hy_test_harness::recordings::Recording;

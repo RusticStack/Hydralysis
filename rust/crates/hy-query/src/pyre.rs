@@ -6,9 +6,9 @@
 //! final newline, `\Z` is the end of the text, `\b` in a set is a backspace, `{,n}` is `{0,n}`, `\0` and three octal digits are
 //! characters. What `re` refuses is refused in `re`'s words, with its character positions.
 //!
-//! Not modelled: `\N{name}` (refused here), the `a` flag (ignored: `\w` stays
-//! Unicode), the `look-behind requires fixed-width pattern` refusal (a variable lookbehind compiles here), and the words of an
-//! error only the `fancy_regex` compiler finds.
+//! Not modelled: `\N{name}` (refused here), the `a` flag of one group (`(?a:...)` is read and ignored: `\w` stays Unicode),
+//! the `look-behind requires fixed-width pattern` refusal (a variable lookbehind compiles here), and the words of an error
+//! only the `fancy_regex` compiler finds.
 
 use std::fmt::Write as _;
 
@@ -890,7 +890,7 @@ mod tests {
 mod differential {
     use super::*;
 
-    /// The deliberate differences of the module's header: a named character, a repeated lookaround, a variable lookbehind.
+    /// The deliberate differences: a named character, a repeated lookaround, a variable lookbehind.
     const KNOWN: [&str; 4] = [r"\N{DIGIT ONE}", r"(?=a)*", r"(?<=a+)b", r"(?<=ab|c)d"];
 
     /// `HY_PYRE_CASES` names a file of `re.compile` answers (`{"texts": [..], "cases": [{"p", "ok", "e" | "m"}]}`).

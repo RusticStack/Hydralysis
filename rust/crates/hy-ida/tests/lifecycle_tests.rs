@@ -138,13 +138,12 @@ fn crash_recovery_respawns_for_idempotent_reads_but_not_mutating_script() {
     pool.open(&OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, None)
         .unwrap();
 
-    // Simulate a mid-call crash on an idempotent read: pool should respawn and succeed.
     fake.fail_next_call_dead.store(true, Ordering::SeqCst);
     let reply = pool.call(&idb, METHOD_FUNCTIONS, Map::new(), None, None).unwrap();
     assert_eq!(reply["total"], json!(8966));
     assert_eq!(fake.counters.spawns.load(Ordering::SeqCst), 2);
 
-    // Simulate a mid-call crash on a non-idempotent script call: must NOT silently retry.
+    // a script may have changed something before the crash: never retried silently
     fake.fail_next_call_dead.store(true, Ordering::SeqCst);
     let err = pool.call(&idb, METHOD_EXECUTE_PYTHON, Map::new(), None, None).unwrap_err();
     assert!(matches!(err, IdaError::WorkerDead(_)), "expected WorkerDead, got {err:?}");
@@ -179,7 +178,6 @@ fn cross_process_lease_contention_returns_database_busy() {
         .unwrap_err();
     assert!(matches!(err, IdaError::DatabaseBusy { .. }), "expected DatabaseBusy, got {err:?}");
 
-    // Closing pool1 releases the lease so pool2 can open it.
     pool1.close(&idb).unwrap();
     let opened =
         pool2.open(&OpenIdbRequest { exe: None, idb, expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, None).unwrap();
@@ -201,12 +199,10 @@ fn stale_idle_worker_is_pinged_and_recovered_when_dead() {
     pool.open(&OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, None)
         .unwrap();
 
-    // First call triggers ping (succeeds) without respawn.
     let _ = pool.call(&idb, METHOD_FUNCTIONS, Map::new(), None, None).unwrap();
     assert_eq!(fake.counters.pings.load(Ordering::SeqCst), 1);
     assert_eq!(fake.counters.spawns.load(Ordering::SeqCst), 1);
 
-    // Next ping fails -> pool evicts dead worker and transparently respawns.
     fake.fail_next_ping_dead.store(true, Ordering::SeqCst);
     let _ = pool.call(&idb, METHOD_FUNCTIONS, Map::new(), None, None).unwrap();
     assert_eq!(fake.counters.spawns.load(Ordering::SeqCst), 2);
@@ -224,7 +220,6 @@ fn silent_worker_death_between_calls_triggers_transparent_respawn() {
         .unwrap();
     assert_eq!(fake.counters.spawns.load(Ordering::SeqCst), 1);
 
-    // Worker dies silently between calls (is_alive() -> false).
     fake.kill_all_live_handles();
     let reply = pool.call(&idb, METHOD_FUNCTIONS, Map::new(), None, None).unwrap();
     assert_eq!(reply["total"], json!(8966));
@@ -237,7 +232,7 @@ fn external_command_transport_speaks_newline_json_rpc_over_stdio() {
     let dir = tempfile::tempdir().unwrap();
     let sha = "4".repeat(64);
     let mut cfg = sample_config(dir.path());
-    // Pure POSIX sh loop (zero Python) echoing valid JSON-RPC responses for open_database and ping.
+    // answers open_database, ping, save and close
     let script = format!(
         r#"while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -319,7 +314,6 @@ fn backend_config_save_resolve_and_seal_verification() {
     assert!(report.ready, "expected ready report once a worker command is configured: {report:?}");
     assert!(report.seal_ok);
 
-    // Mutate idat file so seal no longer matches.
     std::fs::write(&idat, b"MODIFIED-IDAT-BINARY").unwrap();
     let report = inspect_ida_backend(&json!({}), dir.path()).unwrap();
     assert!(!report.ready);

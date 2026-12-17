@@ -3,8 +3,8 @@
 //! `backend action=stop` records the moment of the stop in `<state>/<instance>.stopped` before it asks the daemon to shut
 //! down. A background worker (a publish, overlay, decompile or preparation job) marks itself with [`mark_background`] when it
 //! starts. When such a worker finds no daemon and would start one, [`refused_start`] says no if the daemon was stopped at or
-//! after the worker began: without this, a worker still settling its job after the stop started a fresh, detached daemon
-//! that outlived everything for `hydra_idle_s`. Interactive processes (the CLI, the MCP host) never mark themselves, so a
+//! after the worker began: without this, a worker still settling its job after the stop starts a fresh, detached daemon
+//! that outlives everything for `hydra_idle_s`. Interactive processes (the CLI, the MCP host) never mark themselves, so a
 //! command after a stop starts the daemon as before, and a worker started after a stop may start it too.
 
 use std::fs;
@@ -109,7 +109,6 @@ mod tests {
 
     #[test]
     fn a_process_that_is_not_a_worker_is_never_refused() {
-        // Unit tests never call `mark_background`: the process is interactive.
         let state = tempfile::tempdir().expect("a temporary folder");
         record(state.path(), "rusticre").expect("the stop is recorded");
         assert_eq!(refused_start(state.path(), "rusticre"), None);

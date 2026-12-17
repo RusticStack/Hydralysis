@@ -1,5 +1,5 @@
-//! The status and cancel side of the other job kinds (`exporting`, `decompile_job`, `overlayjobs`) and the job listing of `api._workflow`.
-//! Starting those jobs is not here: a record any worker wrote is read natively.
+//! The status and cancel side of the other job kinds (export, decompile, overlay) and the job listing. Starting those jobs is not
+//! here.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -30,7 +30,7 @@ fn is_active(record: &Map<String, Value>) -> bool {
     record.get("state").and_then(Value::as_str).is_some_and(|state| ACTIVE.contains(&state))
 }
 
-/// `int(record.get(key, 0))`.
+/// 0 when absent.
 fn int_field(record: &Map<String, Value>, key: &str) -> Res<i64> {
     match record.get(key) {
         None => Ok(0),
@@ -50,7 +50,7 @@ fn export_path(settings: &Value, job_id: &str) -> Res<PathBuf> {
     job_file(settings, job_id, "export-", "exports", "export")
 }
 
-/// `exporting.update`: change the record under its `.meta.lock`.
+/// Change the record under its `.meta.lock`.
 ///
 /// # Errors
 /// `LockBusy`, a record that cannot be read or written.
@@ -58,8 +58,6 @@ pub fn export_update(path: &Path, changes: Vec<(&str, Value)>) -> Res<Map<String
     merge(path, &path.with_extension("meta.lock"), "job/target registry", changes)
 }
 
-/// `exporting.status`.
-///
 /// # Errors
 /// `ValueError` for a bad or unknown id.
 pub fn export_status(settings: &Value, job_id: &str) -> Res<Map<String, Value>> {
@@ -98,8 +96,6 @@ pub fn export_status(settings: &Value, job_id: &str) -> Res<Map<String, Value>> 
     Ok(result)
 }
 
-/// `exporting.cancel`.
-///
 /// # Errors
 /// `PermissionError` when OWNER is not the job's; what [`export_status`] raises.
 pub fn export_cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<String, Value>> {
@@ -155,8 +151,6 @@ pub static DECIDED_PUBLISH: OnceLock<DecidedPublish> = OnceLock::new();
 /// What [`DECIDED_PUBLISH`] holds: the job file in, the ended record out.
 pub type DecidedPublish = fn(&Path) -> Option<Map<String, Value>>;
 
-/// `overlayjobs.status`.
-///
 /// # Errors
 /// `ValueError` for a bad or unknown id.
 pub fn overlay_status(settings: &Value, job_id: &str) -> Res<Map<String, Value>> {
@@ -192,8 +186,6 @@ pub fn overlay_status(settings: &Value, job_id: &str) -> Res<Map<String, Value>>
     Ok(jobowner::public(&record))
 }
 
-/// `overlayjobs.cancel`.
-///
 /// # Errors
 /// `PermissionError` when OWNER is not the job's; what [`overlay_status`] raises.
 pub fn overlay_cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<String, Value>> {
@@ -204,7 +196,6 @@ pub fn overlay_cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<St
         return Ok(record);
     }
     let folder = path.parent().ok_or_else(|| Fail::delegate("a job path without a folder"))?;
-    // written in text mode by Python
     std::fs::write(folder.join("cancel.request"), "cancel\r\n")?;
     // The worker may have finished since the status read: a finished job is not reopened as `cancelling`.
     merge_if(&path, &path.with_extension("lock"), "overlay job", is_active, vec![("state", json!("cancelling"))])
@@ -230,8 +221,6 @@ impl Processes for Live {
     }
 }
 
-/// `decompile_job.status`.
-///
 /// # Errors
 /// `ValueError` for a bad or unknown id.
 pub fn decompile_status(settings: &Value, job_id: &str) -> Res<Value> {
@@ -242,7 +231,7 @@ pub fn decompile_status(settings: &Value, job_id: &str) -> Res<Value> {
     })
 }
 
-/// `commits.handle`: `job options.{kind, cid}`, the overlay jobs (commits among them) filtered by kind and by commit id, newest first.
+/// `job options.{kind, cid}`: the overlay jobs (commits among them) filtered by kind and by commit id, newest first.
 ///
 /// # Errors
 /// `ValueError` for an option it does not know, what reading a record raises.
@@ -293,7 +282,7 @@ pub fn filtered(settings: &Value, options: &Map<String, Value>, args: &Map<Strin
         row.insert("cid".into(), cid.unwrap_or(Value::Null));
         rows.push(Value::Object(row));
     }
-    // `rows[:limit]`
+    // a negative limit drops that many from the end, as a Python slice does
     let count = i64::try_from(rows.len()).unwrap_or(i64::MAX);
     let keep = if limit < 0 { (count + limit).max(0) } else { limit.min(count) };
     rows.truncate(usize::try_from(keep).unwrap_or(0));
@@ -309,10 +298,10 @@ pub fn filtered(settings: &Value, options: &Map<String, Value>, args: &Map<Strin
     Ok(hy_engine::pytext::dumps(&Value::Object(reply), hy_engine::pytext::Dumps::Indent2))
 }
 
-/// The job records `job` lists without an id, each kind's newest LIMIT, as `api._workflow` collects them.
+/// The job records `job` lists without an id: each kind's newest LIMIT.
 ///
 /// # Errors
-/// As each kind's status; a job folder whose name is no job id is refused, as in Python.
+/// As each kind's status; a job folder whose name is no job id is refused.
 pub fn listing(settings: &Value, limit: i64) -> Res<String> {
     if !(1..=100).contains(&limit) {
         return Err(Fail::value("job limit must be 1..100"));

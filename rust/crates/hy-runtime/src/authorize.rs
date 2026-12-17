@@ -1,5 +1,4 @@
 //! Owner-authorized runtime memory mode: the allow-list, its range check and the per-build stamp.
-//! Port of `runtime_authorize.py`; the refusal codes and the validation rules are the same.
 use serde_json::Value;
 
 pub const MAX_RANGE: u64 = 1 << 20;

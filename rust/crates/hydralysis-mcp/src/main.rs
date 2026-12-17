@@ -1,12 +1,7 @@
 //! `hydralysis`: the one executable of the product. The command line, the stdio MCP server, every job worker (it starts itself) and
 //! the agents it injects (embedded, unpacked on first use: `hy_recorder::unpack`).
 //!
-//! Speaks the same stdio MCP as `hydralysis mcp` (hydralysis/mcp.py) with a resident footprint of a few megabytes: the
-//! catalog, lanes, output cap and every tool are native. No call starts Python: an input the Rust readers do not model
-//! exactly is refused as `NotImplementedError` and changes nothing (`tools::unmodelled`).
-//!
-//! A profile's own Python query module is refused by `trace query`, and no variable
-//! chooses another implementation: `HYDRALYSIS_IMPL`, `HYDRALYSIS_MCP` and `HYDRALYSIS_PYTHON` are not read.
+//! An input the Rust readers do not model exactly is refused as `NotImplementedError` and changes nothing (`tools::unmodelled`).
 
 mod catalog;
 mod cli;
@@ -69,7 +64,7 @@ fn main() {
             let path = std::env::args().nth(2).unwrap_or_default();
             hy_core::process::exit(hy_host::jobs::decompile_main(std::path::Path::new(&path)));
         }
-        // The worker of a `ghidra_query action=export` job (`export_worker.run`).
+        // The worker of a `ghidra_query action=export` job.
         #[cfg(windows)]
         Some("export-job") => {
             let path = std::env::args().nth(2).unwrap_or_default();

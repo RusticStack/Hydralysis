@@ -1,4 +1,4 @@
-//! Port of tests/test_lineage.py: SharedVector, CanonicalForm, Manifests.
+//! The canonical form, the vector shared with the engine, and the generation manifests.
 
 mod common;
 
@@ -90,15 +90,11 @@ fn keys_sort_by_code_point_and_there_is_no_whitespace() {
     );
 }
 
-// test_an_unpaired_surrogate_is_refused_in_a_manifest and test_nan_is_refused: a serde_json::Value cannot hold an
-// unpaired surrogate (a Rust str is valid Unicode) or NaN (Number::from_f64 refuses it); the PyO3 layer raises when
-// converting a Python object.
+// Neither NaN nor an unpaired surrogate can reach a manifest: a `serde_json::Value` holds neither.
 #[test]
 fn nan_cannot_enter_a_value() {
     assert!(serde_json::Number::from_f64(f64::NAN).is_none());
 }
-
-// ---- Manifests ----
 
 struct Gen {
     _temp: tempfile::TempDir,

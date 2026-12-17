@@ -21,7 +21,6 @@ pub struct PoolConfig {
     pub stale_ping_after: Duration,
     /// Seconds to wait for the cross-process `.ida.lock` lease before returning `DatabaseBusy`.
     pub lease_timeout_s: f64,
-    /// Default per-RPC timeout in milliseconds.
     pub default_call_timeout_ms: u64,
 }
 
@@ -35,7 +34,6 @@ impl Default for PoolConfig {
 pub struct OpenIdbRequest {
     /// Optional source executable path; when given, hashed and verified against the IDB.
     pub exe: Option<PathBuf>,
-    /// Path to the `.i64` / `.idb` database file.
     pub idb: PathBuf,
     /// Optional expected build SHA-256 (verified against `exe` and worker-reported `sha256`).
     pub expected_sha256: Option<String>,
@@ -45,7 +43,6 @@ pub struct OpenIdbRequest {
     pub timeout_s: Option<u64>,
 }
 
-/// Summary returned by [`IdaPool::open`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenIdbResult {
     pub sha256: String,
@@ -66,7 +63,6 @@ pub struct OpenIdbResult {
     pub analyzing: bool,
 }
 
-/// Summary returned by [`IdaPool::close`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloseIdbResult {
     pub idb: PathBuf,
@@ -346,7 +342,6 @@ impl IdaPool {
                         analyzing: meta.analyzing,
                     });
                 }
-                // Evict dead worker and loop to spawn fresh under single-flight gate.
                 self.evict(&key);
             }
         }

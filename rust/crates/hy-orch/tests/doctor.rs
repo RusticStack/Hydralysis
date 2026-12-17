@@ -1,5 +1,4 @@
-//! `tests/test_doctor.py`, what does not need a daemon: the settings are handed in as `api.dispatch` does there. Every finding, with a
-//! daemon and with the words compared to Python's, is in `tests/test_mcp_differential_orch.py`.
+//! What the doctor reports without a daemon.
 #![cfg(windows)]
 
 use std::path::Path;

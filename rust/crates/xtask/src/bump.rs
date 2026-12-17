@@ -1,4 +1,4 @@
-//! `cargo xtask bump-hydra` (PROTOCOL-3.md section 5).
+//! `cargo xtask bump-hydra`.
 //!
 //! Nothing here tags, pushes or publishes. The command reads the release's engine and client archives, checks their
 //! stamps and checksums, computes every anchored edit first, and only then writes the declared edit set.

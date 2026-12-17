@@ -1,5 +1,4 @@
-//! What a publish and a commit both do to prove a candidate (`commits.py`: `_decompile`, `_touched`, `_sample`, `renames`,
-//! `with_renames`, `explained_by`, `spot_check`, `_shown_names`, `_file_state`, `_force_files`, `_backup`, `_release`).
+//! What a publish and a commit both do to prove a candidate.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -17,7 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::copies::{GONE, drop_row};
 use crate::link::{Link, identity};
 
-/// A `hy_store` failure as the view machinery raises it: `LineageError` and `BackupError` carry their code.
+/// A `hy_store` failure as the view machinery raises it: lineage and backup failures keep their code.
 pub fn store_err(error: lineage::Error) -> Error {
     match error {
         lineage::Error::Backup(failure) => {
@@ -57,7 +56,6 @@ impl BackupEngine for Link {
     }
 }
 
-/// `commits._backup`.
 pub fn backup(
     settings: &Settings,
     engine: &Link,
@@ -79,7 +77,7 @@ pub fn backup(
     backups::make(&store_settings, engine, lineage_id, source_gpr, "pre-commit", revision, generation, confirm, None).map_err(store_err)
 }
 
-/// `commits._decompile`: the function's decompiled C, from the engine's own `decompile` command.
+/// The function's decompiled C, from the engine's own `decompile` command.
 pub fn decompile(engine: &Link, program: &str, address: &str) -> Result<String> {
     let reply = engine
         .ask("decompile", &[("program", json!(program)), ("address", json!(address)), ("timeout", json!(60)), ("maxChars", json!(32000))])
@@ -92,7 +90,7 @@ pub fn decompile(engine: &Link, program: &str, address: &str) -> Result<String> 
     Ok(reply.get("c").and_then(Value::as_str).unwrap_or_default().to_string())
 }
 
-/// `commits._decompile_many`: up to `VERIFY_PARALLEL` requests in flight; the first failure in the caller's order is raised.
+/// Up to `VERIFY_PARALLEL` requests in flight; the first failure in the caller's order is raised.
 pub fn decompile_many(engine: &Link, program: &str, addresses: &[String]) -> Result<Vec<String>> {
     if addresses.len() <= 1 {
         return addresses.iter().map(|address| decompile(engine, program, address)).collect();
@@ -137,7 +135,7 @@ pub fn decompile_each(engine: &Link, program: &str, addresses: &[String]) -> Vec
     slots.into_iter().map(|slot| slot.unwrap_or_else(|| Err(Error::Runtime("a decompile thread panicked".into())))).collect()
 }
 
-/// `commits._release`: close the programs of ROWS on ENGINE's connection and drop their cache rows. A program the engine no
+/// Close the programs of ROWS on ENGINE's connection and drop their cache rows. A program the engine no
 /// longer has counts as closed; every other failure is returned.
 pub fn release(engine: &Link, rows: &[Row]) -> Vec<Value> {
     let mut failed = Vec::new();
@@ -164,7 +162,7 @@ fn address_of(subject: &str) -> Option<&str> {
     subject.strip_prefix("address:")
 }
 
-/// `commits._touched`: field kind to the function addresses the records touched.
+/// Field kind to the function addresses the records touched.
 #[must_use]
 pub fn touched(records: &[Value]) -> BTreeMap<String, BTreeSet<String>> {
     let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -193,7 +191,7 @@ pub fn touched(records: &[Value]) -> BTreeMap<String, BTreeSet<String>> {
     found
 }
 
-/// `commits._sample`.
+/// The addresses a verification decompiles: the first `SAMPLE_PER_KIND` of each kind touched.
 #[must_use]
 pub fn sample(records: &[Value]) -> Vec<String> {
     let mut chosen = BTreeSet::new();
@@ -203,7 +201,7 @@ pub fn sample(records: &[Value]) -> Vec<String> {
     chosen.into_iter().collect()
 }
 
-/// `commits._effects_of`: the record's effects, or (a record without a subject record) its fields with the value it sets.
+/// The record's effects, or (a record without a subject record) its fields with the value it sets.
 fn effects_of(record: &Value) -> Vec<Value> {
     if let Some(effects) = record.get("effects").and_then(Value::as_array).filter(|e| !e.is_empty()) {
         return effects.clone();
@@ -230,7 +228,7 @@ fn short_name(name: &str) -> &str {
     name.rsplit("::").next().unwrap_or(name)
 }
 
-/// `commits.renames`: `{old name: new name}` of every symbol the records rename or relabel.
+/// `(old name, new name)` of every symbol the records rename or relabel.
 #[must_use]
 pub fn renames(records: &[Value], listing: &[Value]) -> Vec<(String, String)> {
     let by_address = listing_names(listing);
@@ -288,7 +286,7 @@ fn word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-/// `commits.with_renames`: every whole-word occurrence of an old name replaced by its new one, all at once.
+/// Every whole-word occurrence of an old name replaced by its new one, all at once.
 #[must_use]
 pub fn with_renames(text: &str, mapping: &[(String, String)]) -> String {
     if mapping.is_empty() {
@@ -320,7 +318,7 @@ pub fn with_renames(text: &str, mapping: &[(String, String)]) -> String {
     out
 }
 
-/// `commits.explained_by`: whether the answer AFTER is BEFORE with the renames.
+/// Whether the answer AFTER is BEFORE with the renames.
 #[must_use]
 pub fn explained_by(before: &str, after: &str, mapping: &[(String, String)]) -> bool {
     let rewritten = with_renames(before, mapping);
@@ -374,10 +372,10 @@ impl Shown {
 
 const SHOWN_NOT_NAMES: [&str; 5] = ["signature", "type", "existence", "body", "definition"];
 
-/// `commits._SHOWN_ELSEWHERE`: effect kinds that change how other functions decompile.
+/// Effect kinds that change how other functions decompile.
 pub const SHOWN_ELSEWHERE: [&str; 7] = ["name", "label", "signature", "type", "existence", "body", "definition"];
 
-/// `commits._shown_names`, narrowed to `kinds`: what the decompile of an untouched function would print differently.
+/// What the decompile of an untouched function would print differently, for the effect KINDS given.
 #[must_use]
 pub fn shown_names(committing: &[Value], listing: &[Value], kinds: &[&str]) -> Vec<Shown> {
     let mut names: BTreeSet<String> = BTreeSet::new();
@@ -416,7 +414,7 @@ pub fn shown_names(committing: &[Value], listing: &[Value], kinds: &[&str]) -> V
     patterns
 }
 
-/// `commits._excluded`: addresses of functions a pending record outside the commit also touches.
+/// Addresses of functions a pending record outside the commit also touches.
 #[must_use]
 pub fn excluded(pending_outside: &[Value]) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
@@ -433,7 +431,7 @@ pub fn excluded(pending_outside: &[Value]) -> BTreeSet<String> {
     found
 }
 
-/// `commits.spot_check`: compare the decompiles of up to `SPOT_CHECK` functions the records did not touch.
+/// Compare the decompiles of up to `SPOT_CHECK` functions the records did not touch.
 pub fn spot_check(
     engine: &Link,
     parent: &str,
@@ -499,7 +497,6 @@ fn walk(folder: &Path, found: &mut Vec<(PathBuf, std::fs::Metadata)>) {
     }
 }
 
-/// `commits._file_state`.
 #[must_use]
 pub fn file_state(folder: &Path) -> HashMap<PathBuf, (Option<std::time::SystemTime>, u64)> {
     let mut found = Vec::new();
@@ -507,7 +504,7 @@ pub fn file_state(folder: &Path) -> HashMap<PathBuf, (Option<std::time::SystemTi
     found.into_iter().map(|(path, info)| (path, (info.modified().ok(), info.len()))).collect()
 }
 
-/// `commits._force_files`: flush the files the save wrote, so the manifest names only bytes that are on the disk.
+/// Flush the files the save wrote, so the manifest names only bytes that are on the disk.
 pub fn force_files(folder: &Path, since: &HashMap<PathBuf, (Option<std::time::SystemTime>, u64)>) -> Value {
     let mut found = Vec::new();
     walk(folder, &mut found);
@@ -538,14 +535,13 @@ mod tests {
         pairs.iter().map(|(a, b)| ((*a).to_string(), (*b).to_string())).collect()
     }
 
-    // commits.with_renames: a swap of two names is a swap, not a double replacement; only whole words change.
+    // a swap of two names is a swap, not a double replacement
     #[test]
     fn with_renames_swaps_whole_words_at_once() {
         let mapping = map(&[("foo", "bar"), ("bar", "foo")]);
         assert_eq!(with_renames("foo(bar) foobar _foo", &mapping), "bar(foo) foobar _foo");
     }
 
-    // The longest name wins an overlap, as the sorted alternation does.
     #[test]
     fn with_renames_prefers_the_longest_name() {
         let mapping = map(&[("a", "x"), ("a::b", "y")]);
@@ -554,7 +550,7 @@ mod tests {
 
     #[test]
     fn an_empty_old_name_is_never_a_match() {
-        // `short_name("ns::")` is empty; a mapping holding it once looped forever, pushing the new name.
+        // `short_name("ns::")` is empty; a mapping holding it would loop forever, pushing the new name
         let mapping = map(&[("", "x"), ("a", "b")]);
         assert_eq!(with_renames("a + a", &mapping), "b + b");
         let mut built = Vec::new();

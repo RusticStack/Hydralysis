@@ -1,5 +1,3 @@
-//! Cross-engine fact comparison for one analysed target.
-
 use hy_facts::diff::{DiffRequest, diff_rvas};
 use hy_store::evidence::{EvidenceError, Result};
 use serde_json::Value;
@@ -9,8 +7,7 @@ fn fact_error(error: hy_facts::FactError) -> EvidenceError {
     EvidenceError::value(error.to_string())
 }
 
-/// Compare Hydra and IDA facts of TARGET at RVAS. The reply is the serialized `hy-facts` report; missing facts are explicit
-/// one_sided coverage, never zero-filled agreement.
+/// Compare Hydra and IDA facts of TARGET at RVAS. Missing facts are explicit one-sided coverage, never zero-filled agreement.
 pub fn diff_target(db: &Path, target: &Value, rvas: Vec<u32>, type_names: Vec<String>) -> Result<Value> {
     let Some((store, _image)) = crate::facts::typed_store_for_target(db, target)? else {
         return Err(EvidenceError::value("diff requires a target whose executable is recorded"));

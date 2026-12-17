@@ -46,7 +46,7 @@ pub enum IntParse {
     Value(i128),
     /// Python raises `ValueError`.
     Invalid,
-    /// Not given any more (the digits of every script are read as Python reads them); kept for the callers that name it.
+    /// Never returned: the digits of every script are read as Python reads them.
     NotAscii,
 }
 
@@ -55,7 +55,7 @@ pub fn parse_int_base0(text: &str) -> IntParse {
     parse_with(text, None)
 }
 
-/// `int(text.strip(), radix)` for a radix of 16, where `0x` may still prefix the digits (the other prefixes are digits).
+/// `int(text.strip(), radix)`; with radix 16 a `0x` may still prefix the digits (the other prefixes are digits).
 pub fn parse_int_radix(text: &str, radix: u32) -> IntParse {
     parse_with(text, Some(radix))
 }

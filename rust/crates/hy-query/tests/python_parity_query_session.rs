@@ -1,11 +1,6 @@
-//! Python parity of `session::{accepted, public, reader_lanes, engine_decompile, windows_path}` and
-//! `decompile_job::job_path`, against the answers of the Python implementation recorded in
-//! `rust/tests-data/python-parity/query_session.json` (`tools/python_parity/query_session.py`).
-//!
-//! Replaces the in-process comparison of `tests/test_rust_parity_session.py`; same inputs (its RESPONSES, REQUESTS and
-//! ENGINES, the full engine_decompile grid and the 300 option mutations of seed 7). The Python stand-in engine becomes
-//! [`Stub`]: it answers the recorded reply or raises the recorded `hydra.EngineError` (code, message, details, command
-//! and its `str()`, as the pyo3 adapter read them) and logs every call, and the log is compared with Python's.
+//! `session` and `decompile_job::job_path` against Python's recorded answers
+//! (rust/tests-data/python-parity/query_session.json). [`Stub`] answers the recorded reply or raises the recorded engine
+//! error, and its call log is compared with the recorded one.
 
 use hy_query::decompile_job::job_path;
 use hy_query::session::{self, DecompileError, Engine, EngineError};
@@ -27,14 +22,13 @@ fn assert_same(actual: &Value, expected: &Value, context: &dyn std::fmt::Display
     assert!(a == e, "{context}\n rust:   {a}\n python: {e}");
 }
 
-/// The Python test's stand-in `Engine`: one fixed reply or one fixed error, every call logged as `[command, fields]`.
+/// One fixed reply or one fixed error, every call logged as `[command, fields]`.
 struct Stub {
     spec: Value,
     calls: Mutex<Vec<Value>>,
 }
 
 impl Engine for Stub {
-    /// The stand-in has no `key` attribute: the adapter read "".
     fn key(&self) -> &str {
         ""
     }
@@ -102,8 +96,7 @@ fn reader_lanes() {
     }
 }
 
-/// One engine_decompile run as the Python test's `run_decompile` + `normalise` saw it; None when the binding handed the
-/// call back to Python (`Unsupported`).
+/// One engine_decompile run in the recording's shape; None for `Unsupported`.
 fn run(spec: &Value, program_key: &str, request: &Value, timeout_s: i64, response: &Value, inline: bool) -> Option<Value> {
     let stub = Stub { spec: spec.clone(), calls: Mutex::new(Vec::new()) };
     let outcome = session::engine_decompile(&stub, program_key, request, timeout_s, response, inline);
@@ -111,7 +104,7 @@ fn run(spec: &Value, program_key: &str, request: &Value, timeout_s: i64, respons
     Some(match outcome {
         Ok(mut answer) => {
             if let Some(fallback) = answer.get_mut("fallback").and_then(Value::as_object_mut) {
-                fallback.shift_remove("engine_s"); // the measured seconds, dropped by `normalise`
+                fallback.shift_remove("engine_s"); // the measured seconds differ from run to run
             }
             json!(["ok", answer, calls])
         }
@@ -177,7 +170,6 @@ fn job_path_matches() {
         let job_id = case["job_id"].as_str().unwrap();
         let expected = &case["answer"];
         match job_path(root, job_id) {
-            // the Python test compared `Path(str(...))`
             Ok(path) => assert_eq!(Some(path.as_path()), expected["ok"].as_str().map(Path::new), "job_path({job_id:?})"),
             Err(e) => assert_same(&json!({"error": ["ValueError", e.to_string()]}), expected, &format_args!("job_path({job_id:?})")),
         }

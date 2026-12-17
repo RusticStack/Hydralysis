@@ -1,8 +1,7 @@
 //! The `trace` tool in the host: `hy_trace::action` over a native engine connection and the native recorder.
 //!
-//! A trace session of an x64 or a 32-bit target runs with no Python: with no daemon the Rust launcher starts it, and this host joins it.
-//! Nothing goes to a Python worker: an input `hy_trace` or the recorder does not model is refused as `NotImplementedError`
-//! (`tools::unmodelled`), saying what, and changes nothing.
+//! With no daemon running the Rust launcher starts it, and this host joins it. An input `hy_trace` or the recorder does not model is
+//! refused as `NotImplementedError` (`tools::unmodelled`), saying what, and changes nothing.
 
 use crate::catalog::Catalog;
 use crate::recorder::{self, Runner};
@@ -21,12 +20,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// `hydra.INSTANCE` and `hydra.ATTRIBUTION`.
 const INSTANCE: &str = "rusticre";
 const ATTRIBUTION: &str = "rusticre";
-/// `hydra.STALE_S`: after this idleness a `ping` goes before a call that may change something.
+/// After this idleness a `ping` goes before a call that may change something.
 const STALE: Duration = Duration::from_secs(30);
-/// How long a `hello` may take (`engine_client.HELLO_DEADLINE_S`).
 const HELLO_DEADLINE_S: f64 = 5.0;
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -50,7 +47,7 @@ fn pretty(value: &Value) -> String {
     dumps_with(value, Layout::Pretty(2), false, false)
 }
 
-/// `str(Path(p).resolve())` compared the Windows way: the checks of `_install_ok` that pass silently.
+/// Compared the Windows way: links resolved, case ignored.
 fn same_path(first: &Path, second: &Path) -> bool {
     let shown = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy().to_lowercase();
     shown(first) == shown(second)
@@ -131,7 +128,7 @@ impl TraceHost {
         }
     }
 
-    /// A runner over this call's settings: a runtime setting changed between two calls counts from the second, as in Python.
+    /// A runner over this call's settings: a runtime setting changed between two calls counts from the second.
     fn runner(&self, settings: &Value, harness: Option<&str>) -> Result<Runner, Stop> {
         let exe = std::env::current_exe().map_err(|_| Stop::Delegate("the host cannot name its own executable"))?;
         let settings = settings.as_object().ok_or(Stop::Delegate("settings that are not an object"))?;
@@ -146,7 +143,7 @@ impl TraceHost {
         if let Some(early) = tools::argument_check("trace", arguments) {
             return early;
         }
-        // `api._settings` raises before the tool's own checks; what it answers carries the resolved folders.
+        // The settings are refused before the tool's own checks; what they answer carries the resolved folders.
         let settings = match tools::engine_settings() {
             Ok(settings) => Value::Object(settings),
             Err(tools::Stop::Refused(detail)) => return refused(detail),
@@ -174,7 +171,7 @@ impl TraceHost {
             failed: RefCell::new(None),
         };
         let runtime = NativeRuntime { harness, host: self, settings: &settings };
-        // No Python: a profile's own query module is refused (`hy_trace::action`).
+        // A profile's own query module is refused (`hy_trace::action`).
         let tool = Tool { engine: &engine, runtime: &runtime, state: &self.state, settings: &settings };
         let answered = tool.handle(action, session, options);
         if let Some(detail) = engine.failed.borrow_mut().take() {
@@ -187,8 +184,7 @@ impl TraceHost {
         }
     }
 
-    /// The `runtime` tool. A session of an x64 or a 32-bit target runs here with no Python. Refused: a root with no agent library
-    /// or with the test suite's Frida stand-in, and what the recorder does not model.
+    /// The `runtime` tool. Refused: a root with no agent library, and what the recorder does not model.
     pub fn runtime_call(&self, arguments: Option<&Value>, harness: Option<&str>) -> Outcome {
         if let Some(early) = tools::argument_check("runtime", arguments) {
             return early;
@@ -207,7 +203,7 @@ impl TraceHost {
             Err(failure) => return refused(format!("RuntimeError: {failure}")),
         };
         if action == "setup" {
-            // The recorder is the package's agent library: nothing to fetch. (The Python installed a pinned Frida with pip.)
+            // The recorder is the package's agent library: nothing to fetch.
             let reply = json!({
                 "state": "ready",
                 "version": Catalog::load().version,
@@ -259,7 +255,7 @@ impl TraceHost {
     }
 }
 
-/// The target's saved analysis for a typed read or `writers`: `hy_host::query` on `backends.resolved`.
+/// The target's saved analysis for a typed read or `writers`.
 struct SavedAnalysis {
     settings: Map<String, Value>,
 }
@@ -391,7 +387,7 @@ impl NativeEngine<'_> {
         fields
     }
 
-    /// `Engine._probe`: a connection idle for a while gets a `ping` before a call that may change something.
+    /// A connection idle for a while gets a `ping` before a call that may change something.
     fn probed(&self, session: Arc<Session>) -> Option<Arc<Session>> {
         let idle = lock(&self.host.link).as_ref().is_some_and(|link| link.used.elapsed() >= STALE);
         if !idle || session.call("ping", self.labels(Map::new()), None).is_ok() {

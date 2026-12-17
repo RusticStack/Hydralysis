@@ -1,11 +1,5 @@
-//! Port of tests/test_rust_storage_parity.py, classes Encoding, Logs and SealedRecords: the durable layer of hy-core gives
-//! the bytes and answers Python's `durable` gave. (Class StoreLog is hy-store's tests/python_parity_storelog.rs.)
-//!
-//! The Python test called hy-core through `hydralysis._native.rs` (hy-py): JSON crossed as text, a `hy_core::Error::Value`
-//! or `Json` became `ValueError`, `StoreCorrupt` / `LineageCorrupt` their Python classes. Python's answers and the bytes it
-//! wrote are frozen in rust/tests-data/python-parity/durable_storage.json (tools/python_parity/durable_storage.py), from
-//! the test's own generators and seeds (20261102 + 0..5). Where the test had Rust write a twin file next to Python's,
-//! Rust writes it here in a temporary folder and the bytes are compared with Python's recorded ones.
+//! The durable layer gives the answers Python gave and writes the bytes it wrote
+//! (rust/tests-data/python-parity/durable_storage.json).
 
 mod parity_common;
 
@@ -17,7 +11,7 @@ use parity_common::{Dir, bytes, fixture, optional_bytes, show};
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// The Python exception class hy-py raised for an error (`hy_py::convert`).
+/// The Python exception class the recordings name for an error.
 fn python_type(error: &Error) -> &'static str {
     match error {
         Error::Io(_) => "OSError",
@@ -29,7 +23,7 @@ fn python_type(error: &Error) -> &'static str {
     }
 }
 
-/// `{"ok": bytes}` / `{"error": [type, message]}` as `python_parity.outcome` records it.
+/// `{"ok": bytes}` / `{"error": [type, message]}`, as the recordings write an outcome.
 fn outcome_bytes(result: hy_core::Result<Vec<u8>>) -> Value {
     match result {
         Ok(raw) => json!({"ok": {"$hex": raw.iter().map(|b| format!("{b:02x}")).collect::<String>()}}),
@@ -37,7 +31,7 @@ fn outcome_bytes(result: hy_core::Result<Vec<u8>>) -> Value {
     }
 }
 
-/// What `rs.scan_bytes` / `rs.scan_file` returned (hy-py `scan_json`), the shape of the test's `status()`.
+/// A scan in the shape of the recordings.
 fn status(scan: Scan) -> Value {
     json!({
         "records": scan.records, "valid_end": scan.valid_end, "size": scan.size,

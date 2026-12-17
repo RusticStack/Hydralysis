@@ -1,10 +1,9 @@
-//! `hy_trace::stall::capture_stacks_value` (the answer the pyo3 binding `watchdog_capture_stacks` built) against the Python
-//! `trace_watchdog.capture_stacks` (`rust/tests-data/python-parity/trace_watchdog.json`; replaces
-//! `tests/test_trace_watchdog_native.py`).
+//! `hy_trace::stall::capture_stacks_value` against Python's recorded answers
+//! (`rust/tests-data/python-parity/trace_watchdog.json`).
 //!
 //! A live process's stacks cannot be recorded, so the fixture holds what does not depend on the run: the whole refusal of
 //! a process that does not exist, the note, and the key order of a captured answer, thread and frame. The live capture is
-//! made here on a sleeping `ping` (and in `stall::tests::test_captures_every_thread_without_stopping_the_target`).
+//! made here on a sleeping `ping`.
 
 #![cfg(windows)]
 
@@ -30,7 +29,6 @@ fn limits(value: &Value) -> (usize, usize) {
     (get("depth"), get("scan_bytes"))
 }
 
-/// test_a_missing_process_is_refused_in_both: the same state, keys in the same order and the same reason.
 #[test]
 fn a_missing_process_is_refused_as_python_refused_it() {
     let value = fixture();
@@ -41,9 +39,7 @@ fn a_missing_process_is_refused_as_python_refused_it() {
     assert_eq!(answer, value["refused"]);
 }
 
-/// test_the_same_threads_and_frames_of_a_sleeping_target / test_the_native_path_is_taken_and_the_target_lives, for what a
-/// fixture can hold: the keys of the answer, of a captured thread and of a frame are Python's, in Python's order, the note
-/// is Python's, and the target keeps running with its threads resumed.
+/// The keys, their order and the note are the recorded ones, and the target keeps running with its threads resumed.
 #[test]
 fn a_capture_has_pythons_keys_in_pythons_order() {
     let value = fixture();

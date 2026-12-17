@@ -1,9 +1,7 @@
-//! a data root of its own with a
-//! real engine behind it, agents as MCP server processes, and the engine's own wire client for what
+//! A data root of its own with a real engine behind it, agents as MCP server processes, and the engine's own wire client for what
 //! the test asks the daemon itself. Integration-gated: every suite here skips without real engines.
 //!
-//! Shared by `engine_prepare_native.rs` and the other real-engine suites through `#[path]`, exactly
-//! as python's cross-file imports shared it.
+//! Shared by the real-engine suites through `#[path]`.
 #![allow(dead_code)]
 
 use hy_test_harness::engineclient::Engine;
@@ -19,7 +17,6 @@ pub fn env_var(name: &str) -> Option<String> {
         .or_else(|| std::env::var(format!("RUSTICRE_{name}")).ok().filter(|v| !v.is_empty()))
 }
 
-/// python: os.environ.get("SystemRoot", r"C:\Windows") / "System32"
 pub fn system32() -> PathBuf {
     Path::new(&std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string())).join("System32")
 }
@@ -38,7 +35,6 @@ pub fn slow_exe() -> PathBuf {
 
 pub const CLIENT_SUFFIX: &str = "Ghidra/Features/HeadlessSession/support/ghidra_session.py";
 
-/// The engine is a dir, QUICK and SLOW are files, and HYDRALYSIS_ORCH_REAL is set.
 pub fn have_engines() -> bool {
     new_engine().is_dir() && quick_exe().is_file() && slow_exe().is_file() && std::env::var("HYDRALYSIS_ORCH_REAL").is_ok()
 }
@@ -53,7 +49,7 @@ macro_rules! skip_unless_engines {
     };
 }
 
-/// python truthiness of a JSON value: null, false, 0, "", [] and {} are falsy.
+/// Truthiness of a JSON value: null, false, 0, "", [] and {} are falsy.
 pub fn py_truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -65,18 +61,15 @@ pub fn py_truthy(value: &Value) -> bool {
     }
 }
 
-/// `testlib.INSTANCE` — the engine instance pin.
 pub fn instance() -> String {
     hy_test_harness::testlib::instance()
 }
 
-/// `test_engine_prepare_native.state_dir`.
 pub fn state_dir(settings: &Value) -> PathBuf {
     Path::new(settings["root"].as_str().unwrap_or("")).join("hydra").join("state")
 }
 
-/// `engine_session`: a connection of the engine's client protocol to the running daemon of the
-/// settings' root (it starts none).
+/// A connection of the engine's client protocol to the running daemon of the settings' root (it starts none).
 pub fn engine_session(
     settings: &Value,
 ) -> Result<hy_test_harness::engineclient::SocketSession, hy_test_harness::engineclient::SessionError> {
@@ -91,7 +84,7 @@ pub fn make_engine(settings: &Value) -> Engine {
     Engine::new(settings.clone(), &instance())
 }
 
-/// python's Agent: one MCP server, as one agent sees it.
+/// One MCP server, as one agent sees it.
 pub struct Agent {
     pub server: Pipe,
     pub next: i64,
@@ -105,8 +98,7 @@ impl Agent {
         Some(Self { server, next: 1 })
     }
 
-    /// `agent.call`: the text of the answer's first content part; panic-free transcription — python
-    /// asserts the reply is not None inside.
+    /// The text of the answer's first content part.
     pub fn call(&mut self, tool: &str, arguments: &Value) -> String {
         self.next += 1;
         let line = request_line(self.next, tool, Some(arguments), false);
@@ -138,7 +130,7 @@ impl Agent {
         }
     }
 
-    /// `mid_import`: a prepare of EXE, waited on until the engine says the import is running.
+    /// A prepare of EXE, waited on until the engine says the import is running.
     pub fn mid_import(&mut self, root: &Root, exe: &Path, target: &str) -> Value {
         let job = self.record("prepare", &json!({"exe": exe.to_string_lossy(), "target": target}));
         let deadline = Instant::now() + Duration::from_secs(300);
@@ -169,7 +161,7 @@ impl Agent {
     }
 }
 
-/// python's Root: a data root of its own, its config, and the servers that use it.
+/// A data root of its own, its config, and the servers that use it.
 pub struct Root {
     pub temp: PathBuf,
     pub settings: Value,
@@ -192,7 +184,7 @@ impl Root {
         if let Ok(java) = std::env::var("JAVA_HOME") {
             settings["java_home"] = json!(java.trim_end_matches(['\\', '/']));
         }
-        // python writes the config before adding root: the file on disk has no root key
+        // the file on disk has no root key: `environment` names the root
         std::fs::write(temp.join("config.json"), hy_test_harness::pyjson::py_dumps(&settings)).unwrap();
         let data = temp.join("data");
         settings["root"] = json!(data.to_string_lossy());
@@ -258,7 +250,7 @@ impl Root {
         self.engine().call("status", json!({})).unwrap_or(json!({}))["imports"]["history"]["count"].as_i64().unwrap_or(0)
     }
 
-    /// python's Root.close: a fresh host stops the daemon with force, then the tree is removed.
+    /// A fresh host stops the daemon with force, then the tree is removed.
     pub fn close(&self) {
         let mut agent = self.host();
         agent.call("backend", &json!({"action": "stop", "force": true}));

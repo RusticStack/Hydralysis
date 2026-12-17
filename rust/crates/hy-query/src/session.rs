@@ -1,8 +1,5 @@
-//! Port of the engine-facing core of `hydralysis/query.py` (everything above `QueryRunner`).
-//!
-//! The engine client is the [`Engine`] trait, so the program cache, the open-in-flight gate, the cap eviction, the
-//! script run and the engine decompile fallback are testable with a fake. The Python process-wide globals
-//! (`_keys`, `_opening`, `_in_use`, `_held`) are one [`Registry`] value here.
+//! The program cache over the saved-analysis engine. The engine client is the [`Engine`] trait, so the cache, the
+//! open-in-flight gate, the cap eviction, the script run and the engine decompile fallback are testable with a fake.
 
 // Engine refusals are the cold path (one per failed call), so the large `Err` variant is deliberate.
 #![allow(clippy::result_large_err)]
@@ -23,10 +20,7 @@ pub const MAX_CHARS: i64 = 16_000_000;
 pub const BUSY_WAIT_MS: i64 = 180_000;
 pub const READER_LANES: i64 = 1;
 pub const FALLBACK_TIMEOUT_S: i64 = 3600;
-/// `hydra.PATIENCE_S` in milliseconds.
 pub const PATIENCE_MS: i64 = 25_000;
-/// (query option name, engine field name).
-/// `query.PURE_ACTIONS`.
 pub const PURE_ACTIONS: [&str; 16] = [
     "decompile",
     "function",
@@ -45,10 +39,11 @@ pub const PURE_ACTIONS: [&str; 16] = [
     "writes",
     "orphans",
 ];
+/// (query option name, engine field name).
 pub const ENGINE_FIELDS: [(&str, &str); 3] = [("max_result_mb", "maxResultMb"), ("max_result_kb", "maxResultKb"), ("offset", "offset")];
 const GONE: [&str; 4] = ["no_program", "no_project", "not_found", "closed"];
 
-/// An `ok:false` answer from the engine (`hydra.EngineError`).
+/// An `ok:false` answer from the engine.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EngineError {
     pub code: String,
@@ -87,7 +82,6 @@ pub trait Engine: Send + Sync {
     }
 }
 
-/// `hydra.patience_ms`.
 pub fn patience_ms(engine: &dyn Engine, default_ms: i64) -> i64 {
     if engine.supports("queueInfo") { default_ms.min(PATIENCE_MS) } else { default_ms }
 }
@@ -96,10 +90,9 @@ pub fn patience_ms(engine: &dyn Engine, default_ms: i64) -> i64 {
 pub enum OpenError {
     #[error("{0}")]
     Engine(EngineError),
-    /// Python `ValueError`: the opened program is not the target build.
     #[error("{program} in {gpr} reports SHA-256 {got}, not the target build {wanted}; nothing was answered")]
     WrongBuild { program: String, gpr: String, got: String, wanted: String },
-    /// Python `KeyError`: the engine reply lacks a field the row needs.
+    /// The engine reply lacks a field the row needs.
     #[error("{0:?}")]
     Missing(String),
 }
@@ -137,7 +130,7 @@ pub struct OpenOptions {
     pub writable: bool,
     pub upgrade: bool,
     pub refresh: bool,
-    /// `share=False` opens a writable program for its caller alone.
+    /// Opens a writable program for its caller alone.
     pub unshared: bool,
     pub backup: Option<String>,
     pub project: Option<String>,
@@ -162,7 +155,7 @@ struct State {
 }
 
 impl State {
-    /// `_hold`: ROW marked in use when this thread runs a read.
+    /// ROW marked in use when this thread runs a read.
     fn hold(&mut self, engine_key: &str, row: &Row) {
         HELD.with(|held| {
             if let Some(marks) = held.borrow_mut().as_mut() {
@@ -205,7 +198,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Ends an open in flight even when the opener panics (Python: `finally`).
+/// Ends an open in flight even when the opener panics.
 struct FlightEnd<'a> {
     registry: &'a Registry,
     cache_key: CacheKey,
@@ -252,13 +245,12 @@ impl Registry {
         Self::default()
     }
 
-    /// `_holding()`.
     pub fn holding(&self) -> Holding<'_> {
         let previous = HELD.with(|held| held.replace(Some(Vec::new())));
         Holding { registry: self, previous }
     }
 
-    /// Cached rows of one connection, oldest first (a test and diagnostics view of `_keys`).
+    /// Cached rows of one connection, oldest first (for tests and diagnostics).
     pub fn rows(&self, engine_key: &str) -> Vec<Row> {
         lock(&self.state).keys.iter().filter(|(k, _)| k.0 == engine_key).map(|(_, v)| v.clone()).collect()
     }
@@ -268,12 +260,12 @@ impl Registry {
         lock(&self.state).keys.iter().filter(|(k, _)| k.0 == engine_key).map(|(k, v)| (k.1.clone(), k.2.clone(), k.3, v.clone())).collect()
     }
 
-    /// The projects any connection of this process reads (`key[1] for key in _keys if not key[3]`).
+    /// The projects any connection of this process reads.
     pub fn read_only_projects(&self) -> Vec<String> {
         lock(&self.state).keys.keys().filter(|k| !k.3).map(|k| k.1.clone()).collect()
     }
 
-    /// `_in_use` as (connection key, program key, count), sorted.
+    /// The programs reads are using, as (connection key, program key, count), sorted.
     pub fn in_use(&self) -> Vec<(String, String, usize)> {
         let mut v: Vec<_> = lock(&self.state).in_use.iter().map(|((a, b), n)| (a.clone(), b.clone(), *n)).collect();
         v.sort();
@@ -285,7 +277,7 @@ impl Registry {
         lock(&self.state).opening.len()
     }
 
-    /// `open_program`: join (or open) one program and check the build before anything is answered from it.
+    /// Join (or open) one program and check the build before anything is answered from it.
     pub fn open_program(
         &self,
         engine: &dyn Engine,
@@ -443,17 +435,17 @@ impl Registry {
         }
     }
 
-    /// `forget`: drop the rows of one connection.
+    /// Drop the rows of one connection.
     pub fn forget(&self, engine_key: &str) {
         lock(&self.state).keys.retain(|k, _| k.0 != engine_key);
     }
 
-    /// `_drop_program`: drop the rows of one daemon program on a connection.
+    /// Drop the rows of one daemon program on a connection.
     pub fn drop_program(&self, engine_key: &str, program: &str) {
         lock(&self.state).keys.retain(|k, v| !(k.0 == engine_key && v.key == program));
     }
 
-    /// `_drop_rows_under`: drop a connection's rows of programs whose project lies under one of FOLDERS.
+    /// Drop a connection's rows of programs whose project lies under one of FOLDERS.
     pub fn drop_rows_under(&self, engine_key: &str, folders: &[&str]) {
         let roots: Vec<PathBuf> = folders.iter().map(|f| resolve(Path::new(f))).collect();
         let rows: Vec<(CacheKey, Row)> =
@@ -531,7 +523,7 @@ fn split_drive(t: &str) -> (&str, &str) {
 }
 
 /// `Path.resolve()` (non-strict) for Hydralysis paths. This deliberately keeps a user-spelled Windows 8.3 component:
-/// Python's resolved text did too, while Rust `canonicalize` expands it and makes otherwise identical answers differ.
+/// `canonicalize` expands it, and otherwise identical answers would differ.
 fn resolve(path: &Path) -> PathBuf {
     hy_store::config::resolved(path)
 }
@@ -543,8 +535,8 @@ fn is_relative_to(path: &Path, root: &Path) -> bool {
     p == r || p.strip_prefix(r).is_some_and(|rest| rest.starts_with('\\'))
 }
 
-/// `accepted`: an error raises; a decompile the engine stopped on purpose is a partial result and gains a `decompile`
-/// summary. `Err` carries the JSON text of the (credential-free) refusal, the `RuntimeError` message.
+/// An error raises; a decompile the engine stopped on purpose is a partial result and gains a `decompile` summary. `Err`
+/// carries the JSON text of the (credential-free) refusal.
 pub fn accepted(action: &str, response: &Value) -> Result<Value, String> {
     let ok = response.get("ok").is_some_and(truthy);
     let mut out = if ok {
@@ -578,7 +570,7 @@ fn truthy(v: &Value) -> bool {
     }
 }
 
-/// `_public`: engine credentials never enter output.
+/// Engine credentials never enter output.
 pub fn public(value: &Value) -> Value {
     match value {
         Value::Object(m) => Value::Object(
@@ -589,7 +581,7 @@ pub fn public(value: &Value) -> Value {
     }
 }
 
-/// `reader_lanes`: 1..=64 from `readerLanes` / `reader_lanes`, else the default.
+/// 1..=64 from `readerLanes` / `reader_lanes`, else the default.
 pub fn reader_lanes(settings: &Value) -> i64 {
     let value = settings.get("readerLanes").or_else(|| settings.get("reader_lanes"));
     match value.and_then(|v| v.as_i64().filter(|_| v.is_i64() || v.is_u64())) {
@@ -600,18 +592,14 @@ pub fn reader_lanes(settings: &Value) -> i64 {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScriptError {
-    /// Python `ValueError`.
     #[error("request too large to send inline")]
     TooLarge,
-    /// Python `OSError`.
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Engine(#[from] EngineError),
-    /// Python `RuntimeError`.
     #[error("the query returned no complete answer (truncated={truncated}): {tail}")]
     Incomplete { truncated: String, tail: String },
-    /// Python `json.JSONDecodeError` (a `ValueError`).
     #[error("{0}")]
     Json(#[from] serde_json::Error),
 }
@@ -630,7 +618,7 @@ fn too_old(error: &EngineError) -> EngineError {
     EngineError::new(&error.code, message, error.details.clone(), &error.command)
 }
 
-/// `run_script`: one `query` of the engine. Large requests travel as a file, not a command argument.
+/// One `query` of the engine. Large requests travel as a file, not a command argument.
 pub fn run_script(
     engine: &dyn Engine,
     program_key: &str,
@@ -713,14 +701,14 @@ pub fn py_splitlines(text: &str) -> Vec<&str> {
     lines
 }
 
-/// Python `DeferDecompile`: the decompile needs the engine's long path and so runs as a job.
+/// The decompile needs the engine's long path and so runs as a job.
 #[derive(Debug, thiserror::Error)]
 #[error("{reason}")]
 pub struct DeferDecompile {
     pub reason: String,
 }
 
-/// What `engine_decompile` can end in besides an answer.
+/// What [`engine_decompile`] can end in besides an answer.
 #[derive(Debug, thiserror::Error)]
 pub enum DecompileError {
     #[error("{0}")]
@@ -731,13 +719,12 @@ pub enum DecompileError {
     /// Python `ValueError` (an `int()` of a malformed string).
     #[error("{0}")]
     Value(String),
-    /// A number past 64 bits, which Python would pass on to the engine: the caller refuses it.
+    /// A number past 64 bits: the caller refuses it.
     #[error("unsupported: {0}")]
     Unsupported(String),
 }
 
 impl DecompileError {
-    /// The reason of a deferral.
     pub fn reason(&self) -> Option<&str> {
         match self {
             DecompileError::Defer(d) => Some(&d.reason),
@@ -762,7 +749,6 @@ pub fn py_int(v: &Value) -> Result<i64, DecompileError> {
             }
         }
         Value::String(text) => {
-            // Python reads digits of every script, `str.isspace` whitespace around them and single underscores between
             match hy_core::pyint::parse_i64(text) {
                 Ok(value) => return Ok(value),
                 Err(Some(_)) => return Err(unsupported("integer past 64 bits")),
@@ -782,7 +768,7 @@ pub fn py_int(v: &Value) -> Result<i64, DecompileError> {
     }
 }
 
-/// `engine_decompile`: RESPONSE of a decompile, completed with the engine's own `decompile` answer where that carries more.
+/// RESPONSE of a decompile, completed with the engine's own `decompile` answer where that carries more.
 pub fn engine_decompile(
     engine: &dyn Engine,
     program_key: &str,

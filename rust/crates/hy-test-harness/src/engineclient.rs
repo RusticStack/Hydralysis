@@ -1,15 +1,13 @@
-//! A client of the engine's own wire protocol, as the real engine's `ghidra_session.py` speaks it:
-//! the endpoint file under `<root>/hydra/state` names host, port and token; one JSON line per message,
-//! a `hello` with the token first, then commands answered by matching `id`. The fake wire daemon
-//! (`fakewire`) is the same protocol written backwards, and pins its shape. Test code only: its
-//! users need a real engine and skip without one.
+//! A client of the engine's own wire protocol: the endpoint file under `<root>/hydra/state` names host, port and token;
+//! one JSON line per message, a `hello` with the token first, then commands answered by matching `id`. The fake wire
+//! daemon (`fakewire`) is the other end of the same protocol. Its users need a real engine and skip without one.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 
-/// The engine client library's `SessionError`: a refusal the daemon answered, with its `code`.
+/// A refusal the daemon answered, with its `code`.
 #[derive(Debug)]
 pub struct SessionError {
     pub code: String,
@@ -24,19 +22,16 @@ impl std::fmt::Display for SessionError {
 
 impl std::error::Error for SessionError {}
 
-/// `ghidra_session.SocketSession`: one connection to the running daemon. It starts none; connecting
-/// when nothing answers raises, exactly as the library's connection error does.
+/// One connection to the running daemon. It starts none: connecting when nothing answers is an error.
 pub struct SocketSession {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
     next: u64,
-    /// The hello answer, as the python library keeps it on the session — the engine's capabilities
-    /// and the protocol it speaks.
+    /// The hello answer: the engine's capabilities and the protocol it speaks.
     pub hello: Value,
 }
 
 impl SocketSession {
-    /// `module.SocketSession(endpoint_file, client="hydralysis-tests", harness="tests")`.
     pub fn connect(endpoint_file: &Path, client: &str, harness: &str) -> Result<Self, SessionError> {
         let endpoint = serde_json::from_str::<Value>(
             &std::fs::read_to_string(endpoint_file)
@@ -81,8 +76,7 @@ impl SocketSession {
         }
     }
 
-    /// `session.call(command, **fields)`: the answer's payload, or the refusal as a SessionError
-    /// carrying its `error.code`.
+    /// The answer's payload, or the refusal as a SessionError carrying its `error.code`.
     pub fn call(&mut self, command: &str, fields: Value) -> Result<Value, SessionError> {
         let mut message = json!({"cmd": command});
         if let (Value::Object(target), Value::Object(source)) = (&mut message, &fields) {
@@ -112,8 +106,7 @@ impl Drop for SocketSession {
     }
 }
 
-/// `test_engine_prepare_native.Engine`: `call(command, **fields)` on the running daemon, one
-/// connection per call, on the endpoint of the settings' data root.
+/// The running daemon on the endpoint of the settings' data root, one connection per call.
 pub struct Engine {
     pub settings: Value,
     pub instance: String,

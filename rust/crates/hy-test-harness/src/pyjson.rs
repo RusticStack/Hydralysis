@@ -1,5 +1,4 @@
-//! Python `json.dumps` byte-exact serialization, lifted verbatim from the proven
-//! implementation in `rust/crates/hydralysis-mcp/tests/tool_mapping.rs`.
+//! Byte-exact Python `json.dumps` serialization.
 
 use serde_json::Value;
 
@@ -214,8 +213,7 @@ fn dump_string_utf8(text: &str) -> String {
     out
 }
 
-/// `json.dumps(value, sort_keys=True)` with the Python default separators — the key form of the
-/// native differential's recorded calls.
+/// `json.dumps(value, sort_keys=True)` with the Python default separators.
 pub fn dump_sorted_spaced(value: &Value) -> String {
     dump(value, ", ", ": ", true)
 }

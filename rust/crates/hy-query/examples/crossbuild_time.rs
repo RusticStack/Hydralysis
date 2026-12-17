@@ -1,5 +1,4 @@
-//! Time of `crossbuild::match_builds` on two fingerprint files (`RusticQuery.java`'s JSON lines), apart from reading them, for the
-//! cross-build benchmark (`_logs/h8/opt3`).
+//! Time of `crossbuild::match_builds` on two fingerprint files (a JSON row on each line), apart from reading them.
 //!
 //!     crossbuild_time <source.jsonl> <destination.jsonl> [repeat]
 //!

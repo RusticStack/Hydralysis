@@ -1,12 +1,9 @@
-//! `hydralysis/address_maps.py`: validation and normalisation of a source-cited name/hash to RVA map.
+//! Validation and normalisation of a source-cited name/hash to RVA map.
 //!
-//! The file system parts (the lock, the stored record, the directory listing, `Path.resolve`) stay in Python; this is the
-//! per-row loop, which costs up to 100000 iterations of regex matches and conversions.
-//!
-//! The rows are validated straight from the parsed input and written out as text three ways without building a second tree
-//! of JSON values: the record's canonical form (for `record_sha256`), the size it would have with `indent=2` (for the 32 MiB
-//! bound) and the compact record the caller loads. The orders and separators are the ones Python's `json.dumps` uses; the
-//! unit tests compare all three with the generic serialiser.
+//! The rows (up to 100000) are validated straight from the parsed input and written out as text three ways without building
+//! a second tree of JSON values: the record's canonical form (for `record_sha256`), the size it would have with `indent=2`
+//! (for the 32 MiB bound) and the compact record the caller loads. The orders and separators are the ones Python's
+//! `json.dumps` uses; the unit tests compare all three with the generic serialiser.
 
 use std::io::Write;
 
@@ -19,14 +16,11 @@ use sha2::{Digest, Sha256};
 use crate::failure::{Failure, Res};
 use crate::pytext::{self, Dumps, py_strip};
 
-/// The most bytes read from the source file (`address_maps.MAX_BYTES`).
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
-/// The most rows of one map (`address_maps.MAX_ROWS`).
 pub const MAX_ROWS: usize = 100_000;
-/// The most bytes of the normalised record, as `json.dumps(record, indent=2)` writes it.
+/// Of the normalised record, as `json.dumps(record, indent=2)` writes it.
 pub const MAX_RECORD_BYTES: usize = 32 * 1024 * 1024;
 
-/// The build digest must be 64 lowercase hexadecimal digits (`re.fullmatch(r"[0-9a-f]{64}", digest)`).
 pub fn digest_ok(digest: &str) -> bool {
     digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
@@ -35,7 +29,7 @@ fn hex_of(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// `address_maps._record_hash`: SHA-256 of the record without `record_sha256`, `sort_keys` and compact separators.
+/// SHA-256 of the record without `record_sha256`, with `sort_keys` and compact separators.
 pub fn record_hash(record: &Map<String, Value>) -> String {
     let data: Map<String, Value> =
         record.iter().filter(|(key, _)| key.as_str() != "record_sha256").map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -43,12 +37,11 @@ pub fn record_hash(record: &Map<String, Value>) -> String {
     hex_of(&Sha256::digest(text.as_bytes()))
 }
 
-/// `address_maps.resolve`, for when the host has `backends.resolved` to ask first (`api._addr` asks it before any map): the maps of the build in FOLDER (`<root>/address-maps/<digest>`) answer SELECTOR, `name:<name>` or
-/// `hash:0x<hex>`. A refusal is the `ValueError` Python raises; a map that cannot be read at all is `Ok(None)`, for the caller to
-/// hand on, because its words are the store's.
+/// The maps of the build in FOLDER (`<root>/address-maps/<digest>`) answer SELECTOR, `name:<name>` or `hash:0x<hex>`. A map
+/// that cannot be read at all is `Ok(None)`, for the caller to hand on, because its words are the store's.
 ///
 /// # Errors
-/// What `resolve` raises as `ValueError`.
+/// A selector that is malformed, unknown or ambiguous, or a map whose provenance does not match.
 pub fn resolve(folder: &std::path::Path, digest: &str, selector: &str) -> Res<Option<Value>> {
     if !digest_ok(digest) {
         return Err(Failure::value("address map requires the full build SHA-256"));
@@ -129,13 +122,13 @@ pub fn resolve(folder: &std::path::Path, digest: &str, selector: &str) -> Res<Op
     Ok(Some(Value::Object(out)))
 }
 
-/// `_HASH`: `0x` and 1 to 32 hexadecimal digits; the digits.
+/// `0x` and 1 to 32 hexadecimal digits; the digits.
 fn hash_digits(text: &str) -> Option<&str> {
     let digits = text.strip_prefix("0x")?;
     ((1..=32).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_hexdigit())).then_some(digits)
 }
 
-/// `_RVA`: optional `rva:`, `0x` and 1 to 8 hexadecimal digits; the digits.
+/// Optional `rva:`, `0x` and 1 to 8 hexadecimal digits; the digits.
 fn rva_digits(text: &str) -> Option<&str> {
     let rest = text.strip_prefix("rva:").unwrap_or(text);
     let digits = rest.strip_prefix("0x")?;
@@ -147,7 +140,6 @@ fn at_most_chars(text: &str, limit: usize) -> bool {
     text.len() <= limit || text.chars().count() <= limit
 }
 
-/// A cited source: text, not blank, at most 4096 characters.
 fn source_ok(value: &Value) -> Option<&str> {
     match value {
         Value::String(text) if !py_strip(text).is_empty() && at_most_chars(text, 4096) => Some(text),
@@ -155,8 +147,7 @@ fn source_ok(value: &Value) -> Option<&str> {
     }
 }
 
-/// One validated row: the name, the hash and RVA as numbers (`hex(int(..))` spells them), the cited source (`None`: the
-/// file's own).
+/// One validated row. A source of `None` is the file's own.
 struct Entry {
     name: String,
     hash: Option<u128>,
@@ -220,10 +211,8 @@ fn indent2_entry_len(entry: &Entry, file_source: &str, scratch: &mut Vec<u8>) ->
     total + scratch.len()
 }
 
-/// What [`normalise_text`] makes.
 #[derive(Debug)]
 pub struct Text {
-    /// `hashlib.sha256(raw).hexdigest()`.
     pub map_sha256: String,
     pub entries: usize,
     /// The stored record, `record_sha256` included, as compact JSON in the record's key order.
@@ -232,17 +221,14 @@ pub struct Text {
     pub indent2_bytes: usize,
 }
 
-/// The result of [`normalise`].
 #[derive(Debug)]
 pub struct Normalised {
-    /// `hashlib.sha256(raw).hexdigest()`.
     pub map_sha256: String,
     pub entries: usize,
-    /// The record that is stored, `record_sha256` included.
     pub record: Map<String, Value>,
 }
 
-/// `address_maps.import_map` up to the write, as a record tree.
+/// [`normalise_text`] as a record tree.
 pub fn normalise(raw: &[u8], digest: &str, file: &str) -> Res<Normalised> {
     let done = normalise_text(raw, digest, file)?;
     let Value::Object(record) = pytext::parse_json(&done.record_json)? else {
@@ -280,7 +266,7 @@ fn unreadable() -> Failure {
 fn read_document(text: &str) -> Res<Document> {
     let first = text.bytes().find(|byte| !matches!(byte, b' ' | 9 | 10 | 13));
     if first != Some(b'{') {
-        // valid JSON that is not an object, or not JSON at all (the original decides)
+        // valid JSON that is not an object, or not JSON at all
         serde_json::from_str::<IgnoredAny>(text).map_err(|_| unreadable())?;
         return Err(Failure::value("address map takes sha256, source and entries"));
     }
@@ -388,7 +374,6 @@ impl<'de> Visitor<'de> for RowsVisitor {
     }
 }
 
-/// One row of `entries` as the original validates it.
 fn clean_row(row: &Value) -> Res<Entry> {
     let Value::Object(row) = row else {
         return Err(Failure::value("address map entries take name, hash, rva and optional source"));
@@ -430,8 +415,7 @@ fn clean_row(row: &Value) -> Res<Entry> {
     Ok(Entry { name: name.to_owned(), hash, rva, source })
 }
 
-/// `address_maps.import_map` up to the write: validate RAW (the file's bytes) against DIGEST and build the stored record.
-/// FILE is `str(Path(path).resolve())`.
+/// Validate RAW (the file's bytes) against DIGEST and build the stored record. FILE is the resolved path.
 pub fn normalise_text(raw: &[u8], digest: &str, file: &str) -> Res<Text> {
     if !digest_ok(digest) {
         return Err(Failure::value("address map requires the full build SHA-256"));
@@ -441,7 +425,7 @@ pub fn normalise_text(raw: &[u8], digest: &str, file: &str) -> Res<Text> {
     }
     let not_json = || Failure::value("address map must be UTF-8 JSON");
     // `json.loads(bytes)` decodes UTF-8 (a BOM dropped), UTF-16 or UTF-32, as `json.detect_encoding` says. A lone surrogate
-    // in the bytes is refused (DECISIONS.md, address_map): Python reads it, then fails to encode the record.
+    // in the bytes is refused (DECISIONS.md, address_map).
     let text = match hy_core::pyjson::decode_bytes(raw) {
         hy_core::pyjson::Decoded::Text(text) => text,
         _ => return Err(not_json()),
@@ -463,7 +447,6 @@ pub fn normalise_text(raw: &[u8], digest: &str, file: &str) -> Res<Text> {
     if document.unknown_key {
         return Err(Failure::value("address map takes sha256, source and entries"));
     }
-    // `str(value.get("sha256", "")).lower() != digest`
     let matches = match &document.sha256 {
         None => false,
         Some(Value::String(found)) => found.to_lowercase() == digest,
@@ -483,7 +466,7 @@ pub fn normalise_text(raw: &[u8], digest: &str, file: &str) -> Res<Text> {
         _ => return Err(Failure::value("address map requires 1..100000 entries")),
     };
     if lone {
-        return Err(not_json()); // a lone surrogate in a checked text: Python's record hash fails to encode it
+        return Err(not_json()); // a lone surrogate cannot be encoded for the record hash
     }
     let map_sha256 = hex_of(&Sha256::digest(raw));
 
@@ -530,7 +513,6 @@ pub fn normalise_text(raw: &[u8], digest: &str, file: &str) -> Res<Text> {
         return Err(Failure::value("normalized address map exceeds 32 MiB"));
     }
 
-    // the record the caller loads
     let mut out: Vec<u8> = Vec::with_capacity(cleaned.len() * 96 + 512);
     out.extend_from_slice(br#"{"sha256":""#);
     out.extend_from_slice(digest.as_bytes());

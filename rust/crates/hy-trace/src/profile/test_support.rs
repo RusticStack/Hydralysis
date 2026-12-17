@@ -1,5 +1,4 @@
-//! A synthetic PE32 for the profile tests, the twin of `image` in `tests/test_pe.py` with a real export directory in place
-//! of the Python test's injected `export_rva`.
+//! A synthetic PE32 for the profile tests.
 
 /// The bytes of a PE32 whose 0x20-byte `.text` at RVA 0x1000 holds TEXT, with `.data` at 0x2000 and, when EXPORTS is not
 /// empty, an `.edata` at 0x3000 naming them.
@@ -32,7 +31,7 @@ pub fn pe_bytes(text: &[u8], exports: &[(&str, u32)]) -> Vec<u8> {
     }
     if !exports.is_empty() {
         let table = export_table(exports);
-        // on a file-alignment boundary: pefile rounds a raw pointer down to one
+        // on a file-alignment boundary: a raw pointer is rounded down to one
         section(&mut data, opt + 304, b".edata", table.len() as u32, 0x3000, table.len() as u32, 0x400, 0x4000_0040);
         put32(&mut data, opt + 96, 0x3000);
         put32(&mut data, opt + 100, table.len() as u32);

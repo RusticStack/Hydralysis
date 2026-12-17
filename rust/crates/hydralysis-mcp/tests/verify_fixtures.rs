@@ -1,8 +1,6 @@
-//! `tests/fixtures/verify_fixtures.py` ported: the verification checks against the prepared MSVC
-//! fixtures, exactly as dormant as the python original — it needs HYDRALYSIS_FIXTURES pointing at a
-//! prepared fixture tree (prepare_fixtures), which nothing in CI provides. Compile-only verified,
-//! transcribed 1:1. The binary form: `cargo run --test verify_fixtures_bin` is not wired; the
-//! python's __main__ entry becomes the single ignored test driving the selected checks.
+//! The verification checks against the prepared MSVC fixtures, driven by one ignored test: it needs HYDRALYSIS_FIXTURES pointing at
+//! a fixture tree prepared by `prepare_fixtures`, which nothing in CI provides. HYDRALYSIS_FIXTURE_CHECKS names the checks to run;
+//! without it all of them run.
 
 #![allow(unused_assignments, unused_variables, unused_mut, unused_imports, dead_code, clippy::all)]
 #[path = "verify/parity_groups.rs"]
@@ -88,8 +86,7 @@ fn verify_fixtures() {
     assert!(failures.is_empty(), "{} check(s) failed: {:?}", failures.len(), failures);
 }
 
-/// Compile-time presence probe for the parity introspection test: every CHECKS group's source
-/// must live in one of the three group files (mirrors test_every_check_a_row_cites_exists).
+/// Every check the driver names is in one of the three group files.
 #[test]
 fn every_check_group_is_transcribed() {
     let common = include_str!("verify/verify_common.rs");
@@ -117,10 +114,7 @@ fn every_check_group_is_transcribed() {
     }
 }
 
-// ---- tests/fixtures/prepare_fixtures.py ported: prepare every built fixture as an analysis target ----
-
-/// `prepare_fixtures.py <fixtures out dir>`: prepare every manifest build as fx-<arch>-<name>-<sha8>
-/// and wait for the jobs. Dormant exactly like the python original.
+/// Prepares every manifest build as fx-<arch>-<name>-<sha8> and waits for the jobs.
 #[test]
 #[ignore = "needs HYDRALYSIS_FIXTURES built fixtures and a running config; dormant in CI"]
 fn prepare_fixtures() {
@@ -129,7 +123,6 @@ fn prepare_fixtures() {
     let client = client();
     let mut jobs: Vec<(String, Option<String>)> = Vec::new();
     if let Value::Object(map) = &manifest {
-        // python iterates the manifest in insertion order
         for (key, build) in map.iter() {
             let target = target_name(key, build);
             let started = client.call("prepare", json!({"exe": build["path"], "target": target})).unwrap_or(json!({}));

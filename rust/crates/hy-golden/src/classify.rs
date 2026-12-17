@@ -1,5 +1,5 @@
-//! `tools/golden_classify.py`: classify the functions that decompile differently between two
-//! golden captures, by cause. Counts only, never gated — reported, as the python original.
+//! Classifies the functions that decompile differently between two golden captures, by cause. Counts only: reported, never
+//! gated.
 
 use regex::Regex;
 use serde_json::{Map, Value, json};
@@ -14,7 +14,7 @@ use crate::normalise::normalise;
 
 pub const PINNED_OPTION: &str = "maxBadData";
 
-/// (cause, description) in CAUSES order — the order decides the primary cause.
+/// (cause, description); the order decides the primary cause.
 pub const CAUSES: [(&str, &str); 14] = [
     ("bad-data-limit", "bad instruction handling: control flow cut short at bad data"),
     ("unimplemented-instruction", "unimplemented instruction handling"),
@@ -143,9 +143,8 @@ fn conn_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"&&|\|\|").unwrap())
 }
 
-/// `_OPS` — python's regex has lookarounds, so the matches are scanned by hand, in the regex's
-/// own order at each position: `==` `!=` `<=` `>=` first, then a single `<`/`>` not neighboured
-/// by `-<>`/`<>=`, then `!` not followed by `=`. Non-overlapping, left to right.
+/// The comparison operators, left to right without overlap: `==` `!=` `<=` `>=` first, then a single `<`/`>` not neighboured by
+/// `-<>`/`<>=`, then `!` not followed by `=`. Scanned by hand because the `regex` crate has no lookarounds.
 fn ops_spans(line: &str) -> Vec<(usize, usize)> {
     let bytes = line.as_bytes();
     let mut spans = Vec::new();
@@ -177,12 +176,10 @@ fn ops_spans(line: &str) -> Vec<(usize, usize)> {
     spans
 }
 
-/// python `_OPS.findall(line)`.
 fn ops_findall(line: &str) -> Vec<String> {
     ops_spans(line).iter().map(|&(a, b)| line[a..b].to_string()).collect()
 }
 
-/// python `_OPS.sub(" ", line)`.
 fn ops_blank(line: &str) -> String {
     let mut out = String::new();
     let mut at = 0;
@@ -195,7 +192,6 @@ fn ops_blank(line: &str) -> String {
     out
 }
 
-/// python `_OPS.split(inner)`: the pieces between the matches.
 fn ops_split(line: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -207,7 +203,7 @@ fn ops_split(line: &str) -> Vec<String> {
     out
 }
 
-/// `strip_comments`: comment-only lines drop; a `*` continuation counts only inside an open block.
+/// Comment-only lines drop; a `*` continuation counts only inside an open block.
 pub fn strip_comments(text: &str) -> String {
     let mut kept = Vec::new();
     let mut inside = false;
@@ -229,7 +225,7 @@ pub fn strip_comments(text: &str) -> String {
     kept.join("\n")
 }
 
-/// `_diff`: the minus/plus lines of the n=0 unified diff of two normalised texts.
+/// The minus and plus lines of the unified diff, without context, of two normalised texts.
 fn diff_lines(norm_a: &str, norm_b: &str) -> (Vec<String>, Vec<String>) {
     let la: Vec<String> = norm_a.split('\n').map(str::to_string).collect();
     let lb: Vec<String> = norm_b.split('\n').map(str::to_string).collect();
@@ -254,7 +250,7 @@ fn changed_lines(a: &str, b: &str) -> (Vec<String>, Vec<String>) {
     diff_lines(&normalise(a, "standard").unwrap(), &normalise(b, "standard").unwrap())
 }
 
-/// python Counter as a sorted multimap for equality comparisons.
+/// How often each item occurs: equality that ignores order.
 fn multiset(items: &[String]) -> BTreeMap<String, usize> {
     let mut out = BTreeMap::new();
     for item in items {
@@ -272,9 +268,8 @@ fn count(pattern: &Regex, lines: &[String]) -> usize {
     lines.iter().map(|line| pattern.find_iter(line).count()).sum()
 }
 
-/// `_sides`: the two operands of a one-condition one-comparison line, or None.
+/// The two operands of a one-condition one-comparison line, or None.
 fn sides(line: &str) -> Option<(String, String)> {
-    // re.sub(r"^\s*(?:\}\s*)?(?:else\s+)?(?:if|while)\s*\(|\)\s*\{?\s*$", "", line)
     let mut inner = line.to_string();
     let prefix = Regex::new(r"^\s*(?:\}\s*)?(?:else\s+)?(?:if|while)\s*\(").unwrap();
     let suffix = Regex::new(r"\)\s*\{?\s*$").unwrap();
@@ -284,7 +279,7 @@ fn sides(line: &str) -> Option<(String, String)> {
     if parts.len() == 2 { Some((parts[0].trim().to_string(), parts[1].trim().to_string())) } else { None }
 }
 
-/// `_flipped`: same operands, condition negated or mirrored. The operators are compared.
+/// Same operands, condition negated or mirrored. The operators are compared.
 pub fn flipped(line_a: &str, line_b: &str) -> bool {
     // iVar<1> is one name, not operators: <1> becomes 1 (the digits kept)
     let strip = |line: &str| numbered_re().replace_all(line, "$1").to_string();
@@ -363,9 +358,9 @@ pub fn flipped(line_a: &str, line_b: &str) -> bool {
     true
 }
 
-/// `_mirrored`: only the operands swapped sides, operator mirrored — same test, same polarity.
+/// Only the operands swapped sides, operator mirrored: same test, same polarity.
 fn mirrored(line_a: &str, line_b: &str) -> bool {
-    // NOTE: python uses _NUMBERED.sub(r"", ...) here — the numbering REMOVED, unlike _flipped
+    // the numbering is removed here; `flipped` keeps the digits
     let strip = |line: &str| numbered_re().replace_all(line, "").to_string();
     let line_a = strip(line_a);
     let line_b = strip(line_b);
@@ -396,7 +391,6 @@ fn mirrored(line_a: &str, line_b: &str) -> bool {
     }
 }
 
-/// `_pure_condition_change`.
 fn pure_condition_change(minus: &[String], plus: &[String]) -> bool {
     let cond_a: Vec<&String> = minus.iter().filter(|x| cond_re().is_match(x)).collect();
     let cond_b: Vec<&String> = plus.iter().filter(|x| cond_re().is_match(x)).collect();
@@ -417,7 +411,7 @@ fn pure_condition_change(minus: &[String], plus: &[String]) -> bool {
     !rest_a.is_empty() || cond_a.iter().zip(cond_b.iter()).all(|(x, y)| mirrored(x, y))
 }
 
-/// `signals`: every cause whose pattern shows in the changed lines, in CAUSES order. Never empty.
+/// Every cause whose pattern shows in the changed lines, in CAUSES order. Never empty.
 pub fn signals(a: &str, b: &str) -> Vec<String> {
     // comments come off the raw text first, so the renumbering sees code only
     let code_a = normalise(&strip_comments(a), "standard").unwrap();
@@ -484,7 +478,7 @@ pub fn primary(signal_list: &[String]) -> &str {
     &signal_list[0]
 }
 
-/// `is_accepted`: primary accepted AND no open-class signal alongside.
+/// The primary cause is accepted and no open-class signal is alongside.
 pub fn is_accepted(signal_list: &[String]) -> bool {
     if policy(primary(signal_list)).0 != "accepted" {
         return false;
@@ -492,7 +486,6 @@ pub fn is_accepted(signal_list: &[String]) -> bool {
     signal_list.iter().all(|name| policy(name).0 == "accepted")
 }
 
-/// `option_differences`.
 pub fn option_differences(header_a: &Map<String, Value>, header_b: &Map<String, Value>) -> Map<String, Value> {
     let empty = Map::new();
     let options_a = header_a.get("options").and_then(Value::as_object).unwrap_or(&empty);
@@ -514,7 +507,7 @@ fn identity(header: &Map<String, Value>) -> Map<String, Value> {
     for key in ["label", "program_sha256", "function_rows", "path", "options_mode"] {
         out.insert(key.into(), header.get(key).cloned().unwrap_or(Value::Null));
     }
-    // python order: label, ghidra_version, hydra_release, program_sha256, function_rows, path, options_mode
+    // the key order of the report
     let mut ordered = Map::new();
     ordered.insert("label".into(), out.remove("label").unwrap_or(Value::Null));
     ordered.insert("ghidra_version".into(), engine.get("ghidra_version").cloned().unwrap_or(Value::Null));
@@ -525,7 +518,7 @@ fn identity(header: &Map<String, Value>) -> Map<String, Value> {
     ordered
 }
 
-/// `compare` — counts only. Err when the captures are not of the same program and path.
+/// Counts only. Err when the captures are not of the same program and path.
 pub fn compare(dir_a: &Path, dir_b: &Path, dir_unpinned: Option<&Path>) -> Result<Map<String, Value>, String> {
     let (header_a, rows_a, text_a) = read_capture(dir_a, true)?;
     let (header_b, rows_b, text_b) = read_capture(dir_b, true)?;
@@ -636,7 +629,7 @@ pub fn compare(dir_a: &Path, dir_b: &Path, dir_unpinned: Option<&Path>) -> Resul
     Ok(report)
 }
 
-/// `_effect`: how the newer engine's own default for the pinned option changes the comparison.
+/// How the newer engine's own default for the pinned option changes the comparison.
 fn effect(
     dir_a: &Path,
     dir_unpinned: &Path,
@@ -681,7 +674,7 @@ fn effect(
     Ok(out)
 }
 
-/// `compare_fixtures`: one compare per fixture directory present in both roots.
+/// One [`compare`] per fixture directory present in both roots.
 pub fn compare_fixtures(root_a: &Path, root_b: &Path) -> Result<Map<String, Value>, String> {
     let mut names: Vec<String> = Vec::new();
     if root_a.is_dir() {
@@ -731,7 +724,6 @@ pub fn compare_fixtures(root_a: &Path, root_b: &Path) -> Result<Map<String, Valu
     Ok(out)
 }
 
-/// `render_markdown` — counts-only Markdown.
 pub fn render_markdown(report: &Map<String, Value>) -> String {
     if report.get("kind").and_then(Value::as_str) == Some("golden-classification-fixtures") {
         let mut lines =
@@ -812,9 +804,8 @@ pub fn render_markdown(report: &Map<String, Value>) -> String {
     out.join("\n") + "\n"
 }
 
-/// `main`: the CLI — `classify A B [--unpinned U] [--json OUT] [--markdown OUT]` and
-/// `fixtures ROOT_A ROOT_B [--json OUT] [--markdown OUT]`. 0 whenever the report was produced,
-/// 2 on usage errors and unreadable captures.
+/// `classify A B [--unpinned U] [--json OUT] [--markdown OUT]` and `fixtures ROOT_A ROOT_B [--json OUT] [--markdown OUT]`.
+/// 0 whenever the report was produced, 2 on usage errors and unreadable captures.
 pub fn main(argv: &[String]) -> i32 {
     if argv.len() < 3 {
         eprintln!("golden_classify: a command (classify|fixtures) and its arguments are required");
@@ -844,7 +835,6 @@ pub fn main(argv: &[String]) -> i32 {
             return 2;
         }
     };
-    // python: json.dumps(report, indent=1, sort_keys=False), files end with one newline
     let text = crate::capture::indent_json_pub(&Value::Object(report.clone()), 1);
     if let Some(out) = &json_out {
         let _ = std::fs::write(out, format!("{text}\n"));

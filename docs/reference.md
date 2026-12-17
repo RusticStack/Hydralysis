@@ -5,7 +5,7 @@ How Hydralysis behaves in detail: setup, questions, edits, runtime sessions, the
 
 ## Set up
 
-Select a data directory with no dot-prefixed path components using `HYDRALYSIS_ROOT`, or set `root` in `hydralysis.local.json` in the per-user Hydralysis folder (or the file `HYDRALYSIS_CONFIG` names). The working directory is never searched for a configuration, so every harness launch gets the same root; `hydralysis environment init` writes that file, `describe` and `doctor` report the root, configuration, engine release and file system without starting a JVM, and the same one-line banner is on stderr when the MCP server starts. The default is per user: `%LOCALAPPDATA%\Hydralysis` on Windows, `~/Library/Application Support/Hydralysis` on macOS, `$XDG_DATA_HOME/hydralysis` (when dot-free) or `~/hydralysis` on Linux. Any drive is accepted; a machine that keeps data off some drives says so with `forbidden_drives` in the config or `HYDRALYSIS_FORBIDDEN_DRIVES=C:,D:`.
+Select a data directory with no dot-prefixed path components using `HYDRALYSIS_ROOT`, or set `root` in `hydralysis.local.json` in the per-user Hydralysis folder (or the file `HYDRALYSIS_CONFIG` names). The working directory is never searched for a configuration, so every harness launch gets the same root; `hydralysis environment init` writes that file, `describe` and `doctor` report the root, configuration, engine release and file system without starting a JVM, and the same one-line banner is on stderr when the MCP server starts. The default is per user: `%LOCALAPPDATA%\Hydralysis`. Any drive is accepted; a machine that keeps data off some drives says so with `forbidden_drives` in the config or `HYDRALYSIS_FORBIDDEN_DRIVES=C:,D:`.
 
 ```text
 hydralysis backend inspect
@@ -102,7 +102,7 @@ There is no GUI. Hydra Engine is headless only; projects it writes cannot be ope
 
 Numbers here come from the owner's KotOR baseline and depend on the function and the machine; treat them as examples, not guarantees. The baseline corpus is KotOR 1: `function_counts` total 8,966, internal 8,616, thunks 60. A warm decompile measured 0.7-2.1 ms for a 1-byte function and 35-45 ms for a 6.7 KB function: native decompile about 1 to 45 ms by function size; through Hydralysis about 25 ms on a small program and about 60 ms on KotOR (single runs). The tool counts in [the tool mapping](tool-mapping.md) are sourced there, with what is still unverified marked.
 
-**System requirements.** What the engine and the semantic trace need, with the reference machine (Intel Core i7-13700KF) and the recorded runs behind each row, is in the engine README: [System requirements](https://github.com/RusticStack/hydra-engine#system-requirements). It lists the minimum, reference, recommended and optional-capability requirements (capture needs an elevated process for the kernel ETW consumer, Frida for in-process hooks), the support matrix, and how a smaller machine is refused or answered with an explicit partial result rather than different evidence.
+**System requirements.** What the engine and the semantic trace need, with the reference machine (Intel Core i7-13700KF) and the recorded runs behind each row, is in the engine README: [System requirements](https://github.com/RusticStack/hydra-engine#system-requirements). It lists the minimum, reference, recommended and optional-capability requirements (capture with the kernel ETW consumer needs an elevated process), the support matrix, and how a smaller machine is refused or answered with an explicit partial result rather than different evidence.
 
 ## Verify runtime evidence
 
@@ -150,7 +150,7 @@ The CLI retains `sections`, `exports`, `ghidra-scripts` and `ghidra-jobs` aliase
 
 ## Limits
 
-[Verification on fixtures](verification-fixtures.md) describes the programs with known answers each capability is checked against; [the golden harness](golden-harness.md) is the decompiler-diff gate run at every engine release.
+[Verification on fixtures](verification-fixtures.md) describes the programs with known answers each capability is checked against; [the golden harness](golden-harness.md) is the decompiler-diff gate for engine changes.
 
 Hydralysis covers native PE inspection and saved analysis. It is not a replacement for every upstream Android/browser/firmware feature. Runtime stepping, watchpoints on builds the owner has not authorized (see [docs/runtime-memory-policy.md](runtime-memory-policy.md)), graphics debugging, automatic unpacking and universal type recovery remain outside the implemented contract. Games that need protocol or engine work still require their own implementations; those do not become game-specific server tools. No finite test corpus establishes that a remaster or multiplayer framework can be completed automatically.
 

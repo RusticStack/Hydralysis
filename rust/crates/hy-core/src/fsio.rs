@@ -1,9 +1,10 @@
-//! Durable file IO (`durable.atomic_write` / `replace_file`, `localio.read_bytes`).
+//! Durable file IO.
 //!
-//! Flushes are counted by level in [`Durability`]. `atomic_write` writes a sibling temporary file, fsyncs it and replaces the target (a POSIX-semantics rename on
-//! Windows when readers hold the target open, so they do not block it; rename plus a directory fsync elsewhere). A permission or sharing error (an antivirus scan
-//! or an indexer holding the target) is retried with backoff. Readers open through [`open_shared`], which waits out the moment of a Windows replace in which
-//! the name answers neither version.
+//! Flushes are counted by level in [`Durability`]. `atomic_write` writes a sibling temporary file, fsyncs it and replaces the
+//! target (a POSIX-semantics rename on Windows when readers hold the target open, so they do not block it; rename plus a
+//! directory fsync elsewhere). A permission or sharing error (an antivirus scan or an indexer holding the target) is retried
+//! with backoff. Readers open through [`open_shared`], which waits out the moment of a Windows replace in which the name
+//! answers neither version.
 
 use crate::error::{Error, Result};
 use crate::fault::{die, fault};
@@ -28,11 +29,12 @@ pub enum Durability {
     /// One flush, of the bytes before the rename: the old version or the whole new one, and the new one may be lost. For a record that
     /// something else can rebuild, or that only says how far some other work has come.
     Whole,
-    /// No flush: for a copy that is never the sole valid version (`.bak`), a label, or what only a process that dies with the machine reads.
+    /// No flush: for a copy that is never the sole valid version (`.bak`), a label, or what only a process that dies with the
+    /// machine reads.
     Cached,
 }
 
-/// `os.path.abspath` for a path that may not exist (no symlink resolution, no `\\?\` prefix added).
+/// The absolute path of a path that may not exist (no symlink resolution, no `\\?\` prefix added).
 pub fn abspath(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
@@ -43,7 +45,7 @@ pub fn abspath(path: &Path) -> PathBuf {
 /// the version they opened. Without that second step a writer facing readers that always have the file open (a slow disk,
 /// a scanner) fails after the whole retry budget. Neither rename swaps the name atomically for a reader that looks it up:
 /// [`open_shared`] rides out that window. The bytes were fsynced before this call; the destination is flushed once more
-/// afterwards, as MOVEFILE_WRITE_THROUGH did, best effort.
+/// afterwards, best effort.
 #[cfg(windows)]
 fn replace_once(source: &Path, destination: &Path, durability: Durability) -> std::io::Result<()> {
     iotrace::timed_path("rename", destination, || fs::rename(source, destination))?;
@@ -87,7 +89,7 @@ pub fn flush(handle: &File, path: &Path, kind: &str) -> std::io::Result<()> {
     iotrace::timed_path(kind, path, || handle.sync_all())
 }
 
-/// Python maps ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION (and lock violation) to PermissionError.
+/// Access denied, or a sharing or lock violation (Windows errors 5, 32 and 33): what another holder of the file causes.
 pub fn is_permission_error(error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::PermissionDenied || matches!(error.raw_os_error(), Some(5 | 32 | 33))
 }
@@ -493,7 +495,7 @@ mod replace_window {
     }
 }
 
-/// `localio.read_bytes`: a shared read within a budget, through [`open_shared`].
+/// A shared read within a budget, through [`open_shared`].
 pub fn read_bytes_max(path: &Path, max_bytes: u64) -> Result<Vec<u8>> {
     read_within(path, max_bytes, false)
 }
@@ -541,8 +543,7 @@ fn optional(read: Result<Vec<u8>>) -> Result<Option<Vec<u8>>> {
 /// `(file id, mtime in ns, size)`.
 pub type FileIdentity = (u64, i128, u64);
 
-/// `(file id, mtime in ns, size)` of a file, the identity `os.stat` gives Python (`st_ino`, `st_mtime_ns`,
-/// `st_size`); `None` when it does not exist.
+/// `None` when the file does not exist.
 pub fn file_identity(path: &Path) -> Option<FileIdentity> {
     let meta = fs::metadata(path).ok()?;
     let mtime = meta.modified().ok().map_or(0, system_time_ns);

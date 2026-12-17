@@ -1,4 +1,4 @@
-//! The tool-surface counts of `docs/data/tool-surfaces.json`, ported from `tools/count_surfaces.py`.
+//! The tool-surface counts of `docs/data/tool-surfaces.json`.
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -87,8 +87,7 @@ pub fn surfaces(root: &Path, options: &Options) -> Result<(), String> {
     }
     let output = options.output.clone().unwrap_or(path);
     if options.check {
-        // Python's universal-newline `read_text` is the reference behavior: a checkout or temporary copy that uses CRLF
-        // is the same JSON document, while the writer itself always emits LF.
+        // A checkout that uses CRLF is the same JSON document, while the writer itself always emits LF.
         let normalize = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n");
         let same = output.is_file() && std::fs::read_to_string(&output).is_ok_and(|text| normalize(&text) == wanted);
         if !same {

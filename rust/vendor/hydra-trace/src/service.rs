@@ -863,6 +863,7 @@ impl Service {
 
     fn resymbolize(&self, r: ResymReq) -> Reply {
         let indexed = symbolize::IndexedSymbolizer::from(r.symbols.clone());
+        // Through the open writer when there is one, else a short-lived writer connection.
         let rev = if let Ok(w) = self.writer(&r.session) {
             let mut g = w
                 .try_lock()

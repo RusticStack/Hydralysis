@@ -1,7 +1,7 @@
 //! x86/x64 disassembly through the capstone C library.
 //!
-//! The text is produced by the same C engine the Python tools use (capstone 5.x), so mnemonic and operand
-//! strings, lengths and the stop-at-first-undecodable-byte behaviour are identical by construction.
+//! The text is capstone 5.x's own: recorded answers pin its mnemonic and operand strings, its lengths and its stop at the
+//! first undecodable byte.
 
 use capstone::arch::ArchOperand;
 use capstone::arch::BuildsCapstone;

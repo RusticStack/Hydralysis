@@ -1,6 +1,6 @@
 //! A process-local, byte-budgeted cache of what the plane parsed per program.
 //!
-//! Rebuilding the function index on every call made `function` and `functions` slower than the warm engine. The
+//! Rebuilding the function index on every call would make `function` and `functions` slower than the warm engine. The
 //! cache keeps, per program, the [`Meta`] (identity, memory blocks, file-bytes ids) and, once a function question
 //! was asked, the [`FunctionData`] rows. Both are plain memory: **no file handle is kept**, so Windows can rename,
 //! replace or delete the project at any time (the next call finds the files different and starts over).
@@ -12,8 +12,8 @@
 //!   entry; the files are then read again, and a project with a save in progress is declined like a first read.
 //! * Budget: entries are charged by an estimate of the bytes they hold; the least recently used go first. Function
 //!   rows that alone exceed the whole budget are not kept and the plane declines function questions for that program
-//!   version (the engine answers) rather than rebuild them on every call; so does a budget of 0. The default is 64
-//!   MiB; `HYDRALYSIS_STATIC_CACHE_MB` sets it for the global cache (0 turns function questions over to the engine).
+//!   version (the engine answers) rather than rebuild them on every call; so does a budget of 0. The global cache starts
+//!   with [`DEFAULT_BUDGET`]; `HYDRALYSIS_STATIC_CACHE_MB` overrides it.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -85,7 +85,7 @@ impl Inner {
     }
 }
 
-/// The cache. [`global`] is the one the Python binding uses; tests make their own.
+/// The cache. [`global`] is the one the process shares; tests make their own.
 pub struct Cache {
     inner: Mutex<Inner>,
 }
@@ -247,7 +247,7 @@ impl Cache {
     }
 }
 
-/// The process-wide cache, sized by `HYDRALYSIS_STATIC_CACHE_MB` (default 64).
+/// The process-wide cache, sized by `HYDRALYSIS_STATIC_CACHE_MB`.
 pub fn global() -> &'static Cache {
     static GLOBAL: OnceLock<Cache> = OnceLock::new();
     GLOBAL.get_or_init(|| {

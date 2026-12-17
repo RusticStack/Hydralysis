@@ -1,4 +1,4 @@
-//! `RuntimeRunner._layout`, `_snapshot_layouts` and `_writers`: what a runtime call asks the target's saved analysis.
+//! What a runtime call asks the target's saved analysis: typed layouts and the `writers` action.
 //!
 //! The analysis is the host's ([`Analysis`]): this crate does not know how a query is answered. A runner with none gives `NotNative`
 //! for these calls, and only for these.
@@ -17,13 +17,13 @@ use std::time::Duration;
 
 /// A target's saved analysis, as a runtime call reads it.
 pub trait Analysis: Send + Sync {
-    /// `json.loads(QueryRunner(resolved(settings)).query(target, action, address, limit=limit, options=options))`.
+    /// One query of the saved analysis, answered as its JSON.
     ///
     /// # Errors
     /// What the query raised. Kind `NotNative` ends the runtime call with nothing left behind.
     fn query(&self, target: &str, action: &str, address: &str, limit: i64, options: &Map<String, Value>) -> Result<Value>;
 
-    /// `_layout_source`: the view and revision of a layout, or what kept them from being read. Never fails.
+    /// The view and revision of a layout, or what kept them from being read. Never fails.
     fn layout_source(&self, target: &str, view: &str) -> Value;
 }
 
@@ -57,7 +57,6 @@ fn image_error(error: impl std::fmt::Display) -> RunnerError {
     RunnerError::value(error.to_string())
 }
 
-/// `image.read_rva(rva, _PROBE_SPAN).hex(" ").upper()`.
 fn expected_bytes(image: &Image, rva: i64) -> Result<String> {
     let bytes = image.read_rva(rva, PROBE_SPAN as i64).map_err(image_error)?;
     Ok(bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" "))
@@ -91,7 +90,6 @@ impl Source {
     }
 }
 
-/// `_FAMILY`.
 fn family(register: &str) -> &'static [&'static str] {
     match register {
         "rcx" => &["RCX", "ECX"],
@@ -102,7 +100,7 @@ fn family(register: &str) -> &'static [&'static str] {
     }
 }
 
-/// `_PRESERVED`.
+/// Callee-saved registers.
 const PRESERVED_64: [&str; 8] = ["RBX", "RBP", "RSI", "RDI", "R12", "R13", "R14", "R15"];
 const PRESERVED_32: [&str; 4] = ["EBX", "EBP", "ESI", "EDI"];
 
@@ -129,12 +127,12 @@ fn around(listing: &[Value], call: i64) -> Result<(Vec<&Value>, Vec<&Value>)> {
     Ok((before, after))
 }
 
-/// The last twelve of ROWS, newest first (`reversed(before[-12:])`).
+/// The last twelve of ROWS, newest first.
 fn newest<'rows, 'row>(rows: &'rows [&'row Value]) -> impl Iterator<Item = &'row Value> + 'rows {
     rows[rows.len().saturating_sub(12)..].iter().rev().copied()
 }
 
-/// `_argument_at_return`: how the call's argument is still known once the call has returned, from the listing.
+/// How the call's argument is still known once the call has returned, from the listing.
 fn argument_at_return(listing: &[Value], call: i64, source: &Source, bits: u32) -> Result<Option<Source>> {
     let (before, after) = around(listing, call)?;
     match source {
@@ -210,7 +208,7 @@ fn loaded_from_stack(text: &str, base: &str) -> Option<i64> {
     }
 }
 
-/// `_base_argument`: how a caller passes the store's base register, if the function has not changed it.
+/// How a caller passes the store's base register, if the function has not changed it.
 fn base_argument(image: &Image, entry_rva: i64, site_rva: i64, base: &str) -> Result<Option<Source>> {
     let decoder = hy_disasm::Decoder::new(image.bits).map_err(image_error)?;
     let code = image.read_rva(entry_rva, site_rva - entry_rva).map_err(image_error)?;
@@ -252,7 +250,7 @@ fn base_argument(image: &Image, entry_rva: i64, site_rva: i64, base: &str) -> Re
     Ok(argument.then(|| Source::Register(base.to_string())))
 }
 
-/// `QueryRunner.query(target, "xrefs", ...)` of each byte a probe at ADDRESS would overwrite: where a jump lands inside them.
+/// Where a jump lands inside the bytes a probe at ADDRESS would overwrite.
 fn landings(analysis: &dyn Analysis, target: &str, address: i64) -> Result<Vec<Value>> {
     let mut found = Vec::new();
     for inside in 1..PROBE_SPAN as i64 {
@@ -276,7 +274,7 @@ pub(crate) struct Driven<'call> {
     pub digest: String,
 }
 
-/// `_layout`: a type from a target's saved analysis, as a read layout. Takes `type`, `target` and `view` out of ARGS.
+/// A type from a target's saved analysis, as a read layout. Takes `type`, `target` and `view` out of ARGS.
 pub(crate) fn layout(analysis: &dyn Analysis, args: &mut Map<String, Value>) -> Result<Map<String, Value>> {
     let name = args.remove("type").map_or_else(|| "None".to_string(), |given| py_str(&given));
     let target = args.remove("target").filter(py_truthy).map_or_else(String::new, |given| py_str(&given));
@@ -346,7 +344,7 @@ pub(crate) fn layout(analysis: &dyn Analysis, args: &mut Map<String, Value>) -> 
     Ok(out)
 }
 
-/// `_snapshot_layouts`: regions of a snapshot may name a type; each is resolved like a typed read.
+/// Regions of a snapshot may name a type; each is resolved like a typed read.
 pub(crate) fn snapshot_layouts(analysis: &dyn Analysis, args: &mut Map<String, Value>) -> Result<()> {
     let Some(Value::Array(regions)) = args.get("regions") else {
         return Ok(());
@@ -370,7 +368,7 @@ pub(crate) fn snapshot_layouts(analysis: &dyn Analysis, args: &mut Map<String, V
     Ok(())
 }
 
-/// `_writers`: which static store sites write one live object's field during a window. Every probe it placed is unloaded, however it ends.
+/// Which static store sites write one live object's field during a window. Every probe it placed is unloaded, however it ends.
 pub(crate) fn writers(runner: &Runner, analysis: &dyn Analysis, driven: &Driven<'_>, args: &Map<String, Value>) -> Result<Value> {
     let mut probes = Probes::default();
     let primary = collect(runner, analysis, driven, args, &mut probes);
@@ -431,7 +429,6 @@ fn object_of(entry: &mut Value) -> &mut Map<String, Value> {
     entry.as_object_mut().expect("a report row is an object")
 }
 
-/// `_collect_writers`.
 fn collect(runner: &Runner, analysis: &dyn Analysis, driven: &Driven<'_>, args: &Map<String, Value>, probes: &mut Probes) -> Result<Value> {
     let rows = args.get("rows").and_then(Value::as_array).filter(|rows| (1..=32).contains(&rows.len()));
     let Some(rows) = rows else {
@@ -695,7 +692,6 @@ mod tests {
         json!({"address": address, "mnemonic": mnemonic, "operands": operands})
     }
 
-    // test_runtime: _argument_at_return
     #[test]
     fn an_x64_argument_from_a_fixed_address_or_a_preserved_register_is_known() {
         let listing = [row("0x100", "LEA", "RCX, [0x140002000]"), row("0x110", "CALL", "0x140001000"), row("0x115", "MOV", "EAX, 1")];

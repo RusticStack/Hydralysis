@@ -36,7 +36,7 @@ fn find<'p>(profile: &'p Profile, query_id: &str) -> Result<&'p Value, QueryModu
 /// The engine `trace_query` fields for a declarative profile query. A zero LIMIT, like none, takes the query's own.
 ///
 /// # Errors
-/// `query_unknown`, or `query_is_module` for a query that is a Python module.
+/// `query_unknown`, or `query_is_module` for a query that names a module.
 pub fn compile_query(
     profile: &Profile,
     query_id: &str,

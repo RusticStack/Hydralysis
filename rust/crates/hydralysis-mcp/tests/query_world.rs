@@ -1,6 +1,4 @@
-//! The RunWorld of `test_native_host.py` shared as python shared it: `query_native` and
-//! `native_host` both build on it (python's `from test_native_host import RunWorld, asked, normal`).
-//! Included with `#[path]` — not a harness-crate module, because it is suite machinery, not harness.
+//! The world `query_native` and `native_host` both run on, included with `#[path]`: it is suite machinery, not harness.
 
 #![allow(dead_code)] // each consuming suite uses its own subset of the shared world
 
@@ -15,7 +13,7 @@ use hy_test_harness::testlib::scratch;
 use regex::Regex;
 use serde_json::{json, Value};
 
-/// What differs between two runs of the same call: the job's id and the clock.
+/// The text without what differs between two runs of the same call: the folder, the job's id, the revision and the duration.
 pub fn normal(text: &str, root: &std::path::Path) -> String {
     let raw = root.to_string_lossy().to_string();
     let escaped = raw.replace('\\', "\\\\");
@@ -77,8 +75,7 @@ pub fn old_engine_table() -> Vec<(&'static str, Value)> {
 
 pub const CAPS: &str = r#"{"scriptIsolation": 2, "attemptedChanges": 1, "scriptSha256": 1}"#;
 
-/// `test_userscripts.ModesCase`'s world on the socket, with a config file the host loads, and an
-/// overlay in the view `alice`.
+/// A fake daemon on the socket, a config file the host loads, and an overlay in the view `alice`.
 pub struct RunWorld {
     pub root: PathBuf,
     pub settings: Value,
@@ -92,7 +89,7 @@ pub struct RunWorld {
 }
 
 impl RunWorld {
-    /// The sha256 of the world's owned executable, as python's `self.digest`.
+    /// The sha256 of the world's owned executable.
     pub fn digest(&self) -> String {
         hy_test_harness::views::sha256_hex(&std::fs::read(self.root.join("owned.exe")).unwrap())
     }
@@ -141,7 +138,6 @@ impl RunWorld {
         };
         let wire = fakehydra::wire_daemon_with(std::path::Path::new(settings["root"].as_str().unwrap()), &install, factory);
         let config = root.join("config.json");
-        // python: json.dumps(settings, indent=2), no trailing newline
         std::fs::write(&config, hy_test_harness::pyjson::py_dumps_indent(&settings, 2)).unwrap();
         let mut world = Self { root, settings, config, editor: None, caps, wire, scratch };
         world.edit("alice", "Edited");
@@ -166,8 +162,7 @@ impl RunWorld {
     pub fn edit(&mut self, view: &str, name: &str) -> Value {
         let mut options = json!({"source": "cited test evidence", "kind": "rename", "name": name, "view": view});
         if self.editor.is_none() {
-            // Python's runner keeps its connection, and the view's program open with the edit
-            // unsaved, for the whole test: so does this host.
+            // One host keeps its connection, and the view's program open with the edit unsaved, for the whole test.
             self.editor = self.host();
             assert!(self.editor.is_some(), "hydralysis.exe is not built");
         }
@@ -179,8 +174,7 @@ impl RunWorld {
         let reply = host
             .call("ghidra_query", Some(json!({"target": "owned", "action": "type_edit", "address": "0x140001000", "options": options})));
         assert!(!reply.get("isError").and_then(Value::as_bool).unwrap_or(false), "{reply}");
-        // Python's edit is in the view's program at once (unsaved); the host's is applied by the
-        // next read of the view
+        // the edit is applied by the next read of the view
         let synced = host.call(
             "ghidra_query",
             Some(json!({"target": "owned", "action": "function", "address": "0x140001000", "options": {"view": view}})),

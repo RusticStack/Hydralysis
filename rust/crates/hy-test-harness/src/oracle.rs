@@ -1,16 +1,11 @@
-//! Sentinel-root substitution for mechanically transcribed case tables: the Python case
-//! constructors were executed against the sentinel root `/SR`; at runtime the sentinel and its
-//! `/`-joined segments become the run's root joined with the platform separator, exactly as
-//! Python's `str(root / name)` produced at recording time.
+//! Sentinel-root substitution for the recorded case tables.
 
 use std::path::Path;
 
 use serde_json::Value;
 
-/// Substitute the sentinel root the case tables were transcribed with: `/SR` plus its `/`-joined
-/// segments becomes the runtime root joined with the platform separator, exactly as Python's
-/// `str(root / name)` produced at recording time. The sentinel and its segments are ASCII, so
-/// every byte index used here is a char boundary.
+/// `/SR` plus its `/`-joined segments becomes ROOT joined with the platform separator. The sentinel and its segments are
+/// ASCII, so every byte index used here is a char boundary.
 pub fn substitute_text(text: &str, root: &Path) -> String {
     let mut out = String::with_capacity(text.len());
     let mut index = 0;

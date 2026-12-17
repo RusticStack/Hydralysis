@@ -1,8 +1,7 @@
-//! The `trace` tool's actions: `trace.py` `handle_action`, over an engine and a runtime the caller provides.
+//! The `trace` tool's actions over an engine and a runtime the caller provides.
 //!
 //! The engine owns the data and `runtime` owns the target; an action builds the request, sends it and shapes the reply.
-//! [`Stop::Delegate`] is the way out for what the Python tool still answers: this module never guesses at a text Python
-//! words from something it does not model.
+//! [`Stop::Delegate`] answers a request this module does not model: it never guesses at the text of an answer.
 
 use crate::jsonl::read_jsonl;
 use crate::profile::{self, Profile};
@@ -65,7 +64,6 @@ mod offline;
 #[path = "action_reports.rs"]
 mod report_builders;
 
-/// The compiled event schema, once.
 fn event_schema() -> Result<&'static Schema, Stop> {
     static COMPILED: OnceLock<Option<Schema>> = OnceLock::new();
     COMPILED
@@ -77,11 +75,11 @@ fn event_schema() -> Result<&'static Schema, Stop> {
 /// Why an action did not produce a reply.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stop {
-    /// An exception as the Python tool raises it: its class name and text.
+    /// An error shown by class name and text; the names (`ValueError`, ...) are Python's, as the recordings have them.
     Raise { kind: String, message: String },
-    /// A refusal answered as data (`TraceError.payload`, `ProfileError.payload`, `HookRefused.payload`).
+    /// A refusal answered as data.
     Answer(Value),
-    /// The Python tool answers this call; the reason is for the porting notes and logs.
+    /// A request this module does not model; the host refuses it with this reason.
     Delegate(&'static str),
 }
 
@@ -95,7 +93,7 @@ impl Stop {
         Stop::Answer(json!({"error": code, "message": message.into()}))
     }
 
-    /// The text a caught failure shows: `str(exc)`.
+    /// The text a caught failure shows.
     fn text(&self) -> String {
         match self {
             Stop::Raise { message, .. } => message.clone(),
@@ -104,7 +102,6 @@ impl Stop {
         }
     }
 
-    /// `"%s: %s" % (type(exc).__name__, exc)`.
     fn described(&self) -> String {
         match self {
             Stop::Raise { kind, message } => format!("{kind}: {message}"),
@@ -119,13 +116,13 @@ type Step<T> = Result<T, Stop>;
 /// An engine call that did not answer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineFailure {
-    /// `EngineError`: its code, its text (`str(exc)`) and its details.
+    /// The engine's refusal: its code, its text and its details.
     Refused { code: String, text: String, details: Option<Value> },
     /// Any other exception (the connection is gone and the call may be retried by nobody).
     Other { kind: String, message: String },
 }
 
-/// The engine connection (`hydra.Engine`, or a stand-in).
+/// The engine connection, or a stand-in.
 pub trait Engine {
     /// The capabilities the engine advertises in hello. A failure counts as none.
     fn capabilities(&self) -> Option<Map<String, Value>>;
@@ -136,10 +133,10 @@ pub trait Engine {
     fn call(&self, command: &str, fields: Map<String, Value>) -> Result<Value, EngineFailure>;
 }
 
-/// `runtime.RuntimeRunner`: what a capture drives its target through.
+/// What a capture drives its target through.
 pub trait Runtime {
-    /// Whether this runtime serves the target `options.launch` names. When it does not, the whole trace session belongs to
-    /// the Python runtime (a 32-bit target, recorded with Frida).
+    /// Whether this runtime serves the target `options.launch` names (not a 32-bit one). When it does not, the start is
+    /// refused before a session opens.
     fn serves(&self, launch: &Map<String, Value>) -> bool;
     /// One runtime action.
     ///
@@ -148,7 +145,7 @@ pub trait Runtime {
     fn call(&self, action: &str, args: Map<String, Value>) -> Step<Value>;
 }
 
-/// `_TOKENS`, `_LINKS` and `_SEGMENTS`: what this process remembers of the sessions it opened.
+/// What this process remembers of the sessions it opened.
 #[derive(Debug, Default)]
 pub struct State {
     tokens: Mutex<HashMap<String, String>>,
@@ -212,7 +209,6 @@ fn strings(value: Option<&Value>, what: &str) -> Step<Vec<Value>> {
     }
 }
 
-/// `_strings(...) or None`.
 fn strings_or_null(value: Option<&Value>, what: &str) -> Step<Value> {
     let items = strings(value, what)?;
     Ok(if items.is_empty() { Value::Null } else { Value::Array(items) })
@@ -226,17 +222,15 @@ fn object(value: Option<&Value>, what: &str) -> Step<Map<String, Value>> {
     }
 }
 
-/// `options.get(key)`, `None` as `Null`.
 fn get(options: &Map<String, Value>, key: &str) -> Value {
     options.get(key).cloned().unwrap_or(Value::Null)
 }
 
-/// `options.get(key) or None`.
 fn truthy_or_null(options: &Map<String, Value>, key: &str) -> Value {
     options.get(key).filter(|value| truthy(value)).cloned().unwrap_or(Value::Null)
 }
 
-/// `options.get(key)` when it is truthy.
+/// The option when it is truthy: `0`, an empty text or an empty list counts as not given.
 fn present<'o>(options: &'o Map<String, Value>, key: &str) -> Option<&'o Value> {
     options.get(key).filter(|value| truthy(value))
 }
@@ -245,12 +239,12 @@ fn fields<const N: usize>(pairs: [(&str, Value); N]) -> Map<String, Value> {
     pairs.into_iter().map(|(key, value)| (key.to_string(), value)).collect()
 }
 
-/// `str(value)`, for a value only exotic input makes something other than a string or a number.
+/// The text of a value; only exotic input makes it something other than a string or a number.
 fn text_of(value: &Value) -> Step<String> {
     py_str(value).map_err(|_| Stop::Delegate("str() of a value this port does not model"))
 }
 
-/// One call's view of the host: engine connection, runtime, what this process remembers, the settings.
+/// One call's view of the host.
 pub struct Tool<'a> {
     pub engine: &'a dyn Engine,
     pub runtime: &'a dyn Runtime,
@@ -259,7 +253,7 @@ pub struct Tool<'a> {
 }
 
 impl Tool<'_> {
-    /// `TraceClient.call`: `None` fields are not sent; an engine refusal is an answer the caller can act on.
+    /// `None` fields are not sent; an engine refusal is an answer the caller can act on.
     fn client(&self, command: &str, mut request: Map<String, Value>) -> Step<Map<String, Value>> {
         request.retain(|_, value| !value.is_null());
         match self.engine.call(command, request) {
@@ -280,7 +274,7 @@ impl Tool<'_> {
         }
     }
 
-    /// A plain engine call (`client.engine.call`): a refusal stays the exception `EngineError`, it is not answered as data.
+    /// A plain engine call: a refusal is raised as `EngineError`, not answered as data.
     fn engine_call(&self, command: &str, request: Map<String, Value>) -> Step<Map<String, Value>> {
         match self.engine.call(command, request) {
             Ok(Value::Object(reply)) => Ok(reply),
@@ -298,7 +292,7 @@ impl Tool<'_> {
         self.engine.capabilities().is_some_and(|found| found.contains_key(CAPABILITY))
     }
 
-    /// `_open_program`: a project folder and a program path become the keys the engine names them by.
+    /// A project folder and a program path become the keys the engine names them by.
     fn open_program(&self, options: Map<String, Value>) -> Step<Map<String, Value>> {
         let (Some(program), Some(project)) = (present(&options, "program"), present(&options, "project")) else {
             return Ok(options);
@@ -513,8 +507,8 @@ impl Tool<'_> {
         }
     }
 
-    /// `_import`: a missing, too large or empty file, or the valid prefix of the file's events with the damage that ended it
-    /// (worded as `json`, the schema validator and `trace_canon` word it).
+    /// A missing, too large or empty file, or the valid prefix of the file's events with the damage that ended it, worded
+    /// as the recordings have it.
     fn import(&self, session: Option<&str>, options: &Map<String, Value>) -> Step<Value> {
         const NOT_PLAIN: Stop = Stop::Delegate("an import line nested deeper than Python reads, or a schema it cannot judge");
         let text = match present(options, "input").or_else(|| present(options, "file")) {
@@ -522,7 +516,7 @@ impl Tool<'_> {
             Some(Value::String(text)) => text.as_str(),
             Some(_) => return Err(Stop::Delegate("an import path that is not text")),
         };
-        // `Path(str(...))`, as `read_jsonl` names it
+        // The reply spells the path as Python's `Path` does: `.` for an empty one, one separator between parts.
         let source: PathBuf = if text.is_empty() { PathBuf::from(".") } else { Path::new(text).components().collect() };
         let early = |summary: Value| {
             let mut reply = fields([("imported", json!(0)), ("session", session.map_or(Value::Null, |name| json!(name)))]);
@@ -540,7 +534,7 @@ impl Tool<'_> {
             }));
         }
         let data = std::fs::read(&source).map_err(|_| Stop::Delegate("an import file that cannot be read"))?;
-        // `bytes.strip()`
+        // The whitespace Python's `bytes.strip` drops.
         if data.iter().all(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)) {
             return early(json!({"outcome": "empty", "lines": 0}));
         }
@@ -767,7 +761,7 @@ impl Tool<'_> {
         Value::Object(meta)
     }
 
-    /// `_trace_option`: which trace session the capture feeds, the owner's lease, the enabled hooks and their probes.
+    /// Which trace session the capture feeds, the owner's lease, the enabled hooks and their probes.
     fn trace_option(
         &self,
         session: &str,
@@ -862,8 +856,8 @@ impl Tool<'_> {
         Ok(Value::Object(if options.get("detail").is_some_and(truthy) { result } else { compact_stop(result) }))
     }
 
-    /// `_ingest_segment`: what the recorder wrote, into the engine's store. A failure is reported beside the segment's path,
-    /// which keeps the data; the session still closes. Read and sent in batches, so the memory stays flat.
+    /// What the recorder wrote, into the engine's store. A failure is reported beside the segment's path, which keeps the
+    /// data; the session still closes. Read and sent in batches, so the memory stays flat.
     fn ingest(&self, session: &str, cap: &Value, path: &str, segment_id: &str) -> Value {
         let mut batch = Vec::with_capacity(BATCH_EVENTS);
         let mut accepted: i64 = 0;
@@ -998,7 +992,7 @@ fn load_profile(options: &Map<String, Value>) -> Step<Option<Profile>> {
     }
 }
 
-/// `_verify_profile`: the profile's hooks against the images the caller names; a refusal stops the session before it starts.
+/// The profile's hooks against the images the caller names; a refusal stops the session before it starts.
 fn verify(profile: &Profile, options: &Map<String, Value>) -> Step<Value> {
     let images = options.get("images").and_then(Value::as_object).filter(|images| !images.is_empty());
     let Some(images) = images else {
@@ -1024,7 +1018,6 @@ fn verify(profile: &Profile, options: &Map<String, Value>) -> Step<Value> {
     };
     let mut loaded = Vec::with_capacity(images.len());
     for (name, path) in images {
-        // An image that does not open raises in Python with pefile's own words.
         let path = PathBuf::from(text_of(path)?);
         let image = hy_pe::Image::open(&path).map_err(|_| Stop::Delegate("an image the PE reader refuses"))?;
         loaded.push((name.clone(), image, path));
@@ -1032,7 +1025,7 @@ fn verify(profile: &Profile, options: &Map<String, Value>) -> Step<Value> {
     profile::require(profile::verify_profile_at(profile, &loaded)).map_err(|refused| Stop::Answer(refused.payload()))
 }
 
-/// `_watchdog_option`: the first frame phase of the profile names the hook whose hits are the frames.
+/// The first frame phase of the profile names the hook whose hits are the frames.
 fn watchdog_option(profile: &Profile, requested: Option<&Value>) -> Step<Option<Value>> {
     let Some(requested) = requested.filter(|value| truthy(value)) else {
         return Ok(None);
@@ -1068,7 +1061,7 @@ fn watchdog_option(profile: &Profile, requested: Option<&Value>) -> Step<Option<
     Ok(Some(json!({"hook": hook, "stall_s": seconds("stall_s", 2.0)?, "after_s": seconds("after_s", 0.0)?})))
 }
 
-/// `_query_fields`: the `trace_query` request for the tool's options; `Null` fields are left for the client to drop.
+/// The `trace_query` request for the tool's options; `Null` fields are left for the client to drop.
 fn query_fields(options: &Map<String, Value>, limit: usize) -> Step<Map<String, Value>> {
     let filter = object(options.get("filter"), "options.filter")?;
     let mut unknown: Vec<&str> = filter.keys().map(String::as_str).filter(|key| !FILTER_KEYS.contains(key)).collect();
@@ -1109,7 +1102,7 @@ pub enum TraceTool {
     Exe(PathBuf),
 }
 
-/// How the status reply names the built-in library.
+/// How the `not_available` reply names the built-in library.
 pub const TRACE_LIBRARY: &str = "hydra-trace library of engine v12.3-hydra.6, in-process";
 
 impl TraceTool {
@@ -1123,8 +1116,8 @@ impl TraceTool {
     }
 }
 
-/// `find_tool`: `HYDRA_TRACE_EXE` when it names a file, else the built-in library. Nothing is looked up in the engine
-/// install: the released engine does not ship `hydra-trace.exe`.
+/// `HYDRA_TRACE_EXE` when it names a file, else the built-in library. Nothing is looked up in the engine install: the
+/// released engine does not ship `hydra-trace.exe`.
 #[must_use]
 pub fn find_tool() -> TraceTool {
     std::env::var_os("HYDRA_TRACE_EXE")
@@ -1153,7 +1146,7 @@ fn cloned(value: Option<&Value>) -> Value {
     value.cloned().unwrap_or(Value::Null)
 }
 
-/// `read_jsonl`'s count of the jumps in `source_seq` that no `core.capture.gap` explains. `None` for a shape it does not model.
+/// The count of the jumps in `source_seq` that no `core.capture.gap` explains. `None` for a shape it does not model.
 fn lost_producers(events: &[Value]) -> Option<i64> {
     let mut lost = 0;
     let mut last_seq: HashMap<(String, i64), i64> = HashMap::new();

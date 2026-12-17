@@ -1,4 +1,4 @@
-//! The TRACE-1 canonical JSON of `hydralysis.trace_canon.canonical_bytes` (TRACE-1 section 3).
+//! The TRACE-1 canonical JSON (TRACE-1 section 3).
 //!
 //! Keys sorted, separators `,` and `:` with no spaces, strings escaped as `"` `\` `\n` `\r` `\t` `\b` `\f` and every other
 //! character below 0x20 or above 0x7e (so also 0x7f) as lowercase `\uXXXX` with UTF-16 surrogate pairs above the BMP, no
@@ -51,9 +51,7 @@ fn write_value(value: &Value, out: &mut String) -> Result<(), NotCanonical> {
             } else if let Some(n) = number.as_u64() {
                 let _ = write!(out, "{n}");
             } else {
-                // serde_json reads an integer beyond 64 bits as a float; the Python would say "out of range" for those
-                // and "floating point" for real floats. Both are refusals; the text is the Python's for the reader of
-                // the message (see `read_jsonl`, which leaves refusals to the Python).
+                // serde_json reads an integer beyond 64 bits as a float, so it is refused as one.
                 return Err(NotCanonical::Float);
             }
         }

@@ -1,8 +1,7 @@
-//! Ported from `tests/tool_golden.py`. Golden replies of the Hydralysis MCP tools, recorded over the
-//! stdio wire. `record` drives tests/data/tool_golden/requests.json against one server process and
-//! writes one masked JSON line per step; `compare` diffs two recordings; `selfcheck` records twice
-//! and compares. Dormant dev tooling: it needs a real analysis
-//! engine on the machine and never runs in CI.
+//! Golden replies of the Hydralysis MCP tools, recorded over the stdio wire. `record` drives
+//! tests/data/tool_golden/requests.json against one server process and writes one masked JSON line per step;
+//! `compare` diffs two recordings; `selfcheck` records twice and compares. It needs a real analysis engine on the
+//! machine and never runs in CI.
 
 use hy_test_harness::pyjson;
 use regex::Regex;
@@ -82,8 +81,7 @@ pub struct Paths {
 }
 
 fn normpath(raw: &str) -> String {
-    // os.path.normpath on the windows machine the tooling targets: collapse duplicate separators
-    // and dot segments. For the dev-machine paths this sees, the separator pass is what matters.
+    // `os.path.normpath` for the paths this sees: only duplicate separators are collapsed, not dot segments.
     let mut out = raw.replace('/', "\\");
     while out.contains("\\\\") {
         out = out.replace("\\\\", "\\");
@@ -241,8 +239,7 @@ pub fn initialize_reply(result: &Value, paths: &Paths) -> Value {
 }
 
 pub fn catalog_of(tools: &Value) -> Value {
-    // json.dumps(tools, sort_keys=True, separators=(",", ":"), ensure_ascii=True) for the hash;
-    // len(json.dumps(tools).encode("utf-8")) — the default spaced separators — for the byte size.
+    // the hash covers the compact sorted form, the byte size the default spaced one
     let canonical = pyjson::canonical_dumps(tools);
     let hash = format!("{:x}", Sha256::digest(canonical.as_bytes()));
     let bytes = pyjson::py_dumps(tools).len();
@@ -597,7 +594,7 @@ pub fn record(
         for step in plan["steps"].as_array().cloned().unwrap_or_default() {
             let sid = step["id"].as_str().unwrap_or_default().to_string();
             let recorded = step["record"].as_bool().unwrap_or(true);
-            // python `if requires:` — missing, null, empty object/array are all falsy
+            // missing, null and empty are all no requirement
             let requires_truthy = match step.get("requires") {
                 Some(Value::Object(map)) => !map.is_empty(),
                 Some(Value::Array(rows)) => !rows.is_empty(),
@@ -691,7 +688,6 @@ pub fn record(
     }
     let mut handle = std::fs::File::create(out).map_err(|e| harness(format!("{e}")))?;
     for line in &lines {
-        // json.dumps(line, sort_keys=True, ensure_ascii=False) + "\n": sorted keys, spaced separators, utf-8
         handle.write_all(pyjson::py_dumps_sorted_utf8(line).as_bytes()).map_err(|e| harness(format!("{e}")))?;
         handle.write_all(b"\n").map_err(|e| harness(format!("{e}")))?;
     }
@@ -788,7 +784,7 @@ fn unique_nanos() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos() as u64 + d.as_secs() * 1_000_000_000).unwrap_or(0)
 }
 
-/// `cargo xtask tool-golden record|compare|selfcheck` — the python argparse shape.
+/// `cargo xtask tool-golden record|compare|selfcheck`.
 pub fn main(args: &[String], repo: &Path) -> i64 {
     let command = args.first().map(String::as_str).unwrap_or_default();
     let option = |name: &str, default: &str| -> String {

@@ -1,4 +1,4 @@
-//! `preparation_worker.py`: the background worker of setup and the one initial analysis of a fresh executable.
+//! The background worker of setup and the one initial analysis of a fresh executable.
 //!
 //! The import runs inside the engine (one long request on this worker's own connection). Cancelling the job cancels that
 //! request; if this worker dies, the engine cancels it, and a cancelled import leaves no program in the project.
@@ -23,12 +23,12 @@ use crate::targets;
 
 type Res<T> = Result<T, Fail>;
 
-/// How often a running import looks at `cancel.request` (`waiter.join(0.5)`).
+/// How often a running import looks at `cancel.request`.
 const CANCEL_POLL: Duration = Duration::from_millis(500);
-/// How long a cancelled import is given to end (`waiter.join(60)`).
+/// How long a cancelled import is given to end.
 const CANCEL_GRACE: Duration = Duration::from_secs(60);
 
-/// `time.strftime("%H:%M:%S ")`.
+/// Local time as `HH:MM:SS `.
 fn local_clock() -> String {
     let mut now = SYSTEMTIME { wYear: 0, wMonth: 0, wDayOfWeek: 0, wDay: 0, wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0 };
     // SAFETY: an out-pointer to a local.
@@ -36,7 +36,7 @@ fn local_clock() -> String {
     format!("{:02}:{:02}:{:02} ", now.wHour, now.wMinute, now.wSecond)
 }
 
-/// `_log`: one progress line, in text mode on Windows as Python writes it.
+/// One progress line.
 fn log_line(log: &Path, line: &str) {
     use std::io::Write as _;
     let text = format!("{}{}\r\n", local_clock(), line.trim_end_matches(hy_engine::pytext::is_py_space));
@@ -45,7 +45,7 @@ fn log_line(log: &Path, line: &str) {
     }
 }
 
-/// `event.get(key, "")` as `%s` shows it.
+/// Empty when absent, a string as it is, anything else as Python's `str` words it.
 fn event_field(event: &Value, key: &str) -> String {
     event.get(key).map(py_str).unwrap_or_default()
 }
@@ -54,7 +54,6 @@ fn fields(pairs: Vec<(&str, Value)>) -> Map<String, Value> {
     pairs.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()
 }
 
-/// A project of its own for the job.
 fn create_project(engine: &Engine, directory: &Path) -> Result<Value, EngineError> {
     let folder = directory.to_string_lossy().into_owned();
     engine.call("create_project", &fields(vec![("directory", json!(folder)), ("name", json!("analysis"))]))
@@ -202,7 +201,7 @@ fn work(path: &Path, record: &Map<String, Value>, settings: &Value, cancelled: &
     }
     let kind = record.get("kind").and_then(Value::as_str);
     if kind == Some("install") && record.get("component").and_then(Value::as_str) == Some("runtime") {
-        // The runtime setup is Frida's: the host starts that job through Python, never here.
+        // the host answers the runtime component's install itself: no such job is started
         return Err(Fail::runtime("the runtime setup runs in the Python worker"));
     }
     let wanted = if record.get("install").is_some_and(py_truthy) { Install::Yes } else { Install::No };
@@ -225,7 +224,7 @@ fn work(path: &Path, record: &Map<String, Value>, settings: &Value, cancelled: &
     prepare_job(path, record, &settings, cancelled)
 }
 
-/// `preparation_worker.run`, with the fetch a test chooses.
+/// The worker, with the fetch a test chooses.
 ///
 /// # Errors
 /// Only what stops the record itself from being read or written.
@@ -282,7 +281,7 @@ pub fn run_with(path: &Path, fetch: &dyn Fetch) -> Res<()> {
     Ok(())
 }
 
-/// `python -m hydralysis.preparation_worker <job.json>`: the hidden `--preparation-worker` of the host.
+/// The hidden `--preparation-worker <job.json>` of the host.
 ///
 /// # Errors
 /// What [`run_with`] returns.

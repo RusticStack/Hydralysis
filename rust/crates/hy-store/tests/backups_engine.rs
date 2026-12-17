@@ -1,4 +1,4 @@
-//! Port of tests/test_backups.py `EngineBackups` (hydra.4: the engine writes the backup, the client re-verifies it).
+//! An engine that writes the backup itself (hydra.4): the client re-verifies it.
 
 #![allow(clippy::result_large_err)]
 

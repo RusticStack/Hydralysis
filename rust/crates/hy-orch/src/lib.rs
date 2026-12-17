@@ -1,7 +1,6 @@
-//! Orchestration of Hydralysis in Rust: what `hydralysis-mcp` needs so that `ghidra_query`, `prepare`, `job` and `backend` start
-//! no Python. Each module names the Python module it follows.
+//! What `prepare`, `job` and `backend` do: engine installs, targets, durable jobs, the doctor.
 //!
-//! The launcher is Windows only, and so is this crate's engine path: everywhere else the host keeps the Python worker.
+//! The launcher is Windows only, and so is this crate.
 
 #![cfg(windows)]
 #![allow(clippy::result_large_err, reason = "the error type is the vendored client's and its sibling types of hy-query")]

@@ -1,10 +1,5 @@
-//! Decoding of bytes a probe captured, outside the target process (the pure half of `runtime_decode.py`).
-//!
-//! This module holds what needs no Python object: the scalar types of the capture language, the integer and register-name
-//! grammars, reading a scalar out of a buffer, and the three text forms (`utf8`, `utf16`, spaced hex). The binding in
-//! `hy-rt-py` walks the Python specs and captures directly and builds the answers from these pieces, so no intermediate
-//! document is ever made. Anything it does not model it reports as `Unmodelled`, and the Python function, which stays the
-//! specification, answers.
+//! Decoding of bytes a probe captured, outside the target process: the scalar types of the capture language, the integer and
+//! register-name grammars, reading a scalar out of a buffer, and the three text forms (`utf8`, `utf16`, spaced hex).
 
 use std::borrow::Cow;
 use std::fmt;
@@ -24,7 +19,7 @@ pub const MAX_FIELD_OFFSET: i64 = 1 << 40;
 /// Number of argument registers a capture may name (`arg` is `0..=MAX_ARG`).
 pub const MAX_ARG: i64 = 7;
 
-/// A scalar type of the capture language (the keys of Python's `SCALARS`).
+/// A scalar type of the capture language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scalar {
     I8,
@@ -42,7 +37,7 @@ pub enum Scalar {
 }
 
 impl Scalar {
-    /// The canonical name, as Python spells it.
+    /// The canonical name.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -115,7 +110,7 @@ fn py_space(c: char) -> bool {
     c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
 }
 
-/// The scalar a type name denotes (`scalar` in Python): trailing `*` is a pointer, aliases are resolved.
+/// The scalar a type name denotes: trailing `*` is a pointer, aliases are resolved.
 #[must_use]
 pub fn scalar(name: &str) -> Option<Scalar> {
     let name = name.trim_matches(py_space);
@@ -126,7 +121,7 @@ pub fn scalar(name: &str) -> Option<Scalar> {
 }
 
 /// `int(text, 0)` for plain decimal, `0x`, `0o` and `0b` literals with an optional sign; anything else (whitespace,
-/// underscores, leading zeros, junk) is `None` so that Python runs and answers or raises.
+/// underscores, leading zeros, junk) is `None`.
 #[must_use]
 pub fn parse_int_base0(text: &str) -> Option<i128> {
     let (negative, rest) = match text.as_bytes().first()? {
@@ -192,7 +187,7 @@ impl fmt::Display for ShortBuffer {
 
 impl std::error::Error for ShortBuffer {}
 
-/// Read `kind` at `offset` (`_unpack` in Python). A pointer read from exactly four remaining bytes is a 32-bit pointer.
+/// Read `kind` at `offset`. A pointer read from exactly four remaining bytes is a 32-bit pointer.
 ///
 /// # Errors
 ///
@@ -268,7 +263,7 @@ pub fn utf8_text(data: &[u8]) -> Cow<'_, str> {
     String::from_utf8_lossy(&data[..end])
 }
 
-/// NUL-terminated UTF-16LE bounded by the buffer, lone surrogates replaced (`decode` for `utf16` in Python).
+/// NUL-terminated UTF-16LE bounded by the buffer, lone surrogates replaced.
 #[must_use]
 pub fn utf16_text(data: &[u8]) -> String {
     let (pairs, _) = data.as_chunks::<2>();
@@ -292,7 +287,7 @@ pub fn hex_spaced(data: &[u8]) -> String {
 }
 
 /// `bytes.fromhex(text)` for the well-formed case: pairs of hex digits, ASCII whitespace between pairs. `None` for any
-/// other text (Python then answers or raises).
+/// other text.
 #[must_use]
 pub fn from_hex(text: &str) -> Option<Vec<u8>> {
     let digits = text.as_bytes();

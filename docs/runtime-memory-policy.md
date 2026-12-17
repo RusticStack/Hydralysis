@@ -1,6 +1,6 @@
 # Runtime memory write and watchpoints: the policy
 
-Answers GitHub issue #7. The policy is explicit, not a tool gap: **`runtime write` and `runtime watch` are fixture-only
+The policy is explicit, not a tool gap: **`runtime write` and `runtime watch` are fixture-only
 by default, and an owner can authorize one named build with a declared, bounded range.** A build with no entry has the
 static + probe fallback and nothing else.
 
@@ -8,18 +8,17 @@ static + probe fallback and nothing else.
 
 | Target | `write` / `watch` | What to use |
 |---|---|---|
-| A verification fixture (SHA-256 in `runtime_fixture_sha256`, file carries `HYDRALYSIS_FIXTURE_ONLY`) | allowed (the default mode, unchanged) | as before |
-| An application you own, listed in `runtime_authorized_targets` | allowed inside the declared ranges, after the checks below | owner-authorized mode |
+| A verification fixture (SHA-256 in `runtime_fixture_sha256`, file carries `HYDRALYSIS_FIXTURE_ONLY`) | allowed (the default mode) | the action itself |
+| An application you own, listed in `runtime_authorized_targets` | allowed inside the declared ranges, after the checks below | owner-authorized mode (below) |
 | Anything else (no entry, a different build, an invalid entry) | refused: `[not_authorized] ...` | static `writes` action plus a live store probe |
 
-The fallback for an unverified build is the one the Sprint 0/1 audit used: the static `writes` scan to find the store
-sites, then `runtime` probes on them. It counts hits and records what it cannot see (finite sites, no data-flow to a
+The fallback for an unverified build is the static `writes` scan to find the store sites, then `runtime` probes on them. It counts hits and records what it cannot see (finite sites, no data-flow to a
 consumer); it is not a hardware watchpoint and does not say which write survived. That limit is the price of not
 arming debug registers in a process nobody verified.
 
 ## Owner-authorized mode
 
-Add an entry to the local `config.json`. The caller's options, the target's file and the target itself cannot turn it on.
+Add an entry to the local configuration (`hydralysis.local.json`, or the file `HYDRALYSIS_CONFIG` names). The caller's options, the target's file and the target itself cannot turn it on.
 
 ```json
 "runtime_authorized_targets": [{
@@ -51,17 +50,15 @@ What stays exactly as in fixture mode:
 * every write and watch records `mode: authorized` in its log entry.
 
 What is added: a **per-build conformance stamp** before any watch is armed: `<root>/watch-stamps/authorized/<sha256>.json`.
-No tool of this
-release writes one, so a watch on an authorized build is refused today. The refusal says that no stamp matches. A watch
-on an authorized build needs a stamp that passes, names that build's SHA-256 and architecture, the pinned Frida
-version and at least 100 iterations; otherwise it is refused with `[conformance_stamp_missing]`. The stamp does **not**
+No tool of this release writes one, so a watch on an authorized build is refused today. The refusal says that no stamp matches. A watch
+on an authorized build needs a stamp that passes, names that build's SHA-256 and architecture, the tool version in
+`STAMP_RELEASE` (`rust/crates/hy-recorder/src/runner.rs`) and at least 100 iterations; otherwise it is refused with `[conformance_stamp_missing]`. The stamp does **not**
 prove that the application tolerates debug registers (an anti-debug check, or its own use of them): the matrix never
 runs on the application. That judgement stays with the owner, who is the only one who can edit the allow-list.
 
 ## Refusal codes
 
-A refusal is a `PermissionError` whose message starts with a code in brackets (the `AuthorizationRefused` exception also
-carries `.code` and `.detail`):
+A refusal is a `PermissionError` whose message starts with a code in brackets:
 
 | Code | Meaning |
 |---|---|
@@ -70,6 +67,6 @@ carries `.code` and `.detail`):
 | `action_not_authorized` | `write` or `watch` is not in the entry's `actions` |
 | `size_exceeds_authorization` | larger than `max_size` (or 8 for a watch) |
 | `outside_authorized_range` | the span is not inside a declared range |
-| `conformance_stamp_missing` | no passing per-build stamp for this build, architecture and Frida |
+| `conformance_stamp_missing` | no passing per-build stamp for this build, architecture and tool version |
 
-Executable-range, alignment, slot, reason and CAS errors keep their existing messages.
+Executable-range, alignment, slot, reason and CAS errors carry no code.

@@ -1,7 +1,7 @@
 name: release
 
 # Dry run (workflow_dispatch): builds and checks everything, publishes nothing.
-# Tag push (v*): the same, then a DRAFT release. This stream never tags; the owner does.
+# Tag push (v*): the same, then a DRAFT release. The owner tags and publishes.
 
 on:
   workflow_dispatch:
@@ -20,12 +20,11 @@ concurrency:
 #   actions/setup-python    v5.6.0 -> a26af69be951a213d495a4c3e4e4022e16d87065
 #   actions/setup-java     v4.9.1 -> cf277c60eb25467037889841efdb72551f06f6c3
 #   actions/upload-artifact v4.6.2 -> ea165f8d65b6e75b540449e92b4886f43607fa02
-# All four SHAs checked against their tags with `gh api repos/<action>/git/ref/tags/<tag>` on 2026-10-30.
 
 jobs:
-  # The unit and engine suites ran locally (unit + real-engine against the pinned engine) on the commit named in
+  # The unit and real-engine suites ran locally on the commit named in
   # .github/local-test-record.json. They are skipped here when every change from that commit to this one is a
-  # document (*.md), a workflow file (.github/) or the record itself; any other change runs tests.yml as before.
+  # document (*.md), a workflow file (.github/) or the record itself; any other change runs tests.yml.
   local:
     runs-on: ubuntu-latest
     outputs:
@@ -53,8 +52,7 @@ jobs:
           echo "tested=$tested" >> "$GITHUB_OUTPUT"
           echo "Suites covered by the local record: $tested" >> "$GITHUB_STEP_SUMMARY"
 
-  # The unit and engine jobs of tests.yml, the same as on main; the release build waits for both unless the local
-  # record covers this commit.
+  # The rust and engine jobs of tests.yml; the release build waits for both unless the local record covers this commit.
   tests:
     needs: local
     if: needs.local.outputs.tested != 'true'

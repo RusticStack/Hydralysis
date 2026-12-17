@@ -1,7 +1,5 @@
-//! CPython `difflib.unified_diff` and the `SequenceMatcher` inside it (Lib/difflib.py), ported
-//! literally: same longest-match scan with the same tie-breaking, same opcode derivation, same
-//! grouping and range formatting. The golden harness compares decompiler output with `n=1`,
-//! `lineterm=""`.
+//! CPython `difflib.unified_diff` and the `SequenceMatcher` inside it (Lib/difflib.py), ported literally: same longest-match
+//! scan with the same tie-breaking, same opcode derivation, same grouping and range formatting.
 
 use std::collections::HashMap;
 
@@ -21,7 +19,6 @@ impl<'a> SequenceMatcher<'a> {
         for (index, line) in b.iter().enumerate() {
             b2j.entry(line.as_str()).or_default().push(index);
         }
-        // autojunk: popular elements, only when b is long enough
         if b.len() >= 200 {
             let n = b.len();
             let mut junked = Vec::new();
@@ -37,7 +34,7 @@ impl<'a> SequenceMatcher<'a> {
         Self { a, b, b2j }
     }
 
-    /// `find_longest_match(alo, ahi, blo, bhi)` — CPython's exact scan and tie-breaking.
+    /// CPython's exact scan and tie-breaking.
     fn find_longest_match(&self, alo: usize, ahi: usize, blo: usize, bhi: usize) -> (usize, usize, usize) {
         let (mut besti, mut bestj, mut bestsize) = (alo, blo, 0);
         let mut j2len: HashMap<usize, usize> = HashMap::new();
@@ -67,7 +64,7 @@ impl<'a> SequenceMatcher<'a> {
         (besti, bestj, bestsize)
     }
 
-    /// `get_matching_blocks` — same queue recursion order, same adjacent-block collapse.
+    /// Same queue recursion order as CPython, same adjacent-block collapse.
     pub fn get_matching_blocks(&self) -> Vec<(usize, usize, usize)> {
         let (la, lb) = (self.a.len(), self.b.len());
         let mut queue = vec![(0, la, 0, lb)];
@@ -85,7 +82,6 @@ impl<'a> SequenceMatcher<'a> {
             }
         }
         matching.sort();
-        // collapse adjacent matching blocks
         let mut collapsed: Vec<(usize, usize, usize)> = Vec::new();
         let (mut i1, mut j1, mut k1) = (0, 0, 0);
         for &(i2, j2, k2) in &matching {
@@ -107,7 +103,6 @@ impl<'a> SequenceMatcher<'a> {
         collapsed
     }
 
-    /// `get_opcodes`.
     pub fn get_opcodes(&self) -> Vec<Opcode> {
         let mut answer = Vec::new();
         let (mut ai, mut bj) = (0, 0);
@@ -132,7 +127,6 @@ impl<'a> SequenceMatcher<'a> {
         answer
     }
 
-    /// `get_grouped_opcodes(n)`.
     pub fn get_grouped_opcodes(&self, n: usize) -> Vec<Vec<Opcode>> {
         let mut codes = self.get_opcodes();
         if codes.is_empty() {

@@ -1,5 +1,5 @@
-//! Rust twins of the white-box cases of tests/test_storelog.py. Tests share process-global state
-//! (compaction thresholds, caches, environment), so they run one at a time under TEST_LOCK.
+//! The store log from the inside. Tests share process-global state (compaction thresholds, caches, environment), so they
+//! run one at a time under TEST_LOCK.
 
 use hy_core::appendlog::{self, AppendLog};
 use hy_core::sealed::{self, backup_path, read_sealed, write_sealed_default};
@@ -245,8 +245,6 @@ fn another_writer_between_two_of_mine_is_seen() {
     assert_eq!(back["scalar"], 1);
     assert_eq!(back["edits"], store["edits"]);
 }
-
-// ---------------------------------------------------------------------------------------------- crashes
 
 fn child(path: &Path, fault: &str, every: u64) -> std::process::ExitStatus {
     let mut command = Command::new(std::env::current_exe().unwrap());

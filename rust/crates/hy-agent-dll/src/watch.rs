@@ -166,10 +166,8 @@ unsafe fn program_thread(thread_id: u32, slots: &[(u64, u64); p::MAX_WATCH]) -> 
 
 /// Program newly-created threads of this process with the currently armed watch slots.
 ///
-/// This is deliberately inside the agent: a new thread can write memory before an external host's next poll, while
-/// the in-process control thread observes it within a few milliseconds. Threads are remembered because suspending
-/// every thread continuously would be needlessly disruptive; when no watch is active the remembered set is dropped so
-/// a later watch starts clean.
+/// Threads are remembered because suspending every thread continuously would be needlessly disruptive; when no watch is active
+/// the remembered set is dropped so a later watch starts clean.
 pub unsafe fn service_watch_threads() {
     unsafe {
         let sec = ring::section();

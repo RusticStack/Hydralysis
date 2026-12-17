@@ -1,7 +1,4 @@
-//! One JSON-in, JSON-out entry point over the plane, for the Python binding.
-//!
-//! `call(name, args)` takes the function name and its arguments as JSON values and returns the answer as JSON, so
-//! the PyO3 layer stays a thin pipe and the calls are testable from Rust.
+//! One JSON-in, JSON-out entry point over the plane: `call(name, args)`.
 
 use std::path::Path;
 
@@ -58,7 +55,7 @@ fn hex(bytes: &[u8]) -> String {
 /// | --- | --- | --- |
 /// | `supports` | `action` | `true` when [`answer_in_project`] answers that action |
 /// | `cache_stats`, `cache_clear` | | the process-wide cache's counters; drop its entries |
-/// | `answer` | request object | the engine-shaped reply of `RusticQuery` |
+/// | `answer` | request object | the reply of the engine's `query` command |
 /// | `info` | | name, path, language, compiler, image base, hash, database version |
 /// | `xrefs_to`, `xrefs_from` | address | the references, in stored order |
 /// | `functions` | | every internal function |
@@ -116,7 +113,7 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value> {
     Ok(value)
 }
 
-/// [`call`] as the binding returns it: `{"ok": value}` or `{"fallback": {"kind", "reason"}}`.
+/// [`call`] with a refusal as data: `{"ok": value}` or `{"fallback": {"kind", "reason"}}`.
 pub fn call_json(name: &str, args: &[Value]) -> Value {
     match call(name, args) {
         Ok(value) => json!({"ok": value}),

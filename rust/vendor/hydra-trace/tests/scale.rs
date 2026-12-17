@@ -1,6 +1,6 @@
-//! Scale gate: 1M synthetic events at bounded memory, ingest rate, p95 of indexed queries
+//! Scale gate (M0): 1M synthetic events at bounded memory, ingest rate, p95 of indexed queries
 //! under 250 ms, and a diff inside its event budget that is byte-identical over three runs.
-//! The 1M run is ignored by default; run it with
+//! The 1M run is `#[ignore]`d in debug builds; run it with
 //! `cargo test --release --test scale -- --ignored --nocapture`. A 50k smoke version always runs.
 
 use hydra_trace::align::{AlignSpec, diff_aligned_default};

@@ -17,7 +17,7 @@ exactly what the Hydra Engine's `query` command would, or declines; a declined q
 | symbols by stored name, xrefs from, bytes | library calls only | No `ghidra_query` action asks them. Compared with the oracle (every symbol row; every function; every memory block against the PE the project was analysed from). |
 | Views with pending overlays, working copies | engine | The stored database does not hold those edits. |
 
-Declined, never guessed: language other than `x86:LE:64:default`; database version outside 19..=33; table versions the
+Declined, never guessed: language other than `x86:LE:64:default`; database version outside `MIN_READABLE_VERSION..=DB_VERSION` of `ghidra-progdb`; table versions the
 progdb crate refuses; address-map entries for spaces other than the language's (overlays); memory blocks outside `ram`;
 uninitialised and mapped memory; programs not marked analysed; a hash different from the target's; a project folder with a
 journal or unknown files beside the database (a save in progress); a database file whose size or mtime changed while it was

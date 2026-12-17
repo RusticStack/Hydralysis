@@ -1,9 +1,9 @@
 //! A line of an import file as Python's `json.loads` reads it, so the importer can word a damaged line as Python does.
 //!
-//! `serde_json` cannot hold what Python reads from some lines: `NaN` and `Infinity`, an integer past 64 bits, a string with
-//! an unpaired surrogate escape. [`load`] keeps each as Python has it ([`Py`]), and [`canonical`] and the schema's
-//! [`crate::schema::Schema::errors`] then judge the line as `trace_canon.canonical_bytes` and `trace_schema.errors` do. A
-//! line that passes both holds nothing `serde_json` cannot hold, and [`Py::into_value`] gives it as a [`Value`].
+//! `serde_json` cannot hold what Python reads from some lines: `NaN` and `Infinity`, an integer past 64 bits, a string
+//! with an unpaired surrogate escape. [`load`] keeps each as Python has it ([`Py`]), and [`canonical`] and the schema's
+//! [`crate::schema::Schema::errors`] then judge the line. A line that passes both holds nothing `serde_json` cannot hold,
+//! and [`Py::into_value`] gives it as a [`Value`].
 
 use serde_json::{Map, Number, Value};
 use std::cmp::Ordering;
@@ -33,13 +33,12 @@ impl PyStr {
         self.surrogates.is_some()
     }
 
-    /// `len(text)`.
+    /// The number of code points, as Python's `len` counts.
     #[must_use]
     pub fn len(&self) -> usize {
         self.surrogates.as_ref().map_or_else(|| self.text.chars().count(), Vec::len)
     }
 
-    /// `len(text) == 0`.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
@@ -218,7 +217,7 @@ impl Reader<'_> {
         Some(token.parse::<i128>().map_or(Py::Big(token.starts_with('-')), Py::Int))
     }
 
-    /// The rest of a string after its opening quote, escapes read as `py_scanstring` reads them.
+    /// The rest of a string after its opening quote, escapes read as Python's JSON decoder reads them.
     fn string(&mut self) -> PyStr {
         let mut points: Vec<u32> = Vec::new();
         let mut lone = false;
@@ -270,7 +269,7 @@ impl Reader<'_> {
     }
 }
 
-/// `trace_canon.canonical_bytes(value)` refuses VALUE: the `NotCanonical` text, else `None`.
+/// Why VALUE has no canonical form (in the recorded words), else `None`.
 #[must_use]
 pub fn canonical(value: &Py) -> Option<&'static str> {
     const LOW: i128 = -(1 << 63);

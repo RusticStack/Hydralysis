@@ -1,4 +1,4 @@
-//! `ghidra_run` option handling and script staging (`hydralysis.userscripts`).
+//! `ghidra_run` option handling and script staging.
 
 use std::path::{Path, PathBuf};
 
@@ -10,23 +10,22 @@ use hy_core::sealed::{self, ReadOptions};
 /// The isolation values a caller may ask for. `shared` never (D47); `worker` is chosen for a view, not asked for.
 pub const ASKABLE: [&str; 2] = ["private", "exclusive"];
 pub const OPTION_KEYS: [&str; 2] = ["isolation", "readonly"];
-/// The engine's `scriptIsolation` version from which `isolation:"worker"` exists (E7 advertises 2).
+/// The engine's `scriptIsolation` version from which `isolation:"worker"` exists.
 pub const WORKER_VERSION: i64 = 2;
 
 /// Why [`choose`] did not pick an isolation.
 #[derive(Debug, thiserror::Error)]
 pub enum Refusal {
-    /// `userscripts.NotAvailable`: the engine lacks the capability; answered `not_available`, nothing is run.
+    /// The engine lacks the capability; answered `not_available`, nothing is run.
     #[error("{message}")]
     NotAvailable { capability: &'static str, message: String },
-    /// A Python `ValueError`.
     #[error("{0}")]
     Value(String),
 }
 
 /// The validated `ghidra_run` options: only `isolation` (private, exclusive) and `readonly` (a boolean).
 ///
-/// `None` (Python `None`) and JSON `null` give an empty set; anything but an object is refused.
+/// `None` and JSON `null` give an empty set; anything but an object is refused.
 pub fn check_options(options: Option<&Value>) -> std::result::Result<Map<String, Value>, String> {
     let options = match options {
         None | Some(Value::Null) => return Ok(Map::new()),
@@ -38,7 +37,6 @@ pub fn check_options(options: Option<&Value>) -> std::result::Result<Map<String,
     if !unknown.is_empty() {
         return Err(format!("ghidra_run options take isolation and readonly (and as); not {}", unknown.join(", ")));
     }
-    // `options.get("isolation")` is None for a missing key and for an explicit null alike.
     match options.get("isolation") {
         None | Some(Value::Null) => {}
         Some(Value::String(s)) if s == "shared" => {
@@ -87,7 +85,7 @@ pub fn choose(level: i64, on_view: bool, changed: bool, asked: Option<&str>) -> 
     Ok(Some(if changed { "exclusive" } else { "private" }.into()))
 }
 
-/// Python `str.isspace` for one character (`char::is_whitespace` plus the four information separators).
+/// Python's `str.isspace` for one character (`char::is_whitespace` plus the four information separators).
 fn py_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
@@ -96,7 +94,7 @@ fn py_strip(text: &str) -> &str {
     text.trim_matches(py_space)
 }
 
-/// `str.splitlines()`: the line boundaries Python knows (`\n \r \r\n \v \f \x1c-\x1e \x85 \u2028 \u2029`).
+/// Lines as Python's `str.splitlines` cuts them (`\n \r \r\n \v \f \x1c-\x1e \x85 \u2028 \u2029`).
 fn splitlines(text: &str) -> Vec<&str> {
     let mut lines = Vec::new();
     let mut start = 0;
@@ -129,12 +127,12 @@ fn usage_of(text: &str) -> String {
     String::new()
 }
 
-/// Python `Path` ordering on Windows: component-wise on the lower-cased text.
+/// Windows file names sort without case.
 fn sort_key(name: &str) -> String {
     if cfg!(windows) { name.to_lowercase() } else { name.to_string() }
 }
 
-/// `PurePath.suffix`: from the last dot, empty for a dotfile or a trailing dot.
+/// The extension from the last dot; empty for a dotfile or a trailing dot.
 fn py_suffix(name: &str) -> &str {
     match name.rfind('.') {
         Some(i) if i > 0 && i + 1 < name.len() => &name[i..],
@@ -142,9 +140,8 @@ fn py_suffix(name: &str) -> &str {
     }
 }
 
-/// `userscripts.list_scripts` after the target is resolved: `folder` is `selected.get("scripts")` (empty or `None`: unset).
-///
-/// `shown` is `str(Path(folder))`, which the caller normalises; it is only used in the "no scripts" text.
+/// The scripts of a target with their `usage` lines. `folder` is the target's scripts folder (empty or `None`: unset);
+/// `shown` is that folder as the "no scripts" text names it.
 pub fn list_scripts(target: &str, folder: Option<&str>, shown: &str, name_filter: &str) -> Result<String> {
     let folder = folder.filter(|f| !f.is_empty());
     let dir = folder.map(PathBuf::from).filter(|p| p.is_dir());
@@ -171,12 +168,12 @@ pub fn list_scripts(target: &str, folder: Option<&str>, shown: &str, name_filter
     Ok(if rows.is_empty() { format!("no scripts in {shown}") } else { rows.join("\n") })
 }
 
-/// `str(path.resolve())` for Hydralysis paths, preserving user-spelled Windows 8.3 components as Python did.
+/// The absolute path as text; Windows 8.3 components stay as the user spelled them.
 fn resolved(path: &Path) -> Result<String> {
     Ok(hy_store::config::resolved(path).display().to_string())
 }
 
-/// `userscripts._stage`: copy `source` into the user-scripts folder `staged_dir` and record who owns the name.
+/// Copy `source` into the user-scripts folder `staged_dir` and record who owns the name.
 /// Returns the staged file name.
 pub fn stage(staged_dir: &Path, source: &Path) -> Result<String> {
     let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

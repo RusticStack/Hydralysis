@@ -1,7 +1,5 @@
-//! Port of `hydralysis/analysis.py::validate_options` (the compact advanced-query options).
-//!
-//! All of it, the branches that read the file system (`diff checks`, batch `file`, `import_types`, `import_archive`) and
-//! Python's `re` (`scan regex`, through [`crate::pyre`]) included: the exceptions are Python's, with its words.
+//! The options of the advanced query actions, checked and normalized. The recordings compare the refusals, so they keep
+//! Python's exception classes and words; `re` (`scan regex`) goes through [`crate::pyre`].
 
 use std::path::{Path, PathBuf};
 
@@ -11,10 +9,9 @@ use sha2::{Digest, Sha256};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Invalid {
-    /// The exact `ValueError` message.
+    /// The exact message of a `ValueError`.
     Value(String),
-    /// Another exception of the original: its class (`TypeError`, `OverflowError`, `FileNotFoundError`, `JSONDecodeError`, ...)
-    /// and `str()`.
+    /// Another exception: its class (`TypeError`, `OverflowError`, `FileNotFoundError`, `JSONDecodeError`, ...) and `str()`.
     Raise { class: &'static str, message: String },
 }
 
@@ -56,7 +53,7 @@ fn shown(path: &Path) -> String {
     hy_store::config::py_path_str(&text).unwrap_or_else(|| text.into_owned())
 }
 
-/// `str(Path(text).expanduser().resolve())`.
+/// `str(Path(text).resolve())`.
 fn resolved_text(path: &Path) -> String {
     hy_store::config::resolved(path).to_string_lossy().into_owned()
 }
@@ -73,7 +70,6 @@ fn json_of(data: &[u8]) -> Res<Value> {
     })
 }
 
-/// `workcopy.with_view({"key": ...}, view)`'s check of the name.
 fn view_name(view: &Value) -> Res<()> {
     let ok = match view {
         Value::String(name) => {
@@ -170,7 +166,7 @@ fn digest(v: Option<&Value>) -> Res<String> {
     }
 }
 
-/// `str(value)` of the JSON types an address option may arrive as (None when it cannot be an address).
+/// `str(value)` of the JSON types an address option may arrive as.
 fn str_of(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -300,7 +296,7 @@ fn allowed_for(action: &str, record: bool) -> Option<Vec<&'static str>> {
     Some(v)
 }
 
-/// `validate_options(action, options, _record=record)`. `options` is None or an object (checked by the caller).
+/// With RECORD the options are a normalized record: its computed provenance is read instead of the input files.
 pub fn validate_options(action: &str, options: Option<&Map<String, Value>>, record: bool) -> Res<Value> {
     let empty = Map::new();
     let options = options.unwrap_or(&empty);
@@ -483,7 +479,7 @@ fn type_edit(mut out: Map<String, Value>, record: bool) -> Res<Value> {
         Value::Object(_) => Some("dict"),
         _ => None,
     }) {
-        // `kind not in _TYPE_KINDS` with a value a set cannot hold
+        // Python's words for a value a set cannot hold
         return raise("TypeError", format!("cannot use '{unhashable}' as a set element (unhashable type: '{unhashable}')"));
     }
     let kind_s = match &kind {
@@ -694,7 +690,7 @@ fn batch(value: &Map<String, Value>, recorded: bool) -> Res<Value> {
     Ok(Value::Object(result))
 }
 
-/// The first LIMIT bytes of PATH (`open(path, "rb").read(limit)`).
+/// The first LIMIT bytes of PATH.
 fn read_bounded(path: &Path, limit: usize) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut data = Vec::new();
@@ -706,16 +702,15 @@ fn hex_digest(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// `analysis.MAX_CORPUS_BYTES`.
 const MAX_CORPUS_BYTES: i128 = 1024 * 1024 * 1024;
 
-/// `Path(text).expanduser()` from the option NAME, and how Python shows it.
+/// The path in the option NAME, `~` expanded.
 fn given_path(value: &Map<String, Value>, name: &str) -> Res<PathBuf> {
     let given = text(Some(value.get(name).unwrap_or(&json!(""))), name, 32768, true)?;
     Ok(pyos::expand_user(&given))
 }
 
-/// `_corpus`: a type corpus is referenced by content hash; replay reads Hydralysis's own copy.
+/// A type corpus is referenced by content hash; replay reads Hydralysis's own copy.
 fn corpus(value: &Map<String, Value>, recorded: bool) -> Res<Value> {
     let mut result = Map::new();
     result.insert("kind".into(), json!("import_types"));
@@ -753,7 +748,7 @@ fn corpus(value: &Map<String, Value>, recorded: bool) -> Res<Value> {
     Ok(Value::Object(result))
 }
 
-/// `_archive`: archives are snapshotted by content identity and never reread on replay.
+/// Archives are snapshotted by content identity and never reread on replay.
 fn archive(value: &Map<String, Value>, recorded: bool) -> Res<Value> {
     let mut result = Map::new();
     result.insert("kind".into(), json!("import_archive"));

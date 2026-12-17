@@ -1,13 +1,11 @@
-//! How a ported function ends when it does not return a value.
+//! How a function ends when it does not return a value.
 //!
-//! The Python originals raise exceptions the callers (and tests) match by type and message, or they run on inputs the
-//! Rust code does not model exactly. [`Failure::Raise`] carries the exception the original raises; [`Failure::Fallback`]
-//! means "the original must run instead" (a Python `int` past 64 bits, a JSON constant `NaN`, a non-string where the
-//! original calls `str()`, ...). The PyO3 binding turns the first into the Python exception and the second into `None`.
+//! [`Failure::Raise`] carries the exception Python would raise; callers and recordings match it by type and message.
+//! [`Failure::Fallback`] marks an input that is not modelled exactly (a Python `int` past 64 bits, a JSON constant `NaN`, a
+//! non-string where Python calls `str()`, ...); the caller words the refusal.
 
 use std::fmt;
 
-/// The Python exception class a [`Raise`] stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     ValueError,
@@ -25,14 +23,12 @@ impl Kind {
     }
 }
 
-/// An exception the Python original raises.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Raise {
     pub kind: Kind,
     pub message: String,
 }
 
-/// Why a ported function produced no value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
     Raise(Raise),
@@ -67,7 +63,7 @@ impl fmt::Display for Failure {
 impl std::error::Error for Failure {}
 
 impl From<hy_query::session::DecompileError> for Failure {
-    /// The error of a Python `int(value)` (`hy_query::session::py_int`): its own exceptions, or "not modelled".
+    /// The error of a Python `int(value)` (`hy_query::session::py_int`).
     fn from(error: hy_query::session::DecompileError) -> Self {
         use hy_query::session::DecompileError as E;
         match error {

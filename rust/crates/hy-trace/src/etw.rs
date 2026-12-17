@@ -1,5 +1,4 @@
-//! Launch and supervise the `hydra-etw` consumer for a trace session and report what it could not cover, ported from
-//! `hydralysis.trace_etw`.
+//! Launch and supervise the `hydra-etw` consumer for a trace session and report what it could not cover.
 //!
 //! The consumer writes its own segment (`etw.seg`) and health (`etw.health.json`) beside the agent's. Not being elevated is not
 //! an error of the session: it is missing coverage, recorded as the limitation `etw-not-elevated`.
@@ -29,7 +28,7 @@ pub fn find_binary() -> Option<PathBuf> {
     which("hydra-etw")
 }
 
-/// `shutil.which`: the current folder then PATH on Windows, with each `PATHEXT` extension.
+/// The current folder then PATH on Windows, with each `PATHEXT` extension.
 fn which(name: &str) -> Option<PathBuf> {
     let mut folders: Vec<PathBuf> = Vec::new();
     if cfg!(windows) {
@@ -87,7 +86,7 @@ impl EtwConsumer {
     /// Start the consumer. The result says whether it is running or why not (never an error for a missing tool).
     ///
     /// # Errors
-    /// The folder cannot be made or the tool cannot be started, as the Python raises `OSError` here.
+    /// The folder cannot be made or the tool cannot be started.
     pub fn start(&mut self) -> std::io::Result<Value> {
         let Some(binary) = self.binary.clone() else {
             return Ok(json!({"state": "unavailable", "limitation": "etw-binary-missing"}));
@@ -135,7 +134,7 @@ impl EtwConsumer {
         let Some(process) = self.process.as_mut() else {
             return Ok(None);
         };
-        // A Windows exit code is unsigned, as Python shows it.
+        // A Windows exit code is unsigned.
         Ok(process.try_wait()?.map(|status| status.code().unwrap_or(-1) as u32))
     }
 
@@ -253,7 +252,6 @@ mod tests {
         consumer
     }
 
-    // test_trace_extras.EtwSupervisor.test_missing_binary_is_unavailable_not_an_error
     #[test]
     fn test_missing_binary_is_unavailable_not_an_error() {
         let folder = Folder::new("missing");
@@ -262,8 +260,6 @@ mod tests {
         assert_eq!(etw.stop(Duration::from_secs(1)).unwrap(), json!({"state": "not-started"}));
     }
 
-    // test_trace_extras.EtwSupervisor.test_not_elevated_is_recorded_as_missing_coverage (a stand-in tool: `verify_segment` of
-    // its segment is the Python test's, with the real tool)
     #[test]
     fn test_not_elevated_is_recorded_as_missing_coverage() {
         let folder = Folder::new("refused");
@@ -277,7 +273,6 @@ mod tests {
         assert_eq!(coverage["complete"], false);
     }
 
-    // test_trace_extras.EtwSupervisor.test_elevated_session_records_and_verifies (a stand-in tool)
     #[test]
     fn test_elevated_session_records_and_verifies() {
         let folder = Folder::new("running");

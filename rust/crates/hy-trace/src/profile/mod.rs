@@ -1,5 +1,5 @@
-//! The trace profile SDK, ported from `hydralysis.profiles`: a TOML loader and validator, build-bound hook verification,
-//! the probe specs of the verified hooks, and query modules.
+//! The trace profile SDK: a TOML loader and validator, build-bound hook verification, the probe specs of the verified
+//! hooks, and query modules.
 //!
 //! A profile is refused as a whole with every problem listed, never half-loaded. The content hash of the manifest and of
 //! every file it names (query modules) is computed here and recorded in the trace session, so a session says exactly which
@@ -25,7 +25,6 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The size a manifest may have.
 const MAX_MANIFEST_BYTES: usize = 512 * 1024;
 
 /// `baseline_fixtures.toml`, the fixtures-only profile that ships with Hydralysis.
@@ -49,7 +48,7 @@ impl ProfileError {
         Self { errors: vec![error], code: "profile_unreadable".to_owned() }
     }
 
-    /// Python's `str(error)`: at most six reasons.
+    /// The text, with at most six reasons.
     pub fn message(&self) -> String {
         let shown: Vec<&str> = self.errors.iter().take(6).map(String::as_str).collect();
         let more = if self.errors.len() > 6 { "; ..." } else { "" };
@@ -65,7 +64,7 @@ impl ProfileError {
 /// A validated profile: `data` is the normalised manifest, `files` the SHA-256 of every file it depends on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
-    /// The normalised manifest, keys in the Python's insertion order.
+    /// The normalised manifest, keys in the recorded order.
     pub data: Value,
     pub files: BTreeMap<String, String>,
     /// Where sibling query modules live; `None` refuses them.
@@ -82,7 +81,6 @@ impl Profile {
         Self { data, files, directory, id, sha256 }
     }
 
-    /// The hook HOOK_ID.
     pub fn hook(&self, hook_id: &str) -> Option<&Value> {
         self.rows("hooks").iter().find(|hook| hook["id"] == hook_id)
     }
@@ -174,8 +172,8 @@ pub fn load_baseline() -> Result<Profile, ProfileError> {
     load_text(BASELINE, None, "baseline_fixtures.toml")
 }
 
-/// `Path.resolve()`, for a path that may not exist: `..` removed, the part that exists canonicalised, the rest appended, and
-/// no `\\?\` prefix, so that the text is what Python shows.
+/// The absolute path, for one that may not exist: `..` removed, the part that exists canonicalised, the rest appended,
+/// and no `\\?\` prefix.
 pub(crate) fn resolve(path: &Path) -> PathBuf {
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut existing = absolute.as_path();

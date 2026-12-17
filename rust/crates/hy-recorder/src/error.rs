@@ -3,8 +3,7 @@
 use std::fmt;
 
 /// A refused or failed call. `kind` is the name of the Python exception class the same refusal raises (`ValueError`,
-/// `RuntimeError`, `PermissionError`, `TimeoutError`, `TypeError`, ...), or `NotNative` for a target only the Python worker
-/// serves.
+/// `RuntimeError`, `PermissionError`, `TimeoutError`, `TypeError`, ...), or `NotNative` for a call only the host can answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunnerError {
     pub kind: String,

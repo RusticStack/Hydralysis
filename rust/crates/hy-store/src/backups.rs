@@ -1,9 +1,8 @@
-//! Backups of a lineage's head generation (PROTOCOL-3.md 4.5, 3.4, D28, D66), the port of `hydralysis.backups`.
+//! Backups of a lineage's head generation (PROTOCOL-3.md 4.5, 3.4, D28, D66).
 //!
 //! The client makes the backup: a fork of the source with `writable:false` into the backup folder, then every file
 //! is re-hashed, `backup.json` is written last (the folder is invisible without one that verifies) and the copy is
-//! sealed. The engine is pluggable through [`BackupEngine`]; everything else is ported here. Nothing deletes a
-//! backup unless `remove` runs with `confirm: true`.
+//! sealed. Nothing deletes a backup unless `remove` runs with `confirm: true`.
 
 use crate::config::{dumps_indent2, now_iso, py_str, py_truthy, root_path};
 use crate::lineage::{self, BackupError, Error, Result, SEAL_MARKER, backups_log, canonical, fileset_sha256, self_hash, tree_files};
@@ -23,15 +22,13 @@ pub const ENGINE_BACKUP_CAPABILITY: &str = "backup";
 pub const DEFAULTS: [(&str, i64); 4] =
     [("backup_min_verified", 1), ("backup_min_independent", 0), ("backup_confirm_gb", 50), ("backup_root_warn_gb", 200)];
 
-/// The engine calls a backup needs (`hydra.Engine`); the engine lane plugs the real client in.
+/// The engine calls a backup needs.
 pub trait BackupEngine {
-    /// `engine.call(command, **fields)`; an `Err(message)` is a `hydra.EngineError`.
     fn call(&self, command: &str, fields: Value) -> std::result::Result<Value, EngineFailure>;
-    /// `engine.capabilities()`; an error means a hydra.2/3 engine.
+    /// An error means a hydra.2/3 engine.
     fn capabilities(&self) -> std::result::Result<Vec<String>, EngineFailure>;
-    /// `engine.hello()`.
     fn hello(&self) -> Value;
-    /// `hydra.identity()`: who is making the backup.
+    /// Who is making the backup.
     fn identity(&self) -> Value;
 }
 
@@ -56,8 +53,6 @@ impl From<EngineFailure> for Error {
 fn value_err(message: impl Into<String>) -> Error {
     Error::Core(hy_core::Error::value(message))
 }
-
-// -------------------------------------------------------------------------------------------------------- policy
 
 fn number_of(value: &Value) -> Option<f64> {
     match value {
@@ -103,7 +98,6 @@ pub fn size_of(folder: &Path) -> u64 {
     lineage::walk_files(folder).map(|files| files.iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum()).unwrap_or(0)
 }
 
-/// `<stamp>-<revision[:8]>-<purpose>`.
 pub fn backup_id(revision: &str, purpose: &str, when: Option<f64>) -> String {
     let secs = when.unwrap_or_else(crate::config::unix_now) as i64;
     let (y, mo, d, h, mi, s) = crate::config::gmtime(secs);
@@ -123,7 +117,7 @@ fn volume(path: &Path) -> Option<u64> {
     lineage::file_identity(&probe).map(|(v, _)| v)
 }
 
-/// Make FOLDER and everything under it writable (best effort), so it can be removed.
+/// Best effort, so that the folder can be removed.
 fn writable_tree(folder: &Path) {
     fn make(path: &Path) {
         if let Ok(meta) = fs::metadata(path) {
@@ -163,8 +157,6 @@ fn free_bytes(_path: &Path) -> Option<u64> {
     None
 }
 
-// ----------------------------------------------------------------------------------------------------- the log
-
 pub fn logged(settings: &Value, lineage_id: &str) -> Result<Vec<Value>> {
     Ok(backups_log(settings, lineage_id)?.scan()?.records)
 }
@@ -202,8 +194,6 @@ pub fn preview(settings: &Value, lineage_id: &str, source_gpr: &str) -> Result<V
         json!({"bytes": size, "confirm_gb": wanted["backup_confirm_gb"], "needs_confirmation": (size as f64) > confirm_gb * GIB, "roots": rows}),
     )
 }
-
-// -------------------------------------------------------------------------------------------------- making one
 
 /// A fork of the source that holds nothing open for writing (`writable:false`).
 fn fork_into(settings: &Value, engine: &dyn BackupEngine, source_gpr: &str, destination: &Path, mode: &str) -> Result<Value> {
@@ -538,8 +528,6 @@ fn make_one(
               "manifest": manifest, "manifestSha256": digest, "root": root["path"]}))
 }
 
-// ------------------------------------------------------------------------------------------ reading, verifying
-
 pub fn read_backup(folder: &Path) -> Option<Value> {
     let data = fs::read(folder.join("backup.json")).ok()?;
     let manifest = json::loads(&data).ok()?;
@@ -706,8 +694,6 @@ pub fn listing(settings: &Value, lineage_id: &str, verify_all: bool) -> Result<V
     Ok(json!({"lineage": lineage_id, "backups": rows, "invisible": scan.invisible, "independent_verified": independent,
               "logged_but_missing": missing, "policy": policy_without_roots, "roots": wanted["roots"]}))
 }
-
-// ------------------------------------------------------------------------------ retention: remove is a dry run
 
 /// Generations that `remove` refuses: generation 0, the head, every generation the revert chain can reach and the
 /// base of a live view.
@@ -905,9 +891,8 @@ pub fn adopt_legacy(folder: &Path, engine: Option<&dyn BackupEngine>, lineage_id
     Ok(Value::Object(outcome))
 }
 
-/// `backend action=backups options.op=list|verify|remove` for an already resolved lineage (target resolution and the
-/// engine factory belong to the caller). Returns the result object WITHOUT the `op` key; errors that Python turns into
-/// a payload (`BackupError`, `LineageError`) stay errors here, the caller renders `payload()`.
+/// Target resolution and the engine factory belong to the caller. The result has no `op` key; a `BackupError` or
+/// `LineageError` stays an error here, and the caller renders its `payload()`.
 pub fn run_op(settings: &Value, lineage_id: &str, options: &Value, adopter: &dyn Fn() -> Option<Box<dyn BackupEngine>>) -> Result<Value> {
     let op = options.get("op").and_then(Value::as_str).unwrap_or("list");
     match op {

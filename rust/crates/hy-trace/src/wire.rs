@@ -1,6 +1,4 @@
 //! The trace wire: canonical JSON, the chained raw segment, keyed ids, the agent batch decoder and the event encoder.
-//! Moved out of the PyO3 layer (`native/src/trace.rs` is its thin Python wrapper). The pure-Python twin is
-//! `hydralysis.trace_wire`; tests/test_trace_wire.py feeds both the same input and requires identical bytes.
 
 use hmac::{Hmac, Mac};
 use serde_json::{Map, Value, json};
@@ -37,7 +35,6 @@ pub fn hex(bytes: &[u8]) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
-// ---- canonical JSON -------------------------------------------------------------------------------------------------
 fn canon_string(s: &str, out: &mut Vec<u8>) {
     out.push(b'"');
     // Fast path: printable ASCII with nothing to escape is copied as one run.
@@ -106,9 +103,8 @@ fn canon_write(value: &Value, out: &mut Vec<u8>) -> Result<(), String> {
         }
         Value::Object(map) => {
             // The canonical order is Python's sorted() order of the keys (code points = UTF-8 byte order). `Map` iterates
-            // in sorted order unless some crate in the build turns on serde_json's `preserve_order` (cargo unifies the
-            // feature across the whole build, and hy-query does), so the order is checked, not assumed: sorted maps
-            // are written in place, any other is sorted first.
+            // in insertion order when any crate of the build turns on serde_json's `preserve_order`, so the order is
+            // checked: a sorted map is written in place, any other is sorted first.
             out.push(b'{');
             let in_order = map.keys().zip(map.keys().skip(1)).all(|(a, b)| a.as_bytes() <= b.as_bytes());
             if in_order {
@@ -154,7 +150,6 @@ pub fn keyed(key: &[u8], data: &[u8]) -> String {
     }
 }
 
-// ---- the raw segment ------------------------------------------------------------------------------------------------
 pub struct Chain {
     pub head: String,
     pub n: u64,
@@ -268,7 +263,6 @@ pub struct EnvelopeStatic {
     pub source_id_json: Vec<u8>,
 }
 
-// ---- the batch ------------------------------------------------------------------------------------------------------
 pub struct Header {
     pub producer_gen: u32,
     pub batch_seq: u32,
@@ -372,7 +366,6 @@ pub fn decode(data: &[u8]) -> Result<(Header, Vec<Rec>), String> {
     Ok((header, records))
 }
 
-// ---- the encoder ----------------------------------------------------------------------------------------------------
 #[derive(Clone)]
 pub struct Site {
     pub name: String,
@@ -486,7 +479,7 @@ fn is_token_char(c: u8) -> bool {
     c.is_ascii_alphanumeric() || b"+/_.-".contains(&c)
 }
 
-/// The twin of `trace_wire.redact_preview`: `(preview, masked span count)`, hand-written so both give the same bytes.
+/// The printable text of RAW with its secrets masked and cut to LIMIT, and the number of masked spans.
 pub fn redact_preview(raw: &[u8], wide: bool, limit: usize) -> (String, u64) {
     let text = printable(raw, wide);
     let lower: Vec<u8> = text.iter().map(u8::to_ascii_lowercase).collect();
@@ -563,7 +556,7 @@ pub fn redact_preview(raw: &[u8], wide: bool, limit: usize) -> (String, u64) {
     (out, spans)
 }
 
-/// Turns agent batches into chained TRACE-1 events (the twin of `trace_wire.SegmentEncoder`).
+/// Turns agent batches into chained TRACE-1 events.
 pub struct SegmentEncoder {
     pub producer_gen: u32,
     pub sites: HashMap<u16, Arc<Site>>,
@@ -937,7 +930,7 @@ impl SegmentEncoder {
 }
 
 impl SegmentEncoder {
-    /// The loss only the out-of-band counters know, as gap events (the body of `finalize`).
+    /// The loss only the out-of-band counters know, as gap events.
     pub fn finalize_rows(&mut self, mut rows: Vec<(u16, u64, u64)>, t_ns: u64, no_ring: u64) -> Result<Vec<u8>, String> {
         rows.sort_by_key(|r| r.0);
         let mut out = Vec::new();
@@ -964,7 +957,7 @@ impl SegmentEncoder {
         Ok(out)
     }
 
-    /// One control event on the chain (the body of `encode_event`).
+    /// One control event on the chain.
     pub fn control_event(&mut self, kind: &str, t_ns: u64, tid: Option<u32>, payload: Value, skip: u64) -> Result<Vec<u8>, String> {
         self.source_seq += skip;
         if kind == "core.capture.gap" {
@@ -1026,7 +1019,7 @@ impl SegmentEncoder {
     }
 }
 
-/// The chain's start for one segment (`trace_wire.genesis_hash`).
+/// The chain's start for one segment.
 pub fn genesis_hash(segment: &str) -> String {
     Chain::new(segment).head
 }

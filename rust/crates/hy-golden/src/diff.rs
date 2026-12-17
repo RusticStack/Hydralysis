@@ -1,5 +1,5 @@
-//! `golden.py`'s diff and gate: per-entry classification, bounded examples with diff excerpts,
-//! the corpus/fixtures profiles and the mismatch rules.
+//! Diff and gate: per-entry classification, bounded examples with diff excerpts, the corpus/fixtures profiles and the
+//! mismatch rules.
 
 use std::path::Path;
 
@@ -44,7 +44,6 @@ pub fn classify(a: Option<&Map<String, Value>>, b: Option<&Map<String, Value>>) 
     "failed_in_both"
 }
 
-/// python statistics.median.
 pub fn median(values: &[f64]) -> f64 {
     let mut ordered = values.to_vec();
     ordered.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -52,7 +51,7 @@ pub fn median(values: &[f64]) -> f64 {
     if n % 2 == 1 { ordered[n / 2] } else { (ordered[n / 2 - 1] + ordered[n / 2]) / 2.0 }
 }
 
-/// `percentile` as golden.py implements it.
+/// Linear interpolation between the two nearest ranks.
 pub fn percentile(values: &[f64], fraction: f64) -> f64 {
     let mut ordered = values.to_vec();
     ordered.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -65,7 +64,6 @@ pub fn percentile(values: &[f64], fraction: f64) -> f64 {
     ordered[low] + (ordered[high] - ordered[low]) * (rank - low as f64)
 }
 
-/// `timing_table`.
 pub fn timing_table(rows: &Map<String, Value>, field: &str) -> Vec<Map<String, Value>> {
     let mut groups: Vec<(&str, Vec<f64>)> = BUCKETS.iter().map(|name| (*name, Vec::new())).collect();
     for row in rows.values() {
@@ -109,7 +107,6 @@ pub fn timing_table(rows: &Map<String, Value>, field: &str) -> Vec<Map<String, V
     table
 }
 
-/// `render_timing`.
 pub fn render_timing(table: &[Map<String, Value>], title: &str) -> String {
     let mut lines: Vec<String> = if title.is_empty() { Vec::new() } else { vec![title.to_string()] };
     lines.push("| bucket | n | min ms | median ms | p95 ms | max ms |".to_string());
@@ -128,7 +125,7 @@ pub fn render_timing(table: &[Map<String, Value>], title: &str) -> String {
     lines.join("\n")
 }
 
-/// `_excerpt`: unified diff of the two texts at the given level, bounded.
+/// Unified diff of the two texts at the given level, bounded.
 fn excerpt(a_text: Option<&str>, b_text: Option<&str>, level: &str, lines: usize) -> Vec<String> {
     let left: Vec<String> = normalise(a_text.unwrap_or(""), level).unwrap().split('\n').map(str::to_string).collect();
     let right: Vec<String> = normalise(b_text.unwrap_or(""), level).unwrap().split('\n').map(str::to_string).collect();
@@ -188,7 +185,6 @@ impl Default for DiffOptions {
     }
 }
 
-/// `diff_captures`.
 pub fn diff_captures(dir_a: &Path, dir_b: &Path, options: &DiffOptions) -> Result<Map<String, Value>, String> {
     let (head_a, rows_a, text_a) = read_capture(dir_a, options.with_text)?;
     let (head_b, rows_b, text_b) = read_capture(dir_b, options.with_text)?;
@@ -331,7 +327,7 @@ fn pyround4(x: f64) -> f64 {
     format!("{x:.4}").parse().unwrap()
 }
 
-/// python's str() of a possibly-None value in an f-string-ish interpolation: None or the value.
+/// The value as the report prints it: `None` when it is missing or null.
 fn python_repr_null(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => "None".to_string(),
@@ -340,7 +336,7 @@ fn python_repr_null(value: Option<&Value>) -> String {
     }
 }
 
-/// `render_report` — the one-screen text form python printed after a diff.
+/// The one-screen text form of a diff.
 pub fn render_report(report: &Map<String, Value>) -> String {
     let get = |key: &str| report.get(key).cloned().unwrap_or(Value::Null);
     let brief = |side: &str| -> Map<String, Value> { report.get(side).and_then(Value::as_object).cloned().unwrap_or_default() };

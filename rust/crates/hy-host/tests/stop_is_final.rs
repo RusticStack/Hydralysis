@@ -1,4 +1,4 @@
-//! A background job that outlives `backend action=stop` must not start the daemon again (the surviving-daemon defect).
+//! A background job that outlives `backend action=stop` must not start the daemon again.
 //!
 //! No engine is needed: the install is a folder that does not exist, so a connect that is let through ends in the launcher's
 //! failure, and one that is refused ends in the stop's refusal before the launcher is asked. Its own test binary, because

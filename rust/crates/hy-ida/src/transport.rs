@@ -1,4 +1,4 @@
-//! Transport seam (`IdaTransport` / `IdaWorkerHandle`) and external command stdio adapter.
+//! How an IDA worker is reached, and the adapter for a worker command of the user's own.
 
 use crate::config::IdaConfig;
 use crate::error::{IdaError, Result};
@@ -9,29 +9,22 @@ use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-/// One live IDA worker handle (real external process or deterministic in-process fake).
 pub trait IdaWorkerHandle: Send + Sync {
-    /// Send one RPC request and return its `result` payload.
+    /// The `result` of one request.
     fn call(&self, req: &WorkerRequest, cancel: Option<&dyn Fn() -> bool>) -> Result<Value>;
-    /// Whether the underlying worker is still alive.
     fn is_alive(&self) -> bool;
-    /// Optional OS process identifier of the worker.
     fn pid(&self) -> Option<u32> {
         None
     }
-    /// Terminate the worker process/handle.
     fn terminate(&self) -> Result<()>;
 }
 
-/// Factory seam for spawning IDA workers for a given database path.
 pub trait IdaTransport: Send + Sync {
     fn spawn(&self, config: &IdaConfig, idb_path: &Path) -> Result<Arc<dyn IdaWorkerHandle>>;
 }
 
-/// Concrete transport that spawns an external worker command configured in `IdaConfig::worker_command`
-/// and speaks newline-delimited JSON RPC over stdin/stdout.
-///
-/// Used only when one is configured: [`crate::idat::IdatTransport`] runs the worker this crate brings inside `idat` itself.
+/// The worker command of `IdaConfig::worker_command`, spoken to in newline-delimited JSON over stdin and stdout. Used only when
+/// one is configured: [`crate::idat::IdatTransport`] runs the worker this crate brings inside `idat` itself.
 #[derive(Debug, Default, Clone)]
 pub struct ExternalCommandTransport;
 

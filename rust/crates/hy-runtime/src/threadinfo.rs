@@ -1,6 +1,6 @@
-//! What Frida's `Process.enumerateThreads()` reports: each thread's scheduler state and, for a thread that can be
-//! stopped for a moment, its register context. The state comes from the system's own process/thread table
-//! (`NtQuerySystemInformation`), the registers from `GetThreadContext` on a thread suspended only for the read.
+//! Each thread's scheduler state, under the names and in the register order Frida uses, and, for a thread that can be stopped for a
+//! moment, its register context. The state comes from the system's own process/thread table (`NtQuerySystemInformation`), the registers
+//! from `GetThreadContext` on a thread suspended only for the read.
 use crate::session::Session;
 use hy_agent_proto as proto;
 use std::collections::HashMap;

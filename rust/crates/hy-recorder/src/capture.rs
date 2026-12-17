@@ -1,5 +1,5 @@
-//! Captures of a runtime session (`runtime_capture.py`): a window of the session's durable event log, the host's file-based
-//! readers, and the summary a stop seals from the log window and each probe's own counter of how often it fired.
+//! Captures of a runtime session: a window of the session's durable event log, the host's file-based readers, and the summary a stop
+//! seals from the log window and each probe's own counter of how often it fired.
 
 use crate::error::{Result, RunnerError};
 use crate::mailbox;
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 pub const CAPTURES: &str = "captures";
 /// Counters whose change over a window matters to coverage.
 pub const DELTA_KEYS: [&str; 6] = ["messages", "clipped", "recorded", "log_failed", "log_full_dropped", "ring_evicted"];
-/// Limitation codes that bound what a capture covers (`evidence.LIMITATIONS` says the same).
+/// Limitation codes that bound what a capture covers (`hy_store::evidence::LIMITATIONS` says the same).
 const BOUNDING: [&str; 8] = [
     "hit_limit_reached",
     "sampled",
@@ -30,12 +30,10 @@ fn is_capture_id(selector: &str) -> bool {
         .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
-/// `_store`.
 pub fn store(path: &Path, value: &Value) -> Result<()> {
     mailbox::write(path, &finite(value))
 }
 
-/// `_capture_name`.
 pub fn capture_name(value: Option<&Value>) -> Result<String> {
     let name = value.filter(|v| hy_store::config::py_truthy(v)).map(hy_store::config::py_str).unwrap_or_default();
     let mut bytes = name.bytes();
@@ -50,7 +48,7 @@ pub fn capture_name(value: Option<&Value>) -> Result<String> {
     if good { Ok(name) } else { Err(RunnerError::value("name is 1..40 letters, digits, `_`, `.` or `-`")) }
 }
 
-/// `window_counts`: per script, how many records of each event kind the log holds strictly inside the window.
+/// Per script, how many records of each event kind the log holds strictly inside the window.
 fn window_counts(directory: &Path, from_sequence: i64, to_sequence: Option<i64>) -> Window {
     let mut window = Window::default();
     for step in iter_records(&directory.join("events.log")) {
@@ -92,7 +90,7 @@ struct Window {
     events: i64,
 }
 
-/// `summarize`: the coverage and limitations of a closed capture, from the log window and the probes' own counters. The two are read
+/// The coverage and limitations of a closed capture, from the log window and the probes' own counters. The two are read
 /// apart from the window's markers, so `complete` is exact for a quiet probe and a statement about the counters for a live one.
 #[expect(clippy::too_many_arguments, reason = "Python's signature: the parts of one closed window, private to the capture stop")]
 pub fn summarize(
@@ -213,7 +211,7 @@ fn capture_files(folder: &Path) -> Vec<PathBuf> {
     paths
 }
 
-/// `_find`: a capture record by id or name (the most recent of that name).
+/// A capture record by id or name (the most recent of that name).
 fn find(directory: &Path, selector: &str) -> Result<Value> {
     let folder = directory.join(CAPTURES);
     if is_capture_id(selector) {
@@ -230,14 +228,12 @@ fn find(directory: &Path, selector: &str) -> Result<Value> {
         }
     }
     let sequence = |record: &Value| record.get("from_sequence").and_then(Value::as_i64).unwrap_or(0);
-    // `max` keeps the first of equals in Python; the sequences are distinct within a log.
     found.into_iter().max_by_key(sequence).ok_or_else(|| {
         let named = if selector.is_empty() { String::new() } else { format!(" named {selector}") };
         RunnerError::value(format!("this session has no capture{named}"))
     })
 }
 
-/// `list_captures`.
 pub fn list_captures(directory: &Path) -> Result<Value> {
     let mut rows = Vec::new();
     for path in capture_files(&directory.join(CAPTURES)) {
@@ -255,7 +251,7 @@ pub fn list_captures(directory: &Path) -> Result<Value> {
     Ok(json!({"captures": rows}))
 }
 
-/// `read_capture`: a capture's summary and a page of its events, straight from the durable log.
+/// A capture's summary and a page of its events, straight from the durable log.
 pub fn read_capture(directory: &Path, args: &Map<String, Value>) -> Result<Value> {
     let record = find(directory, &py::text(args, "capture"))?;
     let from = record.get("from_sequence").and_then(Value::as_i64).unwrap_or(0);
@@ -279,7 +275,7 @@ pub fn read_capture(directory: &Path, args: &Map<String, Value>) -> Result<Value
     Ok(Value::Object(summary))
 }
 
-/// `verify_capture`: walk the session's whole log; for a named capture also check its markers are the sealed ones.
+/// Walk the session's whole log; for a named capture also check its markers are the sealed ones.
 pub fn verify_capture(directory: &Path, session: &str, args: &Map<String, Value>) -> Result<Value> {
     let selector = py::text(args, "capture");
     if selector.is_empty() {
@@ -302,7 +298,7 @@ pub fn verify_capture(directory: &Path, session: &str, args: &Map<String, Value>
     Ok(Value::Object(out))
 }
 
-/// `capture_host_op`: the capture ops that need no worker (read, verify, list); None for the others.
+/// The capture ops that need no worker (read, verify, list); None for the others.
 pub fn host_op(directory: &Path, session: &str, args: &Map<String, Value>) -> Result<Option<Value>> {
     match py::text(args, "op").as_str() {
         "list" => list_captures(directory).map(Some),
@@ -351,8 +347,6 @@ mod tests {
         log.close();
         out
     }
-
-    // CaptureTests of tests/test_runtime_capture.py
 
     #[test]
     fn a_capture_without_probes_has_unknown_coverage_and_counts_its_window() {

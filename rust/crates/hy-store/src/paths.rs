@@ -1,9 +1,9 @@
-//! The file-system report of `hydralysis.paths`: `system_drive` and `volume_info`.
+//! The system drive and the file system under a path.
 
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// `system_drive()`: the drive Windows lives on (`C:`), `None` where there is no drive letter.
+/// The drive Windows lives on (`C:`), `None` where there is no drive letter.
 pub fn system_drive() -> Option<String> {
     if !cfg!(windows) {
         return None;
@@ -12,7 +12,7 @@ pub fn system_drive() -> Option<String> {
     Some(drive.to_uppercase().trim_end_matches(['\\', '/']).to_string())
 }
 
-/// `volume_info(path)`: `{fs, cow, drive}`, with `fs` and `cow` null when the file system cannot be read.
+/// `{fs, cow, drive}`, with `fs` and `cow` null when the file system cannot be read.
 pub fn volume_info(path: &Path) -> Value {
     let mut target = path;
     while !target.exists() {
@@ -31,7 +31,7 @@ pub fn volume_info(path: &Path) -> Value {
     }
 }
 
-/// `Path.drive.upper()`, or `None` without a drive.
+/// The drive in upper case, or `None` without one.
 fn drive_of(path: &Path) -> Option<String> {
     match path.components().next() {
         Some(std::path::Component::Prefix(prefix)) => {

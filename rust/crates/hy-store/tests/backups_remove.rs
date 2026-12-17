@@ -1,4 +1,4 @@
-//! Port of tests/test_backups.py `RemoveAndHandler` (the parts below the handler: `remove`, `protected_generations`, `run_op`).
+//! `remove`, `protected_generations` and `run_op`.
 
 #![allow(clippy::result_large_err)]
 
@@ -136,7 +136,6 @@ fn the_revert_chain_stays_protected_after_a_revert_and_a_rolled_back_generation_
 
 #[test]
 fn list_verify_and_remove_through_run_op() {
-    // test_list_verify_and_remove_through_backend_action_backups, below the target lookup that api.py/targets.py own.
     let w = World::with_lineage();
     let backup = make(&w);
     let none = || -> Option<Box<dyn BackupEngine>> { None };

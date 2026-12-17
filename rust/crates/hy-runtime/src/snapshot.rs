@@ -1,10 +1,9 @@
-//! Flattening, hashing and comparison of runtime snapshots (port of the pure parts of `runtime_snapshot.py`).
+//! Flattening, hashing and comparison of runtime snapshots.
 //!
-//! A snapshot is plain JSON. `flatten` turns it into `path -> scalar` rows; `compare` reports the rows that differ after the
-//! volatile masks. Everything here reproduces the Python module's output byte for byte for the data a session produces; an
-//! input it does not model (a bignum, a non-finite float, a mask with a `[` class, a deeper nesting than the Python
-//! recursion limit would allow, a value whose `str()` is not plain) is [`Unmodelled`] and the Python function answers.
-//! Argument validation (`check_mask`, `check_predicates`) stays in Python and runs before these functions are called.
+//! A snapshot is plain JSON, flattened into `path -> scalar` rows; `compare` reports the rows that differ after the volatile masks. The
+//! output equals the recorded Python answers byte for byte; an input outside the shapes modelled here (a mask with a `[` class, nesting
+//! deeper than [`MAX_DEPTH`], a value whose `str()` is not plain) is refused as [`Unmodelled`]. The caller checks the masks and the
+//! predicates before it calls these functions.
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -12,11 +11,11 @@ use std::borrow::Borrow;
 use std::cmp::Ordering;
 use std::fmt::{self, Write as _};
 
-/// Longest string shown in a difference before it is cut (`SHOWN` in Python).
+/// Longest string shown in a difference before it is cut.
 const SHOWN: usize = 96;
-/// Deepest nesting walked; Python's recursion limit would fail first on anything deeper, so the Python answers.
+/// Deepest nesting walked; anything deeper is [`Unmodelled`].
 pub const MAX_DEPTH: usize = 200;
-/// The input is outside the shapes this port models: run the Python implementation.
+/// The input is outside the shapes this module models.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unmodelled;
 
@@ -30,7 +29,7 @@ impl std::error::Error for Unmodelled {}
 
 type Result<T> = std::result::Result<T, Unmodelled>;
 
-/// `str(value)` for the scalars a snapshot holds; floats and containers are left to Python (`repr` rules).
+/// `str(value)` for the scalars a snapshot holds; floats and containers are [`Unmodelled`] (their `repr` rules are not written here).
 fn text_of(value: &Value) -> Result<String> {
     match value {
         Value::String(s) => Ok(s.clone()),
@@ -83,7 +82,7 @@ pub fn row_key(last: &str, index: usize, item: &Value) -> Result<String> {
     }
 }
 
-/// `path -> scalar` rows, in the order Python's `flatten` inserts them; a later row with the same path replaces the value.
+/// `path -> scalar` rows, objects by sorted key and lists in their order; a later row with the same path replaces the value.
 /// The values are borrowed from the record: a snapshot is not copied to be flattened.
 ///
 /// # Errors
@@ -117,9 +116,7 @@ fn walk<'a>(path: &str, value: &'a Value, rows: &mut Vec<(String, &'a Value)>, d
     Ok(())
 }
 
-/// The rows of a record by path (byte order, which is `sorted()` of Python strings), each path once with its last value: what
-/// Python's `flatten` dict holds, in the order `sort_keys` and `sorted(paths)` read it. The values are borrowed from a JSON
-/// record.
+/// The rows of a record by path (byte order, which is `sorted()` of Python strings), each path once with its last value.
 struct Rows<V>(Vec<(String, V)>);
 
 impl<'a> Rows<&'a Value> {
@@ -132,7 +129,7 @@ impl<'a> Rows<&'a Value> {
 
 impl<V> Rows<V> {
     fn sorted(mut rows: Vec<(String, V)>) -> Self {
-        // Stable: rows with one path keep the order they were inserted in, and the last of them is the value the dict kept.
+        // Stable: rows with one path keep the order they were inserted in, and the last of them is the value kept.
         rows.sort_by(|x, y| x.0.cmp(&y.0));
         let mut kept: Vec<(String, V)> = Vec::with_capacity(rows.len());
         for row in rows {
@@ -154,8 +151,6 @@ impl<V: Borrow<Value>> Rows<V> {
         self.get(path).is_some()
     }
 
-    /// SHA-256 of `canonical({path: value})` over the rows the patterns do not mask, hashed as it is written (the text is never
-    /// held whole).
     fn stable_sha256(&self, volatile: &Patterns) -> Result<String> {
         hash_rows(&self.0, volatile, |value, out| write_canonical(value.borrow(), out, 1))
     }
@@ -373,7 +368,7 @@ struct Patterns(Vec<Vec<char>>);
 impl Patterns {
     fn new(patterns: &[String]) -> Result<Self> {
         if patterns.iter().any(|p| p.contains('[')) {
-            return Err(Unmodelled); // a character class: left to fnmatch
+            return Err(Unmodelled); // a character class: `glob` does not read one
         }
         Ok(Self(patterns.iter().map(|p| p.chars().collect()).collect()))
     }
@@ -388,7 +383,7 @@ impl Patterns {
 ///
 /// # Errors
 ///
-/// [`Unmodelled`] as for [`flatten`] and for patterns with a `[` class.
+/// [`Unmodelled`] for deep nesting, a value Python would format with `repr`, and patterns with a `[` class.
 pub fn stable_sha256(record: &Value, volatile: &[String]) -> Result<String> {
     let patterns = Patterns::new(volatile)?;
     Rows::of(record)?.stable_sha256(&patterns)
@@ -411,7 +406,7 @@ fn object(pairs: Vec<(&str, Value)>) -> Map<String, Value> {
     pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
 }
 
-/// One predicate evaluated against the two row sets (`_evaluate` in Python). `predicate` is a checked `{path, op, value?}`.
+/// One predicate evaluated against the two row sets. `predicate` is a checked `{path, op, value?}`.
 fn evaluate<V: Borrow<Value>, W: Borrow<Value>>(predicate: &Map<String, Value>, rows_a: &Rows<V>, rows_b: &Rows<W>) -> Result<Value> {
     let path = predicate.get("path").and_then(Value::as_str).ok_or(Unmodelled)?;
     let op = predicate.get("op").and_then(Value::as_str).ok_or(Unmodelled)?;
@@ -476,9 +471,9 @@ fn evaluate<V: Borrow<Value>, W: Borrow<Value>>(predicate: &Map<String, Value>, 
     finish(result, ok, None)
 }
 
-/// What differs between two snapshots, and whether the checked predicates hold (`compare` in Python, after its argument
-/// checks). `patterns` is the full mask list (defaults included when they apply); `volatile` is what `stable_sha256` hides
-/// (the defaults plus the caller's own masks, whether or not the defaults apply to the differences).
+/// What differs between two snapshots, and whether the checked predicates hold. `patterns` is the full mask list (defaults included when
+/// they apply); `volatile` is what `stable_sha256` hides (the defaults plus the caller's own masks, whether or not the defaults apply to
+/// the differences).
 ///
 /// # Errors
 ///

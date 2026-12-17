@@ -380,7 +380,6 @@ fn a_bad_start_leaves_no_session_behind_and_no_python() {
         return;
     };
     let launch = json!({"action": "spawn", "exe": live.root.join("gone.exe").to_string_lossy(), "sha256": "0".repeat(64)});
-    // the trace call's isError surfaces as the ask failure
     assert!(live.trace("start", Some("bad1"), json!({"launch": launch})).is_err());
     let status = live.trace("status", Some("bad1"), json!({})).expect("status answers");
     assert!(!py_truthy(&status["writer_open"]), "{status}");

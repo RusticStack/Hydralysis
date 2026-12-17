@@ -1,7 +1,7 @@
 # Continuous integration
 
-One workflow, `.github/workflows/tests.yml`, runs on every pull request, on demand (`gh workflow run
-tests.yml`) and from `release.yml` on every release (`workflow_call`). It does not run on pushes to `main`:
+One workflow, `.github/workflows/tests.yml`, runs on every pull request that changes more than Markdown files, on demand (`gh
+workflow run tests.yml`) and from `release.yml` (`workflow_call`), unless `.github/local-test-record.json` covers the commit. It does not run on pushes to `main`:
 main is tested locally before a push. Everything runs on GitHub-hosted `windows-latest`, because Hydralysis
 targets Windows PEs and the engine ships as a Windows build. There are two jobs. The product is `hydralysis.exe`;
 the tests are Rust (`rust/crates/hydralysis-mcp/tests`).
@@ -11,7 +11,7 @@ The `engine` job installs Python only for the pinned engine's own client (`ghidr
 
 | Job | Runs | Needs | Does not need |
 | --- | --- | --- | --- |
-| `rust` | `cargo fmt --check`, `cargo clippy -D warnings`, the workspace build, `cargo xtask dev --fixtures`, `cargo nextest run` (the vendored ghidra-fmt crates excepted) | a Rust toolchain with the `i686-pc-windows-msvc` target, MSVC (on the image) | an engine, a JDK, game data |
+| `rust` | `cargo fmt --check`, `cargo clippy -D warnings`, the workspace build, `cargo xtask dev --fixtures`, `cargo nextest run` (the vendored ghidra-fmt crates excepted) | a Rust toolchain with the `i686-pc-windows-msvc` target, MSVC (on the image), JDK 25 (recordings of `backend inspect` include the JDK it finds) | an engine, game data |
 | `engine` | `cargo xtask dev --fixtures`; the pinned engine installed through `hydralysis backend install`; then the executable on the real engine: `cargo test -p hydralysis-mcp --release --test engine_prepare_native --test cold_session_native --test host_concurrency` | JDK 25 (Temurin, `actions/setup-java`), Python 3.13 (the engine client's runtime), the pinned engine and client archives | game data, a stock Ghidra |
 
 Each engine-backed test uses its own private data root and daemon and stops it at the end.
@@ -28,9 +28,11 @@ The executable's source is the only place that names the Hydra release, its asse
    is never reused.
 3. `install` runs the product's own installer, `hydralysis backend install` with that folder as the data root, and waits
    for the job. A cache hit is re-hashed against the pin before use; a cold download is checked for size and SHA-256 before it
-   is renamed into place. The script then hashes both archives a second time and fails on any mismatch. It exports
+   is renamed into place. The command then hashes both archives a second time and fails on any mismatch. It exports
    `HYDRALYSIS_INTEGRATION_ENGINE` and `HYDRALYSIS_INTEGRATION_CLIENT` (from `backend inspect`) for the test step.
-4. The test step also sets `HYDRALYSIS_INTEGRATION_JAVA` (the setup-java JDK) and `HYDRALYSIS_TEST_ROOT`.
+4. The test step sets `HYDRALYSIS_ORCH_REAL` (without it the real-engine tests skip) and `HYDRALYSIS_ORCH_ENGINE` (the installed
+   engine's folder). To run these tests locally, set the same two, and `JAVA_HOME` to a JDK 25, then run the `cargo test` line above
+   after `cargo xtask dev --fixtures`.
 
 To upgrade the engine: run `cargo xtask bump-hydra` against the release files. CI follows.
 
@@ -38,7 +40,7 @@ To upgrade the engine: run `cargo xtask bump-hydra` against the release files. C
 
 Hydralysis never uses a stock Ghidra. CI proves it in three places:
 
-- `rust` and `engine` set the stock-Ghidra environment hook to an empty value at job level, and
+- `engine` sets the stock-Ghidra environment hook to an empty value at job level, and
   `cargo xtask ci-engine hermetic` fails if the hook is set, or if a stock launcher is on `PATH`.
 - `engine` then runs `cargo xtask ci-engine hermetic <root> --java <jdk>`: with a deliberately bogus stock hook set, `hydralysis
   backend inspect` must still select the pinned Hydra engine, must report the hook as ignored, and must not have probed the
@@ -53,13 +55,12 @@ The CI helper is part of `cargo xtask`; it builds the forbidden hook names from 
 - **ReFS-only claims cannot be validated here.** Hosted runners use NTFS. Anything that depends on ReFS
   (Dev Drive behaviour, block cloning, the speed of a project copy on a ReFS volume) is not checked by this CI and
   must not be claimed from a green run. Those claims stay local, measured on the Dev Drive, and are labelled as such.
-- **No real-engine options test.** The query code is in the engine, whose CI tests it.
+- **No decompiler-options test.** The query code is in the engine, whose CI tests it.
 - **No game data.** CI never sees a game binary, a decompile of one, or a golden baseline. The golden harness
   (`docs/golden-harness.md`) runs in CI only through its synthetic unit tests. Capturing and diffing real baselines
   stays a local step.
 - **Cold-cache cost.** The first run after a pin change downloads ~380 MB. Later runs restore it from the cache
   (GitHub evicts caches that go unused for 7 days, which only costs a re-download).
 - **Third-party actions** are pinned by full commit SHA, each read with
-  `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` and named in a comment in the workflow
-  (checkout v4.4.0, setup-python v5.6.0, setup-java v4.9.1, cache v4.3.0). Update them deliberately and
-  re-verify the SHA the same way.
+  `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` and named in a comment in the workflow.
+  Update them deliberately and re-verify the SHA the same way.

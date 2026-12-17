@@ -69,8 +69,7 @@ fn mark(cls: &str, text: &str) -> String {
     MARK.replace("%(cls)s", cls).replace("%(text)s", text)
 }
 
-/// The shared staging fixture of the class: one prepared project plus a copy of it, a scripts
-/// folder each, the daemon already running.
+/// One prepared project plus a copy of it, a scripts folder each, the daemon already running.
 struct Staging {
     world: World,
     folder: PathBuf,

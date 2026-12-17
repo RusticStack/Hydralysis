@@ -1,6 +1,4 @@
 //! MSVC verification & semantic-trace fixture builder and linker-map parser.
-//!
-//! Ported from `tests/fixtures/build_fixtures.py`.
 
 use crate::fixtures::to_json_indent1;
 use regex::Regex;

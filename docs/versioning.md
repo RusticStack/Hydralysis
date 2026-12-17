@@ -22,8 +22,8 @@ the archives' SHA-256 and size in `rust/crates/hy-orch/src/backends.rs`, and `hy
 
 | Hydralysis | Pinned engine | Protocol | Notes |
 |---|---|---|---|
-| 0.5.0 "qualified" | `12.3-hydra.3` | 2 | client only; the engine's locking is hydra.3's |
-| 0.6.0 (label OD11) | `12.3-hydra.4` | 3 (2 accepted with `hydra_allow_unpinned`) | adoption of the engine's capabilities |
+| 0.5.0 | `12.3-hydra.3` | 2 | client only; the engine's locking is hydra.3's |
+| 0.6.0 | `12.3-hydra.4` | 3 (2 accepted with `hydra_allow_unpinned`) | adoption of the engine's capabilities |
 | 0.7.0 | `12.3-hydra.5` | 3 (2 accepted with `hydra_allow_unpinned`) | publish reliability and warm publish workers |
 | 0.8.0 | `12.3-hydra.6` | 3 (2 accepted with `hydra_allow_unpinned`) | semantic trace, owner-authorized runtime mode, decompile fallback jobs, adaptive trace sampling |
 | 0.9.0 | `12.3-hydra.8` | 3 (2 accepted with `hydra_allow_unpinned`) | the engine's `query` and `create_project` replace the Java scripts; an engine without them is refused |
@@ -46,7 +46,7 @@ library with other stamps is refused. The engine's own Python client is never im
    review the diff.
 2. Run `cargo xtask bump-hydra --release <older release> --dist <folder> --check`: exit 0 means the pin statements agree.
 3. Run `hydralysis backend install`, then `hydralysis backend inspect`.
-4. Read "Upgrade and backup" below before opening a project with the older engine.
+4. Read "Upgrade and backup policy" below before opening a project with the older engine.
 
 ## Upgrade and backup policy
 
@@ -66,13 +66,12 @@ library with other stamps is refused. The engine's own Python client is never im
 
 `.github/workflows/release.yml`:
 
-- `workflow_dispatch` is the dry run: it first runs the unit and engine jobs of `tests.yml` (called as a reusable
-  workflow), then builds `hydralysis.exe` with `cargo xtask dist`, copies it alone into an empty folder, checks that it
+- `workflow_dispatch` is the dry run: it first runs the `rust` and `engine` jobs of `tests.yml` (called as a reusable
+  workflow), unless `.github/local-test-record.json` covers the commit, then builds `hydralysis.exe` with `cargo xtask dist`, copies it alone into an empty folder, checks that it
   reports the version and that `backend inspect` reports `ready: true`, writes `SHA256SUMS` and attaches the executable,
   its `.pdb` and the sums as a workflow artifact. Nothing is published.
 - A tag push `v*` runs the same steps, requires the tag to equal the executable's version, and creates a **draft**
   GitHub release with the files and `SHA256SUMS`. The owner decides whether to tag and whether to publish.
-- The unit and engine jobs are defined once, in `tests.yml`; the release workflow calls them instead of copying them.
 
 Release notes come from `CHANGELOG.md` and carry the limits: Windows x64, copy-on-write only on ReFS (a full copy
 on NTFS), the one-way upgrade, a harness restart once.

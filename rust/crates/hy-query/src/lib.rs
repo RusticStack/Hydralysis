@@ -1,4 +1,4 @@
-//! Hydralysis PE-side query tool bodies (port of `hydralysis.pe` text tools and `hydralysis.prologue`).
+//! The bodies of the query tools: the PE text tools, the saved-analysis session and the exports.
 
 pub mod analysis;
 pub mod crossbuild;

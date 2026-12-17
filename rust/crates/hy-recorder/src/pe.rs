@@ -1,5 +1,5 @@
-//! What the worker asks of a module's file on disk: the bytes a probe overwrites, a call inside them, the export table, and a
-//! live detour's jump (`runtime_worker` and `runtime_exports`).
+//! What the worker asks of a module's file on disk: the bytes a probe overwrites, a call inside them, the export table, and a live
+//! detour's jump.
 
 use crate::error::{Result, RunnerError};
 use hy_pe::Image;
@@ -51,19 +51,19 @@ impl Images {
         Ok(image)
     }
 
-    /// `file_bytes`: what the module's file holds at an RVA as the loader leaves it at `load_base` (base relocations applied).
+    /// What the module's file holds at an RVA as the loader leaves it at `load_base` (base relocations applied).
     pub fn loaded_bytes(&self, path: &Path, rva: u64, size: usize, load_base: u64) -> Result<Vec<u8>> {
         self.image(path)?.loaded_bytes(rva as i64, size as i64, load_base).map_err(|e| RunnerError::value(e.to_string()))
     }
 
-    /// `file_bytes` with no load base: the bytes the module's file itself holds at an RVA.
+    /// The bytes the module's file itself holds at an RVA, with no base relocations applied.
     pub fn read_rva(&self, path: &Path, rva: u64, size: usize) -> Result<Vec<u8>> {
         let image = self.image(path)?;
         let bytes = image.read_rva(rva as i64, size as i64).map_err(|e| RunnerError::value(e.to_string()))?;
         Ok(bytes.to_vec())
     }
 
-    /// `_inside_function`: the site is in a pdata function, past its start. A module file that cannot be read gives no evidence.
+    /// The site is in a pdata function, past its start. A module file that cannot be read gives no evidence.
     pub fn inside_function(&self, path: &Path, rva: u64) -> bool {
         let Ok(image) = self.image(path) else {
             return false;
@@ -71,7 +71,7 @@ impl Images {
         matches!(image.function_bounds(rva as i64), Ok(Some((begin, _))) if u64::from(begin) != rva)
     }
 
-    /// `_call_in_span`: a call instruction inside the bytes a probe would overwrite, or None. A module file that cannot be
+    /// A call instruction inside the bytes a probe would overwrite, or None. A module file that cannot be
     /// decoded gives no evidence either way.
     pub fn call_in_span(&self, path: &Path, rva: u64) -> Option<String> {
         let image = self.image(path).ok()?;
@@ -88,7 +88,6 @@ impl Images {
         None
     }
 
-    /// `export_table`: every export of the module file.
     pub fn exports(&self, path: &Path) -> Result<Vec<Export>> {
         Ok(export_table(&*self.image(path)?))
     }
@@ -151,7 +150,7 @@ fn export_table(image: &Image) -> Vec<Export> {
     read().unwrap_or_default()
 }
 
-/// `resolve_export`: the one export called `name` (or `#<ordinal>`), refusing an absent, ambiguous or forwarded one.
+/// The one export called `name` (or `#<ordinal>`), refusing an absent, ambiguous or forwarded one.
 pub fn resolve_export(table: &[Export], name: &str) -> Result<Export> {
     if !(1..=256).contains(&name.len()) || !name.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
         return Err(RunnerError::value("export must be an export name (printable ASCII, at most 256) or #<ordinal>"));
@@ -195,7 +194,6 @@ pub struct Detour {
     pub target: u64,
 }
 
-/// `decode_detour`.
 pub fn decode_detour(data: &[u8], address: u64) -> Option<Detour> {
     let u64_at = |at: usize| Some(u64::from_le_bytes(data.get(at..at + 8)?.try_into().ok()?));
     if data.len() >= 5 && data[0] == 0xE9 {

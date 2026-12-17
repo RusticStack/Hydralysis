@@ -1,4 +1,4 @@
-//! Lineage and generations (PROTOCOL-3.md 4.4), the port of `hydralysis.lineage`.
+//! Lineage and generations (PROTOCOL-3.md 4.4).
 //!
 //! The analysed project in place is generation 0, never written; a commit makes generation N as a new, verified,
 //! sealed project folder, and one append-only log, `CURRENT.log`, says which generation is the head.
@@ -92,14 +92,13 @@ impl BackupError {
     }
 }
 
-/// The storage layer's error: every Python exception class the ported modules raise or let through.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0}")]
     Lineage(#[from] LineageError),
     #[error("{0}")]
     Backup(#[from] BackupError),
-    /// `hydra.EngineError` from a pluggable engine (backups).
+    /// From a pluggable engine (backups).
     #[error("{message}")]
     Engine { code: String, message: String },
     #[error("{0}")]
@@ -118,8 +117,6 @@ fn value_err(message: &str) -> Error {
     Error::Core(CoreError::value(message))
 }
 
-// ----------------------------------------------------------------------------------------------- canonical form
-
 /// UTF-8, no whitespace, sorted keys (PROTOCOL-3.md 3.4 / 4.1).
 pub fn canonical(value: &Value) -> Vec<u8> {
     json::canonical(value)
@@ -136,8 +133,6 @@ pub fn self_hash(manifest: &Value) -> String {
         .unwrap_or_default();
     sha256_hex(&canonical(&Value::Object(body)))
 }
-
-// ------------------------------------------------------------------------------------------------------ layout
 
 fn valid_lineage_id(text: &str) -> bool {
     text.len() == 10 && text.starts_with("L-") && text[2..].bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -176,13 +171,11 @@ pub fn backups_log(settings: &Value, lineage_id: &str) -> Result<AppendLog> {
     Ok(log_with(lineage_dir(settings, lineage_id)?.join("backups.log"), "backups"))
 }
 
-// -------------------------------------------------------------------------------------- creation and lookup
-
 fn dir_sort_key(name: &str) -> String {
     if cfg!(windows) { name.to_lowercase() } else { name.to_string() }
 }
 
-/// Directory entries sorted like Python's `sorted(path.iterdir())` (case-folded on Windows).
+/// Directory entries sorted by name (case-folded on Windows).
 pub fn sorted_entries(dir: &Path) -> Vec<PathBuf> {
     let mut items: Vec<PathBuf> = fs::read_dir(dir).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
     items.sort_by_key(|p| dir_sort_key(&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
@@ -224,7 +217,7 @@ pub fn load(settings: &Value, lineage_id: &str) -> Result<Map<String, Value>> {
 pub trait TargetRegistry {
     /// The registry row of target NAME, if it has one.
     fn registered(&self, settings: &Value, name: &str) -> Option<Value>;
-    /// `targets.register(settings, [name], row)`.
+    /// Store ROW as the registry row of target NAME.
     fn register(&self, settings: &Value, name: &str, row: Value) -> Result<()>;
 }
 
@@ -279,8 +272,6 @@ pub fn register(settings: &Value, target: &Value, lineage_id: &str, origin: &str
     row.insert("lineage".into(), json!({"id": lineage_id, "origin_key": origin}));
     registry.register(settings, &name, Value::Object(row))
 }
-
-// --------------------------------------------------------------------------------------------------- CURRENT.log
 
 /// Append one CURRENT.log line (the commit point of a publish). Fills `seq`, `at` and `prevHash`.
 pub fn append_current(settings: &Value, lineage_id: &str, record: &Value, lock_held: bool) -> Result<Value> {
@@ -352,7 +343,7 @@ pub fn history(settings: &Value, lineage_id: &str) -> Result<Vec<Value>> {
     Ok(current_log(settings, lineage_id)?.scan()?.records)
 }
 
-/// What `targets.resolve` changes for a target with a lineage: `gpr` is the head, `key` the stored origin key.
+/// What a lineage changes in its resolved target: `gpr` is the head, `key` the stored origin key.
 pub fn resolve(settings: &Value, item: &Value) -> Result<Value> {
     let Some(link) = item.get("lineage").filter(|v| py_truthy(v)) else { return Ok(json!({})) };
     let top = match head(settings, link["id"].as_str().unwrap_or("")) {
@@ -367,8 +358,6 @@ pub fn resolve(settings: &Value, item: &Value) -> Result<Value> {
         "adopted_gpr": item.get("gpr").cloned().unwrap_or(Value::String(String::new())),
     }))
 }
-
-// ---------------------------------------------------------------------------- generations: files, manifests
 
 fn excluded(path: &Path) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -405,7 +394,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Every file under DIR (symlinked files count, symlinked directories are not entered), like `Path.rglob("*")` + `is_file()`.
+/// Every file under DIR (symlinked files count, symlinked directories are not entered).
 pub fn walk_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -447,7 +436,6 @@ pub fn tree_files(folder: &Path) -> Result<Vec<Value>> {
     Ok(rows.into_iter().map(|(_, v)| v).collect())
 }
 
-/// The oracle's tree hash (O1): the fileset hash of the folder.
 pub fn tree_hash(folder: &Path) -> Result<String> {
     Ok(fileset_sha256(&tree_files(folder)?))
 }
@@ -486,7 +474,7 @@ pub fn manifest_file_sha256(folder: &Path) -> Option<String> {
     fs::read(folder.join(MANIFEST)).ok().map(|b| sha256_hex(&b))
 }
 
-/// An ordered `dict` of `row["path"] -> row` as Python builds it (a later duplicate replaces the value in place).
+/// `row["path"] -> row` in the order of ROWS; a later duplicate replaces the value in place.
 pub fn by_path(rows: &[Value]) -> Map<String, Value> {
     let mut map = Map::new();
     for row in rows {
@@ -595,9 +583,7 @@ pub fn verify_head(settings: &Value, lineage_id: &str) -> Result<Value> {
     Ok(json!({"ok": ok, "generation": generation, "problems": problems}))
 }
 
-// ----------------------------------------------------------------------------------------------- tamper cache
-
-/// `(volume serial, file id)` of an existing file or directory, as `os.stat` reports `st_dev` and `st_ino`.
+/// `(volume serial, file id)` of an existing file or directory.
 pub fn file_identity(path: &Path) -> Option<(u64, u64)> {
     #[cfg(windows)]
     {

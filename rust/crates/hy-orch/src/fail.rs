@@ -1,16 +1,15 @@
-//! How an orchestration call ends when it has no reply: the exception Python raises, or "Python answers this one".
+//! How an orchestration call ends when it has no reply.
 
 use hy_engine::failure::Failure;
 use hy_query::session::EngineError;
 use hy_views::jobowner::{PermissionDenied, Refused};
 use hy_views::locks::LockBusy;
 
-/// A call that produced no value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fail {
-    /// The exception the original raises: its class name and `str(exception)`.
+    /// A refusal, under the name of the Python exception it is reported as.
     Raise { class: String, message: String },
-    /// What only Python words exactly (an operating system's message, an input not modelled): the worker answers.
+    /// An input or an answer of the operating system that this crate does not model; the caller words the refusal.
     Delegate(String),
 }
 
@@ -19,33 +18,29 @@ impl Fail {
         Self::Raise { class: class.to_owned(), message: message.into() }
     }
 
-    /// `ValueError(message)`.
     pub fn value(message: impl Into<String>) -> Self {
         Self::raise("ValueError", message)
     }
 
-    /// `RuntimeError(message)`.
     pub fn runtime(message: impl Into<String>) -> Self {
         Self::raise("RuntimeError", message)
     }
 
-    /// `InterruptedError(message)`: the job's cancellation.
+    /// The job's cancellation.
     pub fn interrupted(message: impl Into<String>) -> Self {
         Self::raise("InterruptedError", message)
     }
 
-    /// The Python worker must answer.
     pub fn delegate(why: impl Into<String>) -> Self {
         Self::Delegate(why.into())
     }
 
-    /// Whether this is the job's cancellation.
     #[must_use]
     pub fn is_interrupted(&self) -> bool {
         matches!(self, Self::Raise { class, .. } if class == "InterruptedError")
     }
 
-    /// `(class, str(exception))` for a job record, where nobody can delegate any more.
+    /// `(class, message)` for a job record.
     #[must_use]
     pub fn parts(&self) -> (&str, &str) {
         match self {
@@ -111,7 +106,7 @@ impl From<Refused> for Fail {
 }
 
 impl From<EngineError> for Fail {
-    /// `EngineError`'s `str()`; a failed connect is the class its `details.kind` names.
+    /// The engine's text; a failed connect is the class its `details.kind` names.
     fn from(error: EngineError) -> Self {
         if error.code == crate::connection::CONNECT_FAILED {
             return match error.details.get("kind").and_then(serde_json::Value::as_str) {
@@ -135,7 +130,7 @@ impl From<hy_store::lineage::Error> for Fail {
     }
 }
 
-/// Python's `round(value, 2)`: the shortest text of the correctly rounded decimal.
+/// As Python's `round(value, 2)`: the shortest text of the correctly rounded decimal.
 #[must_use]
 pub fn round2(value: f64) -> f64 {
     format!("{value:.2}").parse().unwrap_or(value)

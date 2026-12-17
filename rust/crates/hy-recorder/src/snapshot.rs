@@ -1,5 +1,5 @@
-//! Snapshots on the host side (`runtime_capture` and the checks of `runtime_snapshot`): their files, their ids and `compare`. Both work
-//! from the session's folder alone, so they answer after the worker has ended.
+//! Snapshots on the host side: their files, their ids and `compare`. Both work from the session's folder alone, so they answer after the
+//! worker has ended.
 
 use crate::capture;
 use crate::error::{Result, RunnerError};
@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 pub const SNAPSHOTS: &str = "snapshots";
-/// `DEFAULT_VOLATILE`: paths that change between runs without the behaviour changing.
+/// Paths that change between runs without the behaviour changing.
 pub const DEFAULT_VOLATILE: [&str; 15] = [
     "snapshot",
     "session",
@@ -40,7 +40,7 @@ fn unmodelled(_: snapshot::Unmodelled) -> RunnerError {
     RunnerError::runtime("the snapshot holds a value the record's JSON cannot name")
 }
 
-/// `snapshot_id`: `snap_` and the SHA-256 of the record's canonical JSON without its own id.
+/// `snap_` and the SHA-256 of the record's canonical JSON without its own id.
 pub fn snapshot_id(record: &Value) -> Result<String> {
     let mut body = record.clone();
     if let Some(object) = body.as_object_mut() {
@@ -53,7 +53,7 @@ fn volatile_with(mask: &[String]) -> Vec<String> {
     DEFAULT_VOLATILE.iter().map(|path| (*path).to_owned()).chain(mask.iter().cloned()).collect()
 }
 
-/// `stable_sha256`: equal for two runs that agree.
+/// Equal for two runs that agree.
 pub fn stable_sha256(record: &Value) -> Result<String> {
     snapshot::stable_sha256(record, &volatile_with(&[])).map_err(unmodelled)
 }
@@ -62,7 +62,6 @@ fn is_lower_hex(text: &str, len: usize) -> bool {
     text.len() == len && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// `load_snapshot`.
 fn load(directory: &Path, id: &str) -> Result<Value> {
     if !id.strip_prefix("snap_").is_some_and(|hex| is_lower_hex(hex, 64)) {
         return Err(RunnerError::value("a snapshot is named by its id, snap_ and 64 hex digits"));
@@ -87,7 +86,6 @@ fn snapshot_files(directory: &Path) -> Vec<PathBuf> {
     paths
 }
 
-/// `list_snapshots`.
 pub fn list_snapshots(directory: &Path) -> Result<Value> {
     let mut rows = Vec::new();
     for path in snapshot_files(directory) {
@@ -100,7 +98,6 @@ pub fn list_snapshots(directory: &Path) -> Result<Value> {
     Ok(json!({"snapshots": rows}))
 }
 
-/// `check_mask`.
 fn check_mask(mask: Option<&Value>) -> Result<Vec<String>> {
     let Some(mask) = mask.filter(|m| py_truthy(m)) else {
         return Ok(Vec::new());
@@ -117,7 +114,7 @@ fn check_mask(mask: Option<&Value>) -> Result<Vec<String>> {
     Ok(rows.iter().map(py_str).collect())
 }
 
-/// `check_predicates`: the closed grammar. Anything else is refused, never evaluated.
+/// The closed grammar. Anything else is refused, never evaluated.
 fn check_predicates(predicates: Option<&Value>) -> Result<Vec<Value>> {
     let Some(predicates) = predicates.filter(|p| py_truthy(p)) else {
         return Ok(Vec::new());
@@ -163,7 +160,7 @@ fn check_predicates(predicates: Option<&Value>) -> Result<Vec<Value>> {
     Ok(clean)
 }
 
-/// `compare_snapshots`: a and b by id; b may be in another session (`other_session`).
+/// `a` and `b` by id; `b` may be in another session (`other_session`).
 pub fn compare_snapshots(root: &Path, session: &str, args: &Map<String, Value>) -> Result<Value> {
     let other = args.get("other_session").filter(|o| py_truthy(o)).map_or_else(|| session.to_owned(), py_str);
     if !is_lower_hex(&other, 32) {
@@ -182,7 +179,7 @@ pub fn compare_snapshots(root: &Path, session: &str, args: &Map<String, Value>) 
     let defaults = args.get("mask_defaults") != Some(&json!(false));
     let patterns: Vec<String> = if defaults { volatile_with(&mask) } else { mask.clone() };
     let Ok(shown) = usize::try_from(limit) else {
-        // `differences[:limit]` with a negative limit: all but the last -limit rows (and `truncated` is always true).
+        // A negative limit keeps all but the last -limit rows, and `truncated` is always true, as the recordings pin it.
         let mut answer = snapshot::compare(&a, &b, &patterns, &volatile_with(&mask), &predicates, usize::MAX).map_err(unmodelled)?;
         if let Some(rows) = answer.get_mut("differences").and_then(Value::as_array_mut) {
             let kept = usize::try_from(i64::try_from(rows.len()).unwrap_or(i64::MAX).saturating_add(limit)).unwrap_or(0);
@@ -201,12 +198,11 @@ pub fn store(directory: &Path, id: &str, record: &Value) -> Result<()> {
     capture::store(&directory.join(SNAPSHOTS).join(format!("{id}.json")), record)
 }
 
-/// The canonical JSON of a record's finite form: what `script_sha256` of a probe hashes, its parameters (Rust has no script source).
+/// The canonical JSON of a record's finite form: what `script_sha256` of a probe hashes, its parameters.
 pub fn finite_text(value: &Value) -> Result<String> {
     canonical(&finite(value)).map_err(unmodelled)
 }
 
-/// `snapshot_id(_finite(record))`.
 pub fn finite_id(record: &Value) -> Result<String> {
     snapshot_id(&finite(record))
 }

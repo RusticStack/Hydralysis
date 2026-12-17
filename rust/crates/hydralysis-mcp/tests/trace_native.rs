@@ -1,7 +1,5 @@
-//! `trace` in `hydralysis.exe` against the
-//! Python server it replaced — the reply bytes and the engine requests must be equal. The case
-//! tables are the mechanically transcribed oracle of the Python constructors (`trace_cases.json`),
-//! run against the sentinel root `/SR` and substituted at runtime.
+//! `trace` in `hydralysis.exe` against the recorded answers of the Python server: the reply bytes and the engine requests must be
+//! equal. The case tables (`trace_cases.json`) name files under the sentinel root `/SR`, substituted at run time.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -25,8 +23,7 @@ fn binary() -> PathBuf {
     hy_test_harness::host::exe_path().unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hydralysis")))
 }
 
-/// The server's process id in a claim's author, and the creation time of a claim — the same
-/// normalisation `run` applies in the ported `test_mcp_differential`, which this suite shared.
+/// The server's process id in a claim's author, and the creation time of a claim.
 fn normalise(raw: &[u8]) -> Vec<u8> {
     let pid = regex::bytes::Regex::new(r"rusticre:[0-9]+").unwrap();
     let time =
@@ -47,23 +44,21 @@ fn run(server: &mut Pipe, requests: &[Vec<u8>]) -> Vec<Vec<u8>> {
     replies
 }
 
-/// The oracle tables, sentinel-substituted. Python builds the tables per root; the substitution
-/// reproduces the same strings.
+/// A case table, with the sentinel root substituted.
 fn table(name: &str, root: &Path) -> Vec<(String, Value)> {
     let mut data: Value = serde_json::from_str(include_str!("trace_cases.json")).expect("oracle parses");
     substitute_value(&mut data, root);
     data[name].as_array().expect("table is a list").iter().map(|row| (row[0].as_str().expect("label").to_owned(), row[1].clone())).collect()
 }
 
-/// `fill`: `{root}` anywhere in the json dump of the arguments becomes the root with forward
-/// slashes (exactly Python's string replace on the serialized form).
+/// `{root}` anywhere in the JSON of the arguments becomes the root with forward slashes.
 fn fill(arguments: &Value, root: &Path) -> Value {
     let text = serde_json::to_string(arguments).unwrap();
     let forward = root.to_string_lossy().replace('\\', "/");
     serde_json::from_str(&text.replace("{root}", &forward)).unwrap()
 }
 
-/// `write_segment`: crc32-prefixed json lines, as `trace_canon` writes them.
+/// A trace segment: crc32-prefixed JSON lines.
 fn write_segment(path: &Path) {
     let mut bytes = Vec::new();
     for n in 0..3 {
@@ -77,7 +72,7 @@ fn write_segment(path: &Path) {
     std::fs::write(path, bytes).unwrap();
 }
 
-/// `write_events`: one json line per row, optionally with a sequence gap at GAP_AT.
+/// One JSON line per row, optionally with a sequence gap at GAP_AT.
 fn write_events(path: &Path, count: usize, gap_at: Option<usize>) {
     let mut text = String::new();
     for n in 0..count {
@@ -90,8 +85,7 @@ fn write_events(path: &Path, count: usize, gap_at: Option<usize>) {
     std::fs::write(path, text).unwrap();
 }
 
-/// `Rig`: one server, its workspace, its fake install and daemon. The paths are the same for each
-/// server, so replies compare.
+/// One server, its workspace, its fake install and daemon. The paths are those of the recording, so replies compare.
 struct Rig {
     workspace: Workspace,
     state: PathBuf,
@@ -100,7 +94,7 @@ struct Rig {
 
 impl Rig {
     fn new(recording: &mut Recording, root: &Path, daemon: bool, capabilities: Option<Value>) -> Self {
-        // `Workspace(root)` rebuilds — wipes — the root first; everything else is written after.
+        // `Workspace::new` wipes the root first; everything else is written after.
         let workspace = Workspace::new(root.to_path_buf());
         let settings = faketrace::install(
             &root.join("install"),
@@ -121,7 +115,7 @@ impl Rig {
         write_events(&root.join("many.jsonl"), 1203, None);
         std::fs::write(root.join("blank.jsonl"), b" \n\n").unwrap();
         std::fs::write(root.join("crash.dmp"), b"MDMP").unwrap();
-        // the four outcomes `verify` keeps apart, as Python's `trace_canon` wrote them
+        // the four outcomes `verify` keeps apart
         let segments = root.join("store").join("v1").join("segments");
         recording.tree("store", &segments, false).expect("store tree in the recording");
         let daemon = if daemon {
@@ -139,7 +133,6 @@ impl Rig {
 
     fn env(&self) -> std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> {
         let mut env = self.workspace.environment();
-        // env.pop("JAVA_HOME", None); env["HYDRA_TRACE_EXE"] = ""
         let java = std::ffi::OsString::from("JAVA_HOME");
         env.remove(&java);
         env.insert(std::ffi::OsString::from("HYDRA_TRACE_EXE"), std::ffi::OsString::from(""));
@@ -169,7 +162,6 @@ fn as_call_dicts(value: &RecordedValue) -> Vec<String> {
         .expect("a list")
         .iter()
         .map(|item| {
-            // strip_ids: json.dumps(call, sort_keys=True) — python's spaced separators
             let decoded = item.to_json_value().unwrap();
             hy_test_harness::pyjson::py_dumps_sorted(&decoded)
         })
@@ -179,7 +171,7 @@ fn as_call_dicts(value: &RecordedValue) -> Vec<String> {
 type Replies = Vec<Vec<u8>>;
 type Calls = Vec<String>;
 
-/// `run_both`: Python's replies and engine calls (recorded), then the executable's.
+/// The recorded replies and engine calls, then the executable's.
 fn run_both(case: &str, temp: &Path, listed: &[(String, Value)], capabilities: Option<Value>) -> (Replies, Replies, Calls, Calls) {
     let root = temp.join("w");
     let mut requests = vec![INITIALIZE.to_vec()];
@@ -205,7 +197,7 @@ fn run_both(case: &str, temp: &Path, listed: &[(String, Value)], capabilities: O
     (python_replies, native_replies, python_calls, native_calls)
 }
 
-/// `assert_same`: equal replies but for IN_PROCESS labels, and the same engine calls.
+/// Equal replies but for IN_PROCESS labels, and the same engine calls.
 fn assert_same(
     labels: &[String],
     python_replies: &[Vec<u8>],
@@ -331,7 +323,7 @@ fn an_engine_without_the_capability() {
     let _ = root;
     let (py_r, nat_r, py_c, nat_c) =
         run_both("Differential.test_an_engine_without_the_capability", &scratch.temp, &listed, Some(json!({})));
-    // The offline line names what runs the verbs: hydra-trace.exe for Python, the built-in library for the native host.
+    // The offline line names what runs the verbs: hydra-trace.exe in the recording, the built-in library here.
     assert!(windows_contains(&py_r[1], b"hydra-trace.exe (not found)"));
     assert!(windows_contains(&nat_r[1], b"hydra-trace library of engine v12.3-hydra.6, in-process"));
     assert!(windows_contains(&py_r[2], b"hydra-trace.exe (not found)"));
@@ -358,12 +350,9 @@ fn what_a_worker_used_to_answer_with_no_python() {
     let listed = table("corners", &scratch.temp.join("w"));
     let (py_r, nat_r, py_c, nat_c) =
         run_both("Differential.test_what_a_worker_used_to_answer_with_no_python", &scratch.temp, &listed, None);
-    // REFUSED_HERE is empty in the Python source: every corner compares.
     let labels: Vec<String> = listed.iter().map(|(label, _)| label.clone()).collect();
     assert_same(&labels, &py_r, &nat_r, &py_c, &nat_c, &[]);
 }
-
-// ---- NoProcess: the server starts no process of its own (Windows process snapshot) -------------
 
 #[test]
 fn a_trace_session_against_a_running_daemon_starts_no_process() {

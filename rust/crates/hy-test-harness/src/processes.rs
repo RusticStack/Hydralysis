@@ -1,5 +1,4 @@
-//! Windows process introspection, byte-identical to the ctypes logic in `tests/test_mcp_differential.py`:
-//! `created_at`, `started_by`, `children_of` with the same pid-reuse guard.
+//! Windows process introspection, with a guard against reused process ids.
 
 #[cfg(windows)]
 pub use imp::{alive_stem, children_of, created_at, gone, image_of, snapshot_processes, started_by, terminate_pid, terminate_stem};
@@ -63,7 +62,7 @@ mod imp {
         }
     }
 
-    /// Every row of the process table: (pid, parent pid, exe file name) — `snapshot_processes` of the runtime suites.
+    /// Every row of the process table: (pid, parent pid, exe file name).
     pub fn snapshot_processes() -> Vec<(u32, u32, String)> {
         unsafe {
             let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -81,7 +80,7 @@ mod imp {
         }
     }
 
-    /// The file a process runs from; None when it cannot be asked — `image_of` of the runtime suites.
+    /// The file a process runs from; None when it cannot be asked.
     pub fn image_of(pid: u32) -> Option<String> {
         use windows_sys::Win32::System::Threading::QueryFullProcessImageNameW;
         unsafe {
@@ -102,7 +101,7 @@ mod imp {
         }
     }
 
-    /// The process has ended since the snapshot — `gone` of the runtime suites: no process has the id any more, or the one
+    /// The process has ended since the snapshot: no process has the id any more, or the one
     /// that has it has exited. Any other answer is not taken as gone.
     pub fn gone(pid: u32) -> bool {
         use windows_sys::Win32::Foundation::{ERROR_INVALID_PARAMETER, GetLastError, WAIT_OBJECT_0};
@@ -118,8 +117,7 @@ mod imp {
         }
     }
 
-    /// Whether PID is a running process whose image stem starts with `stem` — the pid-reuse guard of
-    /// `tests/test_views_native_agents.py`'s `alive` (a pid reused by something else is not the worker).
+    /// Whether PID is a running process whose image stem starts with `stem` (a pid reused by something else is not the worker).
     pub fn alive_stem(pid: u32, stem: &str) -> bool {
         use windows_sys::Win32::System::Threading::GetExitCodeProcess;
         unsafe {
@@ -158,7 +156,7 @@ mod imp {
         }
     }
 
-    /// TerminateProcess on a pid, no questions asked: python's `os.kill(pid, SIGTERM)` on Windows.
+    /// TerminateProcess on a pid, no questions asked.
     pub fn terminate_pid(pid: u32) -> bool {
         use windows_sys::Win32::System::Threading::{PROCESS_TERMINATE, TerminateProcess};
         unsafe {
@@ -215,8 +213,7 @@ mod stub {
     }
 }
 
-/// An exclusive byte-range lock on a file, held until the guard drops — the instance lock of the
-/// orch differential's fake engine (`msvcrt.locking` in Python).
+/// An exclusive byte-range lock on a file, held until the guard drops: the instance lock of a fake engine.
 pub struct FileLock {
     #[cfg(windows)]
     file: std::fs::File,

@@ -252,7 +252,6 @@ fn compare_type(name: &str, hydra: Option<&FieldDef>, ida: Option<&FieldDef>, ou
     }
 }
 
-/// Compare the two engines over RVAs and named types in one open fact store.
 pub fn diff_rvas(store: &FactStore, request: &DiffRequest) -> Result<DiffReport> {
     let (left_engine, right_engine) = request.engines;
     if left_engine == right_engine {

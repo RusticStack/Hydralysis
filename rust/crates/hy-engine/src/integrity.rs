@@ -1,7 +1,7 @@
-//! `hydralysis/integrity.py` (read-only part): the header-magic scan of a Ghidra project's database versions.
+//! The header-magic scan of a Ghidra project's database versions.
 //!
 //! A save killed between the final-named rename and the header write leaves a newest version whose first eight bytes are
-//! zero. `scan` reads eight bytes per version file and nothing else; the quarantine (which moves files) stays in Python.
+//! zero. `scan` only reads, eight bytes per version file.
 
 use std::fs::{self, File};
 use std::io::Read;
@@ -11,10 +11,10 @@ use serde_json::{Map, Value, json};
 
 use crate::failure::{Failure, Res};
 
-/// The first eight bytes of a Ghidra database file (`integrity.GBF_MAGIC`).
+/// The first eight bytes of a Ghidra database file.
 pub const GBF_MAGIC: [u8; 8] = [0x2f, 0x30, 0x31, 0x2c, 0x34, 0x29, 0x2c, 0x2a];
 
-/// `db.<digits>.gbf` (`re.fullmatch(r"db\.(\d+)\.gbf", name)`): the number.
+/// The number in `db.<digits>.gbf`.
 fn version_number(name: &str) -> Res<Option<u128>> {
     let Some(digits) = name.strip_prefix("db.").and_then(|rest| rest.strip_suffix(".gbf")) else {
         return Ok(None);
@@ -25,7 +25,6 @@ fn version_number(name: &str) -> Res<Option<u128>> {
     digits.parse::<u128>().map(Some).map_err(|_| Failure::fallback("version number past 128 bits"))
 }
 
-/// `Path.glob` name matching on Windows: case-insensitive.
 fn lower(name: &std::ffi::OsStr) -> String {
     name.to_string_lossy().to_lowercase()
 }
@@ -40,7 +39,7 @@ fn sorted_children(folder: &Path, keep: impl Fn(&str) -> bool) -> Vec<PathBuf> {
     found.into_iter().map(|(_, path)| path).collect()
 }
 
-/// `rep.glob("<group>/*/~*.db")`, directories only, sorted as `Path` sorts on Windows.
+/// `<group>/*/~*.db`, directories only, in case-insensitive order.
 fn databases_in(rep: &Path, group: &str) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     for bucket in sorted_children(&rep.join(group), |_| true) {
@@ -58,7 +57,7 @@ fn valid_header(path: &Path) -> bool {
     File::open(path).and_then(|mut handle| handle.read_exact(&mut head)).is_ok() && head == GBF_MAGIC
 }
 
-/// `integrity.scan`: per database, its versions and whether each has the magic. FOLDER is `project_folder(path)`.
+/// Per database, its versions and whether each has the magic. FOLDER is the project folder.
 pub fn scan(folder: &Path) -> Res<Value> {
     let mut databases = 0u64;
     let mut versions_total = 0u64;

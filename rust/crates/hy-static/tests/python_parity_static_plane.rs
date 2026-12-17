@@ -1,11 +1,5 @@
-//! What tests/test_static_plane.py checked of the plane's answers and the existing cargo tests did not: the same sample of
-//! xref questions, the same thresholds and the same direct calls, asked of `hy_static` without the Python glue.
-//!
-//! The Python test drove `query.QueryRunner` with `HYDRALYSIS_IMPL=rust`, which called `staticplane.call` ->
-//! `hydralysis._native.static_call_rs` -> `hy_static::call_json`. Its expected rows were never Python's: they are the Java
-//! oracle (tests/fixtures/oracle) and the recorded engine (tests/fixtures/engine), so there is no Python fixture here. Its
-//! routing (an answer the plane declines goes to the engine, overlays and `HYDRALYSIS_IMPL=python` bypass the plane, the
-//! envelope's `target` / `engine.mode`) is Python query glue that is deleted with the package; the cache is cache.rs.
+//! The plane through its public calls: a sample of xref questions against the Java oracle (tests/fixtures/oracle), function
+//! rows against the recorded engine (tests/fixtures/engine), paging, automatic parameters and `call_json`.
 
 use std::path::{Path, PathBuf};
 
@@ -34,8 +28,8 @@ fn request(action: &str, address: &str, limit: u64, cursor: &str) -> Value {
 /// to-address -> [(from, type)]
 type Groups = std::collections::HashMap<u64, Vec<(String, String)>>;
 
-/// The Python test's `oracle_refs`: to-address -> [(from, type)] in the oracle's order, for plain memory references to RAM;
-/// the addresses in their order of first appearance (Python's dict order, which its `max` follows on ties).
+/// Plain memory references to RAM in the oracle's order; the addresses in their order of first appearance, which [`busiest`]
+/// follows on ties.
 fn oracle_refs() -> (Vec<u64>, Groups) {
     let text = std::fs::read_to_string(fixtures().join("oracle/oracleprog-legacy-12.1.4-analysed.txt")).unwrap();
     let mut order = Vec::new();
@@ -96,7 +90,7 @@ fn xrefs_come_from_the_files_and_equal_the_oracle() {
 
 #[test]
 fn function_rows_equal_the_engine_answers_for_more_than_380_functions() {
-    // engine_truth.rs compares every row; the Python test's threshold was higher than its 300.
+    // engine_truth.rs compares the same rows with a lower threshold.
     let p = program();
     let truth: Value = serde_json::from_str(&std::fs::read_to_string(fixtures().join("engine/function.json")).unwrap()).unwrap();
     let mut answered = 0;
@@ -132,12 +126,10 @@ fn paging_matches_one_big_page() {
 fn a_thiscall_function_is_answered_with_its_auto_parameters() {
     let gpr = project().join("legacy.gpr").to_string_lossy().into_owned();
     let reply = call_json("answer", &[json!(gpr), json!("/flow_fixture.exe"), request("function", "0x140003c60", 40, "")]);
-    // thiscall inserts the auto `this` parameter typed as a pointer to the class structure;
-    // the answer equals the engine's byte for byte (engine_truth.rs covers all rows).
+    // thiscall inserts the auto `this` parameter typed as a pointer to the class structure.
     let answer = &reply["ok"];
     assert_eq!(answer["function"]["signature"], json!("undefined exception(exception * this, exception * param_1)"), "{reply}");
-    // `data` is served by the static plane (byte-perfect against the recorded engine oracle);
-    // decompile is the engine's own command again — the static decompile path was removed with the port lane.
+    // `data` is answered here; `decompile` is the engine's.
     let reply = call_json("answer", &[json!(gpr), json!("/flow_fixture.exe"), request("data", "0x140001030", 40, "")]);
     assert!(reply["ok"].is_object(), "data answers through the static plane: {reply}");
     assert_eq!(call_json("supports", &[json!("decompile")]), json!({"ok": false}));

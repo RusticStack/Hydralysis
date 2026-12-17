@@ -24,7 +24,7 @@ image_sha256 = "..."            # full SHA-256 of the image file
 label = "1.2.3"
 
 [host]
-fault_policy = "tolerant"       # tolerant | fatal | freezes  (spec 15.1); a hook may override with `fault`
+fault_policy = "tolerant"       # tolerant | fatal | freezes; a hook may override with `fault`
 record_handler_chain = true     # record the VEH/UEF chain and debugger state at attach
 # sampling = "adaptive"          # optional: adaptive (the default) thins a hot probe above rate_budget and counts every skip; exact never thins
 # rate_budget = 120000          # kept records per second, all probes (see "The sampling policy")
@@ -57,14 +57,14 @@ kind = "state"
 from = "payload.feature"
 normalize = "lower"             # none | lower | basename | lower-basename
 
-[[codecs]]                      # value codecs: hashed names, or a message layout (spec 14.5, 15.6)
+[[codecs]]                      # value codecs: hashed names, or a message layout
 id = "names64"
 base = "fnv1a"                  # fnv1 | fnv1a | crc | murmur3_32 | layout
 bits = 64
 vectors = [{input = "a", output = "0xaf63dc4c8601ec8c"}]   # REQUIRED for a hash codec; all must reproduce
 applies_to = ["app.feature.payload.feature"]
 
-[[roles]]                       # thread roles (spec 15.2)
+[[roles]]                       # thread roles
 id = "main"
 resolve = "function"            # thread_start_rva | thread_name | pool | function (the thread that ran hook X)
 value = "frame-begin"
@@ -79,12 +79,12 @@ close = "frame-end"
 group_by = ["kind", "resource.key", "function"]
 align = ["phase", "frame_offset"]   # (frame offset, phase) is the cross-run key, never a timestamp
 
-[[stores]]                      # persistent stores whose footprint a diff compares (spec 15.8)
+[[stores]]                      # persistent stores whose footprint a diff compares
 id = "settings"
 kind = "file"                   # file | registry | directory
 path = "app.cfg"
 
-[[bindings]]                    # script<->native registration (spec 15.7)
+[[bindings]]                    # script<->native registration
 id = "vm-natives"
 kind = "table"                  # table: table_rva, stride, name_offset, fn_offset, count?, argc_offset?
 table_rva = "0x2000"
@@ -122,7 +122,7 @@ A hook that fails is **disabled and reported with its reason; it never guesses**
 
 ### Probe parameters of a hook
 
-A verified hook becomes a probe in the recorder (spec 5.1, WS-E). Besides the locator and the prologue a hook may say what to
+A verified hook becomes a probe in the recorder. Besides the locator and the prologue a hook may say what to
 record. All of it is bounded:
 
 ```toml
@@ -155,7 +155,7 @@ Two kinds, neither adds a tool to the catalog:
 - **Declarative** (`kinds`, `group_by`, `filter`, `limit`): compiled into the `trace_query` request the engine already serves.
   Group keys are `kind`, `resource.key`, `function`, `state.key`, `process_id`, `process_gen`, `thread_id`, `thread_role`,
   `module`, `frame`, `phase`, `source_id` and `payload.<field>`.
-- **A module** (`module = "queries/top.py"`, `sha256 = "..."`): still accepted by the profile format and validated (a sibling
+- **A module** (`module = "queries/top.py"`, `sha256 = "..."`): accepted by the profile format and validated (a sibling
   file inside the profile's folder, pinned by its hash), but never run: `hydralysis.exe` starts no interpreter, so `trace query`
   on such a query is refused with `QueryModuleError` before the engine is asked for rows. Use a declarative query.
 
@@ -171,7 +171,7 @@ replace a built-in name. The built-ins are `fnv1a32`, `fnv1a64`, `fnv1_32`, `fnv
 
 ## What the session records
 
-`Profile.session_record()`: the profile id, the SHA-256 of the manifest and of every file it depends on (query modules), the
+The profile id, the SHA-256 of the manifest and of every file it depends on (query modules), the
 listed builds and whether it is `fixtures_only`. Changing one byte of the profile changes the recorded hash.
 
 ## The sampling policy
@@ -182,7 +182,7 @@ listed builds and whether it is `fixtures_only`. Changing one byte of the profil
   120 000 kept records per second for all probes together) every hit is kept. Above it the agent water-fills the budget over
   the probes: probes under their fair share stay exact, the busiest ones keep one hit in a power-of-two stride. Ring overflow
   halves the effective budget; calm periods win it back. The first moments are looked at every 5 ms, later every 25 ms.
-* `exact`: nothing is thinned (a full ring still drops, counted, as before).
+* `exact`: nothing is thinned (a full ring still drops, counted).
 * `fixed`: one hit in `stride` for every probe not named in `exact` (a list of probe names that stay exact in any mode).
 
 What is reported, never silently: every skipped hit is `hits - kept` per probe (exact, per thread ring, summed), sent with the

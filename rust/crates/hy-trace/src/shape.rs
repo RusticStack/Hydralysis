@@ -1,11 +1,11 @@
-//! Bounding an engine reply: `hydralysis.trace.shape` (and `_collect_ids`, `_size`).
+//! Bounding an engine reply.
 //!
 //! The engine's reply is data and is never trusted for size. Every list is cut at the page limit; the whole reply is then
 //! halved list by list until it fits `MAX_REPLY_BYTES`, and the answer says what was cut, carries the coverage the engine
 //! reported (or says it reported none) and cites the event ids it names.
 //!
-//! The Python builds dicts in a given key order and that order reaches the caller's JSON text, so the order is kept here
-//! (`serde_json` with `preserve_order`; removals shift, never swap).
+//! The key order reaches the caller's JSON text, so it is kept (`serde_json` with `preserve_order`; removals shift, never
+//! swap).
 
 use crate::pyfmt::{float_repr, json_string_len};
 use serde_json::{Map, Value};
@@ -51,7 +51,7 @@ fn list_keys() -> impl Iterator<Item = &'static str> {
     LIST_KEYS.iter().copied()
 }
 
-/// `len(json.dumps(value, ensure_ascii=True, separators=(",", ":")).encode("ascii"))`.
+/// The length of the compact ASCII JSON text of VALUE, as Python's `json.dumps` writes it.
 pub fn json_len(value: &Value) -> usize {
     match value {
         Value::Null => 4,
@@ -84,7 +84,7 @@ fn map_len(map: &Map<String, Value>) -> usize {
     map_sum(map.iter().map(|(key, value)| json_string_len(key) + 1 + json_len(value)), map.len())
 }
 
-/// `_EVENT_ID.match(text)` for `^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,119}$` (Python's `$` also matches before one final newline).
+/// Whether TEXT matches `^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,119}$` (Python's `$` also matches before one final newline).
 pub fn is_event_id(text: &str) -> bool {
     let body = text.strip_suffix('\n').unwrap_or(text).as_bytes();
     let Some((first, rest)) = body.split_first() else { return false };
@@ -129,7 +129,7 @@ fn collect_ids(value: &Value, found: &mut Vec<String>, depth: usize) {
     }
 }
 
-/// The ordered `truncated` dict: assignment keeps the first position of a key.
+/// The `truncated` counts in order: setting a key again keeps its first position.
 #[derive(Default)]
 struct Truncated(Vec<(String, u64)>);
 
@@ -146,7 +146,7 @@ impl Truncated {
     }
 }
 
-/// The holders of lists in OUT: the reply itself, then each nested member that is an object, in `_NESTED` order.
+/// The holders of lists in OUT: the reply itself, then each nested member that is an object, in `NESTED` order.
 fn holders(out: &Map<String, Value>) -> Vec<Option<&'static str>> {
     let mut found = vec![None];
     found.extend(NESTED.iter().copied().filter(|key| out.get(*key).is_some_and(Value::is_object)).map(Some));

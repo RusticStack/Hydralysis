@@ -1,7 +1,6 @@
-//! Exportable evidence bundles (Rust port of `hydralysis.evidence_bundle`): export, verify, compare, import.
+//! Exportable evidence bundles: export, verify, compare, import.
 //!
-//! A bundle is a folder; everything in it is a file that `manifest.json` lists with its size and SHA-256. Formats,
-//! hashes and error codes equal the Python implementation (`hydralysis.evidence-bundle/1`).
+//! A bundle is a folder; everything in it is a file that `manifest.json` lists with its size and SHA-256.
 
 use crate::evidence::{self, Ctx, EvidenceError, Result, canonical_digest, canonical_json, id_like, py_repr_str, py_str, truthy};
 use hy_core::sealed::sha256_hex;
@@ -19,7 +18,7 @@ pub const MAX_TRACES: usize = 64;
 pub const TRACE_PIN_FORMAT: &str = "hydralysis.trace-pin/1";
 /// Files whose bytes may differ between two exports of the same claims.
 pub const VOLATILE_FILES: &[&str] = &["manifest.json", "environment.json", "evidence.jsonl"];
-/// The version recorded in environment.json by default (`hydralysis.__version__`).
+/// The version recorded in environment.json by default.
 pub const HYDRALYSIS_VERSION: &str = "0.10.0";
 
 /// A bundle that cannot be written, read or trusted, with a stable code.
@@ -38,7 +37,6 @@ impl BundleError {
         self.detail.insert(key.into(), value);
         self
     }
-    /// `{error, message, **detail}`.
     pub fn payload(&self) -> Value {
         let mut map = Map::new();
         map.insert("error".into(), json!(self.code));
@@ -63,8 +61,6 @@ fn fail<T>(code: &str, message: impl Into<String>) -> Result<T> {
 fn bundle(error: BundleError) -> EvidenceError {
     EvidenceError::Bundle(error)
 }
-
-// ---- the payload guard ------------------------------------------------------------------------------------------
 
 fn encoded_run(text: &str) -> bool {
     let space = |c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c);
@@ -108,8 +104,6 @@ pub fn guard_payload(value: &Value, location: &str) -> Result<()> {
     }
     Ok(())
 }
-
-// ---- building ---------------------------------------------------------------------------------------------------
 
 pub fn jsonl(records: &[Value]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
@@ -385,7 +379,7 @@ pub struct ExportOptions {
     pub traces_dir: Option<PathBuf>,
     pub overwrite: bool,
     pub ctx: Ctx,
-    /// The environment.json content; `None` records this process (`hydralysis`, `python`, `platform`, ...).
+    /// The environment.json content; `None` records this process.
     pub environment: Option<Value>,
 }
 
@@ -515,9 +509,7 @@ pub fn export_bundle(db_path: &Path, out: &Path, options: &ExportOptions) -> Res
     Ok(Value::Object(result))
 }
 
-// ---- reading and verifying -----------------------------------------------------------------------------------------
-
-/// `^(?:manifest\.json|evidence\.jsonl|subjects\.json|replay\.json|environment\.json|limitations\.md|(?:captures|traces)/<id>\.json)$`
+/// Whether NAME is a file that a bundle may hold.
 pub fn name_ok(name: &str) -> bool {
     let name = name.strip_suffix('\n').unwrap_or(name);
     if ["manifest.json", "evidence.jsonl", "subjects.json", "replay.json", "environment.json", "limitations.md"].contains(&name) {
@@ -582,7 +574,7 @@ fn walk(base: &Path, dir: &Path, out: &mut BTreeSet<String>) {
     }
 }
 
-/// Python's `str.splitlines()`.
+/// Splits where Python's `str.splitlines()` does: at more characters than `\n` and `\r`.
 pub fn splitlines(text: &str) -> Vec<&str> {
     let mut lines = Vec::new();
     let (mut start, mut chars) = (0, text.char_indices().peekable());
@@ -855,8 +847,6 @@ pub fn verify_bundle(folder: &Path) -> Result<Value> {
     Ok(Value::Object(result))
 }
 
-// ---- comparing -------------------------------------------------------------------------------------------------
-
 fn logical_key(content: &Value) -> String {
     ["game", "build", "kind", "name", "address", "subsystem"].iter().map(|k| s(content, k)).collect::<Vec<_>>().join("|")
 }
@@ -943,8 +933,6 @@ pub fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
     }))
 }
 
-// ---- importing -------------------------------------------------------------------------------------------------
-
 /// Verify the bundle, then store its records in the ledger. Records already there are skipped.
 pub fn import_bundle(folder: &Path, db_path: &Path, ctx: &Ctx) -> Result<Value> {
     let loaded = load_bundle(folder)?;
@@ -958,5 +946,3 @@ pub fn import_bundle(folder: &Path, db_path: &Path, ctx: &Ctx) -> Result<Value> 
     result.insert("missing_captures".into(), loaded.replay["missing_captures"].clone());
     Ok(Value::Object(result))
 }
-
-// ---- the capability handler ------------------------------------------------------------------------------------------

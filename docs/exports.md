@@ -96,10 +96,3 @@ control lock serializes launch/resume. Cancellation is checked before backend
 work and between functions. It waits for the current bounded query to finish;
 it does not kill another client's shared query worker. Cancelled exports retain
 their rows and can be resumed after validation.
-
-The regression suite uses a fake `QueryRunner` and fixture source metadata to
-exercise streaming, caps, nested truncation, busy/refused calls, cancellation,
-worker interruption, crash-after-append recovery, duplicate starts, provenance
-changes and torn tails. Real integration is intentionally a small owned fixture
-export. A full game or 10,849-function decompilation is not part of automated
-development verification and should be launched only when the user requests it.

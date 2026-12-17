@@ -1,6 +1,5 @@
-//! The scripted TCP daemon of `tests/test_mcp_differential_orch.py`: one loopback socket, the
-//! engine's line protocol, an answer per request, one thread per request so that a request the
-//! script holds back does not hold back the ones behind it.
+//! A scripted TCP daemon: one loopback socket, the engine's line protocol, an answer per request, one thread per
+//! request so that a request the script holds back does not hold back the ones behind it.
 
 use std::io::Read;
 use std::net::{Shutdown, TcpListener, TcpStream};

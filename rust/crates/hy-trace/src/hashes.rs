@@ -1,4 +1,4 @@
-//! Hash-keyed identities (semantic trace spec 15.6), ported from `hydralysis.trace_hashes`.
+//! Hash-keyed identities.
 //!
 //! * [`Codec`] / [`Algorithm`]: FNV-1/1a (any basis and prime), CRC-32, a generic bitwise CRC, Murmur3 x86 32, each with
 //!   a case fold and an encoding.
@@ -20,7 +20,6 @@ use std::sync::Arc;
 pub const MAX_NAME: usize = 512;
 pub const MAX_ENTRIES: usize = 5_000_000;
 
-/// `format_hash`: `0x%x`.
 pub fn format_hash(value: u64) -> String {
     format!("{value:#x}")
 }
@@ -32,7 +31,7 @@ pub enum FnvVariant {
     V1a,
 }
 
-/// FNV over DATA. `basis` and `prime` default per width; with no data the (unmasked) basis is the answer, as in Python.
+/// FNV over DATA. `basis` and `prime` default per width; with no data the (unmasked) basis is the answer.
 pub fn fnv(data: &[u8], bits: i64, variant: FnvVariant, basis: Option<u64>, prime: Option<u64>) -> Result<u64> {
     let (default_basis, default_prime, mask) = match bits {
         32 => (0x811C_9DC5_u64, 0x0100_0193_u64, 0xFFFF_FFFF_u64),
@@ -56,7 +55,7 @@ pub fn fnv(data: &[u8], bits: i64, variant: FnvVariant, basis: Option<u64>, prim
     Ok(value)
 }
 
-/// CRC-32 (IEEE), `zlib.crc32`.
+/// CRC-32 (IEEE).
 pub fn crc32(data: &[u8]) -> u64 {
     u64::from(crc32fast::hash(data))
 }
@@ -73,7 +72,7 @@ pub struct CrcParams {
 }
 
 impl CrcParams {
-    /// The defaults of `crc_generic`: CRC-32/ISO-HDLC.
+    /// WIDTH with the other parameters of CRC-32/ISO-HDLC.
     pub fn with_width(width: i64) -> Self {
         Self { width, poly: 0x04C1_1DB7, init: 0xFFFF_FFFF, xorout: 0xFFFF_FFFF, refin: true, refout: true }
     }
@@ -203,7 +202,7 @@ impl Encoding {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Algorithm {
     pub name: String,
-    /// The declared width (`Algorithm.bits`).
+    /// The declared width.
     pub bits: i64,
     pub codec: Codec,
     pub fold: Fold,
@@ -254,8 +253,8 @@ impl Algorithm {
     }
 }
 
-/// Why [`Registry::add_codec`] refused a codec. `code` is the Python `HashError.code`, or `type_error` and `value_error`
-/// where the Python raises a `TypeError` or `ValueError` of its own, whose text `message` reproduces.
+/// Why [`Registry::add_codec`] refused a codec. `code` is the refusal's own code, or `type_error` / `value_error` where
+/// `message` reproduces the text of a Python `TypeError` or `ValueError`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct CodecError {
@@ -279,7 +278,7 @@ impl From<Error> for CodecError {
     }
 }
 
-/// `str(UnicodeEncodeError)`: the encoders report the whole run of characters they cannot encode.
+/// The text of Python's `UnicodeEncodeError`, which names the whole run of characters that cannot be encoded.
 fn encode_error_text(encoding: &str, text: &str, position: usize) -> String {
     let limit: u32 = if encoding == "ascii" { 128 } else { 256 };
     let run: Vec<char> = text.chars().skip(position).take_while(|&c| u32::from(c) >= limit).collect();
@@ -293,7 +292,7 @@ fn encode_error_text(encoding: &str, text: &str, position: usize) -> String {
     }
 }
 
-/// `parse_hash`: `0x...` or decimal text, or an int, as an unsigned number of at most 64 bits.
+/// `0x...` or decimal text, or an int, as an unsigned number of at most 64 bits.
 pub fn parse_hash(value: &Value) -> Result<u64> {
     const RANGE: &str = "a hash is an unsigned value of at most 64 bits";
     if value.is_boolean() {
@@ -308,7 +307,7 @@ pub fn parse_hash(value: &Value) -> Result<u64> {
     }
 }
 
-/// `int(value)` of a codec width.
+/// A codec width as Python's `int` reads it.
 fn int_of(value: &Value) -> std::result::Result<i64, CodecError> {
     match value {
         Value::Bool(flag) => Ok(i64::from(*flag)),
@@ -326,7 +325,8 @@ fn int_of(value: &Value) -> std::result::Result<i64, CodecError> {
     }
 }
 
-/// `dict(value or {})`, with the errors `dict` raises for what is not a table.
+/// A codec's parameters: a falsy value is none, a list of pairs is a table, anything else gives the error text of
+/// Python's `dict`.
 fn params_of(value: Option<&Value>) -> std::result::Result<Map<String, Value>, CodecError> {
     let Some(value) = value.filter(|value| truthy(value)) else {
         return Ok(Map::new());
@@ -362,7 +362,7 @@ fn params_of(value: Option<&Value>) -> std::result::Result<Map<String, Value>, C
     }
 }
 
-/// One algorithm of a [`Registry`], with what `Algorithm.describe` reports beyond the function itself.
+/// One algorithm of a [`Registry`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registered {
     pub algorithm: Algorithm,
@@ -384,7 +384,7 @@ impl Default for Registry {
 }
 
 impl Registry {
-    /// The built-ins: `fnv1a32`, `fnv1a64`, `fnv1_32`, `fnv1_64`, `crc32`, `murmur3_32`.
+    /// Only the built-in algorithms.
     pub fn new() -> Self {
         let fnv = |variant, bits| Codec::Fnv { variant, bits, basis: None, prime: None };
         let table = [
@@ -428,7 +428,7 @@ impl Registry {
     /// mandatory and must all reproduce; the codec is registered only then. A profile cannot replace a built-in name.
     ///
     /// # Errors
-    /// What the Python raises, in the same order: see [`CodecError`].
+    /// See [`CodecError`]; the checks run in the recorded order, so the first problem is the one named.
     pub fn add_codec(&mut self, codec: &Value) -> std::result::Result<&Registered, CodecError> {
         let name = match codec.get("id").and_then(Value::as_str) {
             Some(name) if is_codec_id(name) => name.to_owned(),
@@ -503,7 +503,7 @@ impl Registry {
     }
 }
 
-/// `re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", name)`.
+/// `[a-z][a-z0-9_.-]{0,63}`.
 fn is_codec_id(name: &str) -> bool {
     let bytes = name.as_bytes();
     (1..=64).contains(&bytes.len())
@@ -699,8 +699,8 @@ impl Dictionary {
         keys.into_iter().map(|(_, slot, hash)| self.resolution(slot, hash)).collect()
     }
 
-    /// The SHA-256 (hex) of the canonical text of the content: algorithms, names and sources. The Python builds the same
-    /// text with `json.dumps(..., sort_keys=True, separators=(",", ":"))`.
+    /// The SHA-256 (hex) of the canonical text of the content: algorithms, names and sources, as Python's `json.dumps`
+    /// writes it with sorted keys and no spaces (the recorded digests are over that text).
     pub fn digest(&mut self) -> String {
         if let Some(cached) = &self.digest {
             return cached.clone();
@@ -745,16 +745,16 @@ impl Dictionary {
         digest
     }
 
-    /// The names with their sources, names sorted (the Python `sources` mapping).
+    /// The names with their sources, names sorted.
     pub fn entries(&self) -> Vec<(String, Vec<String>)> {
         let mut order: Vec<u32> = (0..self.names.len() as u32).collect();
         order.sort_unstable_by(|&a, &b| self.names[a as usize].cmp(&self.names[b as usize]));
         order.into_iter().map(|id| (self.names[id as usize].to_string(), self.sources_of(id))).collect()
     }
 
-    /// `interpretation`: a trace interpretation revision naming hashed ids. Raw values are kept; nothing is rewritten.
+    /// A trace interpretation revision naming hashed ids. Raw values are kept; nothing is rewritten.
     pub fn interpretation(&mut self, algorithm: &str, values: &[u64], parent: Option<&str>) -> Result<Interpretation> {
-        // (an unknown algorithm is only an error once there is a value to resolve, as in Python)
+        // (an unknown algorithm is only an error once there is a value to resolve)
         let rows: Vec<Resolution> = if values.is_empty() {
             Vec::new()
         } else {
@@ -811,7 +811,7 @@ impl Interpretation {
         json!({"resolved": count("resolved"), "ambiguous": count("ambiguous"), "unknown": count("unknown")})
     }
 
-    /// The revision without its rows, in the Python key order.
+    /// The revision without its rows, in the recorded key order.
     pub fn header(&self) -> Map<String, Value> {
         let mut out = Map::new();
         out.insert("kind".into(), json!("hash-names/1"));
@@ -823,8 +823,6 @@ impl Interpretation {
         out
     }
 }
-
-// ---- static use -----------------------------------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
@@ -838,7 +836,6 @@ mod tests {
         Codec::Fnv { variant: FnvVariant::V1a, bits, basis: None, prime: None }
     }
 
-    // test_trace_static.HashRegistry.test_builtin_vectors_all_reproduce
     #[test]
     fn builtin_vectors_all_reproduce() {
         let v1_32 = Codec::Fnv { variant: FnvVariant::V1, bits: 32, basis: None, prime: None };
@@ -858,7 +855,6 @@ mod tests {
         }
     }
 
-    // test_trace_static.HashRegistry.test_known_values
     #[test]
     fn known_values() {
         assert_eq!(murmur3_32(b"The quick brown fox jumps over the lazy dog", 0x9747_B28C), 0x2FA8_26CD);
@@ -876,7 +872,6 @@ mod tests {
         assert!(matches!(crc_generic(b"a", &CrcParams::with_width(7)), Err(Error::Hash { code: "bad_width", .. })));
     }
 
-    // test_trace_static.HashRegistry.test_a_profile_codec_needs_vectors_it_reproduces (the case-folded codec)
     #[test]
     fn a_case_folded_codec_hashes_the_folded_text() {
         let folded = Algorithm { fold: Fold::Lower, ..algorithm("casefold64", 64, fnv1a(64)) };
@@ -899,7 +894,6 @@ mod tests {
         dictionary
     }
 
-    // test_trace_static.HashRegistry.test_entries_record_their_sources_and_resolve
     #[test]
     fn entries_record_their_sources_and_resolve() {
         let mut dictionary = build();
@@ -915,7 +909,6 @@ mod tests {
         assert_eq!(dictionary.len(), 5);
     }
 
-    // test_trace_static.HashRegistry.test_a_deliberate_collision_is_ambiguous_and_never_resolved
     #[test]
     fn a_deliberate_collision_is_ambiguous_and_never_resolved() {
         let crc16 = Codec::Crc(CrcParams { width: 16, poly: 0x1021, init: 0xFFFF, xorout: 0, refin: false, refout: false });
@@ -944,7 +937,6 @@ mod tests {
         assert_eq!(dictionary.collisions().len(), 1);
     }
 
-    // test_trace_static.HashRegistry.test_an_interpretation_revision_keeps_the_raw_value_and_changes_with_the_dictionary
     #[test]
     fn an_interpretation_revision_changes_with_the_dictionary() {
         let mut dictionary = build();
@@ -973,7 +965,6 @@ mod tests {
         assert_ne!(before, dictionary.digest());
     }
 
-    // test_trace_profiles.Codecs.test_a_codec_is_accepted_only_with_vectors_it_reproduces (the registry half)
     #[test]
     fn a_codec_is_accepted_only_with_vectors_it_reproduces() {
         let mut registry = Registry::new();
@@ -991,7 +982,6 @@ mod tests {
         }
     }
 
-    // test_trace_static.HashRegistry.test_a_profile_codec_needs_vectors_it_reproduces, test_a_custom_basis_and_a_seeded_murmur
     #[test]
     fn codec_refusals_have_the_python_codes_and_texts() {
         let vector = json!([{"input": "a", "output": 1}]);

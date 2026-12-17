@@ -1,5 +1,4 @@
 //! Live tests: real processes (the repo's frameloop fixture and the Rust `hy-fixture` target), the real agent DLL.
-//! These are the Rust counterparts of the e2e cases in tests/test_trace_e2e.py, test_runtime*.py and test_watch*.py
 //! Fixtures come from HY_FIXTURES (default E:\Projects\Hydra\_logs\r\hy-runtime\fx).
 #![cfg(windows)]
 

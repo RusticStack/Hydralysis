@@ -25,7 +25,6 @@ pub fn is_idempotent_method(method: &str) -> bool {
     matches!(method, METHOD_PING | METHOD_FUNCTIONS | METHOD_DECOMPILE | METHOD_DISASM | METHOD_XREFS | METHOD_STRINGS)
 }
 
-/// One request sent to an IDA worker over its transport.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WorkerRequest {
     pub id: u64,
@@ -35,7 +34,6 @@ pub struct WorkerRequest {
     pub timeout_ms: u64,
 }
 
-/// Structured error returned by an IDA worker.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WorkerError {
     pub code: String,
@@ -44,7 +42,6 @@ pub struct WorkerError {
     pub details: Map<String, Value>,
 }
 
-/// One response received from an IDA worker.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WorkerResponse {
     pub id: u64,
@@ -62,7 +59,6 @@ pub fn encode_request(req: &WorkerRequest) -> Result<String> {
     Ok(line)
 }
 
-/// Decode one JSON response line from a worker.
 pub fn decode_response(line: &str) -> Result<WorkerResponse> {
     serde_json::from_str(line.trim()).map_err(|err| IdaError::WorkerProtocol(format!("invalid worker JSON response: {err}")))
 }

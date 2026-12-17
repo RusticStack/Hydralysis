@@ -255,7 +255,6 @@ fn the_folder_holds_one_file_and_no_python_is_on_path() {
     }
     files.sort();
     assert_eq!(files, ["hydralysis.exe"]);
-    // python: shutil.which("python", path=env["PATH"]) is None — the two folders hold no python, checked in no_python_path
     empty.close();
 }
 

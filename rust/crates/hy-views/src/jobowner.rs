@@ -1,4 +1,4 @@
-//! Who may cancel a durable job: the client that started it (`hydralysis.jobowner`).
+//! Who may cancel a durable job: the client that started it.
 //!
 //! Starting a job returns an owner token; the record keeps only its SHA-256 hex. Every client can read a job,
 //! cancelling needs the token (a process remembers the tokens of jobs it started).
@@ -12,20 +12,19 @@ use sha2::{Digest, Sha256};
 
 static TOKENS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
 
-/// The caller's identity (`hydra.identity()` in Python): supplied by the host.
+/// The caller's identity, supplied by the host.
 #[derive(Debug, Clone)]
 pub struct Identity {
     pub client: String,
     pub harness: String,
 }
 
-/// Mirrors Python's `PermissionError` with the exact message.
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
 pub struct PermissionDenied(pub String);
 
-/// Why [`check`] refused: the job is someone else's (`PermissionError`), or the stored hash cannot be compared with a
-/// token (`TypeError` of Python's `hmac.compare_digest`: a hash that is not ASCII text).
+/// Why [`check`] refused: the job is someone else's, or the stored hash cannot be compared with a token (it is not ASCII
+/// text).
 #[derive(Debug, thiserror::Error)]
 pub enum Refused {
     #[error(transparent)]
@@ -35,7 +34,7 @@ pub enum Refused {
 }
 
 impl Refused {
-    /// The Python exception class.
+    /// The exception class name that the recorded answers carry.
     #[must_use]
     pub fn class(&self) -> &'static str {
         match self {
@@ -44,7 +43,6 @@ impl Refused {
         }
     }
 
-    /// `str(exception)`.
     #[must_use]
     pub fn message(&self) -> &str {
         match self {
@@ -54,7 +52,6 @@ impl Refused {
     }
 }
 
-/// `str(record.get("job_id") or record.get("id") or "")`.
 fn record_id(record: &Map<String, Value>) -> String {
     ["job_id", "id"].iter().filter_map(|key| record.get(*key)).find(|value| py_truthy(value)).map(py_str).unwrap_or_default()
 }
@@ -73,12 +70,12 @@ pub fn issue(record: &mut Map<String, Value>, who: &Identity) -> String {
     token
 }
 
-/// `"%s" % value` of `owner.get(key)`.
+/// A missing value reads `None`, as in the recorded messages.
 fn text(value: Option<&Value>) -> String {
     value.map_or_else(|| "None".to_owned(), py_str)
 }
 
-/// Python's type name of a JSON value, as `hmac.compare_digest` names it.
+/// Python's type name of a JSON value, for the text of a [`Refused::Type`].
 fn type_name(value: &Value) -> &'static str {
     match value {
         Value::Null => "NoneType",
@@ -91,7 +88,7 @@ fn type_name(value: &Value) -> &'static str {
     }
 }
 
-/// `hmac.compare_digest(computed, stored)` where COMPUTED is a hex digest.
+/// Constant-time comparison; COMPUTED is a hex digest.
 fn compare_digest(computed: &str, stored: &Value) -> Result<bool, Refused> {
     match stored {
         Value::String(stored) if stored.is_ascii() => Ok(constant_time_eq(computed.as_bytes(), stored.as_bytes())),
@@ -102,8 +99,8 @@ fn compare_digest(computed: &str, stored: &Value) -> Result<bool, Refused> {
 
 /// Refuse a cancel by anyone but the job's owner. Jobs made before owners existed are open.
 ///
-/// As Python's `jobowner.check`: an owner that is not an object, or a stored hash that is falsy, leaves the job open; any
-/// other hash is compared with the supplied (or remembered) token's, which raises `TypeError` when it is not ASCII text.
+/// An owner that is not an object, or a stored hash that is falsy, leaves the job open; any other hash is compared with the
+/// supplied (or remembered) token's.
 ///
 /// # Errors
 /// [`Refused::Permission`] when the token is not the owner's, [`Refused::Type`] when the stored hash cannot be compared.

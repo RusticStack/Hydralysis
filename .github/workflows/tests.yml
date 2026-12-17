@@ -21,11 +21,12 @@ concurrency:
 #   actions/setup-python v5.6.0 -> a26af69be951a213d495a4c3e4e4022e16d87065
 #   actions/setup-java   v4.9.1 -> cf277c60eb25467037889841efdb72551f06f6c3
 #   actions/cache        v4.3.0 -> 0057852bfaa89a56745cba8c7296529d2fc39830
+#   Swatinem/rust-cache  v2     -> d1527c8f67ef9af357290475d4af4b0fab8f12e0
 
 jobs:
   rust:
     # The one Cargo workspace. rustup is on windows-latest; the toolchain is the workspace's rust-version line, with the x86 target of
-    # the 32-bit agent. No python takes part: the fixtures build is cargo xtask fixtures build.
+    # the 32-bit agent.
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -34,7 +35,7 @@ jobs:
       CC_KNOWN_WRAPPER_CUSTOM: ""
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      # The same fixed JDK the unit job pinned: the backend-inspection recordings the ported tests replay include the discovered JDK.
+      # The backend-inspection recordings that the tests replay include the discovered JDK.
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin

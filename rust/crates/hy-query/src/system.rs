@@ -1,4 +1,4 @@
-//! Filesystem and environment leaves of `hydralysis/backends.py` and `hydralysis/doctor.py`.
+//! Filesystem and environment leaves of the backend and doctor tools.
 
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -33,7 +33,7 @@ fn splitlines(text: &str) -> Vec<&str> {
     lines
 }
 
-/// `backends._properties`: `key=value` lines of a Java properties file, comments skipped, quotes stripped.
+/// `key=value` lines of a Java properties file, comments skipped, quotes stripped.
 pub fn properties(path: &Path) -> IndexMap<String, String> {
     let mut result = IndexMap::new();
     if !path.is_file() {
@@ -57,7 +57,7 @@ fn fold(s: &str) -> String {
     if cfg!(windows) { s.to_lowercase() } else { s.to_string() }
 }
 
-/// Only the shapes `backends` and `doctor` use: `prefix*` and `prefix[0-9]*`; case-insensitive on Windows like the OS glob.
+/// Only the shapes the callers use: `prefix*` and `prefix[0-9]*`; case-insensitive on Windows like the OS glob.
 fn glob_matches(pattern: &str, name: &str) -> bool {
     let (name, pattern) = (fold(name), fold(pattern));
     if let Some(prefix) = pattern.strip_suffix("[0-9]*") {
@@ -69,7 +69,7 @@ fn glob_matches(pattern: &str, name: &str) -> bool {
     name == pattern
 }
 
-/// `backends._children`: matching entries of `root`, sorted descending (Windows: case-insensitive like `WindowsPath`).
+/// Matching entries of `root`, sorted descending (case-insensitive on Windows).
 pub fn children(root: &Path, pattern: &str) -> Vec<PathBuf> {
     if !root.is_dir() {
         return Vec::new();
@@ -90,7 +90,7 @@ fn take(handle: &mut fs::File, count: u64) -> Option<Vec<u8>> {
     Some(buffer)
 }
 
-/// `backends._native_compatible`: executable headers of the host's native format.
+/// Executable headers of the host's native format.
 pub fn native_compatible(path: &Path) -> bool {
     if !path.is_file() {
         return false;
@@ -120,9 +120,8 @@ pub fn native_compatible(path: &Path) -> bool {
     header.len() >= 20 && header.starts_with(b"\x7fELF\x02")
 }
 
-/// `backends._machine`: on Windows PROCESSOR_ARCHITEW6432, else PROCESSOR_ARCHITECTURE, else `platform.machine()`, which
-/// names the native processor architecture (the WMI `Win32_Processor.Architecture` it reads is the code
-/// `GetNativeSystemInfo` gives). None where Python answers an empty name.
+/// On Windows PROCESSOR_ARCHITEW6432, else PROCESSOR_ARCHITECTURE, else the native processor architecture. None when there
+/// is no name for it.
 pub fn machine() -> Option<String> {
     machine_with(|name| std::env::var(name).ok())
 }
@@ -139,7 +138,7 @@ pub fn machine_with(variable: impl Fn(&str) -> Option<String>) -> Option<String>
     native_machine()
 }
 
-/// `platform._get_machine_win32`'s table of WMI architecture codes.
+/// The `wProcessorArchitecture` codes by the names Python's `platform.machine()` gives.
 #[cfg(windows)]
 fn native_machine() -> Option<String> {
     #[repr(C)]
@@ -185,7 +184,7 @@ fn native_machine() -> Option<String> {
     None
 }
 
-/// `doctor._read_json`: a JSON object from `path`, `{}` for anything else (missing, unreadable, not an object).
+/// A JSON object from `path`, `{}` for anything else (missing, unreadable, not an object).
 pub fn read_json_object(path: &Path) -> Value {
     let empty = || Value::Object(serde_json::Map::new());
     let Ok(raw) = fs::read(path) else {
@@ -200,7 +199,7 @@ pub fn read_json_object(path: &Path) -> Value {
     }
 }
 
-/// `doctor._instances`: names of the `*.json` records in `state` that have a sibling `.lock`.
+/// Names of the `*.json` records in `state` that have a sibling `.lock`.
 pub fn instances(state: &Path) -> Vec<String> {
     if !state.is_dir() {
         return Vec::new();
@@ -218,14 +217,14 @@ pub fn instances(state: &Path) -> Vec<String> {
             if lower.ends_with(".launch.json") || lower.ends_with(".supervisor.json") || lower == "supervisor.json" {
                 return None;
             }
-            // Path(".json").stem is the whole name: a dotfile has no suffix.
+            // a file named `.json` has no suffix: its stem is the whole name
             let stem = if name.len() == 5 { name.clone() } else { name[..name.len() - 5].to_string() };
             state.join(format!("{stem}.lock")).exists().then_some(stem)
         })
         .collect()
 }
 
-/// `doctor._dir_size`: bytes under `folder`, unreadable entries skipped, directory links not followed.
+/// Bytes under `folder`, unreadable entries skipped, directory links not followed.
 pub fn dir_size(folder: &Path) -> u64 {
     let mut total = 0;
     let mut stack = vec![folder.to_path_buf()];
@@ -261,7 +260,7 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
-/// `doctor._count_key`: how many dicts anywhere in `value` carry a truthy `key`.
+/// How many objects anywhere in `value` carry a truthy `key`.
 pub fn count_key(value: &Value, key: &str) -> u64 {
     match value {
         Value::Object(map) => u64::from(map.get(key).is_some_and(truthy)) + map.values().map(|v| count_key(v, key)).sum::<u64>(),

@@ -1,5 +1,5 @@
-//! Observe and break probes, patch checks and snapshots of a session (`runtime_actions`, `ObserveScript` of `rust_frida`, the hub, and
-//! the probe half of `runtime_capture`). Each probe owns one site of the agent, 48..63; the recorder owns the sites below.
+//! Observe and break probes, patch checks and snapshots of a session. Each probe owns one site of the agent from `OBSERVE_BASE` up; the
+//! recorder owns the sites below.
 //!
 //! The lock order is state, then hooks, then the session. A message goes to the log with no hooks lock held.
 
@@ -27,13 +27,13 @@ const STRIDE_OFF: u32 = 1 << 20;
 const ARG_REGS: [&str; 4] = ["rcx", "rdx", "r8", "r9"];
 /// A 32-bit record's registers, in the order they follow its `MAX_ARGS` arguments (`proto::F_REGS`).
 const IA32_REGS: [&str; proto::REG_WORDS] = ["eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"];
-/// The names a 32-bit context shows, in Python's order (`captureContext`).
+/// The names a 32-bit context shows, in the order it shows them.
 const IA32_CONTEXT: [&str; 11] = ["pc", "sp", "eip", "esp", "ebp", "eax", "ebx", "ecx", "edx", "esi", "edi"];
 const NUMBER_KINDS: [&str; 12] = ["i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64", "pointer", "bool"];
 const PAUSE_DEADLINE: Duration = Duration::from_secs(30);
 const HUB_EVERY: Duration = Duration::from_millis(4);
 const WATCHDOG_EVERY: Duration = Duration::from_millis(100);
-/// `PUBLISH_EVERY_S`: state.json is rewritten after a message at most this often.
+/// `state.json` is rewritten after a message at most this often.
 const PUBLISH_EVERY: Duration = Duration::from_millis(250);
 /// How far ahead `published` is set while a publish runs. No fsync takes this long; if `published` were left there, publishing would stop.
 const PUBLISHING: Duration = Duration::from_secs(3600);
@@ -60,7 +60,7 @@ fn class_of(value: &Value) -> &'static str {
     }
 }
 
-/// `_expect`: the exact bytes a live probe must find.
+/// The exact bytes a live probe must find.
 fn expected_bytes(text: &str) -> Result<Vec<u8>> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let good = (5..=64).contains(&words.len()) && words.iter().all(|w| w.len() == 2 && w.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -79,7 +79,6 @@ struct Aggregate {
     last: Value,
 }
 
-/// `{window_s, capture, as}`.
 #[derive(Clone)]
 struct Sample {
     window_s: i64,
@@ -87,7 +86,6 @@ struct Sample {
     kind: String,
 }
 
-/// One probe (`scripts[hook_id]` and its `ObserveScript`).
 struct Hook {
     id: String,
     kind: &'static str,
@@ -112,7 +110,6 @@ struct Hook {
 }
 
 impl Hook {
-    /// `_hook_meta`.
     fn meta(&self) -> Value {
         json!({"hook_id": self.id, "kind": self.kind, "module": self.module.get("name"), "rva": py::hex(self.rva),
             "export": self.export.as_ref().map(|e| e.name.clone()), "limit": self.limit, "sampled": self.sample.is_some(),
@@ -175,7 +172,7 @@ fn ia32_register(pointer: u64, hit: &proto::Hit, name: &str) -> Option<u64> {
     Some(hit.args.get(proto::MAX_ARGS + index).copied().unwrap_or(0))
 }
 
-/// `_capture`: a capture the agent did not read at hit time.
+/// A capture the agent did not read at hit time.
 fn read_capture(control: &Control, pointer: u64, spec: &Value, hit: &proto::Hit) -> Value {
     let field = |key: &str| spec.get(key);
     let arch = control.arch();
@@ -239,7 +236,7 @@ fn captures_of(control: &Control, hook: &Hook, hit: &proto::Hit) -> Vec<Value> {
         .collect()
 }
 
-/// `_scalar`: the number a sampled capture holds. None when its bytes are too short for it.
+/// The number a sampled capture holds. None when its bytes are too short for it.
 fn sampled_value(hexed: &str, kind: &str) -> Option<(f64, Value)> {
     let raw = hy_runtime::decode::from_hex(hexed)?;
     let word = |n: usize| -> Option<u64> {
@@ -283,7 +280,7 @@ fn sampled_value(hexed: &str, kind: &str) -> Option<(f64, Value)> {
     })
 }
 
-/// `dispatch`: the events one hit raises, with the probe's state moved on.
+/// The events one hit raises, with the probe's state moved on.
 fn dispatch(control: &Control, hook: &mut Hook, hit: &proto::Hit) -> Vec<Value> {
     if let Some(sample) = hook.sample.clone() {
         hook.agg.count += 1;
@@ -341,7 +338,7 @@ fn dispatch(control: &Control, hook: &mut Hook, hit: &proto::Hit) -> Vec<Value> 
     out
 }
 
-/// `tick`: the sample window that has closed, if any.
+/// The sample window that has closed, if any.
 fn tick(hook: &mut Hook) -> Option<Value> {
     let sample = hook.sample.clone()?;
     let due = hook.next_window?;
@@ -359,7 +356,7 @@ fn tick(hook: &mut Hook) -> Option<Value> {
 }
 
 impl Agent {
-    /// `message`: one event of a probe, kept in the session's log with its captures decoded.
+    /// One event of a probe, kept in the session's log with its captures decoded.
     pub(crate) fn message(&self, script_id: &str, payload: Value) {
         let original = json!({"type": "send", "payload": payload});
         let encoded = hy_core::json::dumps(
@@ -396,7 +393,7 @@ impl Agent {
         self.publish_soon();
     }
 
-    /// `_publish_soon`: at most every PUBLISH_EVERY: a sealed, fsynced write per message cannot keep up with a busy probe. The hub
+    /// At most every PUBLISH_EVERY: a sealed, fsynced write per message cannot keep up with a busy probe. The hub
     /// makes the publish a message left due. The interval counts from the end of a publish: from its start, a disk whose fsync takes
     /// longer than the interval publishes per message.
     fn publish_soon(&self) {
@@ -490,7 +487,7 @@ impl Agent {
         }
     }
 
-    /// `watchdog`: a breakpoint is released when its deadline has passed.
+    /// A breakpoint is released when its deadline has passed.
     fn pause_watchdog(&self) {
         let expired: Vec<String> = {
             let mut hooks = lock(&self.hooks);
@@ -506,7 +503,7 @@ impl Agent {
         }
     }
 
-    /// `_continue` with `post`: the longest-parked thread of this probe runs, and the hook is no longer paused.
+    /// The longest-parked thread of this probe runs, and the hook is no longer paused.
     fn continue_hook(&self, id: &str) {
         let control = self.lock().control.clone();
         let mut hooks = lock(&self.hooks);
@@ -521,7 +518,6 @@ impl Agent {
         hooks.pauses.retain(|(hook, _)| hook != id);
     }
 
-    /// The `continue` action.
     pub(crate) fn continue_action(&self, args: &Map<String, Value>) -> Result<Value> {
         let hook_id = py::text(args, "hook_id");
         let targets = {
@@ -539,7 +535,7 @@ impl Agent {
         Ok(json!({"continued": if hook_id.is_empty() { "all".to_owned() } else { hook_id }, "state": state}))
     }
 
-    /// `_site`: a module, an RVA inside it, its address.
+    /// A module, an RVA inside it, its address.
     fn site_of(&self, control: &Control, args: &Map<String, Value>) -> Result<(Map<String, Value>, i64, u64)> {
         let module = self.module(control, &py::text(args, "module"), &py::text(args, "sha256"))?;
         let rva = args.get("rva").map_or_else(|| py::int_base0(&json!("")), py::int_base0)?;
@@ -550,7 +546,7 @@ impl Agent {
         Ok((module, rva, (base + rva) as u64))
     }
 
-    /// `patches`: file bytes against live bytes.
+    /// File bytes against live bytes.
     pub(crate) fn patches(&self, args: &Map<String, Value>) -> Result<Value> {
         let control = self.control()?;
         let rows = args.get("rows").and_then(Value::as_array).filter(|rows| (1..=200).contains(&rows.len()));
@@ -592,7 +588,7 @@ impl Agent {
             "provenance": "file bytes from the module's file on disk; live bytes read now; detours decoded, not executed"}))
     }
 
-    /// `_relocated`: expect is the file's bytes and the live ones differ only by the loader's base relocations.
+    /// `expected` is the file's bytes and the live ones differ only by the loader's base relocations.
     fn relocated(&self, path: &Path, rva: u64, base: u64, expected: &[u8], actual: &[u8]) -> bool {
         self.images.read_rva(path, rva, expected.len()).is_ok_and(|file| file == expected)
             && self.images.loaded_bytes(path, rva, expected.len(), base).is_ok_and(|loaded| loaded == actual)
@@ -605,7 +601,7 @@ impl Agent {
         let path = PathBuf::from(module.get("path").and_then(Value::as_str).unwrap_or_default());
         let base = module.get("base").map_or(Ok(0), py::int_base0)?;
         let module_size = module.get("size").and_then(Value::as_i64).unwrap_or(0);
-        // `_export`: looked up in the module FILE's export table; naming both is allowed only when they agree.
+        // Looked up in the module FILE's export table; naming both is allowed only when they agree.
         let export = match args.get("export").filter(|e| !e.is_null()) {
             None => None,
             Some(named) => {
@@ -752,7 +748,7 @@ impl Agent {
         }
     }
 
-    /// `ObserveScript.load` with `_load`: the agent hooks the site, or says why not.
+    /// The agent hooks the site, or says why not.
     fn load_hook(&self, control: &Control, module: &Map<String, Value>, path: &Path, plan: HookPlan) -> Result<String> {
         let path_text = path.to_string_lossy().into_owned();
         let base_text = module.get("base").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -878,7 +874,7 @@ impl Agent {
         Ok(hook_id)
     }
 
-    /// `_counters_of`: a probe's own count of how often it fired. A paused probe says so, as Frida's script thread could not answer.
+    /// A probe's own count of how often it fired. A paused probe says so.
     fn counters_of(&self, control: Option<&Control>, hooks: &Hooks, hook: &Hook) -> Value {
         if hooks.pauses.iter().any(|(id, _)| *id == hook.id) {
             return json!({"unavailable": "the probe is paused at a breakpoint"});
@@ -890,19 +886,17 @@ impl Agent {
         json!({"seen": seen, "hits": seen.min(hook.limit as u64), "limit": hook.limit})
     }
 
-    /// `_hooks`.
     pub(crate) fn hook_rows(&self) -> Vec<Value> {
         lock(&self.hooks).rows.iter().map(Hook::meta).collect()
     }
 
-    /// `_all_counters`.
     pub(crate) fn all_counters(&self) -> Map<String, Value> {
         let control = self.lock().control.clone();
         let hooks = lock(&self.hooks);
         hooks.rows.iter().map(|hook| (hook.id.clone(), self.counters_of(control.as_ref(), &hooks, hook))).collect()
     }
 
-    /// `_unload`: keep the probe's last counters for an open capture, let a parked thread go, retire the site.
+    /// Keep the probe's last counters for an open capture, let a parked thread go, retire the site.
     pub(crate) fn unload_hook(&self, id: &str) -> Result<()> {
         let control = self.lock().control.clone();
         let retired = {
@@ -971,9 +965,6 @@ impl Agent {
         Ok(json!({"unloaded": script_id}))
     }
 
-    // ---- snapshot ----------------------------------------------------------------------------------------------------------
-
-    /// `snapshot_take`.
     pub(crate) fn snapshot_take(&self, args: &Map<String, Value>) -> Result<Value> {
         let mut unknown: Vec<&str> = args.keys().map(String::as_str).filter(|key| !SNAPSHOT_OPTIONS.contains(key)).collect();
         if !unknown.is_empty() {

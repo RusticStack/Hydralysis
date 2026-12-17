@@ -1,15 +1,12 @@
-//! Pairing an owner session with a replica session (spec 15.5), ported from `hydralysis.trace_pairing.pair_report`.
+//! Pairing an owner session with a replica session.
 //!
-//! Shared sync markers give pairs of timestamps; a least-squares line maps the replica clock onto the owner clock and every
-//! owner value is answered `reflected`, `not_reflected` or `unknown`. The arithmetic is the Python's, operation for
-//! operation: `float` additions in the same order, CPython's compensated `sum`, and its float floor division, so the
-//! numbers (and the JSON they serialise to) are the same bits.
+//! Shared sync markers give pairs of timestamps; a least-squares line maps the replica clock onto the owner clock and
+//! every owner value is answered `reflected`, `not_reflected` or `unknown`. The arithmetic follows Python's operation for
+//! operation (`float` additions in the same order, CPython's compensated `sum`, and its float floor division), so the
+//! numbers, and the JSON they serialise to, are the same bits as the recorded ones.
 //!
-//! Events are dicts whose fields the Python reads loosely. This port models the shapes the producers emit (numeric
-//! timestamps up to 2^53, object keys and sequence numbers that are integers, text or `None`, numeric values) and answers
-//! [`Error::Unsupported`] for anything else, so the caller runs the Python, which stays the specification and raises or
-//! answers as it always did. Where the Python looks a value up with a quadratic scan (the owner's latest value at each
-//! mirror time) this port bisects over the already-sorted owner events; the answer is the same.
+//! The shapes the producers emit are modelled (numeric timestamps up to 2^53, object keys and sequence numbers that are
+//! integers, text or `None`, numeric values); anything else is [`Error::Unsupported`].
 
 use crate::{Error, Result};
 use serde_json::{Map, Number, Value};
@@ -17,13 +14,11 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// The Python `MIN_MARKERS`.
 const MIN_MARKERS: usize = 3;
-/// The Python `MIN_DRIFT_SPAN_NS`.
 const MIN_DRIFT_SPAN_NS: f64 = 1_000_000_000.0;
-/// Integers beyond this are not exactly representable as `f64`; the Python compares them exactly, this port does not.
+/// Integers beyond this are not exactly representable as `f64`, so they are not modelled.
 const EXACT: i64 = 1 << 53;
-/// An outage list or event list shown in a report is cut at this many ids.
+/// An event list shown in a report is cut at this many ids.
 const SHOWN: usize = 20;
 const SHOWN_EXTRAPOLATED: usize = 10;
 
@@ -120,7 +115,6 @@ fn compensated_sum(start: f64, values: impl IntoIterator<Item = f64>) -> f64 {
     sum
 }
 
-/// `sum(floats)`.
 fn py_sum(values: impl IntoIterator<Item = f64>) -> f64 {
     compensated_sum(0.0, values)
 }
@@ -246,28 +240,27 @@ impl Key {
     }
 }
 
-/// `event["t_mono_ns"]` as the report reads it.
+/// An event's `t_mono_ns` as the report reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Time {
     /// The event has no `t_mono_ns`.
     Missing,
-    /// A number: `float(value)`.
     At(f64),
-    /// Present, but not a number this port models (text, an integer beyond 2^53, ...).
+    /// Present, but not a number this module models (text, an integer beyond 2^53, ...).
     Unmodelled,
 }
 
-/// `payload[value]` as the report reads it.
+/// A payload's value as the report reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Reading {
     /// Absent, `None` or anything that is not an `int` or `float` (the report skips it).
     Skipped,
     Number(f64, bool),
-    /// A boolean, or an integer beyond 2^53: Python treats it as a number, this port does not model it.
+    /// An integer beyond 2^53.
     Unmodelled,
 }
 
-/// `event["event_id"]` as read. Producers number their events, so an integer is held inline; anything else is boxed.
+/// An event's id as read. Producers number their events, so an integer is held inline; anything else is boxed.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EventId {
     Missing,
@@ -388,7 +381,6 @@ fn is_falsy(value: &Value) -> bool {
     }
 }
 
-/// `float(event["t_mono_ns"])`.
 fn t_mono(event: &PairEvent) -> Result<f64> {
     match event.t_mono_ns {
         Time::At(t) => Ok(t),
@@ -397,12 +389,11 @@ fn t_mono(event: &PairEvent) -> Result<f64> {
     }
 }
 
-/// `event["event_id"]`, handed back as it is.
 fn event_id(event: &PairEvent) -> Result<Value> {
     event.event_id.value().ok_or_else(|| Error::unsupported("an event without an event_id"))
 }
 
-/// The Python reads `event["event_id"]` of EVENT here: an event without one is unsupported, even when the id is not shown.
+/// An event without an id is unsupported even where its id is not shown.
 fn has_event_id(event: &PairEvent) -> Result<&PairEvent> {
     if event.event_id == EventId::Missing { unsupported("an event without an event_id") } else { Ok(event) }
 }
@@ -428,8 +419,8 @@ impl Calibration {
     }
 }
 
-/// `correlate(syncs_o, syncs_r, key=payload[sync_key])`: pairs of events with the same non-empty key, each key seen once
-/// on each side, in the owner's order of first appearance.
+/// Pairs of events with the same non-empty key, each key seen once on each side, in the owner's order of first
+/// appearance.
 fn correlate<'a>(owner: &[&'a PairEvent], replica: &[&'a PairEvent]) -> Vec<(&'a PairEvent, &'a PairEvent)> {
     type Index<'e> = (Vec<Key>, HashMap<Key, Vec<&'e PairEvent>>);
     fn index<'e>(events: &[&'e PairEvent]) -> Index<'e> {
@@ -461,7 +452,6 @@ fn correlate<'a>(owner: &[&'a PairEvent], replica: &[&'a PairEvent]) -> Vec<(&'a
         .collect()
 }
 
-/// `calibrate(pairs)` with the default minimum drift span.
 fn calibrate(pairs: &[(&PairEvent, &PairEvent)]) -> Result<Calibration> {
     let mut points: Vec<(f64, f64)> = Vec::with_capacity(pairs.len());
     for (owner, replica) in pairs {
@@ -504,9 +494,9 @@ fn calibrate(pairs: &[(&PairEvent, &PairEvent)]) -> Result<Calibration> {
     Ok(Calibration { ok: true, offset_ns: a, drift: b, uncertainty_ns: spread, markers: n, reason: String::new(), drift_estimated: true })
 }
 
-/// The `spec` of `pair_report` after the Python merged it over `DEFAULT_SPEC`.
+/// The report's `spec`, its defaults already merged in.
 struct Spec {
-    /// The event kinds; one that is not text matches no event (`e["kind"] == 3` is never true for a row's text kind).
+    /// The event kinds; one that is not text matches no event.
     owner_sync: Option<String>,
     replica_sync: Option<String>,
     truth: Option<String>,
@@ -543,7 +533,6 @@ impl Spec {
     }
 }
 
-/// `sorted_values[min(len - 1, int(q * len))]`.
 fn quantile(sorted: &[f64], q: f64) -> f64 {
     sorted[(sorted.len() - 1).min((q * sorted.len() as f64) as usize)]
 }
@@ -569,13 +558,12 @@ fn sort_by_time<'a>(events: &[&'a PairEvent]) -> Result<Vec<&'a PairEvent>> {
     Ok(keyed.into_iter().map(|(_, e)| e).collect())
 }
 
-/// Owner and replica sessions captured at the same time, compared per correlated object: the Rust twin of
-/// `hydralysis.trace_pairing.pair_report`. `spec` is the spec the Python already merged over `DEFAULT_SPEC`.
+/// Owner and replica sessions captured at the same time, compared per correlated object. `spec` has its defaults already
+/// merged in.
 ///
 /// # Errors
 ///
-/// [`Error::Unsupported`] for an event, key or value of a shape this port does not model (including every case in which the
-/// Python would raise); the caller then runs the Python.
+/// [`Error::Unsupported`] for an event, key or value of a shape this module does not model.
 pub fn pair_report(owner_events: &[PairEvent], replica_events: &[PairEvent], spec: &Value) -> Result<Value> {
     let spec = Spec::from_value(spec)?;
     let syncs_owner = selected(owner_events, spec.owner_sync.as_deref());

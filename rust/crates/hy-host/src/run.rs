@@ -1,4 +1,4 @@
-//! `ghidra_run` without a Python worker (`userscripts.run`, `query.QueryRunner.program_for`, `workcopy.reader`).
+//! `ghidra_run`: one contained script run, and the program a read opens.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,15 +20,12 @@ use crate::jobs;
 use crate::link::{Link, user_scripts};
 use crate::targets;
 
-/// What the MCP host does with a call.
 pub enum RunOutcome {
-    /// The reply text.
     Reply(String),
-    /// `Type: message`, as the server words an exception.
+    /// `Type: message`.
     Refused(String),
 }
 
-/// One `ghidra_run`, its arguments already plain.
 pub struct RunCall {
     pub target: String,
     pub script: String,
@@ -38,7 +35,7 @@ pub struct RunCall {
     pub options: Map<String, Value>,
 }
 
-/// `_SCRIPT`: `[A-Za-z0-9_][A-Za-z0-9_.-]*\.(java|py)`.
+/// `[A-Za-z0-9_][A-Za-z0-9_.-]*\.(java|py)`
 fn simple_script_name(name: &str) -> bool {
     let stem = name.strip_suffix(".java").or_else(|| name.strip_suffix(".py"));
     let Some(stem) = stem else {
@@ -49,7 +46,7 @@ fn simple_script_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
-/// `%s` of a JSON value.
+/// A JSON value as Python's `%s` prints it.
 fn py_text(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => "None".to_string(),
@@ -68,10 +65,10 @@ fn refused(error: &Error) -> RunOutcome {
     RunOutcome::Refused(format!("{}: {error}", jobs::error_class(error)))
 }
 
-/// `userscripts.list_scripts` (the command line's `ghidra-scripts`): the reply, or the refusal's `Type: message`.
+/// The command line's `ghidra-scripts`.
 ///
 /// # Errors
-/// What Python raises, as its `Type: message`.
+/// The refusal, as `Type: message`.
 pub fn list_scripts(settings: &Settings, target: &str, name_filter: &str) -> std::result::Result<String, String> {
     let words = |error: Error| format!("{}: {error}", jobs::error_class(&error));
     let selected = targets::resolve(settings, target).map_err(words)?;
@@ -80,15 +77,14 @@ pub fn list_scripts(settings: &Settings, target: &str, name_filter: &str) -> std
     hy_views::userscripts::list_scripts(target, Some(scripts), &folder, name_filter).map_err(words)
 }
 
-/// `workcopy.heavy`.
 pub(crate) fn heavy(store: &hy_views::store::Store) -> bool {
     pending_of(store)
         .iter()
         .any(|record| matches!(record["options"].get("kind").and_then(Value::as_str), Some("import_types" | "import_archive")))
 }
 
-/// `workcopy.reader`: the working copy, synchronized with the store, opened read-only for queries. A replay of bulk overlays
-/// runs as a job, and the reader is told which one.
+/// The working copy, synchronized with the store, opened read-only for queries. A replay of bulk overlays runs as a job, and the
+/// reader is told which one.
 fn reader(settings: &Settings, link: &Link, target: &Target) -> Result<Row> {
     hy_views::lifecycle::heal(settings, target)?;
     let store = load_store(settings, target)?;
@@ -109,7 +105,6 @@ fn reader(settings: &Settings, link: &Link, target: &Target) -> Result<Row> {
     open_program(link, gpr, target, &OpenOptions::default())
 }
 
-/// The answer to a read of a view whose bulk overlays have to be replayed: the replay runs as a job, and the reader is told which.
 pub(crate) fn rebuilding(settings: &Settings, target: &Target) -> Result<()> {
     let job = jobs::start_sync(settings, target)?;
     let id = job.get("id").and_then(Value::as_str).unwrap_or_default();
@@ -117,7 +112,7 @@ pub(crate) fn rebuilding(settings: &Settings, target: &Target) -> Result<()> {
     Err(Error::Runtime(py_dumps(&json!({"working_copy": "synchronizing", "job": id, "state": job.get("state"), "suggest": suggest}))))
 }
 
-/// `QueryRunner.program_for`: the master's read-only view, or the working copy that holds the view's overlays.
+/// The master's read-only view, or the working copy that holds the view's overlays.
 pub(crate) fn program_for(settings: &Settings, link: &Link, target: &Target) -> Result<Row> {
     let text = |key: &str| target.get(key).and_then(Value::as_str).unwrap_or_default();
     if target.get("master_read").is_none_or(|flag| !hy_views::records::truthy(flag)) {
@@ -129,8 +124,7 @@ pub(crate) fn program_for(settings: &Settings, link: &Link, target: &Target) -> 
     open_named(link, text("gpr"), text("program"), text("sha256"), &OpenOptions::default())
 }
 
-/// `userscripts._save_view`: the owner's one bounded save before a worker clones the view, under the per-view lock, only if
-/// changed.
+/// The owner's one bounded save before a worker clones the view, under the per-view lock, only if changed.
 fn save_view(settings: &Settings, link: &Link, selected: &Target, program: &Row) -> Result<Value> {
     let started = Instant::now();
     let _lock = view_lock(settings, selected, None)?;
@@ -159,7 +153,6 @@ fn round_to(value: f64, places: i32) -> f64 {
     (value * scale).round() / scale
 }
 
-/// `userscripts.run`, entered from `api`'s `ghidra_run` branch.
 #[allow(clippy::too_many_lines)]
 pub fn ghidra_run(
     settings: &Settings,
@@ -386,7 +379,6 @@ fn run_inner(
 mod tests {
     use super::*;
 
-    // userscripts._SCRIPT
     #[test]
     fn a_script_name_is_simple_and_keeps_its_kind() {
         for name in ["a.java", "_b-1.2.py", "9.java"] {

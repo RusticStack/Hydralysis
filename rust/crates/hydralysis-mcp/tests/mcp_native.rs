@@ -1,5 +1,5 @@
-//! The executable's MCP server against the Python server it replaced: the same wire bytes for the
-//! same requests. Python's replies are the ones recorded at b8dd152 (`tests/recordings`).
+//! The executable's MCP server against the recorded replies of the Python server (`tests/recordings`): the same wire bytes for the
+//! same requests.
 
 use std::path::{Path, PathBuf};
 
@@ -38,8 +38,7 @@ fn as_bytes(value: &RecordedValue) -> Vec<u8> {
     }
 }
 
-/// What the Python server said for the call (the text, or `Type: message` and `next:` of the
-/// error it raised), recorded under the call itself.
+/// The recorded answer to the call (the text, or `Type: message` and `next:` of a refusal), stored under the call itself.
 fn recorded(recording: &mut Recording, tool: &str, arguments: &Value) -> RecordedValue {
     recording.reference(&format!("{tool} {}", py_dumps_sorted(arguments)), false).expect("recorded")
 }
@@ -65,8 +64,7 @@ fn catalog_epoch_and_budget_are_unchanged() {
         other => panic!("epoch is an int: {other:?}"),
     };
     assert_eq!((data["epoch"].as_i64().unwrap(), data["hash"].as_str().unwrap()), (epoch, tuple[1].as_str().unwrap()));
-    // python: len(json.dumps(data["tools"]).encode()) — the catalog is pure ASCII, so the
-    // ensure_ascii flavors agree
+    // the table as `tools/list` sends it; it is pure ASCII
     assert!(py_dumps(&data["tools"]).len() < 13312, "{}", py_dumps(&data["tools"]).len());
 }
 
@@ -119,8 +117,7 @@ fn control_messages_are_byte_identical_to_the_python_server() {
         let reference = recording.reference(&py_dumps(&message), false).expect("reference");
         let theirs = apart(&as_bytes(&reference));
         assert_eq!(mine.0, theirs.0, "{method}");
-        // the environment describes the machine and the data root of the run: the same report,
-        // not the same machine
+        // the report describes this machine and data root, so only its keys are compared
         assert_eq!(
             mine.1.as_ref().and_then(|report| report.as_object()).map(|map| map.keys().collect::<Vec<_>>()),
             theirs.1.as_ref().and_then(|report| report.as_object()).map(|map| map.keys().collect::<Vec<_>>()),
@@ -415,7 +412,7 @@ fn unported_tools_and_error_paths_equal_the_python_replies() {
     }
 }
 
-/// The CPU count the server inherits, following the Python implementation's lane sizing.
+/// The CPU count the server inherits.
 fn granted_cpus() -> u64 {
     if let Ok(override_) = std::env::var("PYTHON_CPU_COUNT") {
         if let Ok(count) = override_.parse::<u64>() {
@@ -463,8 +460,7 @@ fn held(db: &str, scratch_path: &Path) -> rusqlite::Connection {
 #[test]
 fn no_call_starts_a_worker() {
     host_or_skip!();
-    // The calls a Python worker used to answer: each is answered, and the server starts no
-    // process for any of them.
+    // Each is answered, and the server starts no process for any of them.
     let scratch = scratch();
     let exe = scratch.path().join("plain.exe");
     build_pe(&exe, None);
@@ -522,9 +518,7 @@ fn a_full_lane_answers_server_busy_with_the_retry_hint() {
     let scratch = scratch();
     let db = scratch.path().join("ledger.db").to_string_lossy().to_string();
     let holder = held(&db, scratch.path());
-    // Lane capacity is sized from the CPUs granted to this process, so the frozen 16-CPU
-    // recording cannot be replayed literally on a smaller runner. The formula itself is fixed by
-    // the Python implementation.
+    // Lane capacity follows the CPUs granted to this process, so the limit is computed here, not recorded.
     let limit = fast_lane_limit();
     let retry_ms = 2000;
     let env = lane_env(scratch.path());

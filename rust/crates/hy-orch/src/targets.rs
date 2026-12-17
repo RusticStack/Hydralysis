@@ -1,4 +1,4 @@
-//! `targets.py`: named analysis targets, a saved project, one program in it, and its build hash.
+//! Named analysis targets: a saved project, one program in it, and its build hash.
 //!
 //! A target is registered by prepare (a fresh analysis) or adopt (an analysed project that already exists). Adopting opens the
 //! project in place through the engine's read-only view: nothing is copied, imported or written, and the program's recorded
@@ -21,7 +21,7 @@ use crate::fail::Fail;
 
 type Res<T> = Result<T, Fail>;
 
-/// `re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", name)`.
+/// `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`
 #[must_use]
 pub fn valid_name(name: &str) -> bool {
     let mut bytes = name.bytes();
@@ -37,7 +37,7 @@ fn registry_path(settings: &Value) -> Res<PathBuf> {
     Ok(root_path(settings)?.join("targets.json"))
 }
 
-/// `targets.registry`: what `targets.json` names.
+/// What `targets.json` names.
 ///
 /// # Errors
 /// A record that cannot be read.
@@ -50,7 +50,7 @@ pub fn registry(settings: &Value) -> Res<Map<String, Value>> {
     }
 }
 
-/// `targets.configured`: registered targets, overridden by explicit configuration.
+/// Registered targets, overridden by explicit configuration.
 ///
 /// # Errors
 /// A record that cannot be read.
@@ -65,7 +65,7 @@ pub fn configured(settings: &Value) -> Res<Map<String, Value>> {
     Ok(all)
 }
 
-/// `targets.register`: NAMES now name the build in RECORD. A name of another build is refused and nothing changes.
+/// NAMES now name the build in RECORD. A name of another build is refused and nothing changes.
 ///
 /// # Errors
 /// `ValueError` for a bad or taken name, `LockBusy`.
@@ -107,10 +107,10 @@ fn hashed() -> &'static Mutex<HashMap<String, String>> {
     HASHED.get_or_init(Mutex::default)
 }
 
-/// `targets.exe_sha256`: a build is hashed once per (path, size, mtime); `hash-cache.json` is the same file Python keeps.
+/// A build is hashed once per (path, size, mtime), in `hash-cache.json`.
 ///
 /// # Errors
-/// `ValueError` when the build changed while it was hashed; an OS error goes to Python.
+/// `ValueError` when the build changed while it was hashed; an OS error is a [`Fail::Delegate`].
 pub fn exe_sha256(settings: &Value, exe: &str) -> Res<String> {
     let path = resolve_path(Path::new(exe));
     let stat = std::fs::metadata(&path)?;
@@ -144,8 +144,6 @@ pub fn exe_sha256(settings: &Value, exe: &str) -> Res<String> {
     Ok(digest)
 }
 
-/// `targets.gpr_of`.
-///
 /// # Errors
 /// `ValueError` for a target with no project.
 pub fn gpr_of(item: &Value) -> Res<String> {
@@ -160,11 +158,11 @@ pub fn gpr_of(item: &Value) -> Res<String> {
     }
 }
 
-/// `targets.resolve`: the target NAME, verified: `name, gpr, program, sha256, exe, key, scripts`, and for a target with a lineage
-/// the head generation's `gpr`, its stored `key`, `lineage` and `adopted_gpr`. The object is in Python's key order.
+/// The target NAME, verified: `name, gpr, program, sha256, exe, key, scripts`, and for a target with a lineage the head
+/// generation's `gpr`, its stored `key`, `lineage` and `adopted_gpr`.
 ///
 /// # Errors
-/// `ValueError` for an unknown or unverifiable target; an OS error goes to Python.
+/// `ValueError` for an unknown or unverifiable target; an OS error is a [`Fail::Delegate`].
 pub fn resolve(settings: &Value, name: &str) -> Res<Value> {
     let targets = configured(settings)?;
     let Some(item) = targets.get(name) else {
@@ -209,7 +207,7 @@ pub fn resolve(settings: &Value, name: &str) -> Res<Value> {
     Ok(answer)
 }
 
-/// `targets.target_key`: a stable identity for one program of one project, for overlays and working copies.
+/// A stable identity for one program of one project, for overlays and working copies.
 #[must_use]
 pub fn target_key(gpr: &str, program: &str) -> String {
     let normal = resolve_path(Path::new(gpr)).to_string_lossy().to_lowercase();
@@ -217,7 +215,6 @@ pub fn target_key(gpr: &str, program: &str) -> String {
     hex(&digest)[..16].to_owned()
 }
 
-/// `targets.default_name`.
 #[must_use]
 pub fn default_name(stem: &str, digest: &str) -> String {
     let safe: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '-' }).collect();
@@ -226,7 +223,7 @@ pub fn default_name(stem: &str, digest: &str) -> String {
     format!("{head}-{}", &digest[..12.min(digest.len())])
 }
 
-/// The last part of a program's project path, its extension off (`Path(path).stem`).
+/// The last part of a program's project path, its extension off.
 fn stem_of(project_path: &str) -> String {
     Path::new(project_path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
 }
@@ -241,7 +238,6 @@ fn programs_of(listing: &Value) -> Vec<Value> {
         .map_or_else(Vec::new, |entries| entries.iter().filter(|entry| entry.get("program").is_some_and(py_truthy)).cloned().collect())
 }
 
-/// What `prepare action=adopt` was asked.
 #[derive(Debug, Clone, Default)]
 pub struct AdoptRequest {
     pub path: String,
@@ -251,7 +247,7 @@ pub struct AdoptRequest {
     pub target: String,
 }
 
-/// `targets.adopt`: register an analysed project without importing, copying or writing it.
+/// Register an analysed project without importing, copying or writing it.
 ///
 /// # Errors
 /// `ValueError` for a refusal; the engine's own errors.
@@ -341,7 +337,7 @@ pub fn adopt(settings: &Value, engine: &dyn Engine, request: &AdoptRequest) -> R
     let record = json!({"gpr": opened["gpr"], "program": chosen["path"], "sha256": expected, "exe": exe_text, "adopted_at": unix_now(),
         "functions": got("functions"), "image_base": got("imageBase"), "project_revision": opened.get("revision").cloned().unwrap_or(Value::Null), "engine": "hydra"});
     register(settings, std::slice::from_ref(&name), &record)?;
-    // `copied` and `imported` are observed, not asserted.
+    // `copied` and `imported` are observed, not asserted
     let again =
         engine.call("list", &fields(vec![("project", opened["id"].clone()), ("programsOnly", json!(true)), ("limit", json!(200))]))?;
     let imported = programs_of(&again).len() != listed_before;
@@ -368,7 +364,6 @@ pub fn adopt(settings: &Value, engine: &dyn Engine, request: &AdoptRequest) -> R
     Ok(reply)
 }
 
-/// `Path.expanduser` of a text.
 pub(crate) fn expand_user(text: &str) -> String {
     match text.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\'])) {
         Some(rest) => std::env::home_dir().map_or_else(|| text.to_owned(), |home| format!("{}{rest}", home.display())),
@@ -376,14 +371,14 @@ pub(crate) fn expand_user(text: &str) -> String {
     }
 }
 
-/// `_inside`: whether the opened project's path lies under what the caller named.
+/// Whether the opened project's path lies under what the caller named.
 fn inside(gpr: &str, source: &Path) -> bool {
     let folder = if source.is_dir() { source } else { source.parent().unwrap_or(source) };
     let base = resolve_path(folder).to_string_lossy().to_lowercase();
     Path::new(&resolve_path(Path::new(gpr)).to_string_lossy().to_lowercase()).starts_with(base)
 }
 
-/// `_signature`: (files, bytes, newest mtime) under the project folder, from stat alone.
+/// (files, bytes, newest mtime) under the project folder, from stat alone.
 fn signature(source: &Path) -> (u64, u64, i128) {
     let folder = if source.is_dir() { source } else { source.parent().unwrap_or(source) };
     let mut totals = (0, 0, 0);

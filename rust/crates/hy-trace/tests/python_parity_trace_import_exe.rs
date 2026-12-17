@@ -1,10 +1,8 @@
-//! The exe's path for the files `trace.read_jsonl` reads: the trace tool's `action=import`, which the host serves with
-//! `hy_trace::action::Tool::handle` (rust/crates/hydralysis-mcp/src/trace_tool.rs). Python's answers are those of
-//! `shape(trace._import(...))` for the same files with the same stand-in engine (`tool_import`, `over_bound` in
-//! `rust/tests-data/python-parity/trace_import.json`).
+//! The trace tool's `action=import`, through [`Tool::handle`], against Python's recorded answers for the same files
+//! (`tool_import` and `over_bound` in `rust/tests-data/python-parity/trace_import.json`).
 //!
-//! Every file is answered with Python's text: a clean one whole, a damaged one up to the damage (`hy_trace::jsonl::read_jsonl`
-//! words it as `json`, the schema validator and `trace_canon` do), one over the event bound up to the bound.
+//! Every file is answered with Python's text: a clean one whole, a damaged one up to the damage, one over the event bound
+//! up to the bound.
 
 use hy_core::json::{self, Layout, Options};
 use hy_trace::action::{Engine, EngineFailure, Runtime, State, Stop, Tool};
@@ -85,8 +83,7 @@ impl Drop for Scratch {
     }
 }
 
-/// `trace(action="import", session="s1", options={"input": FILE})` on the exe's path: the shaped reply's `json.dumps`
-/// text, or the refusal.
+/// `trace(action="import", session="s1", options={"input": FILE})`: the shaped reply's `json.dumps` text, or the refusal.
 fn import(scratch: &Scratch, data: &[u8]) -> Result<String, String> {
     let file = scratch.0.join("events.jsonl");
     std::fs::write(&file, data).unwrap();
@@ -101,7 +98,6 @@ fn import(scratch: &Scratch, data: &[u8]) -> Result<String, String> {
     }
 }
 
-/// Every file of the recording is answered with Python's text: clean, blank and damaged ones.
 #[test]
 fn the_exe_import_answers_every_file_as_python() {
     let value = fixture();
@@ -119,8 +115,7 @@ fn the_exe_import_answers_every_file_as_python() {
     assert_eq!(cases.len(), 20, "the recorded files");
 }
 
-/// A file of more than MAX_IMPORT_EVENTS events: Python imports the first 100000 and reports `over_bound`, and so does the
-/// exe.
+/// A file of more than MAX_IMPORT_EVENTS events: the first 100000 are imported and the reply reports `over_bound`.
 #[test]
 fn the_exe_import_over_the_event_bound_answers_as_python() {
     let value = fixture();

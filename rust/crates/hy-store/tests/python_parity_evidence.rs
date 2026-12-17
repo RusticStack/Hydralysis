@@ -1,9 +1,5 @@
-//! Port of the Python half of tests/test_evidence_parity.py (IdentityVectors): Rust's evidence identity equals Python's.
-//!
-//! The reference-checkout side (TypeScript, run by node) is already tests/evidence_parity.rs (Rust against the reference).
-//! This file holds Rust to the answers Python gave on the same values, frozen in
-//! rust/tests-data/python-parity/evidence_digest.json (tools/python_parity/evidence_digest.py), so the identity stays
-//! Python's when no checkout or node is there.
+//! The evidence identity equals the answers recorded from Python (rust/tests-data/python-parity/evidence_digest.json).
+//! Unlike tests/evidence_parity.rs this needs neither the reference checkout nor node.
 
 use hy_store::evidence::{self, Claim, EvidenceError};
 use serde_json::{Value, json};
@@ -16,7 +12,7 @@ fn fixture() -> Value {
     document["value"].take()
 }
 
-/// `python_parity.outcome` of a `verify_content` call: `{"ok": null}` or `{"error": [Python class, message]}`.
+/// The recorded form of a `verify_content` call: `{"ok": null}` or `{"error": [class, message]}`.
 fn outcome(result: Result<(), EvidenceError>) -> Value {
     match result {
         Ok(()) => json!({"ok": null}),
@@ -43,7 +39,7 @@ fn the_claims_are_built_and_identified_as_python_did() {
     pinned.address = "rva:0x2e3270".into();
     pinned.subsystem = "vehicles".into();
     let content = evidence::build_content(&pinned, &[]).unwrap();
-    // Python's build_content: same keys in the same order, same values
+    // as text: the order of the keys counts too
     assert_eq!(serde_json::to_string(&content).unwrap(), serde_json::to_string(&want["pinned"]["content"]).unwrap());
     assert_eq!(content, want["hard_values"][0]["value"]);
     assert_eq!(json!(evidence::compute_evidence_id(&content).unwrap()), want["pinned"]["evidence_id"]);

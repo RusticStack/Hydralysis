@@ -1,9 +1,6 @@
-//! `tests/fake_trace_daemon.py`: a stand-in for the Hydra daemon's `trace_*` commands,
-//! speaking the real wire (one JSON object per line, `hello` with the endpoint's token), writing
-//! the endpoint file `<state>/rusticre.json`, answering from the same script and appending every
-//! request to `<state>/calls.jsonl`. Python runs it as a subprocess; here it is a thread of the
-//! test process — what says a daemon lives is its held byte-range lock and its endpoint file,
-//! both of which are exactly as Python writes them.
+//! A stand-in for the Hydra daemon's `trace_*` commands on the real wire (one JSON object per line, `hello` with the
+//! endpoint's token): it writes the endpoint file `<state>/rusticre.json` and appends every request to
+//! `<state>/calls.jsonl`. What says a daemon lives is its held byte-range lock and its endpoint file.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -29,7 +26,7 @@ fn truthy(value: Option<&Value>) -> bool {
     }
 }
 
-/// `ROWS`: forty core.marker rows, `café` and all, exactly as the comprehension builds them.
+/// Forty core.marker rows, `café` and all.
 pub fn rows() -> Vec<Value> {
     (0..40)
         .map(|n| {
@@ -51,7 +48,7 @@ fn row(n: i64, kind: &str, payload: Value, thread: Option<i64>, va: Option<i64>)
     row
 }
 
-/// `REPORT_PAGES`: the two pages over the shapes the report builders read.
+/// The two pages over the shapes the report builders read.
 pub fn report_pages() -> Vec<Vec<Value>> {
     vec![
         vec![
@@ -120,7 +117,7 @@ pub fn report_symbols() -> Value {
     json!({"rows": [{"seq": 1, "function": "FUN_1400", "stack": ["FUN_1400", "", "main"]}, {"seq": 3, "function": "FUN_zz", "stack": []}]})
 }
 
-/// `PAIR_ROWS`: what a session named pair* holds, by the kind asked for.
+/// What a session named pair* holds, by the kind asked for.
 pub fn pair_rows() -> Vec<(String, Vec<Value>)> {
     vec![
         (
@@ -177,8 +174,7 @@ fn report_query(session: &str, fields: &Value) -> Value {
     reply
 }
 
-/// `answer`: (result, error) of one command. A session named `denied` is refused the way the
-/// engine refuses a non-owner.
+/// (result, error) of one command. A session named `denied` is refused the way the engine refuses a non-owner.
 pub fn answer(command: &str, fields: &Value) -> (Option<Value>, Option<Value>) {
     if fields.get("session").and_then(Value::as_str) == Some("denied") {
         return (
@@ -270,7 +266,7 @@ pub struct FakeTrace {
 }
 
 fn random_token() -> String {
-    // secrets.token_hex(16): 32 hex chars; the value is never compared, only passed back.
+    // 32 hex chars; the value is never compared, only passed back.
     use std::time::{SystemTime, UNIX_EPOCH};
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let mut x = nanos ^ (std::process::id() as u128) << 64;
@@ -283,7 +279,7 @@ fn random_token() -> String {
 }
 
 impl FakeTrace {
-    /// `fake_trace_daemon.serve`: the endpoint file atomically in place, the lock held, then serving.
+    /// The endpoint file atomically in place, the lock held, then serving.
     pub fn start(state: &Path, install: &Path, release: &str, capabilities: Value) -> Self {
         std::fs::create_dir_all(state).unwrap();
         let _ = std::fs::remove_file(state.join("rusticre.json"));
@@ -340,12 +336,11 @@ impl FakeTrace {
         });
     }
 
-    /// `close`/`kill` of the python process: stop accepting, release the byte-range lock.
+    /// Stops accepting and releases the byte-range lock.
     pub fn close(&self) {
         *self.stop.lock().unwrap() = true;
         // wake the acceptor
         let _ = TcpStream::connect(("127.0.0.1", self.port));
-        // python's process exit releases the lock
         self.lock.lock().unwrap().take();
     }
 }
@@ -425,7 +420,7 @@ fn handle(
     }
 }
 
-/// `read_calls`: the daemon's calls, one parsed JSON object per line.
+/// The daemon's calls, one parsed JSON object per line.
 pub fn read_calls(state: &Path) -> Vec<Value> {
     let path = state.join("calls.jsonl");
     if !path.is_file() {
@@ -439,8 +434,8 @@ pub fn read_calls(state: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// `install`: a fake engine install and JDK that pass `backends.inspect`, with the settings that
-/// name them. The executables are any 64-bit PE.
+/// A fake engine install and JDK that pass the backend inspection, with the settings that name them. The executables are
+/// any 64-bit PE.
 pub fn install(folder: &Path, release: &str, protocol: i64, client_version: &str, capabilities: Option<Value>) -> Vec<(String, String)> {
     let engine = folder.join("engine");
     for relative in [
@@ -474,8 +469,7 @@ pub fn install(folder: &Path, release: &str, protocol: i64, client_version: &str
     ]
 }
 
-/// The CLIENT script, interpolated as Python's `%` formatting does. Never executed on the native
-/// side: the file must exist for the backend inspection, not run.
+/// Never executed: the file must exist for the backend inspection, not run.
 fn client_script(protocol: i64, client_version: &str, release: &str, capabilities_json: &str) -> String {
     CLIENT_TEMPLATE
         .replace("%(protocol)d", &protocol.to_string())
@@ -491,8 +485,7 @@ const CLIENT_TEMPLATE: &str = include_str!("faketrace_client.txt");
 mod tests {
     use super::*;
 
-    /// The statics are transcribed, not copied: the oracle JSON the suite's case tables were
-    /// extracted with carries the same data CPython computed, so compare the two exactly.
+    /// The tables must equal the recorded ones.
     #[test]
     fn the_statics_match_the_python_oracle() {
         let oracle: Value = serde_json::from_str(

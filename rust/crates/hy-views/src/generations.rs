@@ -1,6 +1,4 @@
-//! Generation folders and their manifests (`lineage.py`: `tree_files`, `write_manifest`, `verify_manifest`,
-//! `manifest_file_sha256`, `reserved_generations`, `next_generation`, `tampered`) and the number a publish reserves
-//! (`views.reserve_generation`).
+//! Generation folders, their manifests, and the number a publish reserves.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -13,9 +11,7 @@ use crate::layout::{Settings, generation_dir, lineage_dir};
 use hy_core::json::canonical;
 use hy_core::sealed::sha256_hex;
 
-/// `lineage.FORMAT`.
 pub const FORMAT: i64 = 1;
-/// `lineage.SEAL_MARKER`.
 pub const SEAL_MARKER: &str = "SEALED.json";
 
 fn excluded(name: &str) -> bool {
@@ -140,19 +136,18 @@ pub fn tree_files(folder: &Path) -> Vec<Value> {
     rows_of(folder, &files, hashes)
 }
 
-/// `lineage.fileset_sha256`.
 pub fn fileset_sha256(files: &[Value]) -> String {
     sha256_hex(&canonical(&Value::Array(files.to_vec())))
 }
 
-/// `lineage.self_hash`: the hash of a manifest without its `selfSha256`.
+/// The hash of a manifest without its `selfSha256`.
 pub fn self_hash(manifest: &Map<String, Value>) -> String {
     let rest: Map<String, Value> =
         manifest.iter().filter(|(k, _)| k.as_str() != "selfSha256").map(|(k, v)| (k.clone(), v.clone())).collect();
     sha256_hex(&canonical(&Value::Object(rest)))
 }
 
-/// `lineage.write_manifest`: write `MANIFEST.json` with its fileset and self hashes; returns the manifest.
+/// Write `MANIFEST.json` with its fileset and self hashes; returns the manifest.
 pub fn write_manifest(folder: &Path, body: &Map<String, Value>) -> Result<Map<String, Value>> {
     let files = tree_files(folder);
     let mut manifest = Map::new();
@@ -166,7 +161,6 @@ pub fn write_manifest(folder: &Path, body: &Map<String, Value>) -> Result<Map<St
     Ok(manifest)
 }
 
-/// `lineage.manifest_file_sha256`: the hash of the manifest file's bytes.
 pub fn manifest_file_sha256(folder: &Path) -> Option<String> {
     std::fs::read(folder.join(MANIFEST)).ok().map(|b| sha256_hex(&b))
 }
@@ -178,7 +172,7 @@ pub struct Verified {
     pub manifest: Option<Map<String, Value>>,
 }
 
-/// `lineage.verify_manifest`: re-hash every file against `MANIFEST.json`.
+/// Re-hash every file against `MANIFEST.json`.
 pub fn verify_manifest(folder: &Path) -> Verified {
     verify_against(folder, || tree_files(folder))
 }
@@ -201,7 +195,7 @@ fn verify_against(folder: &Path, actual: impl FnOnce() -> Vec<Value>) -> Verifie
     if manifest.get("filesetSha256").and_then(Value::as_str) != Some(fileset_sha256(&listed_rows).as_str()) {
         problems.push("filesetSha256 does not match the files list".into());
     }
-    // Python dicts keep first-insertion order with the last value; the listing order is what the messages follow.
+    // A path listed twice keeps its first place with its last row; the messages follow the order of the listing.
     let mut listed: Vec<(String, &Value)> = Vec::new();
     for row in &listed_rows {
         let path = row["path"].as_str().unwrap_or_default().to_string();
@@ -260,12 +254,11 @@ pub fn reserved_generations(settings: &Settings, lineage_id: &str) -> Result<BTr
     Ok(taken)
 }
 
-/// `lineage.next_generation`.
 pub fn next_generation(settings: &Settings, lineage_id: &str) -> Result<i64> {
     Ok(reserved_generations(settings, lineage_id)?.into_iter().max().unwrap_or(0).max(0) + 1)
 }
 
-/// `lineage.tampered`: published generations whose folder no longer matches its manifest.
+/// Published generations whose folder no longer matches its manifest.
 ///
 /// Every file of every generation is hashed in one parallel pass ([`hash_all`]), then each generation is checked as
 /// [`verify_manifest`] checks it: the same answer, with the hashing spread over the cores instead of one file at a time.
@@ -297,9 +290,9 @@ pub fn tampered(settings: &Settings, lineage_id: &str) -> Result<Vec<Value>> {
     Ok(found)
 }
 
-/// `views.reserve_generation`: the number of the next candidate, one more than the highest generation the log ever named.
-/// A folder at that number that the log never named is an abandoned candidate: it is moved aside, not deleted; if it cannot
-/// be, the number is skipped (a gap and nothing else).
+/// The number of the next candidate, one more than the highest generation the log ever named. A folder at that number that
+/// the log never named is an abandoned candidate: it is moved aside, not deleted; if it cannot be, the number is skipped
+/// (a gap and nothing else).
 pub fn reserve_generation(settings: &Settings, lineage_id: &str) -> Result<i64> {
     let logged: BTreeSet<i64> = history(settings, lineage_id)?.iter().filter_map(|r| r.get("gen").and_then(Value::as_i64)).collect();
     let number = logged.iter().copied().max().unwrap_or(0).max(0) + 1;

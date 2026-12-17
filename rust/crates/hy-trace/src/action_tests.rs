@@ -1,5 +1,3 @@
-//! Ported from `tests/test_trace.py` (Routing, Bounds, StartAndStop); names follow the Python ones.
-
 use super::*;
 use std::cell::RefCell;
 use std::collections::HashMap as Table;
@@ -332,7 +330,7 @@ fn test_start_and_stop_answer_compactly_by_default() {
         (&json!(true), &json!(12), &json!("clean"), &json!(0))
     );
     assert_eq!(stopped["next"]["arguments"]["action"], "query");
-    // The order a reply reads in is the Python one.
+    // The reply keeps the recorded key order.
     let keys: Vec<&String> = started.as_object().expect("an object").keys().collect();
     assert_eq!(keys[..6], ["session", "scope", "limitations", "cap", "next", "runtime"]);
 }

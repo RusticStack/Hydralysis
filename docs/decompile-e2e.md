@@ -7,14 +7,14 @@ pieces, returns partial C on overflow, sizes its response budget itself and page
 
 ## Fallback and job
 
-* The retry is labelled in the reply: `fallback: {via: "engine_decompile", reason: <the script's error>, engine_s, timeout_s, job}`.
+* The retry is labelled in the reply: `fallback: {via: "engine_decompile", reason: <the query's error>, engine_s, timeout_s, job}`.
 * The engine call can take minutes, so it runs as a decompile job (`decompile-<12 hex>`, run by the executable's worker
   process like the export worker). `ghidra_query` returns the job at once (`state`, `stage`, `elapsed_s`, `log_tail`); `job` with
   the id reports progress and, once `state` is `done`, the `result` (the normal decompile reply). The same call arriving while the
   job runs finds the same job (`reused`).
 * The CLI follows the job itself: progress lines on stderr, the result on stdout. `--wait SECONDS` (default 3600) bounds the wait;
   `--wait 0` prints the job and returns. The engine timeout of the retry is 3600 s.
-* The same path serves `max_result_mb`, `max_result_kb` and `offset`: the script cannot honour them, so the engine is asked too;
+* The same path serves `max_result_mb`, `max_result_kb` and `offset`: the `query` command does not honour them, so the `decompile` command is asked too;
   if it does not answer within the call's `timeout_s`, the call becomes a job.
 
 ## Options (decompile)
@@ -34,7 +34,3 @@ has the recovered front of the C text in `c` when the cut fell inside the C mark
 
 Evidence coverage and export limitation codes: `decompile_truncated` (cut by a cap the caller named), `decompile_budget_limited`
 (cut by the engine's auto budget), `decompile_paged` (a page, `next_offset` follows), `non_code_fragments`.
-
-## Real target (Cyberpunk2077.exe 2.5, a copy of the analysed project, read only)
-
-See the CHANGELOG entry and `E:\Projects\Hydra\_logs\hyd-e2e-*` for the runs; timings are in the lane report.

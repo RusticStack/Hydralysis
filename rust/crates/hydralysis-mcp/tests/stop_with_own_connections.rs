@@ -1,6 +1,5 @@
-//! `backend action=stop` stops the engine while this host still holds its own connections to it (tool_golden's closing
-//! stop): Python's `Engine.stop` closes its pool first, and so must the host, or the engine refuses with "N other client(s)
-//! are connected" and the JVM is left running.
+//! `backend action=stop` stops the engine while this host still holds its own connections to it: the host closes its pool first, or
+//! the engine refuses with "N other client(s) are connected" and the JVM is left running.
 //!
 //! Live: needs the released engine in `HYDRALYSIS_INTEGRATION_ENGINE`, its client in `HYDRALYSIS_INTEGRATION_CLIENT` (the
 //! release's `ghidra_session.py`) and a JDK in `HYDRALYSIS_INTEGRATION_JAVA` or `JAVA_HOME`; without the engine the test

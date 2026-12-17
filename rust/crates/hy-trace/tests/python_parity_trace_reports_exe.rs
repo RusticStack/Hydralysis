@@ -1,12 +1,9 @@
-//! The `trace` tool's report path, as the single exe serves it (`rust/crates/hydralysis-mcp/src/trace_tool.rs` ->
-//! [`hy_trace::action::Tool::handle`] -> `action_reports.rs`), against Python's `trace.handle_action` on the same engine rows
-//! (`rust/tests-data/python-parity/trace_reports_exe.json`, recorded by `tools/python_parity/trace_reports_exe.py`).
+//! The `trace` tool's reports, through [`hy_trace::action::Tool::handle`], against Python's recorded answers on the same
+//! engine rows (`rust/tests-data/python-parity/trace_reports_exe.json`).
 //!
-//! These are the inputs the in-process test (`python_parity_trace_reports.rs`) let fall back to Python, in the forms an
-//! engine can hold. A stand-in engine answers `trace_info` and one `trace_query` page from the recorded rows. The exe's answer
-//! is the reply (compared as Python's `json.dumps` text), an exception (`Stop::Raise`: type and text) or, for an input the
-//! port does not model, a refusal: `Stop::Delegate`, which the exe answers as `NotImplementedError: the native host has no
-//! exact answer for ...`. Every case must give Python's answer.
+//! A stand-in engine answers `trace_info` and one `trace_query` page from the recorded rows. The answer is the reply
+//! (compared as Python's `json.dumps` text), an exception (`Stop::Raise`: type and text) or, for an input that is not
+//! modelled, a refusal (`Stop::Delegate`). Every case must give Python's answer.
 
 use hy_core::json::{self, Layout, Options};
 use hy_trace::action::{Engine, EngineFailure, Runtime, State, Stop, Tool};
@@ -81,15 +78,13 @@ fn same(name: &str) {
     assert_eq!(&exe, python, "{name}: the exe answers differently from Python");
 }
 
-/// (a) The rows of the chain test: the exe reads them (`event_of_row`) and answers as Python does.
 #[test]
 fn the_chain_rows_answer_as_python() {
     same("chain_survival");
     same("chain_bypass");
 }
 
-/// A payload frame that is `true` (or a list) anywhere in the session: Python's `edges_from_dispatch` / `hook_bypass` only
-/// carry the frame through and answer, and so does the exe. Rows: `generated(1, weird=True)`.
+/// A payload frame that is `true` (or a list) anywhere in the session is only carried through by `hook_bypass`.
 #[test]
 fn the_weird_rows_bypass_answers_as_python() {
     same("weird_bypass");
@@ -102,7 +97,7 @@ fn a_bool_frame_survival_answers_as_python() {
     same("frame_bool");
 }
 
-/// A list payload frame makes Python raise `TypeError` (a list is not hashable), and the exe raises the same.
+/// A list payload frame raises Python's `TypeError` (a list is not hashable).
 #[test]
 fn a_list_frame_survival_raises_as_python() {
     same("frame_list");
@@ -110,20 +105,18 @@ fn a_list_frame_survival_raises_as_python() {
     same("weird_survival");
 }
 
-/// A payload `rva` that is not an integer literal makes Python's `from_engine_rows` raise
-/// `ValueError: invalid literal for int() with base 0: 'zz'`, and the exe's `event_of_row` raises the same.
+/// A payload `rva` that is not an integer literal raises Python's `ValueError: invalid literal for int() with base 0:
+/// 'zz'`.
 #[test]
 fn a_bad_rva_raises_as_python() {
     same("rva_bad");
 }
 
-/// (a) A payload `rva` in hex text is read as Python reads it.
 #[test]
 fn a_hex_rva_answers_as_python() {
     same("rva_hex");
 }
 
-/// Prints every case's exe and Python answer (for the porting notes).
 #[test]
 #[ignore = "diagnostic: prints the outcomes"]
 fn outcomes() {

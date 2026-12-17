@@ -1,5 +1,4 @@
-//! Small Python text and number semantics the ports need: `str.splitlines`, `str.strip`, `int()`, `repr(str)`, and
-//! `json.dumps` in the three layouts Hydralysis writes.
+//! Python text and number semantics the recorded answers depend on: `str.splitlines`, `str.strip`, `int()`, and `json.dumps`.
 
 pub use hy_core::json::Layout;
 use hy_core::json::{self, Options};
@@ -7,7 +6,6 @@ use serde_json::Value;
 
 use crate::failure::{Failure, Res};
 
-/// The `json.dumps` layouts used here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dumps {
     /// `json.dumps(v, ensure_ascii=False)`: `", "` and `": "`.
@@ -20,7 +18,6 @@ pub enum Dumps {
     CompactAscii,
 }
 
-/// Serialise like Python's `json.dumps` with the chosen layout.
 pub fn dumps(value: &Value, layout: Dumps) -> String {
     let options = match layout {
         Dumps::Spaced => Options { layout: Layout::Spaced, sort_keys: false, ensure_ascii: false },
@@ -28,11 +25,9 @@ pub fn dumps(value: &Value, layout: Dumps) -> String {
         Dumps::CanonicalAscii => Options { layout: Layout::Compact, sort_keys: true, ensure_ascii: true },
         Dumps::CompactAscii => Options { layout: Layout::Compact, sort_keys: false, ensure_ascii: true },
     };
-    // the encoder writes valid UTF-8 only
     String::from_utf8(json::dumps(value, options)).unwrap_or_default()
 }
 
-/// Serialise with an explicit layout, key sorting and `ensure_ascii`.
 pub fn dumps_with(value: &Value, layout: Layout, sort_keys: bool, ensure_ascii: bool) -> String {
     String::from_utf8(json::dumps(value, Options { layout, sort_keys, ensure_ascii })).unwrap_or_default()
 }
@@ -72,18 +67,17 @@ pub fn py_splitlines(text: &str) -> Vec<&str> {
     lines
 }
 
-/// `text[-count:]` (by code points).
+/// The last COUNT code points.
 pub fn py_str_tail(text: &str, count: usize) -> String {
     let total = text.chars().count();
     if total <= count { text.to_string() } else { text.chars().skip(total - count).collect() }
 }
 
-/// Python `int(value)` for a JSON value as an `i64`.
 pub fn py_int_value(value: &Value) -> Res<i64> {
     hy_query::session::py_int(value).map_err(Failure::from)
 }
 
-/// Parse JSON text that came from Python's `json.dumps`/`json.loads` world. Whatever `serde_json` cannot hold exactly is a
+/// Parse JSON text written by `json.dumps`. Whatever `serde_json` cannot hold exactly is a
 /// fallback, not an approximation: the constants `NaN`/`Infinity`, lone surrogates and, because serde turns them into
 /// floats without a word, integers beyond 64 bits.
 pub fn parse_json(text: &str) -> Res<Value> {

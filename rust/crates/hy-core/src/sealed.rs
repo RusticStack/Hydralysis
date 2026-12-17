@@ -1,4 +1,4 @@
-//! Sealed JSON records (`durable` sealed section): a top-level `seal` over the canonical body, a `.bak` previous
+//! Sealed JSON records: a top-level `seal` over the canonical body, a `.bak` previous
 //! version, and a reader that falls back to it. A record is never started empty over corruption.
 
 use crate::error::{Error, Result};
@@ -67,7 +67,7 @@ impl Kind {
     }
 }
 
-/// `(kind, value, reason)` of raw file bytes (`durable._classify`).
+/// `(kind, value, reason)` of raw file bytes.
 pub fn classify(raw: Option<&[u8]>) -> (Kind, Option<Value>, String) {
     let Some(raw) = raw else { return (Kind::Missing, None, "missing".into()) };
     if raw.is_empty() {
@@ -191,8 +191,7 @@ fn keep_previous(path: &Path) -> Result<()> {
             let raw = raw.unwrap_or_default();
             let backup = backup_path(path);
             if read_optional(&backup, None)?.as_deref() != Some(raw.as_slice()) {
-                // Not fsynced (H16): the file it copies is valid and stays on disk until the new version, which is
-                // fsynced before its replace (O2), takes its place.
+                // Not fsynced: the file it copies is valid and stays on the disk until the new version takes its place.
                 atomic_write_point(&backup, &raw, "backup", false)?;
             }
             fault("sealed.after_backup")?;
@@ -219,8 +218,7 @@ pub fn write_sealed(
     write_sealed_as(path, value, indent, max_bytes, too_large, Durability::Acknowledged)
 }
 
-/// [`write_sealed`] at a stated [`Durability`]. The `.bak` is unforced at every level (H16): the file it copies stays on the disk until a
-/// new version takes its place.
+/// [`write_sealed`] at a stated [`Durability`]. The `.bak` is unforced at every level.
 pub fn write_sealed_as(
     path: &Path,
     value: &Value,
@@ -259,7 +257,7 @@ pub fn update_sealed(path: &Path, update: impl FnOnce(&mut Value) -> Option<Valu
     Ok(value)
 }
 
-/// `os.path.normcase(os.path.abspath(path))` as a map key.
+/// One map key for every spelling of a path (`os.path.normcase(os.path.abspath(path))`).
 pub fn path_key(path: &Path) -> String {
     let text = abspath(path).to_string_lossy().into_owned();
     if cfg!(windows) { text.replace('/', "\\").to_lowercase() } else { text }
@@ -280,9 +278,7 @@ mod recent {
     use std::path::{Path, PathBuf};
     use std::sync::{Mutex, OnceLock, PoisonError};
 
-    /// The largest file kept.
     const MAX_KEPT_BYTES: u64 = 1 << 20;
-    /// How many records are kept.
     const MAX_KEPT: usize = 64;
 
     /// A file's size and write time (ns).

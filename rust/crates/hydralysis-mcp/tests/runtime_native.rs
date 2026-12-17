@@ -1,5 +1,5 @@
-//! The `runtime` tool of an x64 session: `hydralysis.exe` against the Python server's recorded
-//! answers, and proof the executable starts no Python. Windows-only; skipped elsewhere.
+//! The `runtime` tool of an x64 session: `hydralysis.exe` against the Python server's recorded answers. Windows-only; skipped
+//! elsewhere.
 
 #[path = "runtime_world.rs"]
 mod runtime_world;

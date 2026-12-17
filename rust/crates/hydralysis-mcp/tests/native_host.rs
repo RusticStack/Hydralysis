@@ -1,8 +1,7 @@
-//! `hydralysis.exe` against the Python server it replaced, on
-//! one world: `ghidra_run` here, `ghidra_query` in `query_native` (which uses this world's shape).
+//! `ghidra_run` of `hydralysis.exe` against the recorded answers of the Python server, on one world. `ghidra_query` is in
+//! `query_native`, which uses the same world.
 //!
-//! `fakewire` puts the fake daemon behind the wire `hydra-client` speaks, so what runs is the
-//! code a real daemon gets. Python's answers are the ones recorded at b8dd152.
+//! `fakewire` puts the fake daemon behind the wire `hydra-client` speaks, so what runs is the code a real daemon gets.
 
 use hy_test_harness::fakehydra;
 use hy_test_harness::pyjson::py_dumps_sorted;
@@ -21,8 +20,6 @@ macro_rules! world {
         RunWorld::new().expect("the world builds")
     }};
 }
-
-// ---- GhidraRunDifferential -----------------------------------------------------------------------------
 
 #[test]
 fn a_worker_saves_the_unsaved_view_first_on_both() {
@@ -96,8 +93,6 @@ fn the_job_records_carry_the_same_fields() {
     }
 }
 
-// ---- GhidraRunStartsNoPython (win32-only in python; the snapshot is a stub elsewhere) ---------
-
 #[test]
 fn a_session_of_ghidra_run_starts_no_process_and_is_the_only_client() {
     let world = world!();
@@ -122,8 +117,7 @@ fn a_session_of_ghidra_run_starts_no_process_and_is_the_only_client() {
 
 #[test]
 fn with_no_daemon_the_launcher_answers_and_no_worker_starts() {
-    // Starting a daemon is the Rust launcher's. On an install it cannot start, its refusal is the
-    // reply, with no worker.
+    // On an install the launcher cannot start, its refusal is the reply, and no worker starts.
     let world = world!();
     world.wire.close();
     let mut host = world.host().expect("host");

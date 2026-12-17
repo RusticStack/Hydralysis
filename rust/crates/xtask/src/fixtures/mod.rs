@@ -1,6 +1,4 @@
 //! Verification and semantic-trace fixture tasks (`cargo xtask fixtures ...`).
-//!
-//! Ported from `tests/fixtures/{build_fixtures,gen_fnv_names,make_trace_expected,prepare_fixtures}.py`.
 
 pub mod build;
 pub mod expected;

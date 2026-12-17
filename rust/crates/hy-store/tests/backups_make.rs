@@ -1,4 +1,4 @@
-//! Port of tests/test_backups.py `Backups` (the client-made backup path, with a fake engine that clones the folder).
+//! The client-made backup path, with a fake engine that clones the folder.
 
 #![allow(clippy::result_large_err)]
 

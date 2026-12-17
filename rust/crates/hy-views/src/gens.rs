@@ -1,7 +1,6 @@
-//! The generation log as the views need it (`lineage.py`: `current_log`, `head`, `history`, `append_current`,
-//! `read_manifest`) and what the master holds (`views.live_generations`, `master_ids`, `editors_since`).
+//! The generation log as the views need it, and what the master holds.
 //!
-//! TODO(hy-store): the lineage half moves to the storage lane's `hy-store::lineage`; semantics are the same.
+//! TODO: use `hy_store::lineage` for the lineage half; the semantics are the same.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -17,14 +16,12 @@ use hy_core::sealed::sha256_hex;
 
 pub const MANIFEST: &str = "MANIFEST.json";
 
-/// `lineage.current_log`.
 pub fn current_log(settings: &Settings, lineage_id: &str) -> Result<AppendLog> {
     let mut log = AppendLog::new(lineage_dir(settings, lineage_id)?.join("CURRENT.log"));
     log.by = "lineage".into();
     Ok(log)
 }
 
-/// SHA-256 hex of the canonical JSON of `value` (`lineage.sha256_hex(lineage.canonical(value))`).
 pub fn canonical_sha256(value: &Value) -> String {
     sha256_hex(&canonical(value))
 }
@@ -81,12 +78,11 @@ pub fn history(settings: &Settings, lineage_id: &str) -> Result<Vec<Value>> {
     Ok(current_log(settings, lineage_id)?.scan()?.records)
 }
 
-/// `lineage.project_folder_of`: the folder of a `.gpr` path.
 pub fn project_folder_of(gpr: &str) -> PathBuf {
     Path::new(gpr).parent().map(Path::to_path_buf).unwrap_or_default()
 }
 
-/// `lineage.read_manifest`: the manifest of a generation folder, or `None` when missing or not a JSON object.
+/// The manifest of a generation folder, or `None` when missing or not a JSON object.
 pub fn read_manifest(folder: &Path) -> Option<Map<String, Value>> {
     let data = std::fs::read(folder.join(MANIFEST)).ok()?;
     match serde_json::from_slice::<Value>(&data).ok()? {
@@ -100,7 +96,6 @@ fn manifest_of(row: &Value) -> Map<String, Value> {
 }
 
 fn gen_of(row: &Value) -> Option<i64> {
-    // Python `isinstance(row.get("gen"), int)` is true for bool too, but a log never carries one.
     row.get("gen").and_then(Value::as_i64)
 }
 

@@ -4,7 +4,6 @@ use sha2::{Digest, Sha256};
 
 use crate::Image;
 
-/// Same fields, same order, as the Python `Image.fingerprint()` dict.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fingerprint {
     pub exe: String,
@@ -23,7 +22,7 @@ pub struct Fingerprint {
 
 const PACKER_SECTIONS: [&str; 9] = [".bind", "upx0", "upx1", "upx2", ".aspack", ".adata", ".vmp0", ".vmp1", ".themida"];
 
-/// Shannon entropy, summed in first-seen byte order like Python's `Counter`.
+/// Shannon entropy, summed in first-seen byte order: a float sum depends on the order, and recorded answers pin this one.
 fn entropy(raw: &[u8]) -> f64 {
     let mut counts = [0usize; 256];
     let mut order: Vec<u8> = Vec::new();
@@ -100,7 +99,7 @@ impl Image {
         })
     }
 
-    /// The `# exe ...` provenance header (`Image.header()`).
+    /// The `# exe ...` provenance header.
     pub fn header(&self) -> String {
         let info = self.fingerprint();
         let extra = info.file_version.as_ref().map(|v| format!(" version {v}")).unwrap_or_default();

@@ -1,8 +1,7 @@
 //! Zero-copy PE32 / PE32+ reader.
 //!
-//! The file is memory-mapped (or borrowed from a `Vec`) and
-//! every accessor slices it in place. Semantics follow the Python `Image` class exactly (first-matching-section
-//! RVA lookup, file-backed reads only, clamped raw slices) so the tool text built on top is byte-identical.
+//! The file is memory-mapped (or borrowed from a `Vec`) and every accessor slices it in place. The recorded tool text pins the
+//! rules: first-matching-section RVA lookup, file-backed reads only, clamped raw slices.
 
 mod fingerprint;
 mod imports;
@@ -19,12 +18,12 @@ pub use fingerprint::Fingerprint;
 pub use imports::{Export, Import};
 pub use pefile::{OpenError, Unsure};
 
-/// Errors. `Value` carries the exact `ValueError` text the Python tools raise.
+/// The texts of `Value` and `Overflow` are shown to the caller; recorded answers pin them.
 #[derive(Debug, thiserror::Error)]
 pub enum PeError {
     #[error("{0}")]
     Value(String),
-    /// Python `OverflowError` (an address that does not fit the 4-byte needle).
+    /// An address that does not fit the 4-byte needle.
     #[error("{0}")]
     Overflow(String),
     #[error("not a PE file: {0}")]
@@ -57,7 +56,7 @@ impl Bytes {
 
 #[derive(Debug, Clone)]
 pub struct Section {
-    /// Name with trailing NULs removed, decoded lossily as UTF-8 (Python `decode("utf-8", "replace")`).
+    /// Name with trailing NULs removed, decoded lossily as UTF-8.
     pub name: String,
     pub virtual_address: u32,
     pub virtual_size: u32,
@@ -89,7 +88,7 @@ pub struct Image {
     fingerprint: std::sync::OnceLock<Fingerprint>,
     relocs: std::sync::OnceLock<Vec<(u32, u8)>>,
     layout: pefile::Layout,
-    /// JSON text of `_address_resolution` evidence (set by the caller; printed in the header).
+    /// JSON text of the address map evidence (set by the caller; printed in the header).
     pub address_resolution: Option<String>,
 }
 
@@ -103,7 +102,7 @@ pub(crate) fn u64_at(d: &[u8], o: usize) -> Option<u64> {
     d.get(o..o.checked_add(8)?).map(|b| u64::from_le_bytes(b.try_into().unwrap()))
 }
 
-/// Python `data[start:start+len]`: clamped, never panics.
+/// `len` bytes from `start`, clamped to the data: never panics.
 pub(crate) fn clamp(d: &[u8], start: usize, len: usize) -> &[u8] {
     let s = start.min(d.len());
     let e = start.saturating_add(len).min(d.len());
@@ -116,7 +115,7 @@ impl Image {
         let path = path.as_ref();
         let file = File::open(path)?;
         // SAFETY: the map is read-only; callers must not truncate the file while an Image is alive
-        // (same contract as any mmap reader; Python read the whole file instead).
+        // (same contract as any mmap reader).
         let map = unsafe { Mmap::map(&file)? };
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         Self::parse(name, Bytes::Map(map))
@@ -187,7 +186,6 @@ impl Image {
         if sections.is_empty() {
             return value("PE has no sections");
         }
-        // Python's loop keeps the LAST ".text"; without one it falls back to the first section.
         let text = sections.iter().rposition(|s| s.name == ".text").unwrap_or(0);
         Ok(Self {
             file_name,
@@ -221,7 +219,7 @@ impl Image {
         self.dirs.get(index).copied().unwrap_or((0, 0))
     }
 
-    /// Raw bytes of a section, clamped to the file (Python `data[ptr:ptr+size]`).
+    /// Raw bytes of a section, clamped to the file.
     pub fn section_data(&self, s: &Section) -> &[u8] {
         clamp(self.data(), s.pointer_to_raw_data as usize, s.size_of_raw_data as usize)
     }
@@ -259,7 +257,7 @@ impl Image {
         0
     }
 
-    /// `read_rva`: errors carry the Python `ValueError` texts.
+    /// `size` bytes at `rva`, refused when they leave the file-backed part of the section.
     pub fn read_rva(&self, rva: i64, size: i64) -> Result<&[u8]> {
         if rva < 0 || size < 0 {
             return value("RVA and size must be non-negative");
@@ -273,7 +271,7 @@ impl Image {
         Ok(clamp(self.data(), offset, size as usize))
     }
 
-    /// Printable-ASCII C string of at least 4 characters at `rva` (`Image.string_at`).
+    /// Printable-ASCII C string of at least 4 characters at `rva`.
     pub fn string_at(&self, rva: i64) -> Option<String> {
         self.string_at_limit(rva, 80)
     }
@@ -366,7 +364,7 @@ impl Image {
         Ok(data)
     }
 
-    /// Lenient RVA -> file offset for directory structures (header region maps 1:1, then section ranges).
+    /// Lenient RVA -> file offset for directory structures (section ranges, then the header region 1:1).
     pub(crate) fn map_rva_loose(&self, rva: u64) -> Option<usize> {
         for s in &self.sections {
             let start = u64::from(s.virtual_address);
@@ -433,8 +431,8 @@ mod reloc_tests {
         d[at..at + bytes.len()].copy_from_slice(bytes);
     }
 
-    /// The test_pe fixture (a 32-bit image at 0x400000) with a `.reloc` section at 0x3000 holding one HIGHLOW fixup at
-    /// 0x1001; the raw offsets are file-aligned, as pefile (and this crate) read directory data at the aligned offset.
+    /// A 32-bit image at 0x400000 with a `.reloc` section at 0x3000 holding one HIGHLOW fixup at 0x1001; the raw offsets are
+    /// file-aligned, as pefile (and this crate) read directory data at the aligned offset.
     fn image_with_a_relocation_table() -> Image {
         let mut d = vec![0u8; 0x420];
         put(&mut d, 0, b"MZ");
@@ -473,7 +471,7 @@ mod reloc_tests {
         Image::from_vec("fixture.exe", d).expect("a valid fixture")
     }
 
-    /// The PE of the Python test `test_writers.LoadedBytes` with a real table: 0x41 + 0x50 = 0x91 at the relocated byte.
+    /// 0x41 + 0x50 = 0x91 at the relocated byte.
     #[test]
     fn base_relocations_from_the_file_are_applied_for_the_load_delta() {
         let image = image_with_a_relocation_table();

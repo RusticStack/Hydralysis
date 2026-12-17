@@ -795,7 +795,7 @@ pub(crate) mod fixtures {
                 ctx[0x98..0xa0].copy_from_slice(&rsp.to_le_bytes());
                 ctx[0xf8..0x100]
                     .copy_from_slice(&words.first().copied().unwrap_or(0).to_le_bytes());
-                // the first stack word is the thread's rip in these fixtures
+                // rip is overwritten below by the first module address when requested
                 let ctx_rva = place(&mut data, &ctx);
                 let mut t = Vec::new();
                 put32(&mut t, *tid);

@@ -40,7 +40,7 @@ pub fn fault(name: &str) -> Result<Option<usize>> {
     Err(Error::value(format!("HYDRALYSIS_TEST_FAULT action must be exit, raise, torn:<n> or pause:<folder>, got '{action}'")))
 }
 
-/// End the process at once (`os._exit(137)`).
+/// End the process at once, with the exit code of a process ended by kill -9.
 pub fn die() -> ! {
     std::process::exit(137)
 }

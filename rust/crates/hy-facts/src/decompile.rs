@@ -1,5 +1,3 @@
-//! Combined decompiler output.
-
 use crate::error::Result;
 use crate::key::EngineSource;
 use crate::store::{DecompileFact, FactStore};

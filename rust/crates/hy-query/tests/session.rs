@@ -1,6 +1,3 @@
-//! Ports of the engine-facing tests of tests/test_query.py (ClientCap, ProgramsInUse) and
-//! tests/test_decompile_e2e.py (Fallback), tests/test_decompile_partial.py (engine_decompile) against a fake engine.
-
 #![allow(clippy::result_large_err)]
 
 use hy_query::session::{
@@ -20,7 +17,7 @@ fn busy(resource: &str) -> EngineError {
     EngineError::new("busy", "held", d, "open_program")
 }
 
-/// `CappedEngine` of tests/test_query.py.
+/// An engine that refuses more than `cap` open programs.
 struct Capped {
     key: String,
     cap: usize,
@@ -124,8 +121,6 @@ fn key_of(name: &str) -> String {
     format!("p-{name}:/fixture.exe")
 }
 
-// ---- ClientCap ---------------------------------------------------------------------------------------------------
-
 #[test]
 fn a_fifth_view_closes_the_least_recently_used_read_only_program() {
     let (reg, engine) = (Registry::new(), Capped::new());
@@ -186,8 +181,6 @@ fn another_busy_is_not_taken_for_the_cap() {
     }
     assert_eq!(engine.0.open_list(), [key_of("a")]);
 }
-
-// ---- ProgramsInUse -----------------------------------------------------------------------------------------------
 
 /// A read on another thread that holds NAMES until the returned flag is set.
 fn read_elsewhere(reg: &Arc<Registry>, engine: &Arc<Capped>, names: &[&'static str]) -> (std::thread::JoinHandle<()>, Arc<AtomicBool>) {
@@ -317,8 +310,6 @@ fn a_refresh_opens_again_after_the_gate() {
     assert_eq!(engine.opens(), 2);
 }
 
-// ---- open_program edges (no Python test; quirks of the original) --------------------------------------------------
-
 #[test]
 fn a_wrong_build_is_refused_with_the_original_message() {
     let (reg, engine) = (Registry::new(), Capped::new());
@@ -382,8 +373,6 @@ fn reader_lanes_setting() {
     assert_eq!(reader_lanes(&json!({"readerLanes": 2.0})), 1);
 }
 
-// ---- accepted / public ------------------------------------------------------------------------------------------
-
 #[test]
 fn credentials_never_enter_a_refusal() {
     let refused = json!({"ok": false, "error": "no", "token": "t", "nested": [{"ipc": 1, "x": 2}], "secret": 3});
@@ -399,8 +388,6 @@ fn an_ok_reply_passes_and_a_decompile_gains_its_summary() {
     let d = accepted("decompile", &ok).unwrap();
     assert_eq!(d["c"], json!("x"));
 }
-
-// ---- engine_decompile --------------------------------------------------------------------------------------------
 
 struct One {
     calls: Mutex<Vec<(String, Map<String, Value>)>>,
@@ -497,8 +484,6 @@ fn the_command_is_asked_only_when_needed_and_a_refusal_keeps_the_script_answer()
     let refuse = One::new(Err(EngineError::new("bad_request", "no", Map::new(), "")));
     assert_eq!(engine_decompile(&refuse, "k", &mb2, 5, &good, false).unwrap(), good);
 }
-
-// ---- run_script --------------------------------------------------------------------------------------------------
 
 struct Script {
     output: Value,

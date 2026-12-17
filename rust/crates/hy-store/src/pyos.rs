@@ -49,7 +49,7 @@ pub fn open_error(failure: &std::io::Error, path: &str) -> String {
     format!("{class}: [Errno {errno}] {text}: {}", quoted(path))
 }
 
-/// `Path(text).expanduser()`: a leading `~` is the home folder.
+/// A leading `~` is the home folder.
 pub fn expand_user(text: &str) -> std::path::PathBuf {
     const SEPARATORS: [char; 2] = ['/', '\\'];
     match text.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with(SEPARATORS)) {

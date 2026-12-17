@@ -1,5 +1,5 @@
-//! corpus export of `hydralysis.exe` on the real engine at
-//! fixture scale: parity against the engine's own count, kill and resume, cancel.
+//! Corpus export of `hydralysis.exe` on the real engine at fixture scale: parity against the engine's own count, kill and resume,
+//! cancel.
 
 #[path = "engine_real_world.rs"]
 mod world;

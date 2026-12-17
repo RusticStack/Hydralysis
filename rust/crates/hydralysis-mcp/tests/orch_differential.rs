@@ -1,12 +1,10 @@
-//! prepare/job/backend calls to
-//! `hydralysis.exe mcp` against a scripted fake daemon on a loopback socket, replies compared
-//! against Python's frozen recorded answers with the documented per-run normalisation.
+//! prepare/job/backend calls to `hydralysis.exe mcp` against a scripted fake daemon on a loopback socket, replies compared
+//! against the recorded Python answers after [`stable`].
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-// Python's pathlib treats `/` in a joined segment as a separator and renders with the platform separator; Rust keeps the
-// slash, so every multi-segment join goes component by component for byte-identical stringifications.
+// `Path::join` keeps a `/` inside a segment, and the replies print these paths: each segment is joined on its own.
 fn join_segments(base: &std::path::Path, segments: &str) -> std::path::PathBuf {
     let mut out = base.to_path_buf();
     for segment in segments.split('/') {
@@ -15,11 +13,9 @@ fn join_segments(base: &std::path::Path, segments: &str) -> std::path::PathBuf {
     out
 }
 
-/// What `tests/recordings.py` sets into the process environment at import when the run has none:
-/// the recordings were made with a stock-Ghidra variable set and `backend inspect` answers list it
-/// as ignored, so a replay must see what they saw. Mutates this test process exactly as the import
-/// did, so `Workspace::environment` inherits it wherever it builds. Lives here rather than in the
-/// harness crate because the no-stock-Ghidra source guard scans every rust crate's src for the name.
+/// The recordings were made with a stock-Ghidra variable set and `backend inspect` answers list it as ignored, so a replay must see
+/// it too. Set in this test process, where `Workspace::environment` inherits it. Lives here rather than in the harness crate because
+/// the no-stock-Ghidra source guard scans every rust crate's src for the name.
 fn witness_process_environment() {
     if std::env::var_os("GHIDRA_INSTALL_DIR").is_none_or(|value| value.is_empty()) {
         std::env::set_var("GHIDRA_INSTALL_DIR", r"C:\stock-ghidra-the-recordings-saw-set");
@@ -51,9 +47,7 @@ fn client_source() -> String {
     )
 }
 
-// The parts of a reply that differ per run: ids and tokens are random, times are times, pids and
-// the port are the machine's. Python's bytes regexes are ASCII-only: [0-9] not \d, and the \s of
-// the originals is written as the ASCII class here.
+// The parts of a reply that differ per run: ids and tokens are random, times are times, pids and the port are the machine's.
 fn per_run() -> Vec<(regex::bytes::Regex, Vec<u8>)> {
     let mut rules: Vec<(regex::bytes::Regex, Vec<u8>)> = vec![
         (regex::bytes::Regex::new(r#"^\{"jsonrpc": "2.0", "id": [0-9]+"#).unwrap(), b"{\"jsonrpc\": \"2.0\", \"id\": <POLLS>".to_vec()),
@@ -122,8 +116,6 @@ fn reply_text(raw: &[u8]) -> String {
     parsed["result"]["content"][0]["text"].as_str().expect("text").to_owned()
 }
 
-// ---- the session helper -------------------------------------------------------------------------------------------
-
 struct Session<'a> {
     server: &'a mut Pipe,
     next: i64,
@@ -162,8 +154,6 @@ impl<'a> Session<'a> {
         }
     }
 }
-
-// ---- the fake engine ----------------------------------------------------------------------------------------------
 
 fn hello(release: &str) -> Value {
     json!({
@@ -212,8 +202,7 @@ impl FakeEngine {
         let cancelled_answer = cancelled.clone();
         let state_answer = state_shared.clone();
         std::fs::create_dir_all(state).unwrap();
-        // Python's FakeEngine locks `rusticre.lock` for its lifetime and `release()` unlocks it when the fake daemon
-        // answers `shutdown`: the servers probe the lock for the daemon's life, so the fake must let go exactly there.
+        // The servers probe the lock on `rusticre.lock` to see whether the daemon lives: the fake holds it until it answers `shutdown`.
         let lock_file = std::sync::Arc::new(std::sync::Mutex::new(Some(hy_test_harness::processes::lock_file_exclusive(
             std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(state.join("rusticre.lock")).unwrap(),
         ))));
@@ -273,7 +262,7 @@ fn answer_command(
             }
         }
         "shutdown" => {
-            // `release()` then the endpoint unlink, in the Python order: dropping the FileLock unlocks the byte range.
+            // dropping the lock file unlocks it
             let _ = lock.lock().unwrap().take();
             let _ = std::fs::remove_file(state.join("rusticre.json"));
             good(message, json!({"stopping": true}))
@@ -319,7 +308,6 @@ fn answer_command(
         }
         "import" => {
             if mode == "hold" {
-                // python waits on the cancel event up to 60 s, then answers cancelled
                 let deadline = std::time::Instant::now() + Duration::from_secs(60);
                 while !*cancelled.lock().unwrap() && std::time::Instant::now() < deadline {
                     std::thread::sleep(Duration::from_millis(10));
@@ -358,8 +346,6 @@ fn make_project(message: &Value, directory: &Path, name: &str) -> Vec<WireLine> 
     good(message, json!({"output": "created"}))
 }
 
-// ---- the seeded workspace -----------------------------------------------------------------------------------------
-
 fn executable_bytes() -> Vec<u8> {
     let mut bytes = b"MZ".to_vec();
     bytes.extend_from_slice(&[0u8; 58]);
@@ -396,7 +382,7 @@ impl Seeded {
             self.records();
         }
         if self.wear {
-            // A lineage id is random: the second server gets the same tree, not another one like it.
+            // A lineage id is random: a second rebuild gets the same tree, not another one like it.
             if !self.worn.exists() {
                 self.worn_data(recording);
                 copy_tree(&self.root().join("data"), &self.worn);
@@ -594,8 +580,6 @@ fn set_file_times(path: &Path, epoch_seconds: f64) {
     file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs_f64(epoch_seconds)).unwrap();
 }
 
-// ---- the comparison driver ----------------------------------------------------------------------------------------
-
 fn native_host(env: &std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>, cwd: &Path) -> Pipe {
     Pipe::spawn(&binary(), &["mcp"], Some(env), cwd).expect("the host starts")
 }
@@ -772,8 +756,6 @@ impl Harness {
         );
     }
 }
-
-// ---- the test methods, in the Python suite's order ----------------------------------------------------------------
 
 fn sha256_of(path: &Path) -> String {
     sha2::Sha256::digest(std::fs::read(path).expect("read")).iter().map(|byte| format!("{byte:02x}")).collect()
@@ -1264,7 +1246,7 @@ fn start_and_cancel_in_one_session_needs_no_owner() {
 #[test]
 fn adopt_launching_a_stub_java_needs_no_python() {
     witness_process_environment();
-    // no recording; the two servers do not take the same route, so only the refusal shape is checked
+    // no recording to compare with: only the shape of the refusal is checked
     let root = fresh_root("adopt_launching_a_stub_java_needs_no_python");
     let workspace = Seeded::new(root.clone(), true, false, false, "25.0.4.1");
     workspace.rebuild(

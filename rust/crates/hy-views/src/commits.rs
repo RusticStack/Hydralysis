@@ -1,4 +1,4 @@
-//! Commit options, record selection, drift rule and the intent log (`commits.py`, the parts that need no engine).
+//! Commit options, record selection, drift rule and the intent log: the parts of a commit that need no engine.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -48,7 +48,7 @@ pub const COMMIT_KEYS: [&str; 14] = [
     "snapshot_budget_s",
 ];
 
-/// A commit refusal or abort with a stable `code` (`commits.CommitError`).
+/// A commit refusal or abort with a stable `code`.
 pub type CommitError = crate::error::ViewError;
 
 /// `c-` plus eight hex digits.
@@ -309,7 +309,6 @@ pub fn drift_verdicts(records: &[Value], live: &HashMap<Pair, Value>) -> Vec<Val
     records.iter().filter_map(|r| drifted.get(id_of(r)).cloned()).collect()
 }
 
-/// `lineage.intent_log`: `commits/<cid>.intent.log`.
 pub fn intent_log(settings: &Settings, lineage_id: &str, cid: &str) -> Result<AppendLog> {
     if !is_cid(cid) {
         return Err(Error::value("invalid commit id"));
@@ -397,7 +396,6 @@ pub fn intent_cids(settings: &Settings, lineage_id: &str) -> Result<Vec<String>>
     Ok(found)
 }
 
-/// `gens` re-export for callers that publish a commit line.
 pub use gens::append_current;
 
 #[cfg(test)]

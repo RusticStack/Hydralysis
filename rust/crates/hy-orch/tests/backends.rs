@@ -1,4 +1,4 @@
-//! `tests/test_backends.py`, plus the WinHTTP path the Python test patches away: a fetch from a local socket.
+//! Backend discovery, download and extraction, and the WinHTTP path against a local socket.
 #![cfg(windows)]
 
 use std::io::{Read, Write};
@@ -55,7 +55,7 @@ fn zip_of(path: &Path, members: &[(&str, &[u8])]) {
     package.finish().expect("the zip");
 }
 
-/// `BackendSetupTests.installed`.
+/// An install that passes every check, without a real engine.
 fn installed(root: &Path, release: Option<&str>, client_release: &str) -> Value {
     let engine = root.join("hydra-engine");
     let java = root.join("existing-jdk");
@@ -108,7 +108,7 @@ fn set(settings: &mut Value, key: &str, value: Value) {
     settings.as_object_mut().expect("an object").insert(key.to_owned(), value);
 }
 
-/// Sets a time on a file or a folder (`os.utime`).
+/// Sets a time on a file or a folder.
 fn touch(path: &Path, when: SystemTime) {
     use std::os::windows::fs::OpenOptionsExt;
     /// `FILE_FLAG_BACKUP_SEMANTICS`: what lets a folder be opened at all.
@@ -228,15 +228,15 @@ fn resolved_names_what_is_missing_and_never_installs() {
     }
     let temp = workdir();
     let mut settings = installed(temp.path(), Some(RELEASE), RELEASE);
-    // The Python test takes the JDK away by patching discovery, which Rust has no seam for: a machine with a JDK in Program Files
-    // always finds it, so the client is what goes missing here. The words `jdk missing` are not reached on such a machine.
+    // a machine with a JDK in Program Files always finds it, so the client is what goes missing here; the words `jdk missing` are
+    // not reached on such a machine
     set(&mut settings, "hydra_client", json!(temp.path().join("no-client.py").to_string_lossy()));
     let failure = resolved(&settings).expect_err("no client");
     assert!(message(&failure).contains("client missing"), "{}", message(&failure));
     assert!(!temp.path().join("data").join("downloads").exists(), "nothing was fetched");
 }
 
-/// The Python test counts `inspect` calls. Here a change the stamp cannot see shows the memo was used, and one it can shows it was left.
+/// A change the stamp cannot see shows the memo was used, and one it can see shows it was left.
 #[test]
 fn resolved_is_kept_while_nothing_it_was_judged_by_changes() {
     const NAME: &str = "resolved_is_kept_while_nothing_it_was_judged_by_changes";
@@ -427,7 +427,7 @@ fn zip_traversal_and_symlinks_are_refused_before_extraction() {
     package.finish().expect("the zip");
     let failure = extract(&archive, &temp.path().join("install"), &never).expect_err("a link");
     assert!(message(&failure).contains("unsafe"), "{}", message(&failure));
-    // refused before anything is written: as in Python only the empty `unpack-*` folders remain
+    // refused before anything is written: only the empty `unpack-*` folders remain
     assert_eq!(files_under(temp.path()), ["bad.zip", "symlink.zip"]);
 }
 

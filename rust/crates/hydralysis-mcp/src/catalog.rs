@@ -21,11 +21,11 @@ pub struct Catalog {
     pub long_slots: usize,
     pub engine_slots_min: usize,
     pub engine_slots_max: usize,
-    /// `hydra.RELEASE`, `hydra.PROTOCOL` and `hydra.PROTOCOL_MIN`: what a joined daemon must be.
+    /// What a joined engine daemon must be: its release, its protocol, and the oldest protocol accepted.
     pub hydra_release: String,
     pub hydra_protocol: i64,
     pub hydra_protocol_min: i64,
-    /// The tool table; serialised with the Python separators it is the `tools/list` result.
+    /// The tool table; serialised with `pyjson::dumps` it is the `tools/list` result.
     pub tools: Value,
 }
 
@@ -65,7 +65,6 @@ impl Catalog {
         serde_json::json!({"epoch": self.epoch, "hash": self.hash})
     }
 
-    /// Which lane a tool call runs on (mcp.py `lane_of`).
     pub fn lane_of(&self, name: Option<&str>, arguments: Option<&Value>) -> Lane {
         let Some(name) = name else { return Lane::Fast };
         if !self.engine_tools.contains(name) {
@@ -111,7 +110,7 @@ pub struct LaneSize {
     pub outstanding: usize,
 }
 
-/// mcp.py `lane_sizes`, indexed by `Lane::index`.
+/// Indexed by `Lane::index`.
 pub fn lane_sizes(catalog: &Catalog, cpus: usize) -> [LaneSize; 3] {
     let cpus = cpus.max(1);
     let fast = cpus.clamp(4, 16);
@@ -124,7 +123,7 @@ pub fn lane_sizes(catalog: &Catalog, cpus: usize) -> [LaneSize; 3] {
     ]
 }
 
-/// The CPUs this process may use (`PYTHON_CPU_COUNT` wins, like mcp.py `granted_cpus`).
+/// The CPUs this process may use; `PYTHON_CPU_COUNT` wins.
 pub fn granted_cpus() -> usize {
     if let Some(count) = std::env::var("PYTHON_CPU_COUNT").ok().and_then(|text| text.parse::<usize>().ok()).filter(|count| *count > 0) {
         return count;

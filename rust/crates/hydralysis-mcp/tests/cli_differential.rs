@@ -1,15 +1,13 @@
-//! Parser-refusal command lines of `hydralysis.exe`: exit code, stdout and stderr compare
-//! byte-for-byte against Python's frozen recorded answers with the documented normalisation and rewrites.
+//! Command lines of `hydralysis.exe`: exit code, stdout and stderr compare byte for byte against the recorded Python answers, with
+//! the normalisation and rewrites of `hy_test_harness::clidriver`.
 
 use hy_test_harness::pyjson::py_dumps;
 use serde_json::json;
 use std::path::PathBuf;
 
-/// What `tests/recordings.py` sets into the process environment at import when the run has none:
-/// the recordings were made with a stock-Ghidra variable set and `backend inspect` answers list it
-/// as ignored, so a replay must see what they saw. Mutates this test process exactly as the import
-/// did, so `Workspace::environment` inherits it wherever it builds. Lives here rather than in the
-/// harness crate because the no-stock-Ghidra source guard scans every rust crate's src for the name.
+/// The recordings were made with a stock-Ghidra variable set and `backend inspect` answers list it as ignored, so a replay must see
+/// it too. Set in this test process, where `Workspace::environment` inherits it. Lives here rather than in the harness crate because
+/// the no-stock-Ghidra source guard scans every rust crate's src for the name.
 fn witness_process_environment() {
     if std::env::var_os("GHIDRA_INSTALL_DIR").is_none_or(|value| value.is_empty()) {
         std::env::set_var("GHIDRA_INSTALL_DIR", r"C:\stock-ghidra-the-recordings-saw-set");
@@ -399,7 +397,7 @@ fn the_former_worker_commands_with_no_python_byte_identical() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// `ROWS` on the executable, in order, in a fresh folder at `root`.
+/// The answers of ROWS on the executable, in order, in a fresh folder at `root`.
 fn side(root: &std::path::Path, rows: &[Vec<String>]) -> Vec<Answer> {
     let _ = std::fs::remove_dir_all(root);
     std::fs::create_dir_all(root.join("data")).unwrap();
@@ -442,7 +440,7 @@ fn regex_lite_or_regex(pattern: &str) -> regex::bytes::Regex {
     regex::bytes::Regex::new(pattern).unwrap()
 }
 
-/// Each row in a fresh folder at the same path Python had; rows in order share that folder.
+/// ROWS in one fresh folder, at the path the recording names, compared with the recorded answers; they run in order and share it.
 fn same(temp: &std::path::Path, case: &str, rows: &[Vec<String>], volatile: &[&str]) -> Vec<Answer> {
     let root = temp.join("w");
     let mut recording = Recording::new("test_cli_differential", case).expect("recording");
@@ -806,7 +804,7 @@ impl Commands {
         path.to_string_lossy().into_owned()
     }
 
-    /// The files Python writes in `Commands.native`, with the same construction, then the rows.
+    /// The files the recorded commands name, then the commands.
     fn native_rows(&self) -> Vec<Vec<String>> {
         let plain = self.p("plain.exe");
         let db = self.p("claims.db");
@@ -1072,7 +1070,6 @@ impl Commands {
             vec![s("--"), s("tools"), s("--")],
         ]
     }
-    /// These commands are answered with no Python, byte-for-byte as the Python worker answered them.
     fn corners(&self) -> Vec<Vec<String>> {
         let plain = self.p("plain.exe");
         vec![

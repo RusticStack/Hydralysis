@@ -1,12 +1,9 @@
-//! Python parity of `export::{replay_file, partial, decompile_row, keys_sha256, parity, body_hash}` and
-//! `crossbuild::match_builds`, against the answers of the Python implementation recorded in
-//! `rust/tests-data/python-parity/export_worker.json` (`tools/python_parity/export_worker.py`).
+//! The export functions and `crossbuild::match_builds` against Python's recorded answers
+//! (rust/tests-data/python-parity/export_worker.json). The 3000-row file is rebuilt from the recorded recipe and checked
+//! against the recorded sha256.
 //!
-//! Replaces the in-process comparison of `tests/test_rust_parity_export.py`; same inputs (its replay contents, the
-//! 3000-row file rebuilt from the recorded recipe and checked against the recorded sha256, the pure-helper cases with the
-//! parity sample of seed 5, the body_hash cases over `tests/test_pe.image` and the crossbuild builds of seeds 0..59). An
-//! input the pyo3 binding handed back to Python (a missing output file, a non-string key, `BodyHash::Unsupported`, rows
-//! `crossbuild` does not read) is a fallback: counted, not compared, and the count may not grow.
+//! An input these functions do not read (a missing output file, a non-string key, `BodyHash::Unsupported`, rows `crossbuild`
+//! does not read) is counted, not compared, and the count may not grow.
 
 use hy_query::export::{self, BodyHash};
 use hy_query::{Image, crossbuild};
@@ -60,8 +57,8 @@ impl Drop for Folder {
     }
 }
 
-/// `replay` as the binding and its glue answered: the file's progress with `keys` as a set (sorted, as the recorder
-/// wrote Python's set), or ValueError with the Rust text. None when the glue left it to Python (no output file).
+/// A replay in the recording's shape: the file's progress with `keys` as a sorted set, or ValueError with the text. None
+/// when there is no output file.
 fn replay(value: &Value, content: Option<&[u8]>, max_row: usize) -> Option<(Value, String)> {
     let content = content?;
     let folder = Folder::new();
@@ -110,7 +107,7 @@ fn replay_cases() {
             None => fallbacks += 1,
         }
     }
-    // the missing-file cases (no content; one of them with completed work recorded) are Python's in the glue
+    // the cases with no output file (one of them with completed work recorded)
     assert_eq!(fallbacks, 2);
 }
 
@@ -170,7 +167,7 @@ fn pure_helpers() {
     let mut fallbacks = 0;
     for case in keys {
         let Some(sample) = case["keys"].as_array().unwrap().iter().map(Value::as_str).collect::<Option<Vec<_>>>() else {
-            fallbacks += 1; // a non-string key: the glue answered with Python
+            fallbacks += 1; // a non-string key
             continue;
         };
         assert_same(&json!({"ok": export::keys_sha256(&sample)}), &case["answer"], &format_args!("keys_sha256({sample:?})"));

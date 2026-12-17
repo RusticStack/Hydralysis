@@ -1,8 +1,7 @@
-//! The view store: `overlays/<key>.json` (version 3, sealed snapshot plus append log) and what is derived from it
-//! (`workcopy.py`: `load_store`, `_save_store`, `pending_of`, `state_of`, `summary`, `changes`).
+//! The view store: `overlays/<key>.json` (version 3, sealed snapshot plus append log) and what is derived from it.
 //!
-//! The snapshot-plus-log mechanics are `hy_store::storelog` (storage lane). The clean store a mutation leaves stays parsed in
-//! `storelog`'s cache, see [`OpenStore`]. `analysis.validate_options` is injected (see [`set_validator`]).
+//! The snapshot-plus-log mechanics are `hy_store::storelog`, whose cache keeps the clean store a mutation leaves parsed, see
+//! [`OpenStore`]. The host injects the check of a record's options, see [`set_validator`].
 
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -21,13 +20,13 @@ pub const STORE_VERSION: i64 = 3;
 pub const MAX_OVERLAYS: usize = 4096;
 pub const MAX_CHANGESETS: usize = 200;
 
-/// A store in its version-3 shape (a JSON object with the keys of `_empty_store`).
+/// A store in its version-3 shape (a JSON object with the keys of [`empty_store`]).
 pub type Store = Map<String, Value>;
-/// A target (`targets.resolve` result): at least `key`, `sha256`, optionally `lineage`, `view`.
+/// A resolved target: at least `key`, `sha256`, optionally `lineage`, `view`.
 pub type Target = Map<String, Value>;
 
-/// `analysis.validate_options("type_edit", options, _record=True)`: normalises a record's options. Injected by the host
-/// that owns `analysis`; the default accepts an object unchanged (a clean stored record is a fixed point of it).
+/// Checks and normalises a record's options. The default accepts an object unchanged (a clean stored record is a fixed point
+/// of the host's validator).
 pub type Validator = fn(&Value) -> Result<Value>;
 
 fn default_validator(options: &Value) -> Result<Value> {
@@ -102,7 +101,7 @@ fn is_hex32(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// `analysis._edit`: `{id, address, options}` of a record, validated.
+/// `{id, address, options}` of a record, validated.
 pub fn edit_of(value: &Map<String, Value>) -> Result<Map<String, Value>> {
     if value.keys().any(|k| !matches!(k.as_str(), "id" | "address" | "options")) {
         return Err(Error::value("overlay edit accepts id, address and options"));
@@ -581,7 +580,7 @@ pub fn state_of(store: &Store) -> Value {
     })
 }
 
-/// Byte-identical to Gson's rendering of the same object in RusticQuery.java: compact, key order as built.
+/// The marker as text, compact and with keys in the order built: working copies store it and it is compared as text.
 pub fn state_text(state: &Value) -> String {
     String::from_utf8_lossy(&hy_core::json::dumps(state, hy_core::json::FRAME)).into_owned()
 }
@@ -603,7 +602,7 @@ pub fn directory(settings: &Settings, target: &Target) -> PathBuf {
     root_path(settings).join("working").join(tstr(target, "key"))
 }
 
-/// `backends.read_json(working/<key>/state.json)`: `{}` when missing or unreadable.
+/// `working/<key>/state.json`: `{}` when missing or not an object.
 pub fn working_state(settings: &Settings, target: &Target) -> Result<Map<String, Value>> {
     let path = directory(settings, target).join("state.json");
     match sealed::read_sealed_info(&path, &ReadOptions::default(), Some(json!({})))?.0 {
@@ -682,7 +681,7 @@ pub fn rebase_next(store: &Store) -> Value {
     json!({"tool": "ghidra_query", "action": "type_edit", "options": {"kind": "rebase", "expect_revision": store["revision"]}})
 }
 
-/// Select a durable annotation namespace without changing the analysed target (`workcopy.with_view`).
+/// Select a durable annotation namespace without changing the analysed target.
 pub fn with_view(target: &Target, view: &str) -> Result<Target> {
     if !view.is_empty() && !crate::layout::is_view_name(view) {
         return Err(Error::value("view must be a name of 1..64 letters, digits, dots, dashes or underscores"));

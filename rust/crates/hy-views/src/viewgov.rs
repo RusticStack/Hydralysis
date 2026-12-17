@@ -1,5 +1,4 @@
-//! Which views stay open in this process, and which are let go (`hydralysis.viewgov`; Y5, D43, D61,
-//! PROTOCOL-3.md 3.11 and 4.10).
+//! Which views stay open in this process, and which are let go (D43, D61, PROTOCOL-3.md 3.11 and 4.10).
 //!
 //! LRU and `max_views`, idle eviction with a keep-warm exemption, and the pin-or-evict step: "no running request" and
 //! "closing" are decided in one step under one lock, so a view is never closed under a running request.

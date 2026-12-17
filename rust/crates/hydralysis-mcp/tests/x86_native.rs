@@ -1,7 +1,6 @@
-//! The `runtime` tool of a 32-bit session — the executable, with no Python and no Frida, on a WOW64
-//! fixture. The reference is the host's own x64 session on the same fixture source: every scenario runs on
-//! `hy-fixture.exe` and on `hy-fixture32.exe`, and every reply must be the same except for what the table
-//! `X86_DIFFERS` names.
+//! The `runtime` tool of a 32-bit session: the executable on a WOW64 fixture. The reference is the host's own x64 session on the
+//! same fixture source: every scenario runs on `hy-fixture.exe` and on `hy-fixture32.exe`, and every reply must be the same except
+//! for what the table in `differs_check` names.
 
 #[path = "runtime_world.rs"]
 mod runtime_world;
@@ -54,7 +53,7 @@ fn is_build_key(key: &str) -> bool {
     BUILD_KEYS.contains(&key)
 }
 
-/// python's `(?<![\w<])[0-9A-F]{2}(?![\w>])` — a hand scan, the regex crate having no lookaround.
+/// Masks every `(?<![\w<])[0-9A-F]{2}(?![\w>])`: a hand scan, the regex crate having no lookaround.
 fn mask_hex_pairs(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
@@ -142,7 +141,7 @@ fn target_named_ia32(x64: &Value, x86: &Value) -> bool {
         && without_build(&with_zeroed(x64, &["target"])) == without_build(&with_zeroed(x86, &["target"]))
 }
 
-/// python's `str(value)` closely enough for the substring checks the table makes.
+/// VALUE as text, closely enough for the substring checks the table makes.
 fn as_text(value: &Value) -> String {
     if let Some(text) = value.as_str() {
         text.to_string()

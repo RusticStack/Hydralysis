@@ -1,5 +1,4 @@
-//! Configuration, data-root resolution and the Python-ish helpers the storage modules share
-//! (`hydralysis.config`, the root parts of `hydralysis.paths`, `compat.env`, `backends.read_json/write_json`).
+//! Configuration, data-root resolution and the Python-like text helpers the storage modules share.
 
 use hy_core::json::{self, Layout, Options};
 use hy_core::sealed::{self, ReadOptions};
@@ -12,8 +11,6 @@ pub const PRIMARY_PREFIX: &str = "HYDRALYSIS_";
 pub const LEGACY_PREFIX: &str = "RUSTICRE_";
 pub const PRIMARY_CONFIG: &str = "hydralysis.local.json";
 pub const LEGACY_CONFIG: &str = "rusticre.local.json";
-
-// ---------------------------------------------------------------------------------------------- Python-ish helpers
 
 /// `str(value)` of a JSON value as Python would print it (None, True, 1.0, 'text' inside containers).
 pub fn py_str(value: &Value) -> String {
@@ -48,8 +45,8 @@ fn split_root(chars: &[char]) -> (String, String, String) {
     (String::new(), String::new(), text(chars))
 }
 
-/// `PureWindowsPath(text)` as pathlib parses it (`_parse_path`): drive, root and the parts of the tail (no empty part,
-/// no `.`). `/` is a separator too.
+/// `PureWindowsPath(text)` as pathlib parses it: drive, root and the parts of the tail (no empty part, no `.`). `/` is a
+/// separator too.
 #[must_use]
 pub fn py_windows_parts(text: &str) -> (String, String, Vec<String>) {
     if text.is_empty() {
@@ -59,7 +56,7 @@ pub fn py_windows_parts(text: &str) -> (String, String, Vec<String>) {
     let (drive, mut root, rest) = split_root(&chars);
     if root.is_empty() && drive.starts_with('\\') && !drive.ends_with('\\') {
         let parts: Vec<&str> = drive.split('\\').collect();
-        // `drv_parts[2] not in '?.'` is a substring test: '', '?', '.' and '?.' are in it
+        // pathlib's `drv_parts[2] not in '?.'` is a substring test: '', '?', '.' and '?.' are in it
         if (parts.len() == 4 && !matches!(parts[2], "" | "?" | "." | "?.")) || parts.len() == 6 {
             root = "\\".into();
         }
@@ -68,7 +65,7 @@ pub fn py_windows_parts(text: &str) -> (String, String, Vec<String>) {
     (drive, root, tail)
 }
 
-/// `str(PureWindowsPath(text))` (`_format_parsed_parts`, `.` for the empty path).
+/// `str(PureWindowsPath(text))`: `.` for the empty path.
 #[must_use]
 pub fn py_windows_str(text: &str) -> String {
     let (drive, root, mut tail) = py_windows_parts(text);
@@ -106,7 +103,7 @@ pub fn py_windows_suffix(text: &str) -> String {
     name.rfind('.').map_or_else(String::new, |at| name[at..].to_owned())
 }
 
-/// `repr(value)`.
+/// The value as Python's `repr` prints it.
 pub fn py_repr(value: &Value) -> String {
     match value {
         Value::Null => "None".into(),
@@ -152,7 +149,7 @@ pub fn py_repr(value: &Value) -> String {
     }
 }
 
-/// Python truthiness of a JSON value.
+/// Python truthiness: zero and empty strings, arrays and objects are false.
 pub fn py_truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -164,7 +161,7 @@ pub fn py_truthy(value: &Value) -> bool {
     }
 }
 
-/// `(year, month, day, hour, minute, second)` of a Unix time in UTC (`time.gmtime`).
+/// `(year, month, day, hour, minute, second)` of a Unix time in UTC.
 pub fn gmtime(secs: i64) -> (i64, u32, u32, u32, u32, u32) {
     let days = secs.div_euclid(86400);
     let rem = secs.rem_euclid(86400);
@@ -185,7 +182,6 @@ pub fn unix_now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
-/// `time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(secs))`.
 pub fn iso_at(secs: i64) -> String {
     let (y, mo, d, h, mi, s) = gmtime(secs);
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
@@ -195,17 +191,15 @@ pub fn now_iso() -> String {
     iso_at(unix_now() as i64)
 }
 
-/// `json.dumps(value, **)` helper with the default `(", ", ": ")` layout, sorted keys, ASCII.
+/// Spaced layout, sorted keys, ASCII.
 pub fn dumps_sorted(value: &Value) -> String {
     String::from_utf8(json::dumps(value, Options { layout: Layout::Spaced, sort_keys: true, ensure_ascii: true })).unwrap_or_default()
 }
 
-/// `json.dumps(value, indent=2)`.
+/// Two-space indent, keys in their own order, ASCII.
 pub fn dumps_indent2(value: &Value) -> Vec<u8> {
     json::dumps(value, Options { layout: Layout::Pretty(2), sort_keys: false, ensure_ascii: true })
 }
-
-// ---------------------------------------------------------------------------------------------------------- compat
 
 static RECORDS: LazyLock<Mutex<Vec<(String, Value)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
@@ -229,7 +223,7 @@ pub fn deprecations() -> Vec<Value> {
     RECORDS.lock().map(|r| r.iter().map(|(_, v)| v.clone()).collect()).unwrap_or_default()
 }
 
-/// `compat.env(name)`: HYDRALYSIS_<name>, else RUSTICRE_<name> (recorded as deprecated). Empty counts as unset.
+/// HYDRALYSIS_<name>, else RUSTICRE_<name> (recorded as deprecated). Empty counts as unset.
 pub fn env(name: &str) -> Option<String> {
     env_from(name, &|key| std::env::var(key).ok())
 }
@@ -249,9 +243,7 @@ pub fn config_names() -> [&'static str; 2] {
     [PRIMARY_CONFIG, LEGACY_CONFIG]
 }
 
-// -------------------------------------------------------------------------------------------------------- read_json
-
-/// `backends.read_json`: a sealed record (or `{}` when never written); a bad file falls back to `.bak`.
+/// A sealed record (or `{}` when never written); a bad file falls back to `.bak`.
 pub fn read_json(path: &Path) -> Result<Map<String, Value>> {
     match sealed::read_sealed_info(path, &ReadOptions::default(), Some(Value::Object(Map::new())))?.0 {
         Value::Object(map) => Ok(map),
@@ -259,14 +251,12 @@ pub fn read_json(path: &Path) -> Result<Map<String, Value>> {
     }
 }
 
-/// `backends.write_json`: sealed, previous version kept as `.bak`, atomic and fsynced.
+/// Sealed, previous version kept as `.bak`, atomic and fsynced.
 pub fn write_json(path: &Path, value: &Value) -> Result<()> {
     sealed::write_sealed_default(path, value).map(|_| ())
 }
 
-// ------------------------------------------------------------------------------------------------------------ paths
-
-/// `Path(path).expanduser().resolve()`: absolute, symlinks resolved as far as the path exists, `..` removed.
+/// Absolute, `~` expanded, `.` and `..` folded by text alone: symlinks are not resolved.
 pub fn resolved(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     let expanded: PathBuf = if let Some(rest) = text.strip_prefix('~').filter(|r| r.is_empty() || r.starts_with(['/', '\\'])) {
@@ -281,9 +271,8 @@ pub fn resolved(path: &Path) -> PathBuf {
     normalize_lexically(&absolute)
 }
 
-/// Python `Path.resolve()` on the paths Hydralysis uses: absolute with `.`/`..` folded, but without turning an 8.3
-/// component into its long name. Rust's `canonicalize` does that expansion on Windows, which makes every path in a reply
-/// differ from Python when `%TEMP%` is a short path. Symlink resolution is deliberately not reproduced here.
+/// Folds `.` and `..` without touching the disk: `canonicalize` would turn an 8.3 component into its long name on Windows
+/// and change the paths in replies when `%TEMP%` is a short path.
 fn normalize_lexically(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
@@ -300,7 +289,7 @@ fn normalize_lexically(path: &Path) -> PathBuf {
     if out.as_os_str().is_empty() { path.to_path_buf() } else { out }
 }
 
-/// `paths.validate_project_path`: Ghidra rejects dot-prefixed path components.
+/// Ghidra rejects dot-prefixed path components.
 pub fn validate_project_path(directory: &Path) -> Result<PathBuf> {
     refuse_dotted(resolved(directory))
 }
@@ -332,7 +321,7 @@ fn root_for(cased: &str, plain: &str, environ: &dyn Fn(&str) -> Option<String>, 
     }
 }
 
-/// `paths.default_root` with injectable environment, home and existence check (tests).
+/// [`default_root`] with the environment, home and existence check given by the caller.
 pub fn default_root_with(environ: &dyn Fn(&str) -> Option<String>, home: &Path, exists: &dyn Fn(&Path) -> bool) -> PathBuf {
     let current = root_for("Hydralysis", "hydralysis", environ, home);
     let legacy = root_for("RusticRE", "rusticre", environ, home);
@@ -353,7 +342,6 @@ pub fn default_root() -> Result<PathBuf> {
     Ok(default_root_with(&|k| std::env::var(k).ok(), &home, &|p| p.exists()))
 }
 
-/// `paths.forbidden_drives`.
 pub fn forbidden_drives(settings: &Value) -> Result<Vec<String>> {
     let value = match settings.get("forbidden_drives") {
         Some(v) if !v.is_null() => v.clone(),
@@ -392,11 +380,10 @@ fn checked_root(raw: &str, banned: &[String]) -> Result<PathBuf> {
             banned.join(",")
         )));
     }
-    // `root` is resolved already: resolving it again (a second canonicalize, which asks the mount manager) gives the same path.
+    // `root` is resolved already: resolving it again gives the same path.
     refuse_dotted(root)
 }
 
-/// `paths.root_path(settings)`.
 pub fn root_path(settings: &Value) -> Result<PathBuf> {
     let raw = match settings.get("root").filter(|v| py_truthy(v)) {
         Some(v) => py_str(v),
@@ -409,7 +396,7 @@ pub fn root_path(settings: &Value) -> Result<PathBuf> {
     checked_root(&raw, &banned)
 }
 
-/// `paths.root_source`: `env`, `config`, `default` or `legacy`.
+/// `env`, `config`, `default` or `legacy`.
 pub fn root_source(settings: &Value) -> &'static str {
     if env("ROOT").is_some() {
         return "env";
@@ -423,8 +410,6 @@ pub fn root_source(settings: &Value) -> &'static str {
     let legacy = root_for("RusticRE", "rusticre", &get, &home);
     if !current.exists() && legacy.exists() { "legacy" } else { "default" }
 }
-
-// ---------------------------------------------------------------------------------------------------------- config
 
 pub fn user_config_dir() -> Result<PathBuf> {
     default_root().map_err(|e| Error::value(format!("no per-user folder: {e}; set HYDRALYSIS_CONFIG and HYDRALYSIS_ROOT")))
@@ -490,7 +475,6 @@ pub fn read_settings() -> Result<Map<String, Value>> {
 type KeptSettings = Option<(PathBuf, (u64, i128), Map<String, Value>)>;
 static READ_SETTINGS: Mutex<KeptSettings> = Mutex::new(None);
 
-/// `config.load()`.
 pub fn load() -> Result<Value> {
     let mut settings = read_settings()?;
     if let Some(root) = env("ROOT") {
@@ -524,7 +508,6 @@ pub fn load() -> Result<Value> {
     Ok(Value::Object(result))
 }
 
-/// `config.evidence_path(explicit)`.
 pub fn evidence_path(explicit: &str) -> Result<PathBuf> {
     if !explicit.is_empty() {
         return Ok(PathBuf::from(explicit));
@@ -557,7 +540,6 @@ pub fn facts_path(explicit: &str) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-
     /// `str()`, `is_absolute()` and `suffix` of `PureWindowsPath`, recorded from Python 3.15.
     #[test]
     fn windows_paths_as_pathlib_reads_them() {

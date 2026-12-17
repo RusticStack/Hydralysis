@@ -1,4 +1,4 @@
-//! The stdio transport of mcp.py: newline-delimited JSON, with `Content-Length` framed input answered in kind.
+//! The stdio transport: newline-delimited JSON, with `Content-Length` framed input answered in kind.
 
 use serde_json::Value;
 use std::io::{BufRead, Read};

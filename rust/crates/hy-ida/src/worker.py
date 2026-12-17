@@ -517,7 +517,7 @@ def deadline(seconds):
 
 
 def execute_python(params, timeout_ms):
-    """Run CODE with args in sys.argv-like ARGS. A readonly script runs inside an undo point that is taken back."""
+    """Run CODE, which reads its arguments from `args`. A readonly script runs inside an undo point that is taken back."""
     analysed()
     readonly, out, scope = bool(params.get("readonly")), io.StringIO(), {"__name__": "__main__", "args": params.get("args") or []}
     if readonly and not ida_undo.create_undo_point("hydralysis", "readonly script"):

@@ -1,11 +1,6 @@
-//! Port of tests/test_rust_storage_parity.py, class StoreLog: hy-store's store log writes the rows and snapshots, and
-//! reads back, what Python's `storelog` did. (Classes Encoding, Logs, SealedRecords: hy-core's tests/python_parity_durable.rs.)
-//!
-//! The Python test called hy-store through `hydralysis._native.rs` (hy-py, JSON as text, a `hy_core::Error::Value` as
-//! `ValueError`). Python's answers and the store files it wrote are frozen in
-//! rust/tests-data/python-parity/storelog_storage.json (tools/python_parity/storelog_storage.py), from the test's own
-//! generators and seeds (20261102 + 6..8). Python's snapshot anchors were a counter there (opaque ids); every comparison
-//! names anchors by their order of appearance, as the Python test did.
+//! The store log writes the rows and snapshots, and reads back, what was recorded from Python
+//! (rust/tests-data/python-parity/storelog_storage.json). Snapshot anchors are opaque ids, so every comparison names them
+//! by their order of appearance.
 
 use hy_core::sealed::{backup_path, read_sealed};
 use hy_store::storelog;
@@ -32,7 +27,7 @@ fn base_store() -> Value {
     json!({"version": 3, "edits": [], "reverted": [], "journal": [], "commits": [], "archived": [], "changesets": [], "meta": {"n": 0}})
 }
 
-/// The test's `bare`: a store record without the log bookkeeping fields (a removed `scalar` reads as None).
+/// A store record without the log bookkeeping fields; a null `scalar` counts as absent, because a removed field reads as null.
 fn bare(record: &Value) -> Value {
     let map: Map<String, Value> = record
         .as_object()
@@ -78,8 +73,7 @@ impl Names {
     }
 }
 
-/// The recorder's `normalised_state`: log rows, then the snapshot and the backup without their seals, one naming of
-/// anchors across all three.
+/// The log rows, the snapshot and the backup (both without their seals), one naming of anchors across all three.
 fn normalised_state(path: &Path) -> Value {
     let mut names = Names::default();
     let log = storelog::log_path(path);
@@ -116,7 +110,7 @@ fn diff_is_identical() {
     let mut store = base_store();
     for (index, case) in cases.iter().enumerate() {
         let new = &case["new"];
-        // The Python test compared json.dumps text: the key order and the int/float spelling count.
+        // As text: the key order and the int/float spelling count.
         let got = serde_json::to_string(&Value::Object(storelog::diff(&store, new))).unwrap();
         assert_eq!(got, serde_json::to_string(&case["diff"]).unwrap(), "step {index}");
         store = if case["kept"].as_bool().unwrap() { new.clone() } else { base_store() };
@@ -141,7 +135,6 @@ fn saves_write_the_same_rows_and_snapshots_and_read_back_equal() {
             assert_eq!(&bare(&read(&path)), python, "step {index}");
         }
     }
-    // anchors_normalised: the log rows alone, anchors named by order of appearance
     assert_eq!(Value::Array(Names::default().rows(&std::fs::read(storelog::log_path(&path)).unwrap())), want["log_rows"]);
     for (target, python) in [(path.clone(), &want["snapshot_body"]), (backup_path(&path), &want["backup_body"])] {
         let mut body: Value = serde_json::from_slice(&std::fs::read(&target).unwrap()).unwrap();
@@ -155,9 +148,8 @@ fn saves_write_the_same_rows_and_snapshots_and_read_back_equal() {
     assert_eq!(bare(&read(&path)), bare(&store));
 }
 
-/// The Python test alternated writers every 7 saves on one store (Rust for index // 7 even). Here Rust continues the files
-/// Python left before each of those segments, and must leave what Python's own continuation left; every read along
-/// the way (Rust reading a chain Python started) equals the store saved.
+/// Continues the files Python left before each recorded segment, and must leave what Python's own continuation left; every
+/// read along the way equals the store saved.
 #[test]
 fn rust_continues_python_stores_as_python_does() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -199,7 +191,7 @@ fn budget_refusal_message_and_nothing_written() {
     let path = dir.path().join("budget");
     let max_bytes = want["max_bytes"].as_u64().unwrap() as usize;
     let error = storelog::save(&path, &want["record"], Some(max_bytes), want["too_large"].as_str()).unwrap_err();
-    assert!(matches!(error, hy_core::Error::Value(_)), "{error:?}"); // a ValueError in Python
+    assert!(matches!(error, hy_core::Error::Value(_)), "{error:?}");
     assert_eq!(json!({"error": ["ValueError", error.to_string()]}), want["outcome"]);
     assert_eq!(json!(path.exists()), want["exists"]);
 }

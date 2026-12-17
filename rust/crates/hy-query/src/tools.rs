@@ -1,7 +1,5 @@
-//! PE-side tool bodies: the text-producing methods of `hydralysis.pe.Image`.
-//!
-//! Every function returns the exact string the Python method returns (header line first), or the
-//! `ValueError` text as `PeError::Value`.
+//! PE-side tool bodies. Every function returns the recorded text byte for byte (image header line first), or a refusal as
+//! `PeError::Value`.
 
 use std::fmt::Write as _;
 
@@ -18,7 +16,7 @@ const XREFS_EMPTY: &str =
 const STRINGS_EMPTY: &str = "next: regex is case-sensitive ((?i) ignores case); packed or runtime-built text is not in the file; min_length lowers the 4-character floor";
 const NO_PDATA_HINT: &str = "; leaf functions have no pdata row: disasm reads it, ghidra_query action=function gives analysed bounds";
 
-/// The last line of a page with more behind it (`pe.py` `truncated_line`).
+/// The last line of a page with more behind it.
 fn truncated_line(cursor: i64, limit: i64) -> String {
     format!("{LIMIT_MSG} truncated=true next_cursor={}", cursor + limit)
 }
@@ -35,7 +33,7 @@ fn wanted(cursor: i64, limit: i64) -> usize {
     usize::try_from(cursor.saturating_add(limit).saturating_add(1)).unwrap_or(usize::MAX)
 }
 
-/// The immediate bytes after the displacement of a rip-relative one-byte opcode (`pe.py` `_RIP_OPCODES`).
+/// The immediate bytes after the displacement of a rip-relative one-byte opcode.
 fn rip_opcode(byte: u8) -> Option<i64> {
     match byte {
         0x01 | 0x03 | 0x09 | 0x0B | 0x21 | 0x23 | 0x29 | 0x2B | 0x31 | 0x33 | 0x38 | 0x39 | 0x3A | 0x3B | 0x63 | 0x84 | 0x85 | 0x87
@@ -46,7 +44,7 @@ fn rip_opcode(byte: u8) -> Option<i64> {
     }
 }
 
-/// (instruction start, immediate bytes) of the rip-relative operand whose modrm byte is at MODRM (`pe.py` `_rip_operand`).
+/// (instruction start, immediate bytes) of the rip-relative operand whose modrm byte is at MODRM.
 fn rip_operand(raw: &[u8], modrm: usize) -> Option<(usize, i64)> {
     let (mut start, immediate) = if modrm >= 2 && raw[modrm - 2] == 0x0F {
         (modrm - 2, 0)
@@ -84,7 +82,7 @@ fn join(lines: Vec<String>) -> String {
     lines.join("\n")
 }
 
-/// `_rip_note`: annotate a RIP-relative operand with its target and any string there.
+/// Annotate a RIP-relative operand with its target and any string there.
 fn rip_note(img: &Image, address: u64, size: usize, op_str: &str) -> String {
     let Some((_, after)) = op_str.split_once("rip") else {
         return String::new();
@@ -377,7 +375,6 @@ pub fn sections_text(img: &Image) -> String {
     join(lines)
 }
 
-/// `re.compile(pattern, re.I) if pattern else None`.
 fn insensitive(pattern: &str) -> Result<Option<crate::pyre::PyRegex>> {
     if pattern.is_empty() {
         return Ok(None);
@@ -442,7 +439,7 @@ pub fn exports_text(img: &Image, limit: i64, cursor: i64, pattern: &str) -> Resu
     Ok(join(lines))
 }
 
-/// Every x64 pdata function, in address order: bounds without an engine (`pe.py` `functions_text`).
+/// Every x64 pdata function, in address order: bounds without an engine.
 pub fn functions_text(img: &Image, limit: i64, cursor: i64) -> Result<String> {
     if img.machine != 0x8664 || !img.has_exception_directory() {
         return err("this exe has no exception directory; function bounds need pdata");

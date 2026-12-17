@@ -1,5 +1,4 @@
-//! Differential check against answers recorded from the real Hydra Engine (`RusticQuery` through
-//! `QueryRunner`, benchmarks/static_plane.py harness) on the same fixture project.
+//! Differential check against answers recorded from the real Hydra Engine on the same fixture project.
 
 use std::path::{Path, PathBuf};
 
@@ -311,8 +310,8 @@ fn scan_rows_equal_the_engine_or_are_declined() {
     assert_eq!(compared, want.as_object().unwrap().len());
 }
 
-/// Requests with options, cursors and refusals, recorded from `RusticQuery.java` on 12.3-hydra.7
-/// (`fixtures/engine/options.json`). An option the plane drops is a wrong answer, so only these few may be declined.
+/// Requests with options, cursors and refusals, recorded from the engine (12.3-hydra.7). An option the plane drops is a
+/// wrong answer, so only these few may be declined.
 #[test]
 fn every_option_is_honoured_as_the_engine_does() {
     let p = program();

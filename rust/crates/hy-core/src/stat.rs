@@ -80,7 +80,7 @@ mod windows {
         FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, GetFileAttributesExW, GetFileExInfoStandard, WIN32_FILE_ATTRIBUTE_DATA,
     };
 
-    /// Below `MAX_PATH` less room for a file name: a longer path needs the `\?\` form, which `std` builds.
+    /// Below `MAX_PATH` less room for a file name: a longer path needs the `\\?\` form, which `std` builds.
     const SHORT: usize = 248;
     /// 1601-01-01 to 1970-01-01 in 100 ns intervals.
     const EPOCH_INTERVALS: u64 = 116_444_736_000_000_000;

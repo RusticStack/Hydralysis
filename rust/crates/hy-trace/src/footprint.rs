@@ -1,9 +1,8 @@
-//! Persistent-store footprint, ported from `hydralysis.trace_footprint`: what a run (or an intervention) changed on disk, and
-//! whether undoing it round-trips.
+//! Persistent-store footprint: what a run (or an intervention) changed on disk, and whether undoing it round-trips.
 //!
 //! A footprint is a snapshot of files under chosen roots (path, size, content hash) and, on Windows, of the declared
-//! `HKEY_CURRENT_USER` keys (every value: name, type, size, hash of the data; the data itself is never copied, so a secret
-//! value is not leaked into a snapshot). Snapshots are `Value` objects keyed as in the Python.
+//! `HKEY_CURRENT_USER` keys (every value: name, type, size, hash of the data; the data itself is never copied, so a
+//! secret value is not leaked into a snapshot).
 
 use crate::profile::Profile;
 use crate::pyvalue::{py_eq, repr_str};
@@ -19,7 +18,7 @@ pub const NOT_ROUND_TRIP: &str = "did not round-trip";
 pub const MAX_REGISTRY_VALUES: usize = 20000;
 const HKCU_PREFIXES: [&str; 3] = ["hkcu\\", "hkey_current_user\\", "hkcu:\\"];
 
-/// A declared registry key that a footprint refuses (the Python's `ValueError`, with its text).
+/// A declared registry key that a footprint refuses.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct KeyRefused(pub String);
@@ -68,7 +67,7 @@ pub fn snapshot_registry(keys: &[String]) -> Result<Map<String, Value>, KeyRefus
 /// No registry to read outside Windows.
 ///
 /// # Errors
-/// Always: the Python raises `ImportError` for `winreg` here.
+/// Always.
 #[cfg(not(windows))]
 pub fn snapshot_registry(_keys: &[String]) -> Result<Map<String, Value>, KeyRefused> {
     Err(KeyRefused("the registry is Windows only".to_owned()))
@@ -86,7 +85,7 @@ mod registry {
         RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW,
     };
 
-    /// `winreg.EnumKey` starts with this many characters; a registry key name is at most 255.
+    /// A registry key name is at most 255 characters, plus the NUL.
     const MAX_KEY_NAME: usize = 256;
 
     /// An open key, closed when dropped.
@@ -103,7 +102,7 @@ mod registry {
         text.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    /// What `repr(data)` of the value's Python form hashes to, or the raw bytes of a binary one.
+    /// The bytes that are hashed for a value: the text Python's `repr` gives it, or the raw bytes of a binary one.
     pub(super) fn data_bytes(kind: u32, data: &[u8]) -> Vec<u8> {
         let units = || -> Vec<u16> { data.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect() };
         match kind {
@@ -115,7 +114,7 @@ mod registry {
             REG_MULTI_SZ => {
                 let all = units();
                 let mut parts: Vec<&[u16]> = all.split(|&unit| unit == 0).collect();
-                // `countStrings`: what follows the last NUL is a string only if it is not empty; an empty value is no strings.
+                // What follows the last NUL is a string only if it is not empty; an empty value is no strings.
                 if parts.last().is_some_and(|last| last.is_empty()) {
                     parts.pop();
                 }
@@ -258,14 +257,13 @@ fn hash_file(path: &Path) -> Option<String> {
     Some(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// `os.path.normcase`.
 fn normcase(path: &Path) -> String {
     let text = path.to_string_lossy();
     if cfg!(windows) { text.replace('/', "\\").to_lowercase() } else { text.into_owned() }
 }
 
-/// The files under DIRECTORY, `rglob("*")` with `is_file`: symbolic links to files count, links to folders are not entered,
-/// and a folder that cannot be listed is passed over.
+/// The files under DIRECTORY: symbolic links to files count, links to folders are not entered, and a folder that cannot
+/// be listed is passed over.
 fn files_under(directory: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return;
@@ -475,7 +473,6 @@ mod tests {
         list.as_array().unwrap().iter().map(name_of).collect()
     }
 
-    // test_trace_extras.Footprint.test_diff_classify_and_round_trip
     #[test]
     fn test_diff_classify_and_round_trip() {
         let folder = Folder::new("diff");
@@ -584,7 +581,6 @@ mod tests {
         assert_eq!(unattributed["caused"][0]["attribution"], "unattributed");
     }
 
-    // test_trace_footprint.FixtureRoundTrips.test_persist_exe_an_injected_write_survives_removing_it_and_a_second_save_restores_it (stores_of)
     #[test]
     fn stores_resolve_under_the_base_and_keys_are_kept_apart() {
         let profile = crate::profile::load_baseline().unwrap();
@@ -597,7 +593,6 @@ mod tests {
         );
     }
 
-    // test_trace_footprint.RegistrySnapshot.test_declared_keys_only_and_only_hkcu
     #[test]
     fn test_declared_keys_only_and_only_hkcu() {
         assert_eq!(registry_subkey("HKCU\\Software\\X").unwrap(), "Software\\X");
@@ -624,7 +619,7 @@ mod tests {
             text.encode_utf16().chain(std::iter::once(0)).collect()
         }
 
-        /// A scratch key under `Software\HydraFootprintTest`, deleted when dropped.
+        /// A scratch key under `Software\HydraFootprintTestRust`, deleted when dropped.
         struct TestKey(String);
 
         impl TestKey {
@@ -691,7 +686,6 @@ mod tests {
             }
         }
 
-        // test_trace_footprint.RegistrySnapshot.test_values_keys_and_subkeys_are_diffed_and_round_trip
         #[test]
         fn test_values_keys_and_subkeys_are_diffed_and_round_trip() {
             let key = TestKey::new("diff");
@@ -717,7 +711,6 @@ mod tests {
             assert_eq!(round_trip(&before, &snap(&declared), None)["verdict"], "round-trips");
         }
 
-        // test_trace_footprint.RegistrySnapshot.test_a_file_and_a_key_share_one_snapshot
         #[test]
         fn test_a_file_and_a_key_share_one_snapshot() {
             let folder = Folder::new("share");
@@ -734,7 +727,6 @@ mod tests {
             assert_eq!(diff(&s0, &s1)["changed"].as_array().unwrap().len(), 1);
         }
 
-        // test_trace_footprint.FixtureRoundTrips.test_trace_app_registry_value_is_seen_while_the_run_is_in_progress
         #[test]
         fn test_trace_app_registry_value_is_seen_while_the_run_is_in_progress() {
             let key = TestKey::new("progress");
@@ -745,8 +737,7 @@ mod tests {
             assert_eq!(diff(&before, &during)["added"].as_array().unwrap().len(), 2);
         }
 
-        /// The value shapes against `sha256(str(kind) + NUL + repr(data))` as `winreg.EnumValue` hands them to Python. The
-        /// expected text here was read from CPython's `Py_Reg2Py`; `profile_diff.rs` checks them against the real thing.
+        /// The value shapes against `sha256(str(kind) + NUL + repr(data))`, the data as Python's `winreg` reads it.
         #[test]
         fn value_types_hash_the_python_repr() {
             let key = TestKey::new("types");

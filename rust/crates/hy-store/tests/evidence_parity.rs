@@ -1,4 +1,4 @@
-//! Port of tests/test_evidence_parity.py: parity of evidence v2 with the REA reference checkout.
+//! Parity of evidence v2 with the REA reference checkout.
 //!
 //! The reference is read, never written. With no checkout (CI) or no node the tests return early and print why
 //! (Rust has no skip status). Set HYDRALYSIS_REA_REFERENCE to another path.
@@ -62,7 +62,7 @@ fn read(relative: &str) -> String {
     std::fs::read_to_string(reference().join(relative)).expect("reference file")
 }
 
-/// `re.findall(r'"(<class>+)"', text)` for a lowercase-and-dash class.
+/// Every `"word"` in TEXT made only of lowercase letters (and dashes when allowed).
 fn quoted_words(text: &str, allow_dash: bool) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = text;
@@ -124,8 +124,6 @@ fn the_vocabularies_are_the_references() {
     assert!(text.contains("prefixedDigestSchema(\"ev\")"));
     assert!(text.contains("`ev_${")); // the id is `ev_` + the digest, as here
 }
-
-// ---- IdentityVectors (need node) ---------------------------------------------------------------------------------
 
 fn node(source: &str) -> Option<String> {
     let exe = node_path()?;

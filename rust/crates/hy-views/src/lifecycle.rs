@@ -1,6 +1,5 @@
 //! What happens to a view after a commit or a revert: recovery of a dead commit, the in-flight record ids, revert, heal and
-//! abort requests (`commits.py`: `recover`, `in_flight_ids`, `revert`, `_finish_revert`, `_rehydrate`, `heal`,
-//! `_close_intent`, `request_abort`, `_published`, `_base_target`; `lineage.find`).
+//! abort requests.
 //!
 //! All of it is disk state under the commit lock and the view lock; no engine is involved.
 
@@ -30,7 +29,7 @@ fn is_lineage_id(text: &str) -> bool {
     text.strip_prefix("L-").is_some_and(|rest| rest.len() == 8 && rest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
-/// `lineage.find`: the lineage of an origin key, from the lineage folders themselves (the registry is only a cache).
+/// The lineage of an origin key, from the lineage folders themselves (the registry is only a cache).
 pub fn find_lineage(settings: &Settings, origin_key: &str) -> Result<Option<String>> {
     let root = lineages_root(settings);
     let Ok(entries) = std::fs::read_dir(&root) else {
@@ -70,7 +69,7 @@ fn data(pairs: &[(&str, Value)]) -> Map<String, Value> {
     pairs.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect()
 }
 
-/// `commits._base_target`: the target without its view (`with_view` derives the committing view's key from the origin key).
+/// The target without its view (`with_view` derives the committing view's key from the origin key).
 pub fn base_target(selected: &Target) -> Target {
     let mut plain = selected.clone();
     plain.remove("view");
@@ -79,8 +78,8 @@ pub fn base_target(selected: &Target) -> Target {
     plain
 }
 
-/// `commits._published`: whether `CURRENT.log` has this commit's line. Unreadable counts as published, so ABORTED is never
-/// written; recovery reads the log again under the lock.
+/// Whether `CURRENT.log` has this commit's line. Unreadable counts as published, so ABORTED is never written; recovery
+/// reads the log again under the lock.
 pub fn published(settings: &Settings, lineage_id: &str, cid: &str) -> bool {
     match history(settings, lineage_id) {
         Ok(rows) => rows.iter().any(|r| r.get("cid").and_then(Value::as_str) == Some(cid) && r["reason"] == "commit"),
@@ -320,7 +319,7 @@ pub fn revert(settings: &Settings, selected: &Target, options: &Value) -> Result
     )?;
     hy_core::fault::fault("commit.revert_after_rollback")?;
     let (pending_again, rehydrated) = finish_revert(settings, selected, &mut st, &lineage_id, &entry, rehydrate, previous)?;
-    // `finish_revert` bumped the revision of the same store: the answer carries the new one, as in Python.
+    // `finish_revert` bumped the revision of the same store: the answer carries the new one.
     let result = json!({"ok": true, "reverted": entry["cid"], "generation": previous, "pending_again": pending_again,
                         "rehydrated": rehydrated, "revision": st["revision"]});
     lock.release();

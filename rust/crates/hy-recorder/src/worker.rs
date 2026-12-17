@@ -1,5 +1,4 @@
-//! The worker process (`runtime_worker.main`): read `start.json`, attach, publish `ready.json`, serve requests until a detach or
-//! the idle time.
+//! The worker process: read `start.json`, attach, publish `ready.json`, serve requests until a detach or the idle time.
 
 use crate::agent::Agent;
 use crate::error::{Result, RunnerError};
@@ -20,9 +19,9 @@ const STARTUP_BUDGET: Duration = Duration::from_secs(25);
 /// The longest request budget (60 s) plus the IPC margin.
 const DRAIN: Duration = Duration::from_secs(65);
 
-/// `RequestGate`: serves each accepted connection on its own thread, so the accept loop never waits for a request. `status` runs
-/// at once, beside a running request; every other action keeps one-at-a-time order. Past LIMIT connections at once a connection
-/// is served on the accept thread, which is the old serial behaviour, never a refusal.
+/// Serves each accepted connection on its own thread, so the accept loop never waits for a request. `status` runs at once, beside a
+/// running request; every other action keeps one-at-a-time order. Past LIMIT connections at once a connection is served on the accept
+/// thread, never refused.
 pub struct RequestGate {
     secret: String,
     serial: Mutex<()>,
@@ -238,8 +237,8 @@ fn run(directory: &Path) -> Result<i32> {
     Ok(exit_code)
 }
 
-/// The worker process of one session folder: same mailbox files and IPC wire as `hydralysis.runtime_worker`. The exit code: 0 at a
-/// clean end, 1 when the target could not be reached (`ready.json` says why), 2 when the exit cleanup failed.
+/// The worker process of one session folder. The exit code: 0 at a clean end, 1 when the target could not be reached (`ready.json` says
+/// why), 2 when the exit cleanup failed.
 pub fn worker_main(directory: &Path) -> i32 {
     match run(directory) {
         Ok(code) => code,

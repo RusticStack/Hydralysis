@@ -49,7 +49,6 @@ impl StopWorld {
         }
         let wire = fakehydra::wire_daemon(std::path::Path::new(settings["root"].as_str().unwrap()), &install);
         let config = root.join("config.json");
-        // python writes json.dumps(settings): spaced, one line, no trailing newline
         std::fs::write(&config, py_dumps(&settings)).unwrap();
         let marker = std::path::Path::new(settings["root"].as_str().unwrap()).join("hydra").join("state").join("rusticre.stopped");
         // the launcher's own connection is never one of the reported clients

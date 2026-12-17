@@ -156,7 +156,7 @@ It uses no stock Ghidra and needs none: a `GHIDRA_INSTALL_DIR` variable is ignor
 - **There is no GUI.** Projects the engine writes cannot be opened by Ghidra 12.2 or 12.1.4; the projects you adopt are not changed.
 - **Packed programs must be unpacked first.** Hydralysis detects common wrappers and stops; it does not unpack or launch the program for you.
 - **Writing to live memory is off by default.** You allow it per build and address range ([policy](docs/runtime-memory-policy.md)).
-- **Several agents at once** means what was measured: one engine, tested with up to 4 clients at the same time. Writes are serialized, and no corruption was seen in the tests listed in [the reference](docs/reference.md).
+- **Several agents at once** means what was measured: one engine, tested with up to 4 clients at the same time. Writes are serialized, and no corruption was seen in the tests listed in [the CI notes](docs/ci.md).
 
 The full list, with the reasons, is in [the reference](docs/reference.md#limits).
 

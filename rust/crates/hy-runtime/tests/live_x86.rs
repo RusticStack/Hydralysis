@@ -901,7 +901,7 @@ fn a_system_export_with_a_relocated_prologue_reads_its_stack_arguments_and_the_b
     assert_eq!(done.retval as u32, 1, "WriteFile returned TRUE");
 }
 
-/// The x86 frameloop and its map, when `HY_FIXTURES_X86` names the folder (`tests/fixtures/trace_fixtures.py`).
+/// The x86 frameloop and its map, when `HY_FIXTURES_X86` names the folder `cargo xtask fixtures build --arch x86` put them in.
 fn frameloop() -> Option<(PathBuf, Vec<u8>, String)> {
     built();
     let dir = PathBuf::from(std::env::var_os("HY_FIXTURES_X86")?);

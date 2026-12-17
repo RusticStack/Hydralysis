@@ -1,8 +1,8 @@
-//! pefile's own reading of an image (2024.8.26, `fast_load`), for callers that must answer exactly as the Python reader.
+//! pefile's own reading of an image (2024.8.26, `fast_load`), for callers that must answer exactly as it does.
 //!
 //! [`Image::open_checked`] gives the `PEFormatError` text pefile raises for a file it refuses, and [`Unsure`] for an image
 //! this crate does not model exactly (a header or section table pefile adjusts, an import or version resource read in a
-//! way only pefile knows): a caller that needs the exact answer then asks the reference. The walks here are ports of
+//! way only pefile knows): the caller then decides whether the lenient [`Image::open`] will do. The walks here are ports of
 //! `parse_import_directory`, `parse_imports`, `get_import_table`, `parse_export_directory`, `parse_resources_directory`
 //! (RT_VERSION only) and `parse_version_information`, without the warnings pefile collects.
 
@@ -11,7 +11,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-/// The image needs the reference reader; the text says why.
+/// This crate does not read the image exactly as pefile does; the text says why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unsure(pub &'static str);
 
@@ -20,7 +20,7 @@ pub struct Unsure(pub &'static str);
 pub enum OpenError {
     /// pefile raises `PEFormatError` with this value (`str()` of it is its `repr`).
     Format(&'static str),
-    /// `Image` raises `ValueError` with this text.
+    /// pefile accepts the file but [`Image`] refuses it, with this text.
     Value(String),
     Unsure(Unsure),
     Io(std::io::Error),
@@ -221,7 +221,7 @@ impl Spread {
 type ThunkTable = Option<Vec<u64>>;
 
 impl Image {
-    /// Open PATH the way `hydralysis.pe.Image(path)` does, with its errors, or say that only the reference knows.
+    /// Open `path` with pefile's errors, or [`OpenError::Unsure`] when this crate does not model the image exactly.
     pub fn open_checked(path: impl AsRef<Path>) -> Result<Image, OpenError> {
         let path = path.as_ref();
         let length = std::fs::metadata(path).map_err(OpenError::Io)?.len();
@@ -257,8 +257,8 @@ impl Image {
         Ok(())
     }
 
-    /// FileVersion, else ProductVersion, of the version resource: `pe._file_version`, or the lenient reading of an image
-    /// [`Image::pefile_version`] does not model.
+    /// FileVersion, else ProductVersion, of the version resource, or the lenient reading of an image [`Image::pefile_version`]
+    /// does not model.
     pub(crate) fn version_text(&self) -> Option<String> {
         match self.pefile_version() {
             Ok(version) => version,
@@ -423,7 +423,7 @@ impl Image {
         Ok(items)
     }
 
-    /// `pe.parse_import_directory`, flattened the way `Image.imports_text` reads it.
+    /// `pe.parse_import_directory`, flattened to one row per symbol.
     pub fn pefile_imports(&self) -> Checked<Vec<Import>> {
         self.layout.plain?;
         let mut out = Vec::new();
@@ -477,7 +477,7 @@ impl Image {
         Ok(out)
     }
 
-    /// `pe.parse_export_directory`, as the symbols `Image.exports_text` lists; an empty list stands for "(no exports)".
+    /// `pe.parse_export_directory`; an empty list also stands for a directory pefile cannot read.
     pub fn pefile_exports(&self) -> Checked<Vec<Export>> {
         self.layout.plain?;
         let (rva, size) = self.data_directory(0);
@@ -586,7 +586,7 @@ impl Image {
         Ok(exports)
     }
 
-    /// `pe._file_version`: `Ok(None)` for no version text.
+    /// FileVersion, else ProductVersion; `Ok(None)` for no version text.
     pub fn pefile_version(&self) -> Checked<Option<String>> {
         self.layout.plain?;
         let (directory, _) = self.data_directory(2);

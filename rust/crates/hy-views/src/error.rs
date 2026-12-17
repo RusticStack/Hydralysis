@@ -1,8 +1,8 @@
-//! Errors of the view machinery. Display strings equal the Python exceptions' `str()`.
+//! Errors of the view machinery. Their texts are part of the recorded answers.
 
 use serde_json::{Map, Value, json};
 
-/// A refusal or terminal outcome with a stable `code` (`views.ViewError`); `payload()` is what the caller receives.
+/// A refusal or terminal outcome with a stable `code`; `payload()` is what the caller receives.
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("{message}")]
 pub struct ViewError {
@@ -30,8 +30,7 @@ impl ViewError {
     }
 }
 
-/// A build that did not produce a generation (`views.PublishFailure`). `counted` failures count against the
-/// changeset that caused them.
+/// A build that did not produce a generation. `counted` failures count against the changeset that caused them.
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("{message}")]
 pub struct PublishFailure {
@@ -68,7 +67,7 @@ impl PublishFailure {
     }
 }
 
-/// A refusal from the engine (`hydra.EngineError`), kept whole so a caller can tell a refused request from a lost connection.
+/// A refusal from the engine, kept whole so a caller can tell a refused request from a lost connection.
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("{text}")]
 pub struct EngineFailure {
@@ -76,7 +75,6 @@ pub struct EngineFailure {
     pub message: String,
     pub details: Value,
     pub command: String,
-    /// `str(EngineError)`.
     pub text: String,
 }
 
@@ -86,10 +84,10 @@ pub enum Error {
     View(#[from] ViewError),
     #[error(transparent)]
     Core(#[from] hy_core::Error),
-    /// Python `RuntimeError(message)`: the structured refusals (`busy`, `stale_view`, conflicts) carry a JSON text.
+    /// A structured refusal (`busy`, `stale_view`, a conflict) as JSON text.
     #[error("{0}")]
     Runtime(String),
-    /// Python `hydra.EngineError`. Only a host with an engine raises it.
+    /// Only a host with an engine raises it.
     #[error(transparent)]
     Engine(Box<EngineFailure>),
 }
@@ -97,7 +95,6 @@ pub enum Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
-    /// A Python `ValueError(message)`.
     pub fn value(message: impl Into<String>) -> Self {
         Error::Core(hy_core::Error::value(message))
     }

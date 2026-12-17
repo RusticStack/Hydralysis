@@ -1,9 +1,7 @@
-//! The pure parts of `hydralysis/hydra.py`: the engine error text, retry classification, engine install inspection,
-//! the daemon config, the client-library stamp check and the supervisor's wedge signal.
+//! The engine error text, retry classification, engine install inspection, the daemon config, the client-library stamp check
+//! and the supervisor's wedge signal.
 //!
-//! The pins (`RELEASE`, `PROTOCOL`, `PROTOCOL_MIN`, `CLIENT_VERSION`) are arguments, not constants here: `cargo xtask bump-hydra`
-//! rewrites them in `hydra.py`, and that file stays their only home. The connection, pool, entry and supervisor loop
-//! (threads, sockets, the daemon process) are not ported.
+//! The pins are arguments, not constants here: `cargo xtask bump-hydra` rewrites them in `hy-orch` and `hy-host`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,14 +14,14 @@ use crate::failure::{Failure, Res};
 use crate::pytext::{py_int_value, py_splitlines, py_str_tail, py_strip};
 use hy_store::config::{py_str, py_truthy};
 
-/// Lists in an error stay this short (`hydra.LIST_CAP`).
+/// Lists in an error stay this short.
 pub const LIST_CAP: usize = 5;
-/// The lists of `queue` keep this many entries (`hydra.QUEUE_CAP`).
+/// The lists of `queue` keep this many entries.
 pub const QUEUE_CAP: usize = 64;
-/// What an error never shortens (`hydra.UNCAPPED`).
+/// What an error never shortens.
 pub const UNCAPPED: [&str; 2] = ["next", "retryAfterMs"];
 
-/// Commands that may be sent again after a lost reply (`hydra.IDEMPOTENT_COMMANDS`).
+/// Commands that may be sent again after a lost reply.
 pub const IDEMPOTENT_COMMANDS: &[&str] = &[
     "ping",
     "hello",
@@ -54,7 +52,7 @@ pub const IDEMPOTENT_COMMANDS: &[&str] = &[
     "trace_bundle",
 ];
 
-/// RusticQuery actions that do not change the program (`hydra.READ_ACTIONS`).
+/// RusticQuery actions that do not change the program.
 pub const READ_ACTIONS: &[&str] = &[
     "overlay_state",
     "decompile",
@@ -77,7 +75,6 @@ pub const READ_ACTIONS: &[&str] = &[
     "fingerprints",
 ];
 
-/// The pins of the Python module, handed in by the caller.
 #[derive(Clone, Debug)]
 pub struct Pins {
     pub release: String,
@@ -86,10 +83,8 @@ pub struct Pins {
     pub client_version: String,
 }
 
-// ---- EngineError ------------------------------------------------------------------------------------------------
-
-/// `hydra._capped`: lists stay short, `more` records how many entries were left out (a later list of the same name
-/// overwrites an earlier count, as the Python dict assignment does).
+/// Lists stay short, `more` records how many entries were left out (a later list of the same name overwrites an earlier
+/// count, as the recorded answers do).
 fn capped(value: &Value, name: &str, more: &mut Map<String, Value>, cap: usize) -> Value {
     match value {
         Value::Array(items) => {
@@ -110,7 +105,7 @@ fn capped(value: &Value, name: &str, more: &mut Map<String, Value>, cap: usize) 
     }
 }
 
-/// The parts of an `ok:false` answer `EngineError.__init__` builds its text from.
+/// The parts of an `ok:false` answer its text is built from.
 pub struct ErrorParts<'a> {
     pub code: &'a str,
     pub message: &'a str,
@@ -118,11 +113,11 @@ pub struct ErrorParts<'a> {
     pub command: &'a str,
     pub retry_after_ms: Option<&'a Value>,
     pub next: Option<&'a Value>,
-    /// The `queue` argument, else `details["queue"]` (the caller resolves which, as the constructor does).
+    /// The `queue` of the answer, else `details["queue"]` (the caller resolves which).
     pub queue: Option<&'a Value>,
 }
 
-/// `str(EngineError(...))`: the JSON an agent can act on, `json.dumps(payload, ensure_ascii=False)`.
+/// The JSON an agent can act on, as `json.dumps(payload, ensure_ascii=False)` writes it.
 pub fn engine_error_text(parts: &ErrorParts<'_>) -> Res<String> {
     let details = parts.details;
     let mut payload = Map::new();
@@ -130,7 +125,6 @@ pub fn engine_error_text(parts: &ErrorParts<'_>) -> Res<String> {
     payload.insert("message".into(), Value::String(parts.message.into()));
     payload.insert("command".into(), Value::String(parts.command.into()));
     if let (Some(output), "failed") = (details.get("output"), parts.code) {
-        // `str(output)[-2000:]`
         payload.insert("output_tail".into(), Value::String(py_str_tail(&py_str(output), 2000)));
     }
     for key in
@@ -140,7 +134,6 @@ pub fn engine_error_text(parts: &ErrorParts<'_>) -> Res<String> {
             payload.insert(key.into(), value.clone());
         }
     }
-    // held = details.get("heldMs"); if None and holderInfo is a dict: holderInfo.get("heldMs")
     let mut held = details.get("heldMs").filter(|v| !v.is_null());
     if held.is_none()
         && let Some(Value::Object(info)) = details.get("holderInfo")
@@ -175,14 +168,10 @@ pub fn engine_error_text(parts: &ErrorParts<'_>) -> Res<String> {
     Ok(crate::pytext::dumps(&Value::Object(shaped), crate::pytext::Dumps::Spaced))
 }
 
-// ---- retry classification ---------------------------------------------------------------------------------------
-
-/// `command in IDEMPOTENT_COMMANDS` for every command but `script`.
 pub fn idempotent_command(command: &str) -> bool {
     IDEMPOTENT_COMMANDS.contains(&command)
 }
 
-/// Whether a RusticQuery action only reads (`action in READ_ACTIONS`).
 pub fn read_action(action: &str) -> bool {
     READ_ACTIONS.contains(&action)
 }
@@ -197,13 +186,11 @@ pub fn query_reads(fields: &serde_json::Map<String, Value>) -> bool {
     action.is_some_and(|action| read_action(&action))
 }
 
-/// The `action` of a `query` request, given its JSON text. `@path` names a file holding the text. `Ok(None)` is the original's "not an action" (every `IndexError`,
-/// `OSError`, `ValueError` and `AttributeError` it swallows).
+/// The `action` of a `query` request, given its JSON text. `@path` names a file holding the text. `Ok(None)` is anything
+/// that holds no action, an unreadable file or text that is not JSON included.
 pub fn script_action(first_argument: &str) -> Res<Option<String>> {
     let text = match first_argument.strip_prefix('@') {
         Some(path) => match fs::read(path) {
-            // `Path.read_text(encoding="utf-8")` translates newlines; JSON whitespace outside strings is unaffected and a raw
-            // newline inside a string is invalid either way
             Ok(bytes) => match String::from_utf8(bytes) {
                 Ok(text) => text,
                 Err(_) => return Ok(None),
@@ -227,16 +214,14 @@ pub fn script_action(first_argument: &str) -> Res<Option<String>> {
     })
 }
 
-// ---- engine install inspection ----------------------------------------------------------------------------------
-
-/// `Ghidra/Features/HeadlessSession`, relative to an engine install (`hydra.SESSION_MODULE`).
+/// Relative to an engine install.
 const SESSION_MODULE: [&str; 3] = ["Ghidra", "Features", "HeadlessSession"];
 
 fn join_all(base: &Path, parts: &[&str]) -> PathBuf {
     parts.iter().fold(base.to_path_buf(), |path, part| path.join(part))
 }
 
-/// `hydra.engine_release`: the Hydra release an engine install was built as, from `hydra.properties` in its own jar.
+/// The Hydra release an engine install was built as, from `hydra.properties` in its own jar.
 pub fn engine_release(directory: &Path) -> Option<String> {
     let mut jar = join_all(directory, &SESSION_MODULE);
     jar.push("lib");
@@ -253,15 +238,14 @@ pub fn engine_release(directory: &Path) -> Option<String> {
     version_in(&text)
 }
 
-/// `re.search(r"^hydra\.version=(\S+)", text, re.M)`: `^` after `\n` only, `\S` as Python's `str` means it
-/// (the ASCII separators U+001C to U+001F are whitespace there).
+/// `\S` as Python's `str` means it: the ASCII separators U+001C to U+001F are whitespace there.
 fn version_in(text: &str) -> Option<String> {
     static VERSION: OnceLock<Regex> = OnceLock::new();
     let re = VERSION.get_or_init(|| Regex::new(r"(?m)^hydra\.version=([^\s\x1c-\x1f]+)").expect("regex"));
     re.captures(text).map(|found| found[1].to_string())
 }
 
-/// `hydra._properties`: `key=value` lines of a Java properties file (no quote stripping, unlike `backends`).
+/// `key=value` lines of a Java properties file, without quote stripping.
 pub fn properties(path: &Path) -> Vec<(String, String)> {
     let mut result: Vec<(String, String)> = Vec::new();
     if !path.is_file() {
@@ -289,7 +273,7 @@ fn property<'a>(properties: &'a [(String, String)], name: &str) -> Option<&'a st
     properties.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
 }
 
-/// `Path.glob("*/decompile*")` is non-empty (case-insensitive on Windows).
+/// Whether `*/decompile*` exists (case-insensitive, as on Windows).
 fn has_decompiler(native: &Path) -> bool {
     let Ok(dirs) = fs::read_dir(native) else {
         return false;
@@ -304,7 +288,7 @@ fn has_decompiler(native: &Path) -> bool {
     })
 }
 
-/// `hydra.inspect_engine` for the already resolved install directory `path`: the report dict (key order kept).
+/// The report (key order kept) on the already resolved install directory `path`.
 pub fn inspect_engine(path: &Path, allow_unpinned: bool, pins: &Pins) -> Res<Value> {
     let application = properties(&path.join("Ghidra").join("application.properties"));
     let mut report = Map::new();
@@ -322,7 +306,6 @@ pub fn inspect_engine(path: &Path, allow_unpinned: bool, pins: &Pins) -> Res<Val
         return Ok(with(&report, vec![("reason", "not a Ghidra/Hydra install (no Ghidra/application.properties)".into())]));
     };
     let release = engine_release(path);
-    // `int(application.get("application.java.min") or 21)`
     let java_min = match property(&application, "application.java.min").filter(|v| !v.is_empty()) {
         Some(text) => py_int_value(&Value::String(text.into()))?,
         None => 21,
@@ -354,9 +337,7 @@ pub fn inspect_engine(path: &Path, allow_unpinned: bool, pins: &Pins) -> Res<Val
     Ok(with(&report, vec![("ready", true.into()), ("pinned", (found == pins.release).into())]))
 }
 
-// ---- the client library ------------------------------------------------------------------------------------------
-
-/// The three stamps `load_client` reads from `ghidra_session.py`: `PROTOCOL`, `CLIENT_VERSION`, `HYDRA_RELEASE`.
+/// The stamps `PROTOCOL`, `CLIENT_VERSION` and `HYDRA_RELEASE` of the client library, `ghidra_session.py`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stamps {
     pub protocol: Option<String>,
@@ -370,7 +351,7 @@ fn stamp(text: &str, name: &str) -> Option<String> {
     re.captures(text).map(|found| found[1].to_string())
 }
 
-/// The stamps of the client library TEXT (as `Path.read_text` returns it: newlines already `\n`).
+/// TEXT has its newlines already translated to `\n`.
 pub fn client_stamps(text: &str) -> Stamps {
     Stamps { protocol: stamp(text, "PROTOCOL"), client_version: stamp(text, "CLIENT_VERSION"), hydra_release: stamp(text, "HYDRA_RELEASE") }
 }
@@ -383,9 +364,8 @@ pub fn universal_newlines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-/// The pin checks of `hydra.load_client` on the library file at PATH (`shown` is `str(path)` as the messages print it):
-/// protocol range, then (pinned) release and client version. `Raise ValueError` carries the original's message; any
-/// failure to read the file is a fallback so the original raises its own `OSError`.
+/// The pin checks on the library file at PATH (`shown` is the path as the messages print it): protocol range, then (pinned)
+/// release and client version. A failure to read the file is a fallback.
 pub fn check_client_file(path: &Path, shown: &str, allow_unpinned: bool, pins: &Pins) -> Res<Stamps> {
     let raw = fs::read(path).map_err(|e| Failure::fallback(format!("cannot read client library: {e}")))?;
     check_client_text(shown, &String::from_utf8_lossy(&raw), allow_unpinned, pins)
@@ -396,8 +376,8 @@ pub fn check_client_text(shown_path: &str, text: &str, allow_unpinned: bool, pin
     let stamps = client_stamps(&universal_newlines(text));
     let shown = |value: &Option<String>| value.clone().unwrap_or_else(|| "None".to_string());
     let low = if allow_unpinned { pins.protocol_min } else { pins.protocol };
-    // `(PROTOCOL or "").isdigit() and int(PROTOCOL) in wanted`: `isdigit` takes the digits of every script and the
-    // superscripts, `int` reads the first (Arabic-Indic too) and refuses the second
+    // `str.isdigit` takes the digits of every script and the superscripts, `int` reads the first (Arabic-Indic too) and
+    // refuses the second
     let protocol_ok = match stamps.protocol.as_deref() {
         Some(value) if hy_core::pyint::is_digits(value) => {
             let Some(digits) = hy_core::pyint::literal(value) else {
@@ -435,12 +415,9 @@ pub fn check_client_text(shown_path: &str, text: &str, allow_unpinned: bool, pin
     Ok(stamps)
 }
 
-// ---- the daemon config -------------------------------------------------------------------------------------------
-
-/// The default number of agents expected at once (`hydra.DEFAULT_EXPECTED_AGENTS`).
+/// The default number of agents expected at once.
 pub const DEFAULT_EXPECTED_AGENTS: i64 = 16;
 
-/// `hydra.expected_agents`: an integer in 1..=256, default 16.
 pub fn expected_agents(settings: &Map<String, Value>) -> Res<i64> {
     match settings.get("expected_agents") {
         None => Ok(DEFAULT_EXPECTED_AGENTS),
@@ -452,12 +429,11 @@ pub fn expected_agents(settings: &Map<String, Value>) -> Res<i64> {
     }
 }
 
-/// `hydra.daemon_config` for the resolved data ROOT.
+/// The daemon config for the resolved data ROOT.
 ///
-/// Python's answer for every setting, with one exception: an integer that does not fit 64 bits (in the settings, or read
-/// from them as a float past that range) is refused as `ValueError`. Python wrote it into the daemon's config, whose
-/// launcher passes it on as `-idleTimeout` / `-keepWarm` and the engine refuses it (`Long.parseLong`): the daemon never
-/// started (rust/tests-data/python-parity/DECISIONS.md).
+/// An integer that does not fit 64 bits (in the settings, or read from them as a float past that range) is refused as
+/// `ValueError`: the launcher passes it on as `-idleTimeout` / `-keepWarm`, where the engine cannot read it and the daemon
+/// never starts (rust/tests-data/python-parity/DECISIONS.md).
 pub fn daemon_config(settings: &Map<String, Value>, root: &Path) -> Res<Value> {
     let text = |path: PathBuf| Value::String(path.to_string_lossy().into_owned());
     let hydra = root.join("hydra");
@@ -478,7 +454,6 @@ pub fn daemon_config(settings: &Map<String, Value>, root: &Path) -> Res<Value> {
     };
     config.insert("idleTimeout".into(), number("hydra_idle_s", 7200)?.into());
     config.insert("keepWarm".into(), number("hydra_keep_warm_s", 3600)?.into());
-    // `if settings.get("java_home"): config["java"] = str(settings["java_home"])`
     if let Some(value) = settings.get("java_home").filter(|value| py_truthy(value)) {
         config.insert("java".into(), Value::String(py_str(value)));
     }
@@ -495,7 +470,6 @@ pub fn daemon_config(settings: &Map<String, Value>, root: &Path) -> Res<Value> {
     let agents = expected_agents(settings)?;
     config.insert("maxLong".into(), 8.max((agents * 3 + 1) / 2).into());
     config.insert("maxQuick".into(), 16.max(agents * 2).into());
-    // `if key in (settings.get("hydra") or {}): config[key] = settings["hydra"][key]`
     let overrides = settings.get("hydra").filter(|value| py_truthy(value));
     for key in ["maxImports", "maxQuick", "maxLong", "forkCopyLimitMb"] {
         match overrides {
@@ -528,9 +502,7 @@ pub fn daemon_config(settings: &Map<String, Value>, root: &Path) -> Res<Value> {
     Ok(Value::Object(config))
 }
 
-// ---- the supervisor ----------------------------------------------------------------------------------------------
-
-/// `hydra.wedge_signal`: why one probe counts as a miss. `health` is the reply (`None` for no answer).
+/// Why one probe counts as a miss. `health` is the reply (`None` for no answer).
 pub fn wedge_signal(health: Option<&Value>, stall_ms: i64) -> Res<Option<&'static str>> {
     let Some(health) = health else {
         return Ok(Some("no_answer"));
@@ -541,12 +513,11 @@ pub fn wedge_signal(health: Option<&Value>, stall_ms: i64) -> Res<Option<&'stati
     if health.get("state").and_then(Value::as_str) == Some("suspect") {
         return Ok(Some("suspect"));
     }
-    // `stall = health.get("watchdogStallMs", stall_ms)`: compared with `>`, so it must be a number
     let stall = match health.get("watchdogStallMs") {
         None => Num::Int(stall_ms),
         Some(value) => Num::of(value).ok_or_else(|| Failure::fallback("watchdogStallMs is not a number"))?,
     };
-    // `tick = health.get("tick") or {}`; only a dict is read, so a falsy or foreign value changes nothing
+    // only an object is read: a falsy or foreign `tick` changes nothing
     if let Some(Value::Object(tick)) = health.get("tick")
         && let Some(age) = tick.get("ageMs").and_then(Num::of)
         && age.greater(&stall)?
@@ -559,7 +530,7 @@ pub fn wedge_signal(health: Option<&Value>, stall_ms: i64) -> Res<Option<&'stati
     Ok(None)
 }
 
-/// A Python `int`/`float`/`bool` as the comparison `>` sees it.
+/// A number as Python's `>` sees it.
 #[derive(Clone, Copy)]
 enum Num {
     Int(i64),
@@ -575,7 +546,7 @@ impl Num {
         }
     }
 
-    /// `self > other` with Python's exact int/float comparison, within the range where `f64` is exact.
+    /// Python's exact int/float comparison, within the range where `f64` is exact.
     fn greater(&self, other: &Num) -> Res<bool> {
         const EXACT: i64 = 1 << 53;
         let fits = |n: &Num| !matches!(n, Num::Int(i) if i.abs() > EXACT);

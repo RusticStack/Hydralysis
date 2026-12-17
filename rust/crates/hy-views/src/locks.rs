@@ -1,8 +1,8 @@
-//! Cross-process OS file locks, released by the OS if the holder dies (`hydralysis.locks`).
+//! Cross-process OS file locks, released by the OS if the holder dies.
 //!
-//! The lock is one exclusive byte-range lock on byte 0 (length 1) of the lock file, the same range the Python
-//! `msvcrt.locking` takes, so Rust and Python holders exclude each other. On Windows a bounded wait queues in the
-//! kernel (`LockFileEx` on an overlapped handle) and is served in arrival order; elsewhere it polls every 50 ms.
+//! The lock is one exclusive byte-range lock on byte 0 (length 1) of the lock file; holders of every version must take that
+//! same range to exclude each other. On Windows a bounded wait queues in the kernel (`LockFileEx` on an overlapped handle)
+//! and is served in arrival order; elsewhere it polls every 50 ms.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -26,7 +26,7 @@ impl LockBusy {
         Self { what: what.into(), path: path.into(), waited_s: (waited_s * 1000.0).round() / 1000.0, retry_after_ms: 1000, name }
     }
 
-    /// The structured `busy` reply (same keys and text as Python `LockBusy.payload`).
+    /// The structured `busy` reply.
     pub fn payload(&self) -> serde_json::Value {
         serde_json::json!({
             "error": "busy", "what": self.what, "lock": self.name, "waited_s": self.waited_s,
@@ -39,7 +39,7 @@ impl LockBusy {
 fn seed(path: &Path) -> std::io::Result<()> {
     let empty = std::fs::metadata(path).map(|m| m.len() == 0).unwrap_or(true);
     if empty {
-        // byte 0 must exist before it is locked, as LaneLock does
+        // byte 0 must exist before it is locked
         OpenOptions::new().append(true).create(true).open(path)?.write_all(b"0")?;
     }
     Ok(())
@@ -193,7 +193,7 @@ mod sys {
 #[cfg(windows)]
 pub type RawHandle = windows_sys::Win32::Foundation::HANDLE;
 
-/// Non-queued exclusive lock (Python `LaneLock`).
+/// Non-queued exclusive lock.
 pub struct LaneLock {
     path: PathBuf,
     #[cfg(windows)]
@@ -245,8 +245,8 @@ impl LaneLock {
 }
 
 impl LaneLock {
-    /// Python `_QueuedLock.wait`: queue in the kernel for the lock; `None` when `timeout_s` ran out or one of the `wake`
-    /// handles (a [`FolderWatch`]) signalled first. Windows only.
+    /// Queue in the kernel for the lock; `None` when `timeout_s` ran out or one of the `wake` handles (a [`FolderWatch`])
+    /// signalled first. Windows only.
     #[cfg(windows)]
     pub fn queued(path: impl Into<PathBuf>, timeout_s: f64, wake: &[RawHandle]) -> std::io::Result<Option<LaneLock>> {
         let path = path.into();
@@ -295,7 +295,7 @@ impl Drop for Guard {
     }
 }
 
-/// Wait a bounded time for an exclusive lock; never queue forever (Python `locks.locked`).
+/// Wait a bounded time for an exclusive lock; never queue forever.
 pub fn locked(path: &Path, timeout_s: f64, what: &str) -> Result<Guard, LockBusy> {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);

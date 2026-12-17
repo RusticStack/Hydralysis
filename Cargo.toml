@@ -43,7 +43,7 @@ opt-level = 3
 lto = "thin"
 debug = 1
 
-# The host was built for size in its own workspace; that stays.
+# The host is built for size here; the shipped build (profile `exe`) is not.
 [profile.release.package.hydralysis-mcp]
 opt-level = "s"
 debug = 0

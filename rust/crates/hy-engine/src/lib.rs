@@ -1,8 +1,6 @@
-//! Hydralysis engine discovery, pin checks and tool-surface shaping: the pure logic of `hydralysis/hydra.py`,
-//! `hydralysis/api.py` and a few small leaf modules, in Rust.
+//! Hydralysis engine discovery, pin checks and tool-surface shaping.
 //!
-//! Every function here is a behaviour twin of a Python function (named in its doc comment). Inputs the Rust code does not
-//! model exactly end in [`failure::Failure::Fallback`]: the PyO3 binding then returns "run the original".
+//! Inputs whose recorded Python behaviour is not modelled exactly end in [`failure::Failure::Fallback`].
 
 pub mod address_map;
 pub mod api;

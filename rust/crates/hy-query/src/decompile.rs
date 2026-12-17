@@ -1,6 +1,5 @@
-//! Port of `hydralysis/decompile_result.py`: partial-decompile fields (`fragments`, `truncated`, `bytes_emitted`,
-//! `reason`, paging) carried, summarised and turned into evidence coverage. Values are `serde_json::Value` with
-//! insertion order preserved, so key order matches the Python dicts.
+//! Partial-decompile fields (`fragments`, `truncated`, `bytes_emitted`, `reason`, paging) carried, summarised and turned
+//! into evidence coverage. Key order is part of the recorded replies.
 
 use serde_json::{Map, Value, json};
 
@@ -11,8 +10,8 @@ pub const LIMIT_NON_CODE: &str = "non_code_fragments";
 pub const LIMIT_BUDGET: &str = "decompile_budget_limited";
 pub const LIMIT_PAGED: &str = "decompile_paged";
 
-/// Python `int(text, 0)` on an already-stripped-by-Python string: sign, `0x`/`0o`/`0b`, single underscores between
-/// digits, no leading zeros in decimal unless the value is zero.
+/// Python `int(text, 0)` of an already stripped text: sign, `0x`/`0o`/`0b`, single underscores between digits, no leading
+/// zeros in decimal unless the value is zero.
 pub fn py_int0(text: &str) -> Option<i128> {
     // CPython reads the digits of every script and other whitespace as ASCII first
     let ascii = hy_core::pyint::to_ascii(text);
@@ -48,7 +47,7 @@ pub fn py_int0(text: &str) -> Option<i128> {
     Some(if neg { -v } else { v })
 }
 
-/// `_address`: a non-negative integer from an int or an int-looking string, else None.
+/// A non-negative integer from an int or an int-looking string, else None.
 fn address(value: &Value) -> Option<i128> {
     match value {
         Value::Bool(_) => None,
@@ -138,7 +137,7 @@ fn pick(src: &Map<String, Value>, keys: &[&str]) -> Value {
     Value::Object(m)
 }
 
-/// `summarize`: empty when the reply carries none of the completeness fields and is not truncated.
+/// Empty when the reply carries none of the completeness fields and is not truncated.
 pub fn summarize(reply: &Value) -> Map<String, Value> {
     let Some(r) = reply.as_object() else {
         return Map::new();
@@ -192,7 +191,7 @@ pub fn summarize(reply: &Value) -> Map<String, Value> {
     out
 }
 
-/// `annotate`: the reply with `decompile` (the summary) added when there is one.
+/// The reply with `decompile` (the summary) added when there is one.
 pub fn annotate(mut reply: Value) -> Value {
     let summary = summarize(&reply);
     if !summary.is_empty()
@@ -240,8 +239,7 @@ pub fn coverage(reply: &Value) -> Value {
     json!({"status": "complete"})
 }
 
-/// `merge`: RESPONSE (RusticQuery's answer) with the engine's `decompile` REPLY folded in.
-/// `None` means RESPONSE comes back unchanged (Python returns the same object).
+/// RESPONSE (RusticQuery's answer) with the engine's `decompile` REPLY folded in; `None` means it stays unchanged.
 pub fn merge(response: &Value, reply: &Value) -> Option<Value> {
     let (Some(resp), Some(rep)) = (response.as_object(), reply.as_object()) else {
         return None;
@@ -312,7 +310,7 @@ pub fn merge(response: &Value, reply: &Value) -> Option<Value> {
     Some(Value::Object(merged))
 }
 
-/// `from_error`: the reply behind a RuntimeError message when it is a partial decompile.
+/// The reply behind an error message when it is a partial decompile.
 pub fn from_error(message: &str) -> Option<Value> {
     let reply: Value = serde_json::from_str(message).ok()?;
     let r = reply.as_object()?;

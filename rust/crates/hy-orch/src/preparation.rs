@@ -1,9 +1,7 @@
-//! `preparation.py`: durable setup and analyse-once jobs, adopting analysed projects, and the target registry.
+//! Durable setup and analyse-once jobs, adopting analysed projects, and the target registry.
 //!
 //! A fresh executable is imported and analysed once by the engine, in a project of Hydralysis's own, as a background job that
 //! outlives the tool call. A build that is already analysed somewhere is adopted instead. Engines are installed only on request.
-//!
-//! The job records, the lock files and their timeouts are the ones Python uses: a job either side started is read by the other.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -23,14 +21,13 @@ use crate::targets::{self, AdoptRequest};
 
 type Res<T> = Result<T, Fail>;
 
-/// `preparation.ACTIVE`.
 pub const ACTIVE: [&str; 3] = ["queued", "running", "cancelling"];
-/// The sections a build is refused for: `_WRAPPERS`.
+/// The sections a build is refused for.
 const WRAPPERS: [&str; 9] = [".bind", "upx0", "upx1", "upx2", ".aspack", ".adata", ".vmp0", ".vmp1", ".themida"];
 /// What `GetExitCodeProcess` says of a live process.
 const STILL_ACTIVE: u32 = 259;
 
-/// `preparation.locked`: the job and target registry locks, 5 seconds unless a caller says otherwise.
+/// The job and target registry locks.
 ///
 /// # Errors
 /// `LockBusy`.
@@ -38,7 +35,7 @@ pub fn locked(path: &Path, timeout_s: f64) -> Res<Guard> {
     Ok(lock_file(path, timeout_s, "job/target registry")?)
 }
 
-/// `preparation.process_start_ms`: the process's creation time in Unix milliseconds, 0 when it is gone.
+/// The process's creation time in Unix milliseconds, 0 when it is gone.
 #[must_use]
 pub fn process_start_ms(pid: u32) -> i64 {
     // SAFETY: plain integers; the handle is checked before use and closed below.
@@ -64,7 +61,7 @@ pub fn process_start_ms(pid: u32) -> i64 {
     ticks / 10_000 - 11_644_473_600_000
 }
 
-/// `job_path`: `<root>/preparation/jobs/<id>/job.json`.
+/// `<root>/preparation/jobs/<id>/job.json`.
 ///
 /// # Errors
 /// `ValueError` for an id that is not a preparation job's.
@@ -78,7 +75,7 @@ pub fn job_path(settings: &Value, job_id: &str) -> Res<PathBuf> {
     Ok(root_path(settings)?.join("preparation").join("jobs").join(job_id).join("job.json"))
 }
 
-/// `record.update(changes, updated_at=now)` written back atomically under LOCK.
+/// The changes and a new `updated_at`, written back atomically under LOCK.
 pub(crate) fn merge(path: &Path, lock: &Path, what: &str, changes: Vec<(&str, Value)>) -> Res<Map<String, Value>> {
     merge_if(path, lock, what, |_| true, changes)
 }
@@ -107,8 +104,6 @@ pub(crate) fn merge_if(
     Ok(record)
 }
 
-/// `update_job`.
-///
 /// # Errors
 /// `LockBusy`, a record that cannot be read or written.
 pub fn update_job(path: &Path, changes: Vec<(&str, Value)>) -> Res<Map<String, Value>> {
@@ -121,7 +116,7 @@ pub(crate) fn same_active_worker(seen: &Map<String, Value>, current: &Map<String
     is_active(current) && ["worker_pid", "worker_started_ms"].iter().all(|key| seen.get(*key) == current.get(*key))
 }
 
-/// The `job.json` files under FOLDER whose folder starts with PREFIX, newest first (`sorted(glob, key=mtime, reverse=True)`).
+/// The `job.json` files under FOLDER whose folder starts with PREFIX, newest first.
 pub(crate) fn newest_jobs(folder: &Path, prefix: &str) -> Vec<(i128, String)> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -137,7 +132,6 @@ pub(crate) fn newest_jobs(folder: &Path, prefix: &str) -> Vec<(i128, String)> {
     found
 }
 
-/// The last BYTES of a log, as text (`read().decode("utf-8", "replace")`).
 pub(crate) fn tail_of(log: &Path, bytes: u64) -> std::io::Result<String> {
     let mut handle = std::fs::File::open(log)?;
     let size = handle.metadata()?.len();
@@ -159,7 +153,7 @@ pub(crate) fn is_active(record: &Map<String, Value>) -> bool {
     state_of(record).is_some_and(|state| ACTIVE.contains(&state))
 }
 
-/// `status(settings, job_id)`: the job as every client sees it. A worker that is gone turns an active job `interrupted`.
+/// The job as every client sees it. A worker that is gone turns an active job `interrupted`.
 ///
 /// # Errors
 /// `ValueError` for a bad or unknown id.
@@ -208,7 +202,7 @@ pub fn status(settings: &Value, job_id: &str) -> Res<Map<String, Value>> {
     Ok(jobowner::public(&record))
 }
 
-/// `status(settings)`: the newest LIMIT jobs.
+/// The newest LIMIT jobs.
 ///
 /// # Errors
 /// As [`status`]; `ValueError` for a limit outside 1..100.
@@ -224,7 +218,7 @@ pub fn status_all(settings: &Value, limit: i64) -> Res<Vec<Value>> {
     Ok(jobs)
 }
 
-/// `cancel`: a durable request the worker sees; never a kill of a pid.
+/// A durable request the worker sees; never a kill of a pid.
 ///
 /// # Errors
 /// `PermissionError` when OWNER is not the job's; what [`status`] raises.
@@ -242,7 +236,6 @@ pub fn cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<String, Va
             return Ok(current);
         }
         let folder = path.parent().ok_or_else(|| Fail::delegate("a job path without a folder"))?;
-        // written in text mode by Python
         std::fs::write(folder.join("cancel.request"), "cancel requested\r\n")?;
         current.insert("state".to_owned(), json!("cancelling"));
         current.insert("updated_at".to_owned(), json!(unix_now()));
@@ -252,7 +245,7 @@ pub fn cancel(settings: &Value, job_id: &str, owner: &str) -> Res<Map<String, Va
 }
 
 pub trait Launcher {
-    /// `proc.popen([...worker, job], stdout=log, stderr=log, env=...)`: its pid. Detached from the caller's stdio.
+    /// Start the worker of JOB with its output in LOG, detached from the caller's stdio: its pid.
     ///
     /// # Errors
     /// The operating system's.
@@ -266,7 +259,6 @@ pub struct SelfWorker;
 impl Launcher for SelfWorker {
     fn launch(&self, job: &Path, log: std::fs::File, harness: &str) -> std::io::Result<u32> {
         use std::os::windows::process::CommandExt;
-        /// `subprocess.CREATE_NO_WINDOW`.
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let exe = std::env::current_exe()?;
         let error = log.try_clone()?;
@@ -283,7 +275,7 @@ impl Launcher for SelfWorker {
     }
 }
 
-/// `_launch`: the worker's own published identity is never overwritten.
+/// The worker's own published identity is never overwritten.
 fn launch(settings: &Value, record: &Map<String, Value>, launcher: &dyn Launcher) -> Res<Map<String, Value>> {
     let job_id = record.get("job_id").map(py_str).unwrap_or_default();
     let path = job_path(settings, &job_id)?;
@@ -350,13 +342,12 @@ fn who() -> jobowner::Identity {
     }
 }
 
-/// A new job id: PREFIX and 12 hex digits of a v4 uuid.
 fn new_id(prefix: &str) -> String {
     let token = uuid::Uuid::new_v4().simple().to_string();
     format!("{prefix}-{}", &token[..12])
 }
 
-/// `start_install`: one job per component, joined by whoever asks while it runs.
+/// One job per component, joined by whoever asks while it runs.
 ///
 /// # Errors
 /// `LockBusy`; what launching raises.
@@ -404,14 +395,14 @@ struct Subject {
     wrappers: Vec<String>,
 }
 
-/// `str(Path(text).expanduser().resolve())`, refusing what pathlib alone reads.
+/// The executable's path made absolute, refusing one `py_path_str` does not model.
 fn subject_path(exe: &str) -> Res<PathBuf> {
     let expanded = targets::expand_user(exe);
     py_path_str(&expanded).ok_or_else(|| Fail::delegate("a path pathlib reads in its own way"))?;
     Ok(resolve_path(Path::new(&expanded)))
 }
 
-/// `_subject`: the time budget, the file, its hash, the name, and for a PE the preflight.
+/// The time budget, the file, its hash, the name, and for a PE the preflight.
 fn subject(exe: &str, target: &str, timeout_s: i64) -> Res<Subject> {
     if !(30..=14_400).contains(&timeout_s) {
         return Err(Fail::value("analysis timeout_s must be 30..14400 seconds"));
@@ -466,7 +457,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
 
-/// `_known`: a registered or configured target that already names this build.
+/// A registered or configured target that already names this build.
 fn known(settings: &Value, source: &Path, digest: &str) -> Res<Option<(String, Value)>> {
     for (name, item) in targets::configured(settings)? {
         let expected = item.get("sha256").filter(|value| py_truthy(value)).map(py_str).unwrap_or_default().to_lowercase();
@@ -479,7 +470,7 @@ fn known(settings: &Value, source: &Path, digest: &str) -> Res<Option<(String, V
     Ok(None)
 }
 
-/// `plan`: read-only first-use preflight: no job, import, download or launch.
+/// Read-only first-use preflight: no job, import, download or launch.
 ///
 /// # Errors
 /// `ValueError` for a refusal.
@@ -505,7 +496,7 @@ pub fn plan(settings: &Value, exe: &str, target: &str, timeout_s: i64, install: 
         "would_install": !ready && install && !wrapped && known.is_none(), "started": false, "reason": reason}))
 }
 
-/// `prepare`: one job per build, however many agents ask at once: the first starts it, the rest join it (`reused`).
+/// One job per build, however many agents ask at once: the first starts it, the rest join it (`reused`).
 ///
 /// # Errors
 /// `ValueError` for a refusal, `LockBusy`.
@@ -605,7 +596,7 @@ pub fn prepare(
     Ok(answer)
 }
 
-/// `preparation.adopt`: register an analysed project in place. Fast and synchronous: nothing is imported or copied.
+/// Register an analysed project in place. Fast and synchronous: nothing is imported or copied.
 ///
 /// # Errors
 /// `ValueError` when the engine is unavailable or the project refused.
@@ -615,10 +606,8 @@ pub fn adopt(settings: &Value, request: &AdoptRequest) -> Res<Value> {
     targets::adopt(&ready, &engine, request)
 }
 
-/// `hydra.Engine(ready, role=ROLE, start=START)`, for a library this host speaks.
-///
 /// # Errors
-/// [`Fail::Delegate`] for another library; `ValueError` for a bad root.
+/// [`Fail::Delegate`] with no library named; `ValueError` for a library this host does not accept or a bad root.
 pub fn reader_engine(ready: &Value, role: &str, start: bool) -> Res<Engine> {
     crate::backends::require_native_client(ready)?;
     let root = root_path(ready)?;

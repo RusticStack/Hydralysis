@@ -1,11 +1,9 @@
-//! The exe's own path for what the pyo3 bindings of `link_events` and `pair_report` declined, against Python
-//! (`rust/tests-data/python-parity/trace_tool_paths.json`, recorded by `tools/record_python_parity.py`).
+//! `query` with `options.report = "links"` and `diff` with `options.mode = "pair"`, through [`Tool::handle`], against
+//! Python's recorded answers (`rust/tests-data/python-parity/trace_tool_paths.json`).
 //!
-//! In the product those functions were reached only through the trace tool: `query` with `options.report = "links"` and
-//! `diff` with `options.mode = "pair"`. The exe answers both in [`Tool::handle`] from engine rows; Python answered them in
-//! `trace.handle_action` with the same rows. Here a fake engine serves the recorded rows (one page, filtered by session
-//! and kinds, as `trace_query` answers) and the shaped reply must equal Python's `json.dumps` text, or Python's exception
-//! type and text. The exe has no fallback: a `Stop::Delegate` is a refusal the exe answers instead of Python's answer.
+//! A fake engine serves the recorded rows (one page, filtered by session and kinds, as `trace_query` answers). The shaped
+//! reply must equal Python's `json.dumps` text, or Python's exception type and text; a `Stop::Delegate` is never Python's
+//! answer.
 
 use hy_core::json::{self, Layout, Options};
 use hy_trace::action::{Engine, EngineFailure, Runtime, State, Stop, Tool};
@@ -117,21 +115,21 @@ fn links_reports_over_engine_rows_match_python() {
     all_equal(&value, "links_threads", 60, links);
 }
 
-/// `options.params.window = -1`: Python answers (`events[i + 1:i]` is empty, so every call is unlinked), and so does the exe.
+/// `options.params.window = -1`: Python's `events[i + 1:i]` is empty, so every call is unlinked.
 #[test]
 fn links_reports_with_odd_windows_match_python() {
     all_equal(&fixture(), "links_windows", 5, links);
 }
 
-/// A producer payload whose `script_function` is a list (Python raises `TypeError: cannot use 'list' as a dict key ...`)
-/// or an integer (Python answers the report).
+/// A producer payload whose `script_function` is a list (`TypeError: cannot use 'list' as a dict key ...`) or an integer
+/// (the report is answered).
 #[test]
 fn links_reports_with_non_text_script_names_match_python() {
     all_equal(&fixture(), "links_payloads", 4, links);
 }
 
 /// Malformed `options.params.table` rows (`script_name` a list, `native_rva` "rva:zz", "r" or 5, `rows` not a list, no
-/// `rows`): the exe raises the TypeError / ValueError / KeyError Python raises, with its text.
+/// `rows`): the TypeError / ValueError / KeyError Python raises, with its text.
 #[test]
 fn links_reports_with_malformed_tables_raise_like_python() {
     all_equal(&fixture(), "links_tables", 8, links);
@@ -146,7 +144,7 @@ fn pair_reports_over_engine_rows_match_python() {
 }
 
 /// Producer payloads with `value` true, `seq` 1.5 or `obj` 2.5 on every third truth or mirror event (owner side and
-/// replica side): Python answers the report, and so does the exe.
+/// replica side): the report is answered.
 #[test]
 fn pair_reports_with_exotic_payload_values_match_python() {
     all_equal(&fixture(), "pair_values", 20, pair);

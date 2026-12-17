@@ -1,4 +1,4 @@
-//! Ports of tests/test_evidence.py and tests/test_evidence_model.py (same cases).
+//! The evidence ledger: ids, integrity, coverage, supersession and old ledgers.
 
 mod evsupport;
 
@@ -22,8 +22,6 @@ fn err_text<T: std::fmt::Debug>(result: hy_store::evidence::Result<T>) -> String
 fn strings(value: &Value) -> Vec<String> {
     value.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect()
 }
-
-// ---- tests/test_evidence.py -----------------------------------------------------------------------------------------
 
 #[test]
 fn concurrent_writers_all_land() {
@@ -140,8 +138,6 @@ fn a_first_release_ledger_is_upgraded_in_place() {
     assert_eq!(found.last().unwrap()["subsystem"], "");
 }
 
-// ---- tests/test_evidence_model.py: ContentAddressedId ---------------------------------------------------------------
-
 #[test]
 fn the_id_is_stable_across_key_order() {
     let mut a = pinned();
@@ -219,7 +215,7 @@ fn floats_and_big_integers_are_refused() {
     assert!(err_text(evidence::build_content(&claim, &[])).contains("float"));
     claim.parameters = Some(json!({"x": 1u64 << 60}));
     assert!(err_text(evidence::build_content(&claim, &[])).contains("2**53"));
-    // a lone surrogate cannot exist in a Rust &str, so that Python case has no counterpart; the database is not created
+    // a refused claim does not create the database
     let dir = work();
     let db = path(&dir, "evidence.db");
     let mut bad = pinned();
@@ -385,8 +381,6 @@ fn the_parameters_carry_the_probe_hash() {
     }
 }
 
-// ---- CoverageAndLimitations ------------------------------------------------------------------------------------------
-
 #[test]
 fn a_claim_that_does_not_say_is_unknown() {
     let dir = work();
@@ -458,7 +452,6 @@ fn the_coverage_object_is_strict() {
     assert_eq!(evidence::normalize_coverage(Some(&json!("complete"))).unwrap(), json!({"status": "complete"}));
     let partial = evidence::normalize_coverage(Some(&json!({"status": "partial", "limitations": ["sampled"]}))).unwrap();
     assert_eq!(evidence::merge_limitations(&partial, &[json!("z9:custom")]).unwrap(), ["sampled", "z9:custom"]);
-    // messages equal Python's
     assert_eq!(
         evidence::normalize_coverage(Some(&json!({"status": "mostly"}))).unwrap_err().to_string(),
         "coverage.status must be one of complete, partial, unknown"
@@ -476,8 +469,6 @@ fn the_states_are_those_of_the_reference() {
         ["complete", "partial", "unknown"].iter().collect()
     );
 }
-
-// ---- LegacyLedger ----------------------------------------------------------------------------------------------------
 
 fn legacy(db: &std::path::Path) {
     legacy_schema(db, true);
@@ -567,8 +558,6 @@ fn four_connections_opening_an_old_ledger_at_once_agree() {
     }
     assert_eq!(evidence::verify_ledger(&db).unwrap(), json!({"checked": 3, "failed": []}));
 }
-
-// ---- extra checks of the public surface (new in the port) ---------------------------------------------------------------
 
 #[test]
 fn integrity_errors_carry_code_and_row() {

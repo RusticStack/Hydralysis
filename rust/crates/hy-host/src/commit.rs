@@ -1,7 +1,6 @@
-//! `commits.run_commit` and its dry run: generation N from the pending records of a view, on the native path.
+//! A commit and its dry run: generation N from the pending records of a view.
 //!
-//! The order of the steps, what each writes to the intent log, and which errors abort and which leave recovery to roll forward
-//! are `commits._commit`'s. A simulated kill raises through untouched, as `durable.FaultInjected` does there.
+//! A simulated kill raises through untouched, so that recovery decides from the files.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -67,7 +66,6 @@ fn view_of(selected: &Target) -> Value {
     selected.get("view").cloned().unwrap_or(json!("shared"))
 }
 
-/// The facts `preconditions` found.
 struct Facts {
     store: Store,
     lineage_id: Option<String>,
@@ -104,12 +102,12 @@ fn head_for(settings: &Settings, selected: &Target) -> Result<(Option<String>, M
     Ok((Some(id.to_string()), top))
 }
 
-/// What `query._commit` refuses before a worker is started: `commits._preconditions`.
+/// What is refused before a worker is started.
 pub(crate) fn check_preconditions(settings: &Settings, selected: &Target, options: &Map<String, Value>) -> Result<()> {
     preconditions(settings, selected, options).map(|_| ())
 }
 
-/// `commits._plan_confirmation(options, None)`: with no engine asked the format is unknown, and unknown needs the confirmation.
+/// With no engine asked the format is unknown, and unknown needs the confirmation.
 pub(crate) fn require_confirmation(options: &Map<String, Value>) -> Result<()> {
     if flag(options, "confirm_one_way_upgrade") {
         return Ok(());
@@ -176,7 +174,7 @@ fn seq_of(records: &[Value], ident: &str) -> i64 {
     records.iter().find(|r| id_of(r) == ident).and_then(|r| r.get("seq")).and_then(Value::as_i64).unwrap_or(0)
 }
 
-/// `commits.plan`: preconditions, closure and the drift pre-pass against a read-only probe; no side effects at all.
+/// The dry run: preconditions, closure and the drift pre-pass against a read-only probe; no side effects at all.
 fn plan(settings: &Settings, selected: &Target, options: &Map<String, Value>, engine: &Link) -> Result<Value> {
     let facts = preconditions(settings, selected, options)?;
     let chosen = &facts.chosen;
@@ -238,7 +236,7 @@ fn plan_confirmation(options: &Map<String, Value>, engine: &Link, source_gpr: &s
     Err(refusal.into())
 }
 
-/// `commits.already_committed`: a resubmission of a published cid is answered, not repeated.
+/// A resubmission of a published cid is answered, not repeated.
 fn already_committed(settings: &Settings, selected: &Target, lineage_id: &str, cid: &str) -> Result<Option<Value>> {
     let history = gens::history(settings, lineage_id)?;
     let Some(row) = history
@@ -257,8 +255,7 @@ fn already_committed(settings: &Settings, selected: &Target, lineage_id: &str, c
                    "ids": entry.and_then(|e| e.get("ids")), "note": "this cid was already published; nothing was repeated"})))
 }
 
-/// `commits.run_commit`. Returns the report; a refusal or an abort is a `CommitError` (the intent log then ends in `ABORTED` and
-/// nothing was published).
+/// Returns the report; a refusal or an abort is a `CommitError` (the intent log then ends in `ABORTED` and nothing was published).
 pub fn run_commit(
     host: &NativeHost,
     settings: &Settings,
@@ -331,7 +328,7 @@ fn held(engine: &Link) -> BTreeSet<(String, String)> {
     rows_of(engine).iter().map(row_id).collect()
 }
 
-/// `commits._left_open`: added to the error under way, or raised.
+/// FAILED is added to the error under way, or raised.
 fn left_open(answer: Result<Value>, failed: Vec<Value>) -> Result<Value> {
     if failed.is_empty() {
         return answer;
@@ -712,7 +709,7 @@ impl Run<'_> {
         Ok(Value::Object(out))
     }
 
-    /// `commits._capture_reference`: the decompile text of the sampled functions, from the working copy at `upTo`, and its marker.
+    /// The decompile text of the sampled functions, from the working copy at `upTo`, and its marker.
     fn capture_reference(
         &self,
         fork_gpr: &str,
@@ -742,7 +739,7 @@ impl Run<'_> {
         Ok((reference, marker))
     }
 
-    /// `commits._open_candidate`: the candidate writable, upgrading, owned by the job alone, past the engine's upgrade gate. A fork
+    /// The candidate writable, upgrading, owned by the job alone, past the engine's upgrade gate. A fork
     /// that copies the files has another revision than the generation that step 2 backed up, so when the format needs the one-way
     /// upgrade (or does not say), the candidate itself is backed up and named to the gate.
     #[allow(clippy::too_many_arguments)]
@@ -818,7 +815,7 @@ impl Run<'_> {
         Ok(failed)
     }
 
-    /// `commits._verify_candidate`: K2, K3 on the candidate's files and on a disposable clone of it.
+    /// Checks the candidate's files and a disposable clone of them.
     #[allow(clippy::too_many_arguments)]
     fn verify_candidate(
         &self,
@@ -961,7 +958,7 @@ impl Run<'_> {
                 compared.push((*address).clone());
             }
         }
-        // K3: a disposable clone of a candidate opens writable too (discarded; the clone is deleted by the caller).
+        // A disposable clone of a candidate opens writable too (discarded; the clone is deleted by the caller).
         let writable = OpenOptions { writable: true, upgrade: false, refresh: true, ..OpenOptions::default() };
         let opened_writable = open_program(job, clone_gpr, selected, &writable)?;
         job.ask("close_project", &[("project", opened_writable.project), ("discard", json!(true))]).map_err(engine_err)?;
@@ -983,7 +980,7 @@ impl Run<'_> {
         finalize_commit(self.settings, self.selected, self.lineage_id, self.cid, generation, Some(intent), true)
     }
 
-    /// `commits._append_published`: under `publish_torn` only the first bytes of the line reach the disk, then the process ends.
+    /// Under `publish_torn` only the first bytes of the line reach the disk, then the process ends.
     fn append_published(&self, line: &Map<String, Value>) -> Result<()> {
         let Some(torn) = fault("commit.publish_torn")? else {
             gens::append_current(self.settings, self.lineage_id, line, false)?;
@@ -1003,7 +1000,7 @@ impl Run<'_> {
         die();
     }
 
-    /// `commits._resumable`: an earlier attempt of this cid ended with a verified (or sealed), unpublished candidate that still
+    /// An earlier attempt of this cid that ended with a verified (or sealed), unpublished candidate that still
     /// verifies against its manifest and was built for exactly this selection.
     fn resumable(&self, attempt: i64, chosen: &[Value]) -> Result<Option<Resume>> {
         let rows = hy_views::commits::intent_log(self.settings, self.lineage_id, self.cid)?.scan()?.records;

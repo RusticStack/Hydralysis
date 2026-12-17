@@ -1,17 +1,10 @@
-//! The trace tool's import and reply logic (`hy_trace::schema`, `hy_trace::jsonl`, `hy_trace::shape`) against the Python
-//! implementation's recorded answers (`rust/tests-data/python-parity/trace_import.json`, recorded by
-//! `tools/record_python_parity.py`; replaces `tests/test_trace_import_native.py`).
+//! The trace tool's import and reply logic (`hy_trace::schema`, `hy_trace::jsonl`, `hy_trace::shape`) against Python's
+//! recorded answers (`rust/tests-data/python-parity/trace_import.json`).
 //!
-//! The Python wrappers took the Rust answer only where it had one and otherwise ran their own code, which stays the
-//! specification:
-//! * `trace_schema.validate_event`: a schema the Rust side accepts means "no errors"; a refusal (or a shape it does not judge)
-//!   sent the event to the Python validator, which words the reasons. So Rust's yes must be Python's empty list, and Rust's
-//!   no must be a non-empty one.
-//! * `trace.read_jsonl`: a blank file is answered by Python alone; otherwise `jsonl::read_clean` answers a clean file and
-//!   Python builds `{"outcome": "clean", ...}` around it (the producer-loss count included, reproduced here), and a `None` is
-//!   the Python scan. A Rust answer must give Python's `json.dumps` text byte for byte.
-//! * `trace.shape`: a reply of plain JSON values is shaped in Rust; the text must be Python's (an integer beyond 64 bits or a
-//!   tuple went to Python: such a reply must not be modelled here either).
+//! * The schema accepts exactly the events Python found no fault with.
+//! * `read_clean` answers a clean file; with the producer-loss count and the keys added here, the answer must be Python's
+//!   `json.dumps` text byte for byte. It answers `None` for a damaged one.
+//! * `shape` must give Python's text for a reply of plain JSON values.
 
 use hy_core::json::{self, Layout, Options};
 use hy_trace::jsonl::read_clean;
@@ -47,11 +40,11 @@ fn schema(value: &Value) -> Schema {
     Schema::compile(&parsed).expect("the event schema compiles")
 }
 
-/// The binding declined the input (`TraceFallback` / `OverflowError`): the Python implementation answered instead.
+/// The input is not plain JSON.
 #[derive(Debug)]
 struct Fallback;
 
-/// The tagged input as a JSON value; an integer beyond 64 bits or a tuple is not one (the binding declined both).
+/// The tagged input as a JSON value; an integer beyond 64 bits or a tuple is not one.
 fn untag(value: &Value) -> Result<Value, Fallback> {
     Ok(match value {
         Value::Array(items) => Value::Array(items.iter().map(untag).collect::<Result<_, _>>()?),
@@ -78,8 +71,6 @@ fn same_text(got: &str, want: &Value) -> bool {
     }
 }
 
-/// test_schema_acceptance_agrees_on_generated_and_mutated_events and test_kind_pattern_edges: whenever the Rust schema
-/// accepts an event Python found no fault with it, and whenever it refuses one Python found a fault.
 #[test]
 fn the_schema_accepts_exactly_what_python_accepts() {
     let value = fixture();
@@ -106,7 +97,7 @@ fn the_schema_accepts_exactly_what_python_accepts() {
         }
     }
     assert!(accepted > 300 && refused > 300, "accepted {accepted}, refused {refused}");
-    // 77 with the current port (integers beyond 64 bits, and shapes the schema port does not judge): never more
+    // 77 events are not judged (integers beyond 64 bits, and shapes the schema does not model): never more
     assert!(fallbacks <= 77, "{fallbacks} events fell back to Python");
 }
 
@@ -123,7 +114,7 @@ fn int(value: &Value) -> Option<i128> {
     }
 }
 
-/// The part of `trace.read_jsonl` around a clean read: the producer-loss count and the answer dict.
+/// The answer around a clean read, with its producer-loss count.
 fn clean_answer(events: Vec<Value>, lines: usize) -> Value {
     let (mut lost, mut last_seq, mut gap_next) = (0u64, HashMap::<String, Value>::new(), HashMap::<String, i128>::new());
     for event in &events {
@@ -147,13 +138,12 @@ fn clean_answer(events: Vec<Value>, lines: usize) -> Value {
     json!({"outcome": "clean", "events": events, "lines": lines, "damage": null, "lost_producers": lost})
 }
 
-/// `bytes.strip()` is empty.
+/// Empty or only the white space Python's `bytes.strip` drops.
 fn blank(data: &[u8]) -> bool {
     data.iter().all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c))
 }
 
-/// test_read_jsonl_agrees_on_clean_and_damaged_files: a file the Rust reader answers gives Python's text; the others (damage,
-/// a line it does not judge) are read by Python.
+/// A file `read_clean` answers gives Python's text; the others are damaged or hold a line it does not judge.
 #[test]
 fn read_jsonl_answers_clean_files_as_python_does() {
     let value = fixture();
@@ -165,7 +155,7 @@ fn read_jsonl_answers_clean_files_as_python_does() {
         let data = bytes(&case["data"]);
         let at = format!("{} (max_events {})", case["name"], case["max_events"]);
         if blank(&data) {
-            python_only += 1; // `empty`, answered before any Rust is asked
+            python_only += 1; // a blank file is never given to `read_clean`
             continue;
         }
         let max_events = usize::try_from(case["max_events"].as_u64().unwrap()).unwrap();
@@ -175,15 +165,14 @@ fn read_jsonl_answers_clean_files_as_python_does() {
                 assert_eq!(text, case["python"].as_str().unwrap(), "{at}");
                 answered += 1;
             }
-            Ok(None) | Err(_) => fallbacks += 1, // the Python scan reads it
+            Ok(None) | Err(_) => fallbacks += 1, // damaged, or not judged
         }
     }
-    // 9 answered and 37 read by Python with the current port: never fewer answered
+    // 9 files are answered and 37 are not: never fewer answered
     assert!(answered >= 9 && fallbacks <= 37, "only {answered} files were answered in Rust, {fallbacks} fell back");
     eprintln!("read_jsonl: {answered} answered in Rust, {fallbacks} read by Python, {python_only} blank");
 }
 
-/// test_a_clean_file_really_takes_the_native_path and test_events_come_back_with_python_key_order_and_types.
 #[test]
 fn a_clean_file_is_read_in_rust_with_pythons_key_order_and_types() {
     let value = fixture();
@@ -206,7 +195,7 @@ fn shaped(reply: &Value, session: Option<&str>, command: &str, limit: usize, req
     dumps(&shape(reply, session, command, limit, requested_revision))
 }
 
-/// test_shape_agrees_on_generated_replies: 400 replies x 2 sessions x 4 limits, Python's text exactly.
+/// 400 replies x 2 sessions x 4 limits.
 #[test]
 fn shape_gives_pythons_text_on_generated_replies() {
     let value = fixture();
@@ -227,8 +216,6 @@ fn shape_gives_pythons_text_on_generated_replies() {
     assert_eq!(compared, 3200);
 }
 
-/// test_shape_agrees_on_non_object_and_oversized_replies, and the replies of
-/// test_shape_takes_the_native_path_and_falls_back_on_shapes_it_does_not_model that a fixture can hold.
 #[test]
 fn shape_gives_pythons_text_on_odd_replies_and_declines_what_python_shaped() {
     let value = fixture();

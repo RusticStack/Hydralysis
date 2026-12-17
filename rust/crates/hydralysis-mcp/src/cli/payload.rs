@@ -1,4 +1,4 @@
-//! `cli._pair`, `_options` and `_checks_file`: from the parsed arguments to one tool call.
+//! From the parsed arguments to one tool call.
 
 use super::argparse::{json_options, Namespace, Val};
 use super::pyos;
@@ -36,12 +36,12 @@ fn given(args: &Namespace, key: &str) -> bool {
     !matches!(args.get(key), None | Some(Val::None))
 }
 
-/// A number that is not 0 (`if args.cursor:`).
+/// A number that is given and not 0.
 fn nonzero(value: &Value) -> bool {
     value.as_i64() != Some(0) && !value.is_null()
 }
 
-/// `Path(name).read_text(encoding="utf-8-sig")`, after `stat`'s size check: the file's text.
+/// The file's text without a byte order mark; a file over LIMIT bytes is refused with WHAT.
 fn read_limited(name: &str, limit: u64, what: &str) -> Result<String, Raised> {
     let shown = py_path_str(name).unwrap_or_else(|| name.to_string());
     let size = std::fs::metadata(&shown).map_err(|failure| pyos::win_error(&failure, &shown))?.len();
@@ -55,7 +55,7 @@ fn read_limited(name: &str, limit: u64, what: &str) -> Result<String, Raised> {
         .map_err(|_| format!("UnicodeDecodeError: {}", crate::pyerror::message(body).unwrap_or_default()))
 }
 
-/// `_options` for a `--options-file`-style flag, else the inline object.
+/// The object in the file named by FILE_KEY, else the inline one.
 pub fn options_of(args: &Namespace, file_key: &str, inline_key: &str) -> Result<Map<String, Value>, Raised> {
     let file = text(args, file_key);
     if file.is_empty() {
@@ -68,7 +68,7 @@ pub fn options_of(args: &Namespace, file_key: &str, inline_key: &str) -> Result<
     json_options(&body).map_err(value_error)
 }
 
-/// `analysis.with_decompile_limits`, given the CLI's four limits.
+/// OPTIONS with the CLI's four decompile limits merged in.
 fn with_limits(options: Map<String, Value>, args: &Namespace) -> Result<Value, Raised> {
     let mut merged = options;
     for name in ["max_characters", "max_result_mb", "max_result_kb", "offset"] {
@@ -110,7 +110,6 @@ fn int_base0(text: &str) -> Result<i128, Raised> {
         .ok_or_else(|| value_error(format!("invalid literal for int() with base 0: {}", py_repr(&Value::String(text.to_string())))))
 }
 
-/// `_checks_file`.
 pub fn checks_file(name: &str, offset_kind: Option<&str>) -> Result<Map<String, Value>, Raised> {
     let body = read_limited(name, 1024 * 1024, "checks file must be at most 1 MiB")?;
     let parsed: Value = serde_json::from_str(&body).map_err(|failure| {
@@ -188,7 +187,7 @@ fn object(pairs: Vec<(&str, Value)>) -> Map<String, Value> {
     pairs.into_iter().map(|(key, value)| (key.to_string(), value)).collect()
 }
 
-/// `_pair`: the tool and its arguments.
+/// The tool and its arguments.
 pub fn pair(command: &str, args: &Namespace) -> Result<(String, Value), Raised> {
     let tool = command.replace('-', "_");
     let string = |key: &str| Value::String(text(args, key).to_string());

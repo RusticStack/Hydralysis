@@ -1,4 +1,4 @@
-//! `targets.resolve`: a named analysis target, its build hash checked, at the head of its lineage.
+//! A named analysis target, its build hash checked, at the head of its lineage.
 
 use std::collections::HashMap;
 use std::fs;
@@ -20,14 +20,13 @@ fn core<T>(result: hy_core::Result<T>) -> Result<T> {
     result.map_err(Error::Core)
 }
 
-/// `targets.registry` overridden by explicit configuration.
+/// The registry overridden by explicit configuration.
 ///
 /// The settings' `targets` hold the configuration's entries and a copy of the registry taken when the settings were loaded
 /// (`hy_store::config::load`): a long-lived server keeps that copy while the registry moves on. A row of the settings replaces the
 /// registry's row of the same name, except for the registry's `lineage` link, which the registry alone keeps current (the first
 /// edit or publish of a target writes it there). The registry's link wins when it was made for this very project and program (its
 /// `origin_key` is the row's `target_key`), so status, the publish queue and master reads see the lineage and its generations.
-/// (Python replaced the row whole and reloaded its settings per call; a server with settings loaded once lost the link.)
 pub fn configured(settings: &Settings) -> Result<Map<String, Value>> {
     let record = core(read_json(&root_path(settings).join("targets.json")))?;
     let mut found = record.get("targets").and_then(Value::as_object).cloned().unwrap_or_default();
@@ -76,7 +75,7 @@ fn hashed() -> &'static Mutex<HashMap<String, String>> {
     HASHED.get_or_init(Mutex::default)
 }
 
-/// `targets.exe_sha256`: hash a build once per (path, size, mtime), sharing `hash-cache.json` with every other process.
+/// Hash a build once per (path, size, mtime), sharing `hash-cache.json` with every other process.
 pub fn exe_sha256(settings: &Settings, exe: &str) -> Result<String> {
     let path = resolved(Path::new(exe));
     let (size, mtime) = stat_of(&path)?;
@@ -125,7 +124,7 @@ fn gpr_of(item: &Map<String, Value>) -> Result<String> {
     }
 }
 
-/// `targets.target_key`: a stable identity for one program of one project.
+/// A stable identity for one program of one project.
 #[must_use]
 pub fn target_key(gpr: &str, program: &str) -> String {
     let normal = resolved(Path::new(gpr)).to_string_lossy().to_lowercase();
@@ -146,7 +145,6 @@ fn is_digest(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// `targets.resolve`.
 pub fn resolve(settings: &Settings, name: &str) -> Result<Target> {
     let targets = configured(settings)?;
     let Some(item) = targets.get(name).and_then(Value::as_object) else {
@@ -189,7 +187,7 @@ pub fn resolve(settings: &Settings, name: &str) -> Result<Target> {
     Ok(out)
 }
 
-/// `targets.register` of the lineage a target got, for `lineage.ensure`: the row in `targets.json` is a cache.
+/// Keeps the lineage a target got in its row of `targets.json`, which is a cache.
 pub struct Registered;
 
 impl hy_store::lineage::TargetRegistry for Registered {
@@ -205,7 +203,7 @@ impl hy_store::lineage::TargetRegistry for Registered {
         let _guard =
             locked(&lock, 30.0, "target registry").map_err(|e| hy_store::lineage::Error::Core(hy_core::Error::value(e.to_string())))?;
         let mut data = read_json(&path)?;
-        // `targets.register`: publishers of one lineage bring the same row, and rewriting it for each is a queue of fsyncs under this lock
+        // publishers of one lineage bring the same row, and rewriting it for each is a queue of fsyncs under this lock
         if data.get("version") == Some(&json!(2)) && data.get("targets").and_then(|rows| rows.get(name)) == Some(&row) {
             return Ok(());
         }

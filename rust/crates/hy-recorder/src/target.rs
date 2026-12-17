@@ -1,5 +1,4 @@
-//! The target process: its identity by the operating system, and the control surface of `rust_frida.ControlScript`
-//! (what is mapped where, read through the process handle).
+//! The target process: its identity by the operating system, and what is mapped where, read through the process handle.
 
 use crate::error::{Result, RunnerError};
 use crate::py::hex;
@@ -57,7 +56,6 @@ impl From<OsFailure> for RunnerError {
     }
 }
 
-/// `_created_ms`: the process's creation time in Unix milliseconds.
 pub fn created_ms(pid: u32) -> std::result::Result<i64, OsFailure> {
     process_times(pid).map(|(created, _)| created)
 }
@@ -78,7 +76,7 @@ pub fn process_times(pid: u32) -> std::result::Result<(i64, bool), OsFailure> {
     Ok(((ticks / 10_000) as i64 - 11_644_473_600_000, exited))
 }
 
-/// `enumerate_processes`: every process of this machine by the system's snapshot, in its order, with the executable's name.
+/// Every process of this machine by the system's snapshot, in its order, with the executable's name.
 pub fn processes() -> Result<Vec<(u32, String)>> {
     // SAFETY: a plain snapshot; the handle is owned here and closed on every path.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
@@ -101,7 +99,6 @@ pub fn processes() -> Result<Vec<(u32, String)>> {
     Ok(rows)
 }
 
-/// `_process_path`: the full image path of a process.
 pub fn process_path(pid: u32) -> std::result::Result<String, OsFailure> {
     let handle = ProcessHandle::open(pid, "cannot inspect selected process path")?;
     let mut buffer = vec![0u16; 32768];
@@ -113,8 +110,7 @@ pub fn process_path(pid: u32) -> std::result::Result<String, OsFailure> {
     Ok(String::from_utf16_lossy(&buffer[..size as usize]))
 }
 
-/// `Path.resolve()` as text for Hydralysis paths: absolute with `.`/`..` folded, without Rust `canonicalize` expanding
-/// user-spelled Windows 8.3 components into their long names.
+/// Absolute with `.`/`..` folded, without Rust `canonicalize` expanding user-spelled Windows 8.3 components into their long names.
 pub fn resolve(path: &Path) -> PathBuf {
     hy_store::config::resolved(path)
 }
@@ -124,12 +120,11 @@ pub fn normcase(path: &str) -> String {
     path.replace('/', "\\").to_lowercase()
 }
 
-/// `_same_path`.
 pub fn same_path(a: &str, b: &str) -> bool {
     normcase(&resolve(Path::new(a)).to_string_lossy()) == normcase(&resolve(Path::new(b)).to_string_lossy())
 }
 
-/// `_protection`: `rwx` of a Windows page protection.
+/// `rwx` of a Windows page protection.
 pub fn protection(protect: u32) -> String {
     let readable = protect & (0x02 | 0x04 | 0x08 | 0x20 | 0x40 | 0x80) != 0;
     let writable = protect & (0x04 | 0x08 | 0x40 | 0x80) != 0;
@@ -187,7 +182,7 @@ impl Waiting {
     }
 }
 
-/// What a target runs as. The names are the ones a reply has always carried (`Process.arch` under Frida).
+/// What a target runs as. The names are the ones a reply has always carried.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arch {
     X64,
@@ -351,8 +346,8 @@ impl Control {
     }
 }
 
-/// `_environment`'s counterpart for the target: this process's environment with its names upper-cased as Python's
-/// `os.environ` holds them, the restore list of a Python runner applied, then the overrides.
+/// The target's environment: this process's with its names upper-cased, the `HYDRALYSIS_TARGET_ENV_RESTORE` list applied, then the
+/// overrides.
 pub fn target_environment(overrides: &Map<String, Value>) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = std::env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?.to_uppercase(), value.into_string().ok()?)))

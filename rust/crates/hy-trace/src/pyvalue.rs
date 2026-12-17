@@ -1,5 +1,5 @@
-//! Python's view of a JSON value, for messages and checks the ports must word and decide alike: `repr`, `str`, truth,
-//! equality and the text of an `OSError`.
+//! Python's view of a JSON value, for messages and checks that must word and decide as the recorded ones do: `repr`,
+//! `str`, truth, equality and the text of an `OSError`.
 
 use crate::pyfmt::float_repr;
 use hy_core::json::{self, Layout, Options};

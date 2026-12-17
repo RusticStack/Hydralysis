@@ -1,4 +1,4 @@
-//! `golden.py`'s tree hashing and proven copy.
+//! Tree hashing and proven copy.
 
 use std::path::Path;
 
@@ -7,7 +7,7 @@ use sha2::Digest;
 
 use crate::capture::sha256_file;
 
-/// `tree_hash`: sorted (relative posix path, size, sha256) of every file, one digest over the list.
+/// Sorted (relative posix path, size, sha256) of every file, one digest over the list.
 pub fn tree_hash(root: &Path) -> Map<String, Value> {
     let mut rows: Vec<(String, u64, String)> = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -47,7 +47,7 @@ fn copy_tree(source: &Path, destination: &Path) {
     }
 }
 
-/// `project_copy`: copy and prove byte-identity; refuses an existing destination or a moved source.
+/// Copy and prove byte-identity; refuses an existing destination or a moved source.
 pub fn project_copy(source: &Path, destination: &Path) -> Result<Map<String, Value>, String> {
     let before = tree_hash(source);
     if destination.exists() {

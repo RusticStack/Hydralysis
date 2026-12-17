@@ -1,4 +1,4 @@
-//! `tests/fakehydra.py` ported: an in-process stand-in for Hydra Engine's daemon.
+//! An in-process stand-in for Hydra Engine's daemon.
 //!
 //! It models what Hydralysis relies on, not Ghidra: projects opened by path, programs with a
 //! SHA-256 and an overlay marker, contained (rolled back) versus owner script runs, forks that
@@ -6,14 +6,12 @@
 //! writer disconnects. `query` requests are answered with small canned results;
 //! apply_overlays records renames so reads can see them.
 //!
-//! Fidelity notes (verified against the Python source):
-//! - program dicts are JSON values; python sets (`writers`/`users`) are arrays kept unique,
-//!   serialized sorted on output rows exactly like `sorted(...)`.
-//! - the save revision is `"rev-" + sha256(json.dumps(saved, sort_keys=True))[:12]` with
-//!   Python's DEFAULT separators (", " and ": "), and the overlay marker uses the COMPACT
-//!   separators (",", ":") — the two flavors differ and both matter byte-exactly.
-//! - apply_overlays uses python's for/else: the staged view only becomes live when NO edit
-//!   broke the loop.
+//! Byte-exact points the recordings pin:
+//! - `writers`/`users` are arrays kept unique, sorted on output rows.
+//! - the save revision is `"rev-" + sha256(json.dumps(saved, sort_keys=True))[:12]` with the
+//!   default separators (", " and ": "), and the overlay marker uses the COMPACT separators
+//!   (",", ":").
+//! - apply_overlays: the staged view only becomes live when no edit broke the loop.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -63,10 +61,9 @@ fn object() -> Value {
     Value::Object(Map::new())
 }
 
-/// The shared daemon state, python's module-level `DAEMON` singleton: every engine and session a
-/// test makes shares it, and `reset_daemon()` replaces it wholesale.
+/// The shared daemon state: every engine and session a test makes shares it, and `reset()` replaces it wholesale.
 pub struct Daemon {
-    /// normalized gpr -> project; insertion ordered, as python dicts are.
+    /// normalized gpr -> project, in key order.
     pub projects: BTreeMap<String, Value>,
     pub ids: u64,
     pub calls: Vec<(String, String, Value)>,
@@ -133,7 +130,7 @@ impl Daemon {
         }
     }
 
-    /// `add_project`: writes the .gpr and its .rep folder, registers one program row per program.
+    /// Writes the .gpr and its .rep folder, registers one program row per program.
     pub fn add_project(&mut self, gpr: &Path, programs: &[(&str, Value)]) -> Value {
         if let Some(parent) = gpr.parent() {
             std::fs::create_dir_all(parent).unwrap();
@@ -176,7 +173,7 @@ impl Daemon {
     }
 
     /// Every program the daemon holds: one somebody uses, or one that keeps unsaved work nobody
-    /// uses (an orphan). Key order within each row matches python's dict construction order.
+    /// uses (an orphan).
     pub fn program_rows(&mut self) -> Vec<Value> {
         let mut rows = Vec::new();
         for project in self.projects.values() {
@@ -208,7 +205,7 @@ impl Daemon {
     }
 }
 
-/// `_norm`: lowercase resolved path of the .gpr — looking inside the folder when it names one.
+/// Lowercase resolved path of the .gpr — looking inside the folder when it names one.
 pub fn norm_gpr(path: &Path) -> String {
     let mut path = path.to_path_buf();
     if path.extension().and_then(|ext| ext.to_str()) != Some("gpr") {
@@ -240,24 +237,21 @@ pub fn norm_gpr(path: &Path) -> String {
             path = found.into_iter().next().unwrap();
         }
     }
-    // python's resolve().lower(): resolve symlinks; on Windows the lowercase is a no-op for
-    // already-lowercase test paths but applies to drive letters.
     let resolved = path.canonicalize().unwrap_or(path);
     resolved.to_string_lossy().to_lowercase()
 }
 
 static DAEMON: OnceLock<Arc<Mutex<Daemon>>> = OnceLock::new();
 
-/// The module-level singleton: the same object python's tests mutate through `fakehydra.DAEMON`.
+/// The daemon every engine of this process shares.
 pub fn daemon() -> Arc<Mutex<Daemon>> {
     DAEMON.get_or_init(|| Arc::new(Mutex::new(Daemon::new(false)))).clone()
 }
 
-/// `fakehydra.reset()`: replaces the singleton wholesale so a test starts from nothing.
+/// Replaces the shared state so a test starts from nothing.
 pub fn reset() -> Arc<Mutex<Daemon>> {
     let fresh = Arc::new(Mutex::new(Daemon::new(false)));
-    // OnceLock cannot be reassigned: mutate in place instead — equivalent for every consumer,
-    // since consumers always go through daemon().
+    // OnceLock cannot be reassigned, so the state is replaced in place; consumers always go through daemon().
     let shared = DAEMON.get_or_init(|| Arc::new(Mutex::new(Daemon::new(false))));
     *shared.lock().unwrap() = Daemon::new(false);
     drop(fresh);
@@ -317,7 +311,6 @@ impl FakeEngine {
 
     fn program<'a>(daemon: &'a mut Daemon, key: &str) -> Result<&'a mut Value, Box<EngineError>> {
         let (ident, path) = key.split_once(':').unwrap_or((key, ""));
-        // borrow gymnastics: find the project key first, then the program inside it
         let project_key = daemon
             .projects
             .iter()
@@ -328,8 +321,7 @@ impl FakeEngine {
         };
         let project = daemon.projects.get_mut(&project_key).unwrap();
         if !project["programs"].as_object().is_some_and(|programs| programs.contains_key(path)) {
-            // python would raise KeyError here; the wire layer reports it as an engine bug —
-            // every legitimate caller keys programs by the stored path
+            // the wire layer reports it as an engine bug: every legitimate caller keys programs by the stored path
             return Err(err("fake_bug", format!("no program {path} in {ident}")));
         }
         Ok(&mut project["programs"][path])
@@ -422,7 +414,7 @@ impl FakeEngine {
         Err(err_details("conflict", message, with_reason))
     }
 
-    /// The dispatch body of python's `call` — the wire layer logs and locks; here both happen.
+    /// Answers one command; logs it and locks the daemon.
     pub fn dispatch(&mut self, command: &str, fields: Value) -> Result<Value, Box<EngineError>> {
         let shared = self.daemon.clone();
         let mut daemon = shared.lock().unwrap();
@@ -449,9 +441,6 @@ impl FakeEngine {
             "status" => self.status(daemon),
             "refresh" => Ok(json!({"refreshed": false})),
             "cancel" => Ok(json!({"cancelled": true})),
-            // python's FakeEngine has no `shutdown` of its own; every suite that stops the engine
-            // patches one in (`mock.patch.object(FakeEngine, "_shutdown", ..., create=True)`), and
-            // the patched method answers exactly this — so the unpatched absence is unobservable.
             "shutdown" => Ok(json!({"stopping": true})),
             "decompile" => self.decompile(daemon, &fields),
             "script" => Ok(json!({"output": "user script ran\n", "mode": "contained", "truncated": false})),
@@ -521,7 +510,7 @@ impl FakeEngine {
         let Some(_stored) = stored else {
             return Err(err("not_found", format!("no program {path}")));
         };
-        // python builds the key from the REQUEST path, not the stored one: "%s:/%s" of lstrip
+        // the key is built from the REQUEST path, not the stored one
         let key = format!("{}:/{}", project_id, path.trim_start_matches('/'));
         if writable {
             self.upgrade_gate(daemon, &project, &key, upgrade, backup.as_ref())?;
@@ -633,7 +622,7 @@ impl FakeEngine {
         let project = fields.get("project").and_then(Value::as_str).unwrap_or("").to_owned();
         let path = fields.get("path").and_then(Value::as_str).unwrap_or("").to_owned();
         let purpose = fields.get("purpose").and_then(Value::as_str).map(str::to_owned);
-        // python: project_by_id unless the string is a path to an existing folder/a gpr path
+        // by id, unless the string is a path to an existing folder or a .gpr
         let as_path = Path::new(&project);
         let source = if as_path.extension().is_none() && !as_path.exists() {
             daemon.project_by_id(&project)?.clone()
@@ -787,14 +776,14 @@ impl FakeEngine {
     }
 }
 
-/// project key lookup helper: mutable access to the project whose `id` matches.
+/// The project whose `id` matches.
 fn project_key_mut<'a>(daemon: &'a mut Daemon, ident: &str) -> Option<&'a mut Value> {
     let key =
         daemon.projects.iter().find(|(_, project)| project.get("id").and_then(Value::as_str) == Some(ident)).map(|(key, _)| key.clone())?;
     daemon.projects.get_mut(&key)
 }
 
-/// python's `programs.get(path) or programs.get("/" + path.lstrip("/"))`: the stored key.
+/// The stored key of `path`, as given or with one leading slash.
 fn normalize_program_path(project: &Value, path: &str) -> Option<String> {
     if let Value::Object(programs) = &project["programs"] {
         if programs.contains_key(path) {
@@ -915,8 +904,7 @@ fn query_impl(engine: &mut FakeEngine, daemon: &mut Daemon, fields: &Value) -> R
     }))
 }
 
-/// The apply_overlays branch, python's for/else included: `staged` becomes live only when no edit
-/// broke the loop; `verify_before` mismatches carry their detail payload.
+/// `staged` becomes live only when no edit broke the loop; `verify_before` mismatches carry their detail payload.
 #[allow(clippy::too_many_arguments)]
 fn apply_overlays(
     engine: &FakeEngine,
@@ -1041,7 +1029,7 @@ fn apply_overlays(
         }
     }
     if !broken {
-        // python's for/else: the state lands only when no edit broke the loop
+        // the state lands only when no edit broke the loop
         staged["marker"] =
             if batch.get("state").is_none() || batch["state"].is_null() { json!("") } else { json!(py_dumps_compact(&batch["state"])) };
         out["overlay_state"] = staged["marker"].clone();
@@ -1049,7 +1037,7 @@ fn apply_overlays(
             out["effects"] = json!(rows);
         }
         // write the staged view back into the daemon's live state
-        let entry_key = entry["sha256"].clone(); // silence unused warning shape — the program write below is what matters
+        let entry_key = entry["sha256"].clone();
         let _ = entry_key;
         let program = FakeEngine::program(daemon, program_key)?;
         program["live"] = staged;
@@ -1088,10 +1076,10 @@ impl Engine for FakeEngine {
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Class-level caps/runs/revisions, as python's class attributes: shared by every instance.
+/// Shared by every instance.
 pub static ISOLATING_REVISIONS: AtomicU64 = AtomicU64::new(0);
 
-/// FakeEngine plus the E4/E7 script-isolation surface (opt-in through caps).
+/// FakeEngine plus the script-isolation surface (opt-in through caps).
 pub struct IsolatingEngine {
     pub inner: FakeEngine,
     pub caps: Value,
@@ -1109,9 +1097,8 @@ impl Engine for IsolatingEngine {
         if command == "script" {
             let isolation = fields.get("isolation").and_then(Value::as_str).map(str::to_owned);
             if isolation.is_some() {
-                // python's `call` records every command and pops `fail_next` before dispatching; the
-                // isolation interception happens inside `_script`, after both — so an isolated run is
-                // recorded exactly like any other command.
+                // `fail_next` is popped and the command recorded before the isolation interception, so an isolated
+                // run is recorded exactly like any other command.
                 {
                     let shared = self.inner.daemon.clone();
                     let mut daemon = shared.lock().unwrap();
@@ -1199,7 +1186,6 @@ impl IsolatingEngine {
         let seen =
             if matches!(isolation.as_str(), "private" | "worker") { entry["saved"].clone() } else { FakeEngine::view(&entry).clone() };
         let attempted = if args.iter().any(|arg| arg.as_str() == Some("mutate")) { 1 } else { 0 };
-        // python: json.dumps(seen["names"], sort_keys=True) — spaced separators
         let names_dump = py_dumps_sorted(&seen["names"]);
         let mode = match isolation.as_str() {
             "exclusive" => "contained",
@@ -1226,14 +1212,13 @@ impl IsolatingEngine {
     }
 }
 
-/// `fakewire.WireDaemon(root, install)` with the python coupling: hello answers the LIVE daemon
-/// release and hello_extra at call time (tests mutate both between syncs), hydraVersion naming the
-/// testlib release, engines from the shared singleton.
+/// A wire daemon whose hello answers the LIVE daemon release and hello_extra at call time (tests mutate both between
+/// syncs), with engines from the shared singleton.
 pub fn wire_daemon(root: &Path, install: &Path) -> crate::fakewire::WireDaemon {
     wire_daemon_with(root, install, FakeEngine::factory())
 }
 
-/// `wire_daemon` with a caller-chosen engine factory (python's `WireDaemon(..., engine=ENGINE)`).
+/// `wire_daemon` with a caller-chosen engine factory.
 pub fn wire_daemon_with(root: &Path, install: &Path, factory: crate::fakewire::EngineFactory) -> crate::fakewire::WireDaemon {
     let wire = crate::fakewire::WireDaemon::new(root, install, "rusticre", &crate::testlib::release(), factory);
     let token = wire.token.clone();
@@ -1266,12 +1251,10 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// python suites run sequentially against the module singleton; rust tests parallelize, so
-    /// every test that touches the shared daemon serializes on this.
+    /// Tests run in parallel: every test that touches the shared daemon serializes on this.
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    /// The python scenario oracle, replayed step for step: open, rename overlay, decompile, save,
-    /// persist bytes, status rows, reset semantics. Generated by running the real fakehydra.py.
+    /// Open, rename overlay, decompile, save, persist bytes, status rows, reset semantics; the pinned values are recorded.
     #[test]
     fn the_scenario_matches_the_python_oracle() {
         let _serial = SERIAL.lock().unwrap();
@@ -1329,7 +1312,7 @@ mod tests {
             .unwrap();
         let output: Value = serde_json::from_str(reply["output"].as_str().unwrap()).unwrap();
         assert_eq!(output["ok"], json!(true));
-        // the overlay marker is the COMPACT separators flavor — oracle: {"epoch":8}
+        // the overlay marker is the COMPACT separators flavor
         assert_eq!(output["overlay_state"], json!("{\"epoch\":8}"));
         assert_eq!(reply["mode"], json!("owner"));
 
@@ -1338,7 +1321,7 @@ mod tests {
         assert_eq!(reply["c"], json!("void start(void) {}\n"));
 
         let reply = engine.call("save", json!({"program": key})).unwrap();
-        // python oracle for this exact scenario: CPython computed rev-83272aa105fb
+        // the recorded revision of this exact scenario
         let revision = reply["revision"].as_str().unwrap().to_owned();
         assert_eq!(revision, "rev-83272aa105fb");
 
@@ -1363,11 +1346,9 @@ mod tests {
     /// Revision-hash vectors computed with CPython hashlib+json — the exact serialization flavors.
     #[test]
     fn the_revision_hash_matches_cpython() {
-        // {"a.exe"...} single-program state -> rev-bafa776c41c4 (CPython oracle)
         let saved = json!({"/a.exe": {"marker": "", "names": {}}});
         let digest = sha256_hex(py_dumps_sorted(&saved).as_bytes());
         assert_eq!(format!("rev-{}", &digest[..12]), "rev-bafa776c41c4");
-        // two programs with a rename -> rev-1a75fc73494b
         let saved = json!({
             "/p1.exe": {"marker": "", "names": {"0x1000": "main"}},
             "/p2.exe": {"marker": "", "names": {}},
@@ -1429,7 +1410,6 @@ mod tests {
         assert!(engine.call("open_program", json!({"path": "/a.exe", "project": "p1"})).is_ok());
     }
 
-    /// busy_with_holder: the exact shape of the v3 busy error.
     #[test]
     fn busy_shape() {
         let busy = busy_with_holder(1000, 4200, 7);

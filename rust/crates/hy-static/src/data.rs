@@ -1,4 +1,4 @@
-//! `data` rows: `RusticQuery.data` from the stored listing, symbols, references and memory.
+//! `data` rows from the stored listing, symbols, references and memory.
 //!
 //! The answer is the defined data containing an address (with synthesized components — the
 //! datatype's layout applied to memory, exactly as `DataDB` builds them), the labels at the
@@ -30,13 +30,11 @@ fn uint_le(bytes: &[u8]) -> u64 {
 
 /// `getDefaultValueRepresentation` for the scalar classes: unsigned values print hexadecimal
 /// with the `h` suffix; the undefined widths zero-pad to their width while the named integer
-/// classes print the minimal digits, uppercase. Pointers print lowercase without a suffix.
+/// classes print the minimal digits, uppercase.
 fn scalar_hex(value: u64, width_bytes: i32, padded: bool) -> String {
     if padded && width_bytes > 0 { format!("{:0width$X}h", value, width = (width_bytes as usize) * 2) } else { format!("{value:X}h") }
 }
 
-/// The value text of a defined scalar/pointer/string row, `Data.getDefaultValueRepresentation`.
-/// Composites, arrays and enums render empty.
 /// The component layout `PERichTableDataType` synthesizes at runtime: the XOR-masked `DanS`
 /// field, three padding dwords, the product records, the plaintext `Rich` signature and the
 /// mask itself. The mask is the final dword of the row; the record count derives from the
@@ -196,6 +194,8 @@ fn resolve_typedef<'a>(types: &'a DataTypes, t: &'a DataType) -> &'a DataType {
     cur
 }
 
+/// `Data.getDefaultValueRepresentation`: the value text of a scalar, pointer, enum, GUID, string or character-array row.
+/// Composites, other arrays and structure-like built-ins render empty.
 fn value_repr(program: &StaticProgram, types: &DataTypes, t: &DataType, offset: u64, length: i32) -> String {
     use DataTypeKind as K;
     if length <= 0 {
@@ -248,7 +248,7 @@ fn value_repr(program: &StaticProgram, types: &DataTypes, t: &DataType, offset: 
             }
         }
         K::Array => {
-            // Arrays of char render as the quoted string when the content is printable.
+            // Character arrays render as quoted strings; any other array renders empty.
             if let Some(base_id) = t.base
                 && let Some(bt) = types.get(base_id)
             {
@@ -263,7 +263,6 @@ fn value_repr(program: &StaticProgram, types: &DataTypes, t: &DataType, offset: 
         }
         _ => {}
     }
-    // Strings render their content quoted; char arrays render as quoted strings when printable.
     let class = t.class_name.as_deref().unwrap_or("");
     let base_name = t.name.split(['[', ' ']).next().unwrap_or(&t.name);
     if class.ends_with("StringDataType") || class.ends_with("UnicodeDataType") || t.name == "TerminatedCString" || t.name == "string" {
@@ -370,7 +369,7 @@ fn escape_char(c: u32) -> String {
     }
 }
 
-/// `RusticQuery.dataSummary` for a data row (top-level or synthesized component).
+/// The summary of a data row (top-level or synthesized component).
 fn data_summary(
     program: &StaticProgram,
     types: &DataTypes,
@@ -680,7 +679,6 @@ fn type_label_prefix(program: &StaticProgram, types: &DataTypes, t: &DataType, o
                 && let Some(bt) = types.get(base_id)
             {
                 if bt.name == "char" || bt.class_name.as_deref().map(|c| c.ends_with("StringDataType")).unwrap_or(false) {
-                    // char arrays render their content like strings
                     let content = string_content(program, offset, length.max(1) as usize, false);
                     let clean = string_label_content(&content);
                     if !clean.is_empty() {
@@ -746,7 +744,6 @@ fn dynamic_data_label(program: &StaticProgram, types: &DataTypes, t: &DataType, 
     if let Some(prefix) = type_label_prefix(program, types, t, offset, length) {
         return Some(format!("{prefix}_{hexpart}"));
     }
-    // No class prefix: the reference-level default (`DAT_`, `LAB_`, ...).
     Some(reference_level_label(program, offset))
 }
 
@@ -800,8 +797,8 @@ fn containing_data_start(program: &StaticProgram, address: u64) -> Option<(i64, 
     defined_data_containing(program, address).ok().flatten().filter(|&(_, start)| start == address)
 }
 
-/// The `table` option of `RusticQuery.data`: consecutive initialised pointer-sized words from `address`, each with the
-/// block and the function its value lands on.
+/// The `table` option: consecutive initialised pointer-sized words from `address`, each with the block and the function its
+/// value lands on.
 fn pointer_table(program: &StaticProgram, address: u64, limit: usize, out: &mut serde_json::Map<String, Value>) -> Result<()> {
     // The plane opens x86:LE:64 programs only.
     const SIZE: u64 = 8;
@@ -850,7 +847,7 @@ fn pointer_table(program: &StaticProgram, address: u64, limit: usize, out: &mut 
     Ok(())
 }
 
-/// `RusticQuery.data` for the request's address; `table` adds the raw pointer view.
+/// The `data` action for the request's address; `table` adds the raw pointer view.
 pub fn data_answer(
     program: &StaticProgram,
     address: u64,
@@ -900,7 +897,6 @@ pub fn data_answer(
     let types = facade.data_types().map_err(Error::from)?;
     match containing {
         None => {
-            // `IllegalArgumentException` in the engine; a deterministic fact of the stored rows.
             out.insert("data".into(), Value::Null);
         }
         Some((datatype_id, start)) => {

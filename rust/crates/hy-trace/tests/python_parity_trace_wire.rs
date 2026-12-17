@@ -1,10 +1,8 @@
-//! `hy_trace::wire::SegmentEncoder` (and `decode`, `redact_preview`) against the Python twin's recorded bytes
-//! (`rust/tests-data/python-parity/trace_wire.json`, recorded by `tools/record_python_parity.py` from
-//! `hydralysis.trace_wire`; replaces the byte-identity half of `tests/test_trace_wire.py`).
+//! `hy_trace::wire::SegmentEncoder` (and `decode`, `redact_preview`) against Python's recorded bytes
+//! (`rust/tests-data/python-parity/trace_wire.json`).
 //!
-//! Each scenario builds the site table the way the pyo3 binding `encoder_core` did (native/src/trace.rs), replays the
-//! recorded steps (a batch, a control event, a finalize) and requires Python's bytes at every step, then the same head,
-//! record count, stats, source_seq and per-site hits. A batch Python refused (WireError, a ValueError) must be refused
+//! Each scenario replays the recorded steps (a batch, a control event, a finalize) and requires Python's bytes at every
+//! step, then the same head, record count, stats, source_seq and per-site hits. A batch Python refused must be refused
 //! here too, with the same text, and change nothing but the `bad_batches` stat.
 
 use hy_trace::wire::{SegmentEncoder, Site, decode, redact_preview};
@@ -45,7 +43,7 @@ fn text(site: &Map<String, Value>, key: &str) -> Option<String> {
     site.get(key).filter(|v| !v.is_null()).map(|v| v.as_str().unwrap_or_else(|| panic!("{key} is text: {v}")).to_owned())
 }
 
-/// `encoder_core`'s reading of one Python site dict.
+/// A site of the table, from its recorded form.
 fn site_of(site: &Map<String, Value>) -> Site {
     let fields = match site.get("fields") {
         Some(Value::Array(items)) => items
@@ -99,7 +97,6 @@ fn step(encoder: &mut SegmentEncoder, step: &Value, at: &str) {
             let mut artifacts = BTreeMap::new();
             let got = encoder.encode(&bytes(&step["data"]), &mut artifacts);
             if let Some(error) = step.get("error") {
-                // WireError is a ValueError; the binding raised ValueError(message).
                 assert_eq!(error[0], "WireError", "{at}");
                 let message = got.expect_err(&format!("{at}: Python refused the batch"));
                 assert_eq!(message, error[1].as_str().unwrap(), "{at}: the refusal's text");
@@ -144,8 +141,6 @@ fn step(encoder: &mut SegmentEncoder, step: &Value, at: &str) {
     }
 }
 
-/// test_trace_wire.Encoding / ProfileEvents: the Rust encoder writes Python's bytes, step for step, and ends in the same
-/// state (head, count, stats, source_seq, hits per site).
 #[test]
 fn the_encoder_writes_pythons_bytes() {
     let value = fixture();
@@ -171,8 +166,6 @@ fn the_encoder_writes_pythons_bytes() {
     assert_eq!(steps, 77);
 }
 
-/// test_native_decoder_matches, the stack layout round trip and test_damaged_batches_are_refused: `decode` gives Python's
-/// header (keys in the same order) and records, and refuses what Python refused.
 #[test]
 fn decode_gives_pythons_header_and_records() {
     let value = fixture();
@@ -187,7 +180,7 @@ fn decode_gives_pythons_header_and_records() {
             continue;
         }
         let (h, records) = got.unwrap_or_else(|e| panic!("case {index}: {e}"));
-        // the binding's header dict, in its order
+        // the keys in the recorded order
         let header = json!({"producer_gen": h.producer_gen, "batch_seq": h.batch_seq, "qpc": h.qpc, "count": h.count,
             "attempted": h.attempted, "dropped": h.dropped, "read_failed": h.read_failed, "no_ring": h.no_ring});
         let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
@@ -205,7 +198,6 @@ fn decode_gives_pythons_header_and_records() {
     }
 }
 
-/// test_redaction_rules: the preview and the count of masked spans Python gave, at the Python test's limits.
 #[test]
 fn previews_are_redacted_as_python_redacts_them() {
     let value = fixture();

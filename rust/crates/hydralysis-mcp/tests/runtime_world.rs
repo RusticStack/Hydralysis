@@ -1,12 +1,7 @@
-//! The runtime differential machinery
-//! (Root, Script, masking, scenarios, drivers) used by `runtime_native`, `analysis_native` and `x86_native`.
-//! Included with `#[path]` — suite machinery, not harness crate code.
+//! The runtime differential machinery (root, script, masking, scenarios, drivers), included with `#[path]` by `runtime_native`,
+//! `analysis_native` and `x86_native`: it is suite machinery, not harness crate code.
 
 #![allow(dead_code)] // each consuming suite uses its own subset
-
-//! `tests/test_runtime_native.py` ported 1:1: the `runtime` tool of an x64 session — `hydralysis.exe` against
-//! the Python server's recorded answers, and proof the executable starts no Python. Windows-only: skipped
-//! elsewhere exactly as Python's `READY` gate skips.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -25,7 +20,6 @@ pub fn hy_fixture32() -> PathBuf {
     hy_fixture().with_file_name("hy-fixture32.exe")
 }
 
-/// The packaged 32-bit agent library, python's `PACKAGED_DLL32`.
 pub fn packaged_dll32() -> PathBuf {
     packaged_dll().with_file_name("hy_agent_dll32.dll")
 }
@@ -67,7 +61,7 @@ pub const RENAMED_HINTS: [(&str, &str); 3] = [
     (": run tools/watch_conformance.py; none matches", "; none matches"),
 ];
 
-/// `renamed_hints`: VALUE (a recorded answer) with `RENAMED_HINTS` applied to every text in it.
+/// VALUE (a recorded answer) with `RENAMED_HINTS` applied to every text in it.
 pub fn renamed_hints(value: &Value) -> Value {
     match value {
         Value::String(text) => {
@@ -148,7 +142,7 @@ pub fn masked_keys() -> HashSet<&'static str> {
         "ms",
         "hooks_at_start_ids",
         "at",
-        // deliberate: the hash of a probe's parameters here, of its generated script in Python
+        // deliberate: the hash of a probe's parameters here, of its generated script in the recording
         "script_sha256",
     ]
     .into_iter()
@@ -175,7 +169,7 @@ pub fn patterns() -> Vec<(regex::Regex, &'static str)> {
     ]
 }
 
-/// `relocate_entrypoint`: the frozen fixture fingerprint's linker-chosen entry RVA, relocated in the strings it appears in.
+/// The frozen fixture fingerprint's linker-chosen entry RVA, relocated in the strings it appears in.
 pub fn relocate_entrypoint(value: &Value) -> Value {
     match value {
         Value::String(text) => Value::String(entrypoint_regex().replace_all(text, "${1}<ENTRY-RVA>").into_owned()),
@@ -189,7 +183,7 @@ pub fn relocate_entrypoint(value: &Value) -> Value {
     }
 }
 
-/// `stable_apart`: ROWS with every `stable_sha256` masked, and the hashes in their order.
+/// ROWS with every `stable_sha256` masked, and the hashes in their order.
 pub fn stable_apart(rows: &Value) -> (Value, Vec<String>) {
     pub fn walk(value: &Value, found: &mut Vec<String>) -> Value {
         match value {
@@ -214,7 +208,7 @@ pub fn stable_apart(rows: &Value) -> (Value, Vec<String>) {
     (out, found)
 }
 
-/// `masked`: a value with per-run keys masked, the root folded to `<ROOT>` and the patterns applied.
+/// A value with per-run keys masked, the root folded to `<ROOT>` and the patterns applied.
 pub fn masked(value: &Value, root: &str, extra: &[&str]) -> Value {
     let keys = masked_keys();
     pub fn inner(value: &Value, root: &str, keys: &HashSet<&str>, extra: &[&str]) -> Value {
@@ -254,7 +248,7 @@ pub fn masked(value: &Value, root: &str, extra: &[&str]) -> Value {
     inner(value, root, &keys, extra)
 }
 
-/// `paths_apart`: where two replies differ, for a report that can be read.
+/// Where two replies differ, for a report that can be read.
 pub fn paths_apart(left: &Value, right: &Value, at: &str) -> Vec<String> {
     if let (Value::Array(a), Value::Array(b)) = (left, right) {
         if a.len() == b.len() {
@@ -283,7 +277,7 @@ pub fn alive(pid: u32) -> bool {
     processes::snapshot_processes().iter().any(|row| row.0 == pid)
 }
 
-/// `descendants`: every process under PID, by name — with the pid-reuse guard.
+/// Every process under PID, by name, with the pid-reuse guard.
 pub fn descendants(pid: u32) -> Vec<String> {
     let rows = processes::snapshot_processes();
     let mut found = Vec::new();
@@ -305,7 +299,7 @@ pub fn descendants(pid: u32) -> Vec<String> {
     found
 }
 
-/// `processes_of_this_test`: the process table without what runs from a known other folder.
+/// The process table without what runs from a known other folder.
 pub fn processes_of_this_test(root: &Path) -> Vec<(u32, u32, String)> {
     let inside = format!("{}\\", normcase_realpath(root));
     processes::snapshot_processes()
@@ -323,7 +317,7 @@ pub fn processes_of_this_test(root: &Path) -> Vec<(u32, u32, String)> {
 }
 
 pub fn normcase_realpath(path: &Path) -> String {
-    // os.path.normcase(os.path.realpath(root)): lowercase on Windows, symlinks resolved, no verbatim prefix.
+    // Lowercase, symlinks resolved, no verbatim prefix.
     let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let text = resolved.to_string_lossy().into_owned();
     text.strip_prefix("\\\\?\\").unwrap_or(&text).to_lowercase()
@@ -333,9 +327,7 @@ pub fn is_python_name(name: &str) -> bool {
     matches!(name, "python.exe" | "pythonw.exe" | "py.exe")
 }
 
-// ---- Root: the workspace plus the targets -------------------------------------------------------------------------
-
-/// `Root`: the test workspace plus the targets — a marked fixture (fixture mode) and an unmarked one.
+/// The test workspace plus the targets: a marked fixture (fixture mode) and an unmarked one.
 pub struct Root {
     pub workspace: Workspace,
     pub root: PathBuf,
@@ -346,9 +338,9 @@ pub struct Root {
     pub site_rva: i64,
     pub cell_rva: i64,
     pub prologue: String,
-    /// Python's `FIXTURE` class attribute: which fixture binary this root builds from.
+    /// The fixture binary this root builds from.
     pub fixture: PathBuf,
-    /// Python's `STAMP_ARCH`: the architecture its watch stamp is written under.
+    /// The architecture its watch stamp is written under.
     pub stamp_arch: &'static str,
 }
 
@@ -369,7 +361,7 @@ impl Root {
         }
     }
 
-    /// `X86Root`: the same root built on the 32-bit fixture, its stamp named x86.
+    /// The same root built on the 32-bit fixture, its stamp named x86.
     pub fn new32(root: PathBuf) -> Self {
         let mut root = Self::new(root);
         root.fixture = hy_fixture32();
@@ -439,11 +431,9 @@ pub fn run_capture(exe: &Path, args: &[&str], _timeout_s: u64) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-// ---- Script: one server through one scenario -----------------------------------------------------------------------
-
 pub type AfterEach = Box<dyn FnMut(&str)>;
 
-/// `Script`: one server through one scenario — every reply, masked, by label.
+/// One server through one scenario: every reply, masked, by label.
 pub struct Script {
     pub server: Pipe,
     pub root_root: PathBuf,
@@ -514,7 +504,7 @@ impl Script {
         started["session"].as_str().unwrap().to_string()
     }
 
-    /// `gone`: the worker answers its detach and then exits.
+    /// Waits until the worker has answered its detach and exited.
     pub fn gone(&mut self, session: &str) {
         let end = Instant::now() + Duration::from_secs(30);
         loop {
@@ -548,8 +538,6 @@ impl Script {
 pub fn filetime_ms(ticks: u64) -> i64 {
     (ticks / 10_000 - 11_644_473_600_000) as i64
 }
-
-// ---- the scenarios -------------------------------------------------------------------------------------------------
 
 pub fn hexu(value: i64) -> String {
     format!("{value:#x}")
@@ -829,7 +817,7 @@ pub fn breakpoints(s: &mut Script, root: &Root) {
     s.call("detach after exit", "detach", json!({"session": session}), &[]);
     s.gone(&session.clone());
     s.owned.clear();
-    // c: a paused spawn given up on is resumed, or it would stay suspended for good.
+    // A paused spawn given up on is resumed, or it would stay suspended for good.
     let session = s.spawn("spawn to give up on", &root.marked.clone(), &root.digest.clone(), &["pause".into()]);
     let pid = s.pids.iter().copied().max_by_key(|pid| alive(*pid)).unwrap();
     s.call("detach a paused spawn", "detach", json!({"session": session}), &[]);
@@ -1064,15 +1052,13 @@ pub fn watches(s: &mut Script, root: &Root) {
     }
 }
 
-// ---- the drivers ---------------------------------------------------------------------------------------------------
-
-/// `pe_stamp`: the COFF header's TimeDateStamp as a reply shows it.
+/// The COFF header's TimeDateStamp as a reply shows it.
 pub fn pe_stamp(data: &[u8]) -> String {
     let header = u32::from_le_bytes(data[0x3C..0x40].try_into().unwrap()) as usize;
     format!("{:#x}", u32::from_le_bytes(data[header + 8..header + 12].try_into().unwrap()))
 }
 
-/// `built_values`: what a reply can hold of this machine's build — relocated in a recording.
+/// What a reply can hold of this machine's build, relocated in a recording.
 pub fn built_values() -> Vec<(String, String)> {
     let data = std::fs::read(hy_fixture()).unwrap();
     let mut marked = data.clone();
@@ -1114,7 +1100,7 @@ pub fn env_with(workspace: &Workspace, extra: &[(&str, &str)]) -> std::collectio
     env
 }
 
-/// `run_on`: one scenario on a fresh rebuild; the rows it recorded, masked.
+/// One scenario on a fresh rebuild; the rows it recorded, masked.
 pub fn run_on(root: &mut Root, scenario: fn(&mut Script, &Root), watch: bool, python_seen: &mut Vec<String>) -> Vec<(String, bool, Value)> {
     root.rebuild();
     root.settings(json!({}));
@@ -1153,8 +1139,7 @@ pub fn run_scenario_watched(script: &mut Script, root: &Root, scenario: fn(&mut 
     python_seen.extend(seen.lock().unwrap().iter().cloned());
 }
 
-/// `relocate_fixture_header`: bytes 0x3c..0x3f of the fixture's first page are the linker-chosen
-/// PE header offset, which changed with the toolchain.
+/// Bytes 0x3c..0x3f of the fixture's first page are the linker-chosen PE header offset, which a toolchain update moves.
 pub fn relocate_fixture_header(rows: &mut [(String, bool, Value)]) {
     for row in rows.iter_mut() {
         if row.0 == "read bad layout field" {
@@ -1222,10 +1207,8 @@ pub fn json_of(value: &RecordedValue) -> Value {
     }
 }
 
-/// One scenario by name, python's `SCENARIOS` values.
 pub type ScenarioFn = fn(&mut Script, &Root);
 
-/// `SCENARIOS`: the six by name, as python's table.
 pub fn scenarios() -> [(&'static str, ScenarioFn); 6] {
     [
         ("refusals", refusals_with_no_session),
@@ -1281,11 +1264,7 @@ pub fn differential(case: &str, scenario: fn(&mut Script, &Root)) {
     let _ = std::fs::remove_dir_all(&temp);
 }
 
-// ---- RuntimeDifferential -------------------------------------------------------------------------------------------
-
-// ---- WorkersEnd ----------------------------------------------------------------------------------------------------
-
-/// `spawned` (WorkersEnd): a session that nobody detaches — its host, and the worker's and target's identities.
+/// A session that nobody detaches: its host, and the worker's and target's identities.
 pub struct Spawned {
     pub server: Pipe,
     pub worker_pid: u32,
@@ -1322,7 +1301,7 @@ pub fn spawned_workers(workspace: &Workspace, root: &Root, settings: Value) -> S
     Spawned { server, worker_pid, worker_created_ms, target_pid, target_created_ms, folder }
 }
 
-/// The workers root built on either fixture, python's `ROOT` class attribute.
+/// The workers root, built on either fixture.
 pub fn workers_root_as(make_root: fn(PathBuf) -> Root) -> (PathBuf, Root) {
     let temp = tempdir("hydralysis-workers-");
     let root = make_root(temp.join("w"));
@@ -1337,8 +1316,6 @@ pub fn wait_gone(worker_pid: u32, worker_created_ms: i64) -> f64 {
     }
     started.elapsed().as_secs_f64()
 }
-
-// ---- AgentLibrary --------------------------------------------------------------------------------------------------
 
 pub struct AgentSpawn {
     pub refused: bool,
@@ -1402,8 +1379,6 @@ pub fn agent_library_root() -> (PathBuf, Root, PathBuf, PathBuf) {
 pub fn no_target(rows: &[(u32, u32, String)]) -> bool {
     !rows.iter().any(|row| row.2.to_lowercase() == "fixture.exe")
 }
-
-// ---- WorkersEnd bodies, shared with the x86 suite as python inherits them --------------------------------------
 
 /// The body of `test_the_harness_ends_what_a_failed_test_left`, on either fixture.
 pub fn harness_ends_impl(make_root: fn(PathBuf) -> Root) {

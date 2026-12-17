@@ -1,5 +1,4 @@
-//! Shared fixtures for the lineage / backups / events tests (the port of tests/test_commit.py `World` and
-//! tests/fakehydra.py `FakeEngine`, reduced to what the storage layer touches).
+//! Shared fixtures for the lineage, backups and events tests.
 #![allow(dead_code)]
 
 use hy_store::backups::{BackupEngine, EngineFailure};
@@ -57,7 +56,7 @@ impl World {
 
 type Hook = Box<dyn Fn(&Path, &Path) + Send + Sync>;
 
-/// `fakehydra.FakeEngine` reduced to `fork_project` / `close_project`: copies the project folder like a clone and writes a sidecar.
+/// Forks by copying the project folder like a clone and writing a sidecar.
 pub struct FakeEngine {
     pub calls: Mutex<Vec<(String, Value)>>,
     pub fail_paths: Vec<String>,

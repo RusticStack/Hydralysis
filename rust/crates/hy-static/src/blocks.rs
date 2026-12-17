@@ -1,4 +1,4 @@
-//! `blocks` rows: `RusticQuery.blocks` — Ghidra's BasicBlockModel over the stored program listing.
+//! `blocks` rows: Ghidra's BasicBlockModel over the stored program listing.
 //!
 //! The model partitions the function body at control-flow boundaries, exactly as
 //! `SimpleBlockModel`/`BasicBlockModel` do over the live listing: an instruction starts a block
@@ -35,7 +35,7 @@ pub enum Flow {
     JumpTerminator,
     /// ret and friends: execution does not continue.
     Terminator,
-    /// Bytes the classifier does not know: the lane declines.
+    /// Bytes the classifier does not know: the plane declines.
     Unknown,
 }
 
@@ -135,7 +135,7 @@ impl Flow {
 /// Only opcode-level parsing: prefixes are scanned, REX must precede the opcode, the two-byte
 /// maps are entered through 0x0F. Operand sizes never matter; the modrm reg digit only for the
 /// 0xFF group. Anything unusual (xbegin, int, sysenter, far transfers) is `Unknown` so the
-/// caller declines the lane rather than risk a wrong partition.
+/// caller declines rather than risk a wrong partition.
 pub fn classify_x86(bytes: &[u8]) -> Flow {
     let mut i = 0usize;
     // Legacy prefixes; a REX byte is only a prefix immediately before the opcode, but for flow
@@ -179,7 +179,7 @@ pub fn classify_x86(bytes: &[u8]) -> Flow {
     }
 }
 
-/// The flow-override ordinal stored in instruction flags bits 1-3 (pinned in the decompile lane).
+/// The flow-override ordinal stored in instruction flags bits 1-3.
 fn flow_override(flags: u8) -> u8 {
     (flags >> 1) & 7
 }
@@ -270,7 +270,6 @@ struct Block {
 
 pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limit: usize, out: &mut Map<String, Value>) -> Result<()> {
     let default_space = program.default_space().to_owned();
-    // The function at or containing the address, from the joined function rows.
     let functions = program.facade().functions();
     let mut target: Option<&ghidra_progdb::query::FunctionInfo> = None;
     for f in functions.iter() {
@@ -295,7 +294,6 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
         return Err(Error::unsupported("function body is empty"));
     }
 
-    // Instructions of the whole program once, filtered to the body.
     let rows = program.db().instructions().map_err(|e| Error::failed(format!("instructions: {e}")))?;
     let body_contains = |a: u64| ranges.iter().any(|&(lo, hi)| lo <= a && a <= hi);
 
@@ -371,7 +369,6 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
         }
     }
 
-    // Symbols inside the body: block starts.
     let symbols = program.db().symbols().map_err(|e| Error::failed(format!("symbols: {e}")))?;
     let mut symbol_at = std::collections::BTreeSet::new();
     for sym in &symbols {
@@ -383,12 +380,10 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
         }
     }
 
-    // References from inside the body, grouped by from-address, plus the set of in-body
-    // reference targets: `SymbolTable.hasSymbol` is true for any address with a reference to
-    // it (stored symbol or not), and that is what the block model consults for block starts.
+    // `SymbolTable.hasSymbol` is true for any address with a reference to it (stored symbol or not), and that is what the
+    // block model consults for block starts.
     let refs_from = program.db().references_from().map_err(|e| Error::failed(format!("references: {e}")))?;
-    // References keyed by ram from-address program-wide (table data entries are outside any
-    // function body). Targets keep their numeric offset and space for the expansion logic.
+    // Keyed by from-address program-wide: table data entries are outside any function body.
     let mut ref_map: std::collections::BTreeMap<u64, Vec<(u64, String, String, i8)>> = std::collections::BTreeMap::new();
     let mut ref_targets: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
     for (from, list) in &refs_from {
@@ -404,8 +399,7 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
                     let text = if *ts == default_space {
                         format!("0x{to:x}")
                     } else {
-                        // Non-ram targets print as the space name plus a zero-padded
-                        // offset, exactly `EXTERNAL:00000005` in the oracle.
+                        // Non-ram targets print as the space name plus a zero-padded offset: `EXTERNAL:00000005`.
                         format!("0x{}:{:08x}", ts, to)
                     };
                     ref_map.entry(*fo).or_default().push((*to, ts.clone(), text, r.ref_type));
@@ -436,7 +430,6 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
     }
     // The indirection expansion for one target address: references from the data primitive at
     // exactly that address, filtered like SimpleDestReferenceIterator.followIndirection.
-    // Returns the expansion destinations in queue order.
     let expand_indirection = |target: u64, computed: &'static str| -> Vec<(u64, String, String, &'static str)> {
         let mut out = Vec::new();
         if let Some(refs) = ref_map.get(&target) {
@@ -452,7 +445,7 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
                     }
                 } else {
                     // External targets are skipped: the one-argument BasicBlockModel constructor
-                    // leaves includeExternals false, and the oracle confirms it.
+                    // leaves includeExternals false.
                     continue;
                 }
             }
@@ -477,7 +470,6 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
             None => true,
             Some(_) => {
                 let prev = &insns[idx - 1];
-                // Contiguity: the previous instruction must end exactly before this one.
                 let contiguous = prev.end + 1 == insn.addr;
                 !contiguous
                     || !prev.flow.falls_through()
@@ -496,7 +488,6 @@ pub fn blocks_answer(program: &crate::program::StaticProgram, address: u64, limi
         blocks.push(Block { start: s, end: last.end, last: last.addr });
     }
 
-    // Build rows capped by limit, exactly RusticQuery's shape.
     let mut rows_out = Vec::new();
     for (bi, block) in blocks.iter().enumerate() {
         if rows_out.len() >= limit {

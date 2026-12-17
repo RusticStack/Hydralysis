@@ -1,7 +1,6 @@
 //! The `hydralysis/environment` metadata of the initialize reply.
 //!
-//! The report (`environment.describe()`: configuration, data root, engine release, file system) is computed here, once,
-//! when the host starts.
+//! The report (configuration, data root, engine release, file system) is computed here, once, when the host starts.
 
 use serde_json::{json, Value};
 use std::sync::{Arc, Condvar, Mutex};
@@ -22,7 +21,7 @@ impl EnvSlot {
         self.ready.notify_all();
     }
 
-    /// The report once it is known (it always is within `timeout`).
+    /// The report, or after `timeout` without one a report that says so.
     pub fn get(&self, timeout: Duration, version: &str) -> Value {
         let guard = self.value.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let (guard, _) =
@@ -48,7 +47,6 @@ pub fn resolve(slot: Arc<EnvSlot>, version: String) {
             slot.set(report);
             return;
         }
-        // There is no Python worker to describe what the native report does not.
         let why = "the native environment report does not describe this configuration";
         eprintln!("hydralysis: the environment report is unavailable: {why}");
         slot.set(unavailable(&version, why));

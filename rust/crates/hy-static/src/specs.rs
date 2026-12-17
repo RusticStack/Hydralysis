@@ -2,8 +2,7 @@
 //! path stays free of any engine installation. `registers-x86-64.txt` is the register
 //! table the engine's own oracle dumped from the stock language (name/offset/size per
 //! line); `x86-64-win.cspec` is the unmodified engine data file (Apache-2.0, like the
-//! vendored crates). Parsing is `ghidra-lang`, validated byte for byte against the Java
-//! engine in the engine repo.
+//! vendored crates).
 
 use ghidra_lang::cspec::{CompilerSpec, LanguageInfo, PrototypeModel, RegisterTable};
 use std::sync::OnceLock;

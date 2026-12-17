@@ -1,8 +1,7 @@
 //! Test work directories under an explicit root, never the ambient TEMP.
 //!
-//! Ported from `tests/support.py`. `HYDRALYSIS_TEST_ROOT` selects the root
-//! (falling back to `RUSTICRE_TEST_ROOT`, then `<repo>/test-work`). Ghidra
-//! refuses dot-prefixed path components, so the default is dot-free on every host.
+//! `HYDRALYSIS_TEST_ROOT` selects the root (falling back to `RUSTICRE_TEST_ROOT`, then
+//! `<repo>/test-work`). Ghidra refuses dot-prefixed path components, so the default is dot-free on every host.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -68,7 +67,6 @@ impl Drop for WorkDir {
     }
 }
 
-/// Convenience constructor matching `support.workdir(prefix="t")`.
 pub fn workdir(prefix: &str) -> io::Result<WorkDir> {
     WorkDir::new(prefix)
 }

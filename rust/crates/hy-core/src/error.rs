@@ -1,4 +1,4 @@
-//! Error types. Display strings equal the Python exceptions' `str()` so messages stay identical.
+//! The display strings equal the messages Python gave, which the recordings pin.
 
 use std::path::Path;
 
@@ -6,27 +6,21 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// Operating-system error (FileNotFoundError, PermissionError, ... in Python).
     #[error("{0}")]
     Io(#[from] std::io::Error),
-    /// Python `ValueError`: a refusal with a message.
+    /// A refusal with a message.
     #[error("{0}")]
     Value(String),
-    /// `durable.StoreCorrupt` (code `store_corrupt`).
     #[error("{}", store_corrupt_message(path, backup, reasons))]
     StoreCorrupt { path: String, backup: String, reasons: Vec<(String, String)> },
-    /// `durable.LineageCorrupt` (code `lineage_corrupt`).
     #[error(
         "lineage_corrupt: {path} has an invalid line at byte {offset} followed by a valid line; reads stop at the last good line, appends are refused until it is repaired"
     )]
     LineageCorrupt { path: String, offset: u64, records: Vec<serde_json::Value> },
-    /// `locks.LockBusy` (a ValueError in Python).
     #[error("{what} is busy ({lock}); retry shortly")]
     LockBusy { what: String, path: String, lock: String, waited_s: f64, retry_after_ms: u64 },
-    /// `durable.FaultInjected`.
     #[error("{0}")]
     FaultInjected(String),
-    /// JSON decode failure.
     #[error("{0}")]
     Json(String),
 }
@@ -44,7 +38,7 @@ impl Error {
         Error::Value(message.into())
     }
 
-    /// The machine-readable code Python exposes as `.code`, when the error has one.
+    /// The machine-readable code, when the error has one.
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Error::StoreCorrupt { .. } => Some("store_corrupt"),

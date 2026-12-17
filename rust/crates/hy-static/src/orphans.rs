@@ -1,5 +1,5 @@
-//! The `orphans` lane: decoded instructions in the saved listing that no function contains,
-//! grouped into contiguous runs exactly as `RusticQuery.orphans` produces them.
+//! `orphans`: decoded instructions in the saved listing that no function contains, grouped into contiguous runs as the
+//! engine groups them.
 use ghidra_progdb::Address;
 use serde_json::{Map, Value, json};
 
@@ -36,7 +36,6 @@ pub fn orphans_answer(
         })
     };
 
-    // All instruction rows in ram, sorted.
     let rows = program.db().instructions().map_err(|e| Error::failed(format!("instructions: {e}")))?;
     let mut starts: Vec<(u64, u8)> = rows
         .iter()
@@ -47,14 +46,13 @@ pub fn orphans_answer(
         .collect();
     starts.sort_unstable();
 
-    // Function lookup for inbound reference rows.
     let function_name_at = |a: u64| -> Option<String> {
         let idx = ranges.partition_point(|&(_, hi)| hi < a);
         if idx < ranges.len() && ranges[idx].0 <= a && a <= ranges[idx].1 {
             // Find the function whose body range this is; entries are unique per function.
             for f in program.facade().functions().iter() {
                 if f.body.iter().any(|r| r.space == default_space && r.min <= a && a <= r.max) {
-                    // Default-named functions print as FUN_<entry>, exactly as the oracle does.
+                    // Default-named functions print as FUN_<entry>.
                     return Some(match f.name.as_deref() {
                         Some(n) if !n.is_empty() => n.to_string(),
                         _ => match f.entry {
@@ -131,7 +129,6 @@ pub fn orphans_answer(
             continue;
         }
 
-        // Entry bytes: up to 16, uppercase space-separated hex.
         let head_len = ((end - start + 1).min(16)) as usize;
         let head = program.read_bytes(start, head_len).map_err(|e| Error::failed(format!("head bytes: {e}")))?;
         let entry_bytes = head.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ");

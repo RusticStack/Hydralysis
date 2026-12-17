@@ -1,5 +1,4 @@
-//! Durable jobs without a Python worker (`overlayjobs.py`, `views.run_job`): the record, its updates under `job.lock`, the
-//! publish worker's loop, and the lookup of a publish's job.
+//! Durable jobs: the record, its updates under `job.lock`, the publish worker's loop, and the lookup of a publish's job.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -23,7 +22,6 @@ use serde_json::{Map, Value, json};
 
 use crate::host::NativeHost;
 
-/// `overlayjobs.TIMEOUT_S`.
 pub const TIMEOUT_S: i64 = 4 * 3600;
 const ACTIVE: [&str; 3] = ["queued", "running", "cancelling"];
 const JOB_LOCK_S: f64 = 30.0;
@@ -35,7 +33,7 @@ fn write_job(path: &Path, record: &Value) -> Result<()> {
     Ok(())
 }
 
-/// `overlayjobs._update`: read, change and write the record under its lock.
+/// Read, change and write the record under its lock.
 pub fn update(path: &Path, changes: &[(&str, Value)]) -> Result<Map<String, Value>> {
     let lock = path.with_extension("lock");
     let _guard = locked(&lock, JOB_LOCK_S, "overlay job")
@@ -54,7 +52,7 @@ fn alive(record: &Map<String, Value>) -> bool {
     identity(number("worker_pid"), number("worker_started_ms"))
 }
 
-/// `jobowner.public`: the owner's identity, never the token's hash.
+/// The owner's identity, never the token's hash.
 fn public(mut record: Map<String, Value>) -> Map<String, Value> {
     if let Some(owner) = record.get_mut("owner").and_then(Value::as_object_mut) {
         owner.remove("token_sha256");
@@ -62,7 +60,7 @@ fn public(mut record: Map<String, Value>) -> Map<String, Value> {
     record
 }
 
-/// `overlayjobs.status`, marking a dead worker interrupted.
+/// The record as a client sees it; an active job whose worker is dead is settled or marked interrupted.
 pub fn status(path: &Path) -> Result<Map<String, Value>> {
     let mut record = read_json(path).map_err(Error::Core)?;
     if record.is_empty() {
@@ -90,8 +88,8 @@ pub fn status(path: &Path) -> Result<Map<String, Value>> {
     Ok(public(record))
 }
 
-/// [`decided_publish`] for the job file at PATH, as `hy_orch::jobs::DECIDED_PUBLISH` takes it: the ended record, or `None` (not a
-/// decided publish, or the record could not be written).
+/// For the job file at PATH, as `hy_orch::jobs::DECIDED_PUBLISH` takes it: the ended record, or `None` (not a decided publish,
+/// or the record could not be written).
 pub fn reconcile_decided_publish(path: &Path) -> Option<Map<String, Value>> {
     let record = read_json(path).ok()?;
     decided_publish(path, &record)?.ok()
@@ -147,7 +145,7 @@ fn newest_jobs(settings: &Settings) -> Vec<PathBuf> {
     found.into_iter().map(|(_, path)| path).collect()
 }
 
-/// `views.publish_job_of`: the newest overlay job that published CSID, as `status` shows it. The fifty newest jobs are enough:
+/// The newest overlay job that published CSID, as [`status`] shows it. The fifty newest jobs are enough:
 /// a publish job is created when its changeset is sealed.
 #[must_use]
 pub fn publish_job_of(settings: &Settings, csid: &str) -> Option<Value> {
@@ -160,10 +158,9 @@ pub fn publish_job_of(settings: &Settings, csid: &str) -> Option<Value> {
     status(&path).ok().map(Value::Object)
 }
 
-/// What a job's worker is started with.
 #[derive(Debug, Clone)]
 pub struct WorkerLaunch {
-    /// The `hydralysis-mcp` executable. The caller may be another program (the Python extension), so it says.
+    /// The `hydralysis-mcp` executable. The caller may be another program, so it says.
     pub program: PathBuf,
     /// Set on the worker on top of what this process has.
     pub env: Map<String, Value>,
@@ -180,7 +177,6 @@ impl WorkerLaunch {
     }
 }
 
-/// The settings an overlay job's worker reads (`overlayjobs.start`'s keys and `WORKER_POLICY_KEYS`).
 const OVERLAY_KEYS: [&str; 22] = [
     "root",
     "hydra_dir",
@@ -205,7 +201,6 @@ const OVERLAY_KEYS: [&str; 22] = [
     "backup_root_warn_gb",
     "tampered_cache_s",
 ];
-/// The settings a publish job's worker reads (`views.start_job`'s keys).
 const PUBLISH_KEYS: [&str; 18] = [
     "root",
     "hydra_dir",
@@ -227,7 +222,7 @@ const PUBLISH_KEYS: [&str; 18] = [
     "backup_roots",
 ];
 
-/// `active(settings, target, view)`: the newest job of the target's view that has not ended.
+/// The newest job of the target's view that has not ended.
 fn active(settings: &Settings, name: &str, view: &str) -> Option<Map<String, Value>> {
     newest_jobs(settings).into_iter().find_map(|path| {
         let record = status(&path).ok()?;
@@ -297,13 +292,12 @@ fn write_worker_settings(folder: &Path, settings: &Settings, keys: &[&str]) -> R
     Ok(())
 }
 
-/// `views.start_job`: start the worker of a publish job for the sealed changeset in OPTIONS (`{csid, lineage}`). Returns the job as
-/// [`status`] shows it, plus `owner_token`.
+/// Start the worker of a publish job for the sealed changeset in OPTIONS (`{csid, lineage}`). Returns the job as [`status`]
+/// shows it, plus `owner_token`.
 ///
-/// No lock: the job's folder is this call's own, and nothing here depends on another job. `.start.lock` serialises the check of
-/// [`start_overlay`] (a running sync is reused), which a publish job does not make, and holding it across these durable writes made
-/// publishers time out on a slow disk with their changesets already sealed. The settings go first, so a job that can be found can
-/// be run.
+/// No lock: the job's folder is this call's own, and nothing here depends on another job. Holding `.start.lock` (which
+/// [`start_overlay`] needs to reuse a running sync) across these durable writes would make publishers time out on a slow disk
+/// with their changesets already sealed. The settings go first, so a job that can be found can be run.
 pub fn start_publish(
     settings: &Settings,
     name: &str,
@@ -331,8 +325,8 @@ pub fn start_publish(
     Ok(shown)
 }
 
-/// `overlayjobs.start`: kind `edit` (apply and record one bulk overlay), `commit` or `sync` (rebuild the working copy), in this
-/// binary. A sync that is already running is reused. The answer is the job as [`status`] shows it, plus `owner_token`.
+/// KIND is `edit` (apply and record one bulk overlay), `commit`, `sync` (rebuild the working copy; one already running is
+/// reused) or `diff`. The answer is the job as [`status`] shows it, plus `owner_token`.
 pub fn start_overlay(
     settings: &Settings,
     name: &str,
@@ -378,14 +372,11 @@ pub fn start_overlay(
     Ok(shown)
 }
 
-/// `overlayjobs.start(settings, name, "sync", view)`.
 pub fn start_sync(settings: &Settings, target: &hy_views::store::Target) -> Result<Map<String, Value>> {
     let name = target.get("name").and_then(Value::as_str).unwrap_or_default();
     let view = target.get("view").and_then(Value::as_str).unwrap_or_default();
     start_overlay(settings, name, "sync", "", &json!({}), view)
 }
-
-// ---- decompile jobs: `decompile_job.py` --------------------------------------------------------------------------------------
 
 struct Records;
 
@@ -415,7 +406,6 @@ fn job_failure(error: JobError) -> Error {
     }
 }
 
-/// `exporting.worker_settings`.
 #[must_use]
 pub fn worker_settings(settings: &Settings, target: &str, project: Value) -> Value {
     const FIELDS: [&str; 12] = [
@@ -441,7 +431,7 @@ pub fn worker_settings(settings: &Settings, target: &str, project: Value) -> Val
     Value::Object(result)
 }
 
-/// `decompile_job.start`: start (or find the running job of) the decompile CALL.
+/// Start (or find the running job of) the decompile CALL.
 pub fn start_decompile(settings: &Settings, call: &Value, reason: &str) -> Result<Map<String, Value>> {
     use hy_query::decompile_job::{call_key, find_running, job_path, new_record, status as job_status, update as job_update};
     let root = root_path(settings);
@@ -501,7 +491,6 @@ fn spawn_decompile(path: &Path, log_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The decompile job worker's entry point (`decompile_job.run`).
 pub fn decompile_main(path: &Path) -> i32 {
     hy_engine::stops::mark_background();
     let tick = Duration::from_secs_f64(hy_query::decompile_job::TICK_S);
@@ -525,7 +514,7 @@ pub fn decompile_main(path: &Path) -> i32 {
     }
 }
 
-/// What the watcher thread does when `cancel.request` appears.
+/// Ends the process when `cancel.request` appears in the job's folder.
 fn watch_cancel(path: PathBuf, cancelled: &'static str, stop: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         let request = path.parent().unwrap_or(Path::new("")).join("cancel.request");
@@ -568,7 +557,6 @@ pub fn error_class(error: &Error) -> &'static str {
     }
 }
 
-/// The record of a job that failed, as `views.run_job` and `overlayjobs.run` write it.
 pub fn record_failure(path: &Path, error: &Error) -> Result<()> {
     let changes: Vec<(&str, Value)> = match error {
         Error::View(view) => vec![
@@ -587,8 +575,8 @@ pub fn record_failure(path: &Path, error: &Error) -> Result<()> {
     Ok(())
 }
 
-/// `views.run_job`: lead or follow until the changeset is decided, and record the result in the job. A simulated kill leaves
-/// the record as it is, as the process exit it stands for does.
+/// Lead or follow until the changeset is decided, and record the result in the job. A simulated kill leaves the record as it is,
+/// as the process exit it stands for does.
 pub fn run_publish(path: &Path) -> Result<()> {
     let record = read_json(path).map_err(Error::Core)?;
     let settings = read_json(&path.parent().unwrap_or(Path::new("")).join("settings.json")).map_err(Error::Core)?;
@@ -619,7 +607,6 @@ pub fn run_publish(path: &Path) -> Result<()> {
     }
 }
 
-/// `overlayjobs.run`: kinds `edit`, `commit`, `sync` and `diff` (`crate::crossbuild`).
 pub fn run_overlay(path: &Path) -> Result<()> {
     let record = read_json(path).map_err(Error::Core)?;
     let settings = read_json(&path.parent().unwrap_or(Path::new("")).join("settings.json")).map_err(Error::Core)?;
@@ -650,7 +637,7 @@ pub fn run_overlay(path: &Path) -> Result<()> {
             Ok(())
         }
         Err(Error::Core(hy_core::Error::FaultInjected(message))) => Err(Error::Core(hy_core::Error::FaultInjected(message))),
-        // `overlayjobs.run` gives only a commit's refusal its payload; the others are `type: text`.
+        // only a commit's refusal gets its payload in the record; the others are `type: text`
         Err(Error::View(view)) if record.get("kind").and_then(Value::as_str) != Some("commit") => {
             update(
                 path,
@@ -662,7 +649,6 @@ pub fn run_overlay(path: &Path) -> Result<()> {
     }
 }
 
-/// The overlay job worker's entry point.
 pub fn overlay_main(path: &Path) -> i32 {
     hy_engine::stops::mark_background();
     match run_overlay(path) {
@@ -681,7 +667,7 @@ pub fn overlay_main(path: &Path) -> i32 {
     }
 }
 
-/// `views.main`: whatever happens before or around the worker's own handling goes into the record too.
+/// Whatever happens before or around the worker's own handling goes into the record too.
 pub fn publish_main(path: &Path) -> i32 {
     hy_engine::stops::mark_background();
     if hy_core::iotrace::active() {

@@ -1,4 +1,4 @@
-//! SHA-256 keyed IDA analysis and decompile cache using `hy-core::sealed`.
+//! SHA-256 keyed IDA analysis and decompile cache, in sealed files.
 
 use crate::error::{IdaError, Result};
 use hy_core::sealed::{ReadOptions, read_sealed_info, write_sealed_default};

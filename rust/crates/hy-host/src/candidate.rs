@@ -1,5 +1,5 @@
-//! The engine-bound half of a publish (`views._publish_candidate`, `views._verify_candidate`): fork the head, replay the accepted
-//! changesets, save, write the manifest, verify, seal, append the `CURRENT.log` line (the commit point) and write the results.
+//! The engine-bound half of a publish: fork the head, replay the accepted changesets, save, write the manifest, verify, seal,
+//! append the `CURRENT.log` line (the commit point) and write the results.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -90,7 +90,7 @@ struct Verify<'a> {
     purposes: bool,
 }
 
-/// 4.10 step 4: K2 and K3 on the candidate's files and on a disposable clone (the candidate itself is never opened again).
+/// Checks the candidate's files and a disposable clone of them (the candidate itself is never opened again).
 fn verify_candidate(v: &Verify<'_>) -> std::result::Result<Value, PublishError> {
     let report = copies::scan(v.candidate_gpr)?;
     if report["ok"] != true {
@@ -207,7 +207,7 @@ fn verify_on_clone(v: &Verify<'_>, clone_gpr: &str) -> std::result::Result<Value
     Ok(Value::Object(shown))
 }
 
-/// `views._append_line`: under the `append_torn` fault only the first bytes of the line reach the disk.
+/// Under the `append_torn` fault only the first bytes of the line reach the disk.
 fn append_line(settings: &Settings, lineage_id: &str, line: &Map<String, Value>) -> Result<Value> {
     if let Some(torn) = fault("publish.append_torn")? {
         let store_settings = Value::Object(settings.clone());
@@ -233,7 +233,7 @@ fn engine_refused(error: &hy_views::error::EngineFailure) -> PublishFailure {
         .with("engine_error", json!(error.code))
 }
 
-/// `views._publish_candidate`. A simulated kill raises through untouched: the next leader decides from the files.
+/// A simulated kill raises through untouched: the next leader decides from the files.
 pub fn publish_candidate(
     request: &CandidateRequest<'_>,
     engine: &Link,

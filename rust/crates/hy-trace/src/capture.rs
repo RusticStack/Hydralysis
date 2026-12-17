@@ -1,10 +1,9 @@
-//! Frame-stall capture from a separate process (Windows x64), ported from `hydralysis.trace_watchdog.capture_stacks`.
+//! Frame-stall capture from a separate process (Windows x64).
 //!
 //! Each thread of the target is suspended while its registers are read and its stack is walked with [`Unwinder`] (the
 //! stack must not change under the walk), and it is resumed by a drop guard, so even a panic in the walk cannot leave it
-//! suspended. Only `OpenProcess`, `OpenThread`, `SuspendThread`, `GetThreadContext` and
-//! `ReadProcessMemory` are used: nothing is written into the target and it needs no cooperation, which is the point (a stalled
-//! frame loop cannot run an in-process recorder). All `unsafe` in this crate is in this file and is the FFI to those calls.
+//! suspended. Nothing is written into the target and it needs no cooperation, which is the point (a stalled frame loop
+//! cannot run an in-process recorder).
 
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::Debug::{CONTEXT, GetThreadContext, ReadProcessMemory};
@@ -86,7 +85,7 @@ impl Process {
         Handle::open_process(pid).map(|handle| Self { handle })
     }
 
-    /// The modules of the process sorted by `(base, size, name)`, as the original's `modules()`.
+    /// The modules of the process sorted by `(base, size, name)`.
     pub fn modules(&self) -> Vec<Module> {
         let mut slots = vec![std::ptr::null_mut(); MODULE_SLOTS];
         let mut needed = 0u32;
@@ -179,9 +178,8 @@ pub enum Capture {
 }
 
 /// All thread stacks of PID. Each thread is suspended while its registers are read and its stack walked, and resumed
-/// before the next one (by a drop guard). PID must not be the calling process (the
-/// calling thread would suspend itself). A malformed unwind table raises
-/// [`Malformed`] (the original's `IndexError`), after the thread in hand has been resumed.
+/// before the next one (by a drop guard). PID must not be the calling process (the calling thread would suspend itself).
+/// A malformed unwind table is [`Malformed`], after the thread in hand has been resumed.
 pub fn capture_stacks(pid: u32, depth: usize, scan_bytes: usize) -> Result<Capture, Malformed> {
     let Some(process) = Process::open(pid) else {
         return Ok(Capture::Refused { reason: format!("OpenProcess failed ({})", last_error()) });
@@ -198,7 +196,6 @@ pub fn capture_stacks(pid: u32, depth: usize, scan_bytes: usize) -> Result<Captu
         let mut aligned: AlignedContext = unsafe { std::mem::zeroed() };
         let context = &mut aligned.0;
         context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
-        // `before` is the previous suspend count: above 0, somebody else suspended it.
         let Some((suspended, before)) = Suspended::new(&thread) else {
             threads.push(ThreadCapture::Unreadable { tid, reason: "SuspendThread failed".to_owned() });
             continue;

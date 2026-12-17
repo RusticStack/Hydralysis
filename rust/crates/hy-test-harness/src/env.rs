@@ -1,7 +1,6 @@
 //! Executable path discovery, Hydra engine pin reading, and atomic JSON helpers.
 //!
-//! Ported from `tests/testlib.py`. The engine pins are read from
-//! `rust/crates/hy-orch/src/connection.rs` so bumping the pin moves them too.
+//! The engine pins are read from `rust/crates/hy-orch/src/connection.rs` so bumping the pin moves them too.
 
 use crate::workdir::repository;
 use regex::Regex;
@@ -75,7 +74,6 @@ fn extract_pin(text: &str, name: &str) -> Result<String, String> {
     Ok(found[1].trim().trim_matches('"').to_owned())
 }
 
-/// Reads a UTF-8 JSON file.
 pub fn read_json(path: &Path) -> Result<Value, String> {
     let text = std::fs::read_to_string(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
     serde_json::from_str(&text).map_err(|error| format!("cannot parse {}: {error}", path.display()))

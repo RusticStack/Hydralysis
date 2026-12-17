@@ -1,7 +1,7 @@
 //! Application of changelog entries to one engine's side of the fact store.
 //!
-//! The applier is deliberately small: process placement, cursor persistence and the engine write that makes the change real are
-//! orchestration concerns. Given that the destination engine accepted a change, this module records exactly that fact.
+//! Process placement, cursor persistence and the engine write that makes the change real are orchestration concerns. Given
+//! that the destination engine accepted a change, this module records exactly that fact.
 
 use crate::changelog::{ChangeEntry, ChangeKind};
 use crate::error::{FactError, Result};
@@ -56,17 +56,17 @@ pub fn apply_change(store: &mut FactStore, entry: &ChangeEntry, destination: Eng
     }
 }
 
-/// The append-only changelog shared by the builds of one data root, beside `facts.db`.
+/// Shared by the builds of one data root.
 pub fn changelog_path(facts_db: &Path) -> PathBuf {
     facts_db.with_file_name("facts-changes.jsonl")
 }
 
-/// The durable per-engine replay cursors shared by the builds of one data root.
+/// Shared by the builds of one data root.
 pub fn cursor_path(facts_db: &Path) -> PathBuf {
     facts_db.with_file_name("facts-sync-cursors.json")
 }
 
-/// Durable per-engine replay cursors, stored as one sealed JSON record beside the changelog.
+/// 0 when DESTINATION has no cursor yet.
 pub fn read_cursor(path: &Path, destination: EngineSource) -> Result<u64> {
     let value =
         hy_core::sealed::read_sealed_info(path, &hy_core::sealed::ReadOptions::default(), Some(serde_json::json!({}))).map_err(core)?.0;

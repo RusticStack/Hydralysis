@@ -1,7 +1,5 @@
-//! `_offline`: the files of a trace store with no engine connection: `verify` here, the other verbs through the vendored
+//! The files of a trace store with no engine connection: `verify` here, the other verbs through the vendored
 //! `hydra-trace` library in this process (or a `hydra-trace.exe` that `HYDRA_TRACE_EXE` names).
-//!
-//! An import whose input is damaged goes to Python, which words the damage ([`Stop::Delegate`]); the rest answers here.
 
 use super::{
     MAX_IMPORT_BYTES, MAX_IMPORT_EVENTS, Step, Stop, TraceTool, checked_session, event_schema, find_tool, lost_producers, present, strings,
@@ -21,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const OFFLINE_VERBS: [&str; 4] = ["import", "rebuild", "export", "verify"];
-/// `run_tool`'s bound on what is kept of the tool's output, in characters.
+/// How many characters are kept of the tool's output.
 const STDOUT_KEPT: usize = 8000;
 const STDERR_KEPT: usize = 2000;
 const DEFAULT_TIMEOUT_S: i64 = 600;
@@ -29,7 +27,8 @@ const STREAM_TIMEOUT_S: i64 = 3600;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// `str(Path(text))`: the separators the platform writes, no doubled ones, no trailing one.
+/// The path as Python's `Path` spells it: the platform's separators, no doubled ones, no trailing one, `.` for an empty
+/// text.
 fn py_path(text: &str) -> PathBuf {
     if text.is_empty() { PathBuf::from(".") } else { Path::new(text).components().collect() }
 }
@@ -52,7 +51,6 @@ impl Ran {
         self.exit_code == 0
     }
 
-    /// `{verb, exit_code, stdout, stderr, ok}`, the dict `run_tool` answers.
     fn into_fields(self) -> Map<String, Value> {
         let ok = self.ok();
         let fields = [
@@ -65,14 +63,13 @@ impl Ran {
         fields.into_iter().map(|(key, value)| (key.to_string(), value)).collect()
     }
 
-    /// `**{k: ran[k] for k in ("ok", "exit_code", "stderr")}`.
     fn outcome_into(self, out: &mut Map<String, Value>) {
         out.insert("ok".into(), Value::Bool(self.ok()));
         out.insert("exit_code".into(), json!(self.exit_code));
         out.insert("stderr".into(), Value::String(self.stderr));
     }
 
-    /// `_tool_json`: the last line of the output that is a JSON object, else `{}`.
+    /// The last line of the output that is a JSON object, else `{}`.
     fn report(&self) -> Value {
         self.stdout
             .lines()
@@ -101,7 +98,7 @@ fn timed_out(verb: &str, timeout_s: i64) -> Stop {
     Stop::Answer(json!({"error": "tool_timeout", "message": format!("hydra-trace {verb} ran over {timeout_s}s and was stopped")}))
 }
 
-/// `run_tool`: one verb of `hydra-trace`, stopped at TIMEOUT_S.
+/// One verb of `hydra-trace`, stopped at TIMEOUT_S.
 fn run_tool(tool: &TraceTool, verb: &str, arguments: &[String], timeout_s: i64) -> Step<Ran> {
     match tool {
         TraceTool::Library => run_library(verb, arguments, timeout_s),
@@ -177,7 +174,7 @@ fn run_exe(tool: &Path, verb: &str, arguments: &[String], timeout_s: i64) -> Ste
             }
         }
     };
-    // Windows exit codes are unsigned, as Python shows them.
+    // Windows exit codes are unsigned.
     let exit_code = status.code().map_or(-1, |code| i64::from(u32::from_ne_bytes(code.to_ne_bytes())));
     Ok(Ran {
         verb: verb.to_string(),
@@ -202,14 +199,14 @@ fn parse_line(line: &[u8]) -> Option<Map<String, Value>> {
     }
 }
 
-/// `record_hash`: `None` when the record has no canonical form.
+/// `None` when the record has no canonical form.
 fn record_hash(record: &Map<String, Value>) -> Option<String> {
     let rest: Map<String, Value> =
         record.iter().filter(|(key, _)| key.as_str() != "hash").map(|(key, value)| (key.clone(), value.clone())).collect();
     canonical_bytes(&Value::Object(rest)).ok().map(|bytes| hex(&Sha256::digest(&bytes)))
 }
 
-/// What `trace_canon.scan` says of one segment.
+/// What [`scan`] says of one segment.
 #[derive(Debug, Clone, PartialEq)]
 struct Scan {
     records: usize,
@@ -230,7 +227,7 @@ impl Scan {
     }
 }
 
-/// `trace_canon.scan`: the valid chained prefix of a segment, and why the scan stopped early if it did.
+/// The valid chained prefix of a segment, and why the scan stopped early if it did.
 fn scan(data: &[u8], segment_id: &str) -> Scan {
     let mut out = Scan { records: 0, valid_end: 0, size: data.len(), head: genesis_hash(segment_id), damage: None };
     let (mut cursor, mut line_no) = (0usize, 0u64);
@@ -250,7 +247,7 @@ fn scan(data: &[u8], segment_id: &str) -> Scan {
             return out;
         };
         let number = record.get("n").cloned().unwrap_or(Value::Null);
-        // `number != len(records)`: a float equal to it passes here, and fails the hash below as Python's does.
+        // A float equal to the count passes here and is reported as a `hash` break below, as the recordings have it.
         #[expect(clippy::cast_precision_loss, reason = "the Python compares the two as numbers; a record count is far below 2^53")]
         if number.as_u64() != Some(out.records as u64) && number.as_f64() != Some(out.records as f64) {
             out.damage = Some(json!({"kind": "chain_break", "offset": cursor, "reason": "numbering"}));
@@ -273,7 +270,7 @@ fn scan(data: &[u8], segment_id: &str) -> Scan {
     out
 }
 
-/// `offline_verify`: every `*.trace` segment under DIRECTORY, in path order.
+/// Every `*.trace` segment under DIRECTORY, in path order.
 fn verify(directory: &Path, segments: &[Value]) -> Step<Map<String, Value>> {
     if !directory.is_dir() {
         return Ok(as_map(json!({"outcome": "missing", "segments": [], "reason": format!("{} is not a folder", shown(directory))})));
@@ -418,7 +415,6 @@ fn import(options: &Map<String, Value>, tool: &TraceTool, store: &Path, name: &s
     Ok(with_head("import", out))
 }
 
-/// `_offline`, with `options.session or session` in SESSION.
 pub(super) fn run(action: &str, session: Option<&Value>, options: &Map<String, Value>, settings: &Value) -> Step<Value> {
     run_using(&find_tool(), action, session, options, settings)
 }
@@ -512,7 +508,6 @@ mod tests {
         out
     }
 
-    // test_trace.test_verify_keeps_torn_corrupt_and_chain_break_apart
     #[test]
     fn verify_keeps_torn_corrupt_and_chain_break_apart() {
         let root = folder("verify");
@@ -545,7 +540,6 @@ mod tests {
         assert_eq!(reply["outcome"], json!("missing"));
     }
 
-    // test_trace.test_the_tool_verbs_need_the_engine_install no longer applies: the verbs run in-process.
     #[test]
     fn a_verb_that_is_not_one_is_refused() {
         let failed = run("status", Some(&json!("s1")), &Map::new(), &json!({})).unwrap_err();

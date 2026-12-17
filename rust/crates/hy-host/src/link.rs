@@ -1,8 +1,8 @@
-//! One engine connection: `hydra.Engine` over the vendored `hydra-client`.
+//! One engine connection over the vendored `hydra-client`.
 //!
-//! One connection per process, root, role and lane, shared by every handle of that key; `reset` closes it for all of them, as
-//! the Python class does. Joining a running daemon is its endpoint file, its lock and the native hello; anything else (no daemon,
-//! a stale endpoint, another install, a wedged daemon) goes to the Rust launcher of `hydra-client`, in this process.
+//! One connection per process, root, role and lane, shared by every handle of that key; `reset` closes it for all of them.
+//! Joining a running daemon is its endpoint file, its lock and the native hello; anything else (no daemon, a stale endpoint,
+//! another install, a wedged daemon) goes to the launcher of `hydra-client`, in this process.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ use hy_views::layout::{Settings, root_path};
 use hydra_client::{ConnectOptions, Endpoint, Error as ClientError, Session};
 use serde_json::{Map, Value, json};
 
-/// `hydra.RELEASE`, `PROTOCOL`, `PROTOCOL_MIN`, `INSTANCE`, `ATTRIBUTION`. `tests/test_native_host.py` holds them equal.
+/// The same values as in `hy-orch/src/connection.rs`; `cargo xtask bump-hydra` changes the release in both.
 pub const RELEASE: &str = "12.3-hydra.8";
 pub const PROTOCOL: i64 = 3;
 pub const PROTOCOL_MIN: i64 = 2;
@@ -23,9 +23,9 @@ pub const INSTANCE: &str = "rusticre";
 pub const ATTRIBUTION: &str = "rusticre";
 const STALE_S: f64 = 30.0;
 const HELLO_DEADLINE_S: f64 = 5.0;
-/// A code of this crate only: the connection could not be made, which Python raises as `RuntimeError`, not `EngineError`.
+/// A code of this crate only: the connection could not be made, reported as `RuntimeError`, not `EngineError`.
 pub const NOT_CONNECTED: &str = "_not_connected";
-/// As [`NOT_CONNECTED`], where Python raises `OSError`: the words are the file system's.
+/// As [`NOT_CONNECTED`], reported as `OSError`: the words are the file system's.
 pub const NOT_CONNECTED_OS: &str = "_not_connected_os";
 
 #[derive(Default)]
@@ -50,7 +50,7 @@ fn gates() -> &'static Gates {
     GATES.get_or_init(Mutex::default)
 }
 
-/// `Engine.stop`'s `pool.close_all` and `reset`: close every connection this process holds, so that a `backend stop` is
+/// Close every connection this process holds, so that a `backend stop` is
 /// not refused because of this host's own clients ("N other client(s) are connected"). The next call connects again.
 pub fn close_all() {
     let sessions: Vec<(String, Arc<Session>)> = {
@@ -64,7 +64,6 @@ pub fn close_all() {
     }
 }
 
-/// `hydra.state_dir`.
 #[must_use]
 pub fn state_dir(settings: &Settings) -> PathBuf {
     root_path(settings).join("hydra").join("state")
@@ -76,7 +75,7 @@ pub fn user_scripts(settings: &Settings) -> PathBuf {
     root_path(settings).join("hydra").join("user-scripts")
 }
 
-/// `hydra.write_daemon_config`: read by the engine's launcher, so plain JSON and never sealed.
+/// Read by the engine's launcher, so plain JSON and never sealed.
 fn write_daemon_config(settings: &Settings) -> Result<(), String> {
     let state = state_dir(settings);
     let root = root_path(settings);
@@ -112,7 +111,7 @@ fn install_ok(ghidra: &Path, endpoint: &Value) -> bool {
     matches!((low, high), (Some(low), Some(high)) if high >= PROTOCOL_MIN && low <= PROTOCOL)
 }
 
-/// Whether a process holds the daemon's lock file (the library's `FileLock.try_acquire`, a lock of its first byte).
+/// Whether a process holds the daemon's lock file (a lock of its first byte).
 fn daemon_lock_held(path: &Path) -> bool {
     if !path.exists() {
         return false;
@@ -141,7 +140,7 @@ fn daemon_lock_held(path: &Path) -> bool {
     }
 }
 
-/// The caller's name for the engine (`hydra._IDENTITY`).
+/// The caller's name for the engine: client and harness.
 #[must_use]
 pub fn identity() -> (String, String) {
     (format!("{ATTRIBUTION}:{}", std::process::id()), hy_views::records::agent_name())
@@ -161,7 +160,7 @@ pub fn attach(settings: &Settings) -> Option<Session> {
     Session::connect(endpoint, &options).ok()
 }
 
-/// `Engine._connect`'s failures: `RuntimeError` for a refusal and a launch that failed, `OSError` for the rest.
+/// [`NOT_CONNECTED`] for a refusal and a launch that failed, [`NOT_CONNECTED_OS`] for the rest.
 #[cfg(windows)]
 fn launcher_failure(settings: &Settings, command: &str, error: &ClientError) -> EngineError {
     use hydra_client::error::code;
@@ -184,7 +183,7 @@ fn launcher_failure(settings: &Settings, command: &str, error: &ClientError) -> 
     }
 }
 
-/// `Engine._starting`: one start of a state folder's daemon at a time in this process.
+/// One start of a state folder's daemon at a time in this process.
 #[cfg(windows)]
 fn starting() -> &'static Mutex<()> {
     static STARTING: Mutex<()> = Mutex::new(());
@@ -219,13 +218,12 @@ fn launch(settings: &Settings, command: &str) -> Result<Session, EngineError> {
     Ok(joined.session)
 }
 
-/// The launcher is Windows only.
 #[cfg(not(windows))]
 fn launch(_settings: &Settings, command: &str) -> Result<Session, EngineError> {
     Err(not_connected(command, "no daemon is running, and this process has no launcher".to_string()))
 }
 
-/// Make sure this root's daemon runs: its configuration and scripts written, the launcher asked. A client that holds its own connection
+/// Make sure this root's daemon runs: its configuration written, the launcher asked. A client that holds its own connection
 /// then joins what runs (the `trace` tool does).
 ///
 /// # Errors
@@ -280,7 +278,7 @@ impl Link {
         Self::new(settings, "reader", "", true)
     }
 
-    /// `workcopy.writer_for`: the writer connection of one view, private to it.
+    /// The writer connection of one view, private to it.
     #[must_use]
     pub fn writer(settings: &Settings, target_key: &str, start: bool) -> Self {
         Self::new(settings, "writer", target_key, start)
@@ -349,13 +347,13 @@ impl Link {
         Ok(session)
     }
 
-    /// `Engine.connected`: asking never connects, so it never starts a daemon.
+    /// Asking never connects, so it never starts a daemon.
     #[must_use]
     pub fn connected(&self) -> bool {
         guard(shared()).sessions.get(&self.key).is_some_and(|s| !s.is_closed())
     }
 
-    /// `Engine.reset`: drop the connection (what the engine sees as this client leaving).
+    /// Drop the connection (what the engine sees as this client leaving).
     pub fn reset(&self) {
         let session = {
             let mut state = guard(shared());
@@ -368,7 +366,7 @@ impl Link {
         crate::copies::forget(self);
     }
 
-    /// `Engine.hello` without the token.
+    /// The daemon's hello without the token.
     pub fn hello(&self) -> Result<Value, EngineError> {
         let session = self.session("hello")?;
         let mut info = session.hello().clone();
@@ -378,7 +376,7 @@ impl Link {
         Ok(info)
     }
 
-    /// `Engine.capabilities`: name to version; empty on a protocol-2 engine or one that cannot say.
+    /// Name to version; empty on a protocol-2 engine or one that cannot say.
     #[must_use]
     pub fn capabilities(&self) -> BTreeMap<String, i64> {
         let Ok(info) = self.hello() else {
@@ -393,7 +391,6 @@ impl Link {
         found.iter().filter_map(|(name, value)| value.as_i64().map(|n| (name.clone(), n))).collect()
     }
 
-    /// `Engine.call` with the fields given as pairs.
     pub fn ask(&self, command: &str, fields: &[(&str, Value)]) -> Result<Value, EngineError> {
         let map: Map<String, Value> = fields.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect();
         self.call(command, &map)
@@ -409,7 +406,7 @@ impl Link {
         false // a user's script may change the program
     }
 
-    /// `Engine._probe`: ping a connection that was idle for `STALE_S` before a call that may mutate; reconnect if it is dead.
+    /// Ping a connection that was idle for `STALE_S` before a call that may mutate; reconnect if it is dead.
     fn probe(&self, session: Arc<Session>, labels: &Map<String, Value>, command: &str) -> Result<Arc<Session>, EngineError> {
         let now = Instant::now();
         let idle = {
@@ -513,7 +510,7 @@ impl Link {
     }
 }
 
-/// An `hydra.EngineError` with the text `str()` gives.
+/// An engine error with the JSON text its reader is shown.
 #[must_use]
 pub fn engine_error(code: &str, message: &str, details: Map<String, Value>, command: &str) -> EngineError {
     let queue = details.get("queue").cloned();
@@ -592,8 +589,7 @@ impl Engine for Link {
     }
 
     fn supports(&self, name: &str) -> bool {
-        // What `capabilities().contains_key(name)` says, read in place: that copied the whole hello and every capability
-        // on each request.
+        // as `capabilities().contains_key(name)`, without copying the whole hello and every capability on each request
         let Ok(session) = self.session("hello") else {
             return false;
         };

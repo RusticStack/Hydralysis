@@ -1,7 +1,5 @@
-//! Byte-identical port of the PE32+ fixture builder in `tests/test_mcp_native.py`
-//! (`build_pe` / `version_resource`): a small strictly-aligned executable with code,
-//! strings, pdata, imports and an optional version resource. The frozen recordings
-//! name these files by SHA-256, so the bytes must be exactly Python's.
+//! The PE32+ fixture builder: a small strictly-aligned executable with code, strings, pdata, imports and an optional
+//! version resource. The frozen recordings name these files by SHA-256, so the bytes must not change.
 
 use std::path::Path;
 
@@ -35,7 +33,7 @@ fn block(key: &str, value: &[u8], children: &[u8], kind: u16, value_length: u16)
     out
 }
 
-/// The version resource blob, ported from `version_resource`.
+/// The version resource blob.
 pub fn version_resource(version: &str, copyright_text: &str) -> Vec<u8> {
     let string = |key: &str, value: &str| pad4(&block(key, &utf16(value), b"", 1, (value.chars().count() + 1) as u16));
     let mut strings = string("FileVersion", version);
@@ -65,8 +63,7 @@ fn pack_u64(bytes: &mut [u8], offset: usize, value: u64) {
     bytes[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
 }
 
-/// Builds the fixture PE bytes, ported from `build_pe`. With `version` the file
-/// carries the version resource Python writes for `(c) café Corp`.
+/// Builds the fixture PE bytes. With `version` the file carries the version resource of `(c) café Corp`.
 pub fn build_pe_bytes(version: Option<&str>) -> Vec<u8> {
     let mut text = vec![0u8; 0x200];
     put(&mut text, 0, &[0x48, 0x89, 0x5c, 0x24, 0x08]); // mov [rsp+8], rbx
@@ -183,15 +180,13 @@ pub fn build_pe_bytes(version: Option<&str>) -> Vec<u8> {
     data
 }
 
-/// Writes the fixture PE to `path`, as `build_pe` does.
+/// Writes the fixture PE to `path`.
 pub fn build_pe(path: &Path, version: Option<&str>) -> std::io::Result<()> {
     std::fs::write(path, build_pe_bytes(version))
 }
 
-/// The mutant executables of `Workspace.mutants` in `tests/test_mcp_differential.py`:
-/// malformed and corner-case PEs the tools must refuse or read the way Python did.
-/// Returns (name, bytes) pairs in the same construction order.
-#[allow(clippy::vec_init_then_push)] // the pushes mirror the Python construction order line by line
+/// Malformed and corner-case PEs the tools must refuse or read as recorded: (name, bytes) pairs.
+#[allow(clippy::vec_init_then_push)] // one push per mutant reads line by line
 pub fn mutants(plain: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
     fn patched(plain: &[u8], edits: &[(usize, &[u8])]) -> Vec<u8> {
         let mut blob = plain.to_vec();
@@ -255,9 +250,7 @@ mod tests {
         Sha256::digest(data).iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
-    // Reference digests produced by the Python original (tests/test_mcp_native.py) on
-    // any platform: the construction is pure bytes. `versioned` is the exact hash the
-    // frozen recordings print in the fingerprint header of plain.exe built with 1.2.3.4.
+    // `versioned` is the hash the frozen recordings print in the fingerprint header of plain.exe built with 1.2.3.4.
     #[test]
     fn plain_matches_python_byte_for_byte() {
         let data = build_pe_bytes(None);
@@ -279,7 +272,6 @@ mod tests {
         assert_eq!(sha256(&blob), "ac4367ebd47425f5cfb4b740ec90af8789909468ca9ac1fca83d5fe16af3dc81");
     }
 
-    // Reference digests of every mutant, produced by Workspace.mutants of the Python original.
     #[test]
     fn mutants_match_python_byte_for_byte() {
         let expected: &[(&str, usize, &str)] = &[
@@ -304,7 +296,7 @@ mod tests {
             ("xx.exe", 100, "eecc56b52d7483a41e39687f378f74817c0cb007a410a99a89c783e86f750fcd"),
             ("zm.exe", 64, "41102ba23467f9f50f85f028f9ef8d54586a7ddfd132ec6e9f2db8bd32780656"),
         ];
-        // Workspace.mutants runs on the versioned 1.2.3.4 plain.exe bytes, not the versionless build.
+        // the recorded mutants are patches of the versioned 1.2.3.4 plain.exe, not of the versionless build
         let plain = build_pe_bytes(Some("1.2.3.4"));
         let built: std::collections::BTreeMap<&str, Vec<u8>> = mutants(&plain).into_iter().collect();
         assert_eq!(built.len(), expected.len());

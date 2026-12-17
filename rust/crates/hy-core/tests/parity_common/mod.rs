@@ -1,4 +1,4 @@
-//! Reading the fixtures of `tools/record_python_parity.py` (rust/tests-data/python-parity): Python's recorded answers.
+//! Reading Python's recorded answers (rust/tests-data/python-parity).
 //! Bytes are `{"$hex": "..."}`, non-finite floats `{"$float": ...}`, a raised exception `{"error": [type, message]}`.
 
 #![allow(dead_code)] // each test binary uses its own subset

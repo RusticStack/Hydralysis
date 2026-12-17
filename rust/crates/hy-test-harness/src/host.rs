@@ -1,7 +1,4 @@
 //! Stdio JSON-RPC client for driving `hydralysis.exe mcp` (and generic line-oriented pipes).
-//!
-//! Ported from `Pipe` / `INITIALIZE` / `request_line` in `tests/test_mcp_differential.py`
-//! and `Host` / `Refused` in `tests/engine_world.py`.
 
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -21,10 +18,8 @@ pub const INITIALIZE: &[u8] =
     br#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"difftest/1"}}}
 "#;
 
-/// The executable the suites drive, exactly as `tests/testlib.py`'s `exe_path`:
-/// HYDRALYSIS_MCP_BIN when it names a file, else the release build, else the dev build.
-/// (The debug binary `CARGO_BIN_EXE` points at is far too slow to answer pipe requests
-/// in time; Python never used it either.)
+/// The executable the suites drive: HYDRALYSIS_MCP_BIN when it names a file, else the release build, else the dev build.
+/// (The debug binary `CARGO_BIN_EXE` points at is far too slow to answer pipe requests in time.)
 pub fn exe_path() -> Option<std::path::PathBuf> {
     if let Ok(explicit) = std::env::var("HYDRALYSIS_MCP_BIN")
         && std::path::Path::new(&explicit).is_file()
@@ -50,8 +45,7 @@ pub fn request_line(id: i64, tool: &str, arguments: Option<&Value>, omit_argumen
         "method": "tools/call",
         "params": params,
     });
-    // Python's json.dumps default separators, not serde_json's compact form: the line is
-    // byte-identical to what the deleted test sent.
+    // `json.dumps` default separators, not serde_json's compact form
     let mut bytes = crate::pyjson::py_dumps(&body).into_bytes();
     bytes.push(b'\n');
     bytes

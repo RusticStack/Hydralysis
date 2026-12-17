@@ -1,5 +1,5 @@
-//! The session's agent (`runtime_worker.RuntimeAgent` with its trace, capture and action mixins): the state a status shows, the
-//! actions, the teardown. Probes and snapshots are in `hooks`, memory writes and watches in `memory`.
+//! The session's agent: the state a status shows, the actions, the teardown. Probes and snapshots are in `hooks`, memory writes and
+//! watches in `memory`.
 
 use crate::capture::{self, CAPTURES, DELTA_KEYS};
 use crate::decode;
@@ -106,7 +106,7 @@ fn record_required(kind: AgentLibrary, library: &Path) -> bool {
     !named && !build_tree
 }
 
-/// The agent library is what its build recorded (`tools/build_native.py` writes `<library>.sha256` beside it, the wheel carries both).
+/// The agent library is what its build recorded (`cargo xtask` writes `<library>.sha256` beside it).
 /// This catches a damaged, stale or swapped library; it does not stop someone who can also write the record. The file is held
 /// open with only shared reads allowed from before the check until the caller drops it, so what was checked is what gets injected.
 pub fn verified_agent_dll(kind: AgentLibrary) -> Result<(PathBuf, std::fs::File)> {
@@ -287,7 +287,7 @@ impl Agent {
             "health": trace.health(), "detach_failed": state.info.detach_failed}))
     }
 
-    /// `snapshot`: what `state.json` and a status show.
+    /// What `state.json` and a status show.
     pub fn snapshot(&self) -> Value {
         let state = self.lock();
         self.snapshot_of(&state)
@@ -315,14 +315,14 @@ impl Agent {
         out
     }
 
-    /// `publish`: `state.json`, written one at a time.
+    /// `state.json`, written one at a time.
     pub fn publish(&self) -> Result<()> {
         let state = self.snapshot();
         let _writing = self.write_lock.lock().unwrap_or_else(|p| p.into_inner());
         mailbox::write(&self.directory.join("state.json"), &state)
     }
 
-    /// `startup`: spawn or attach, inject, and check the target is the one selected. The observation for `ready.json`.
+    /// Spawn or attach, inject, and check the target is the one selected. The observation for `ready.json`.
     pub fn startup(self: &Arc<Self>, initial: &Map<String, Value>) -> Result<Value> {
         let _ = self.me.set(Arc::downgrade(self));
         let text = |key: &str| initial.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -402,7 +402,7 @@ impl Agent {
         Ok(json!({"target": info, "sha256": sha256, "state": state, "pid": pid, "target_created_ms": created}))
     }
 
-    /// The exit of the target ends the session's attachment: `RustSession._watch` with `_detached`.
+    /// The exit of the target ends the session's attachment.
     fn watch_exit(self: &Arc<Self>, control: Control) {
         let agent = Arc::downgrade(self);
         let spawned = std::thread::Builder::new().name("target-exit-watch".into()).spawn(move || {
@@ -434,7 +434,7 @@ impl Agent {
         }
     }
 
-    /// `RustSession.detach`: retire what is left, tell the agent to end and let the session go. A paused spawn is resumed first:
+    /// Retire what is left, tell the agent to end and let the session go. A paused spawn is resumed first:
     /// the session's handles end with it.
     fn close_session(&self, resume_paused: bool) -> Option<RunnerError> {
         self.session_done.store(true, Ordering::SeqCst);
@@ -465,7 +465,7 @@ impl Agent {
         failure
     }
 
-    /// `cleanup`: stop an active capture, retire what is loaded, then detach. A watch not proved clear refuses all of it, and a
+    /// Stop an active capture, retire what is loaded, then detach. A watch not proved clear refuses all of it, and a
     /// recorder that cannot prove its callbacks quiescent must not be freed.
     pub fn cleanup(&self) -> Result<Value> {
         self.memory_before_cleanup()?;
@@ -517,7 +517,6 @@ impl Agent {
         Ok(reply)
     }
 
-    /// `handle`: one request.
     pub fn handle(&self, action: &str, args: &Map<String, Value>) -> Result<Value> {
         match action {
             "status" => return self.status(args),
@@ -697,8 +696,6 @@ impl Agent {
         }
     }
 
-    // ---- capture ------------------------------------------------------------------------------------------------------------
-
     fn capture(&self, args: &Map<String, Value>) -> Result<Value> {
         let op = py::text(args, "op");
         let known = ["op", "name", "capture", "after", "limit", "session", "trace", "owner", "trace_cap", "scope"];
@@ -772,8 +769,7 @@ impl Agent {
         }
     }
 
-    /// `_trace_option`: `{session, owner?, hooks, probes, ...recorder settings}`. Every enabled hook must have a probe, so a hook
-    /// is never silently dropped.
+    /// Every enabled hook must have a probe, so a hook is never silently dropped.
     fn trace_option(&self, option: &Value) -> Result<Map<String, Value>> {
         let Some(option) = option.as_object() else {
             return Err(RunnerError::value("trace is an object {session, owner, hooks, probes}"));
@@ -940,9 +936,7 @@ impl Agent {
         Ok(closed)
     }
 
-    // ---- trace --------------------------------------------------------------------------------------------------------------
-
-    /// `_patcher`: follow a live detour (through a relay page if needed) to the module that installed it.
+    /// Follow a live detour (through a relay page if needed) to the module that installed it.
     pub(crate) fn patcher(&self, control: &Control, address: u64) -> Result<Option<Value>> {
         let mut detour = decode_detour(&control.read(address, 16)?, address);
         let mut hops: Vec<Value> = Vec::new();
@@ -973,7 +967,7 @@ impl Agent {
         ))
     }
 
-    /// `_trace_probe`: one verified probe, or a refusal. The checks are `observe`'s.
+    /// One verified probe, or a refusal. The checks are `observe`'s.
     fn trace_probe(&self, control: &Control, spec: &Map<String, Value>, policy: &str, site_id: u32) -> Result<Probe> {
         let name = Probe::name_of(spec, policy)?;
         let wanted = spec.get("module").map(py_str).ok_or_else(|| RunnerError::new("KeyError", "'module'"))?;
@@ -1059,7 +1053,7 @@ impl Agent {
         })
     }
 
-    /// The agent's `message` for the ready message: counted and kept in the session's event log, clipped like any other.
+    /// The ready message, counted and kept in the session's event log, clipped like any other.
     fn record_ready(&self, script_id: &str, ready: &Value) {
         let original = json!({"type": "send", "payload": ready});
         let encoded = hy_core::json::dumps(
@@ -1162,7 +1156,7 @@ impl Agent {
         Ok(())
     }
 
-    /// `_start_etw`: the ETW consumer beside the recorder. Its refusal (not elevated), a missing tool or a failed start is recorded
+    /// The ETW consumer beside the recorder. Its refusal (not elevated), a missing tool or a failed start is recorded
     /// in the segment as a refused source; it never stops the recorder.
     fn start_etw(&self, spec: &Value, source: &TraceSource, pid: u32) -> Result<()> {
         let mut consumer = EtwConsumer::new(&source.directory, &source.session, &[pid], &source.directory.join("scope.key"));
@@ -1199,7 +1193,7 @@ impl Agent {
         summary.map_err(|e| RunnerError::new("OSError", e.to_string()))
     }
 
-    /// `_start_watchdog`: the frame-stall watchdog of the declared main loop: it reads the hit count of the frame probe and, when
+    /// The frame-stall watchdog of the declared main loop: it reads the hit count of the frame probe and, when
     /// that stops advancing for `stall_s`, captures every thread stack from this process by the unwind tables.
     fn start_watchdog(&self, spec: &Value, probes: &[Probe], source: &Arc<TraceSource>, pid: u32) -> Result<()> {
         let table = spec.as_object().ok_or_else(|| RunnerError::new("AttributeError", "watchdog must be an object"))?;
@@ -1220,7 +1214,7 @@ impl Agent {
             let hook = hook.clone();
             let last = Arc::clone(&last);
             Box::new(move |result: &Value| {
-                // The file has the hook; the summary has the hook and the file, as Python's `result` gains them in that order.
+                // The file has the hook; the summary has the hook and the file. The key order is part of both outputs.
                 let mut stall = result.clone();
                 if let Some(object) = stall.as_object_mut() {
                     object.insert("hook".into(), json!(hook));
@@ -1312,7 +1306,7 @@ impl Agent {
         Ok(json!({"stopped": quiescent, "detach": detach, "health": health, "watchdog": watchdog, "etw": etw, "safe_state": safe_state}))
     }
 
-    /// `trace_cleanup`: stop an active capture. The problems; a recorder that is not quiescent must not be freed.
+    /// Stop an active capture. The problems; a recorder that is not quiescent must not be freed.
     fn trace_cleanup(&self) -> Vec<String> {
         {
             let state = self.lock();
@@ -1484,7 +1478,7 @@ mod tests {
 
     #[test]
     fn the_agent_library_is_named_in_the_refusal() {
-        // SAFETY of the test's outcome: the env var names a path that does not exist, so nothing else can match.
+        // Only checked where no library is found: a build tree may have one beside the test.
         if std::env::var_os("HYDRALYSIS_AGENT_DLL").is_none() && agent_dll().is_err() {
             assert!(agent_dll().unwrap_err().message.contains("hy_agent_dll.dll"));
         }

@@ -1,7 +1,7 @@
 //! Hardware watchpoints through the debug registers. The host sets DR0-3/DR7 on every thread (SetThreadContext on a
 //! suspended thread); the agent's vectored handler records the hits. A slot is a state machine
 //! `arming -> armed -> disarming -> clear | tainted` that reaches `clear` only through a DR7 readback of every
-//! thread. Port of the watch half of `runtime_memory.py`.
+//! thread.
 use crate::authorize::Action;
 use crate::memory::{Gate, MemError};
 use crate::session::Session;
@@ -28,7 +28,6 @@ pub enum Phase {
 }
 
 impl Phase {
-    /// The legal moves (the state machine of the Python worker).
     pub fn can_move_to(self, to: Phase) -> bool {
         use Phase::*;
         matches!(
