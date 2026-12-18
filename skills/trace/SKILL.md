@@ -74,6 +74,8 @@ Group first, then read a few events, then walk back from the one that matters:
 
 `query` also takes `filter` (`resource_key`, `state_key`, `corr`, `process_gen`), `cursor` and `up_to`. `mark` (`label`, `phase`) labels a moment; a write needs the `cap` that `start` returned, which this process remembers. `status` lists sessions and capture health. No events means nothing only when coverage says the observer was there.
 
+`query` with `options.report` (`survival`, `writers`, `bypass`, `links`, `footprint`, `names`, `discovery`, with its `params`) and `diff` with `options.mode="pair"` build one answer over the whole session. One too large for a reply comes in pages: the first rows of each list, every count and verdict whole, `page.of` with each list's length, `truncated` and `next_cursor`, which you pass back as `options.cursor`. A cursor of a report whose session or options changed since is refused as `stale_cursor`. A report reads at most 200,000 events of a session: a longer one is cut there, and `events_cut` says how many events were read and left, the last one read, and with `next:` how to narrow the question.
+
 ## 3. Compare
 
 Record the other run the same way, then:

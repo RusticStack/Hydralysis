@@ -28,6 +28,21 @@ impl Engine for Paged {
         let session = self.sessions.iter().find(|session| session.name == name).expect("a known session");
         match command {
             "trace_info" => Ok(json!({"session": name, "revision": self.revision.get(), "gaps": []})),
+            "trace_query" if fields.get("group_by").is_some_and(|by| by == "kind") => {
+                let kinds = fields.get("kinds").and_then(Value::as_array);
+                let mut groups: Vec<(Value, u64)> = Vec::new();
+                for row in (0..session.count).map(|index| (session.row)(index)) {
+                    if kinds.is_some_and(|kinds| !kinds.contains(&row["kind"])) {
+                        continue;
+                    }
+                    match groups.iter_mut().find(|(kind, _)| *kind == row["kind"]) {
+                        Some(group) => group.1 += 1,
+                        None => groups.push((row["kind"].clone(), 1)),
+                    }
+                }
+                let groups: Vec<Value> = groups.into_iter().map(|(key, count)| json!({"key": key, "count": count})).collect();
+                Ok(json!({"group_by": "kind", "groups": groups, "next": null, "up_to": self.revision.get()}))
+            }
             "trace_query" => {
                 let kinds = fields.get("kinds").and_then(Value::as_array);
                 let limit = fields.get("limit").and_then(Value::as_u64).unwrap_or(1000) as usize;

@@ -891,9 +891,36 @@ fn default_spec() -> Row {
     ])
 }
 
+/// Where a report stopped reading a session that holds more than [`MAX_ROWS`] rows of the kinds it reads.
+struct Stopped {
+    read: usize,
+    /// The event id of the last row read.
+    last: Value,
+    /// The rows of those kinds after it.
+    unread: u64,
+}
+
+impl Stopped {
+    /// The reply's statement of the cut: its rows, counts and verdicts hold none of the unread events.
+    fn to_value(&self, next: &str) -> Value {
+        let after = crate::pyvalue::str_of(&self.last);
+        json!({
+            "read": self.read,
+            "unread": self.unread,
+            "last_read": self.last,
+            "next": format!(
+                "a report reads at most {MAX_ROWS} events of a session: the {} after {after} are in none of its rows, counts or \
+                 verdicts; {next}",
+                self.unread
+            ),
+        })
+    }
+}
+
 impl Tool<'_> {
     /// The session's pages, one engine reply at a time: ON_ROWS sees each page's rows (every one an object) while the
-    /// reply is held, so a caller that keeps less than the rows never holds a whole session of them.
+    /// reply is held, so a caller that keeps less than the rows never holds a whole session of them. Reading stops after
+    /// [`MAX_ROWS`] rows; the answer is then where it stopped.
     fn each_page(
         &self,
         session: &str,
@@ -901,9 +928,9 @@ impl Tool<'_> {
         with_symbols: &Value,
         mut on_rows: impl FnMut(&[&Row]),
         symbols: &mut HashMap<i64, Row>,
-    ) -> Step<()> {
+    ) -> Step<Option<Stopped>> {
         let (mut after, mut up_to) = (Value::Null, Value::Null);
-        let mut count = 0usize;
+        let (mut count, mut last) = (0usize, Value::Null);
         while count < MAX_ROWS {
             let mut reply = self.client(
                 "trace_query",
@@ -925,6 +952,9 @@ impl Tool<'_> {
                 page.push(row.as_object().ok_or(UNMODELLED)?);
             }
             count += page.len();
+            if let Some(row) = page.last() {
+                last = row.get("event_id").cloned().unwrap_or(Value::Null);
+            }
             on_rows(&page);
             drop(page);
             if let Some(found) = reply.get_mut("symbols").and_then(|found| found.get_mut("rows")).filter(|entries| truthy(entries)) {
@@ -942,10 +972,36 @@ impl Tool<'_> {
             after = reply.remove("next").unwrap_or(Value::Null);
             up_to = reply.remove("up_to").unwrap_or(Value::Null);
             if !truthy(&after) {
-                break;
+                return Ok(None);
             }
         }
-        Ok(())
+        let total = self.count_rows(session, kinds, &up_to)?;
+        Ok(Some(Stopped { read: count, last, unread: total.saturating_sub(count as u64) }))
+    }
+
+    /// How many rows of KINDS the session holds at UP_TO, from the engine's counts by kind.
+    fn count_rows(&self, session: &str, kinds: &Value, up_to: &Value) -> Step<u64> {
+        let (mut total, mut after) = (0u64, Value::Null);
+        loop {
+            let mut reply = self.client(
+                "trace_query",
+                fields([
+                    ("session", json!(session)),
+                    ("kinds", kinds.clone()),
+                    ("group_by", json!("kind")),
+                    ("limit", json!(PAGE)),
+                    ("after", after),
+                    ("up_to", up_to.clone()),
+                ]),
+            )?;
+            for group in reply.get("groups").and_then(Value::as_array).ok_or(UNMODELLED)? {
+                total += group.get("count").and_then(Value::as_u64).ok_or(UNMODELLED)?;
+            }
+            after = reply.remove("next").unwrap_or(Value::Null);
+            if !truthy(&after) {
+                return Ok(total);
+            }
+        }
     }
 
     /// A builder over the session's live data. Every answer carries the revision it read.
@@ -963,7 +1019,7 @@ impl Tool<'_> {
         let symbols_wanted = present(options, "symbols").cloned().unwrap_or(Value::Null);
         let wanted = payload_members(kind, &params);
         let (mut reader, mut symbols) = (Reader::new(&wanted), HashMap::new());
-        self.each_page(session, &kinds, &symbols_wanted, |page| reader.page(page), &mut symbols)?;
+        let stopped = self.each_page(session, &kinds, &symbols_wanted, |page| reader.page(page), &mut symbols)?;
         let names = Names::of(options.get("names"))?;
         let mut events = reader.finish(&names, &symbols)?;
         drop(symbols);
@@ -981,13 +1037,17 @@ impl Tool<'_> {
                 discovery(&events, &params, all)?
             }
         };
-        Ok(json!({"report": kind, "result": result, "events_read": events.len(), "revision": get(&info, "revision")}))
+        let mut answer = json!({"report": kind, "result": result, "events_read": events.len(), "revision": get(&info, "revision")});
+        if let Some(stopped) = stopped {
+            answer["events_cut"] = stopped.to_value("next: narrow the question with options.kinds (the kinds the report reads)");
+        }
+        Ok(answer)
     }
 
     /// Every row of KINDS of a session, as [`pairing::pair_report`] reads them. Each page becomes its events while it is
     /// held (an event is a small fraction of its row). Every page is still read before a row of an unmodelled shape is
     /// answered: an engine refusal on a later page comes first.
-    fn pair_rows(&self, session: &str, kinds: Vec<Value>, spec_keys: [&str; 4]) -> Step<Vec<PairEvent>> {
+    fn pair_rows(&self, session: &str, kinds: Vec<Value>, spec_keys: [&str; 4]) -> Step<(Vec<PairEvent>, Option<Stopped>)> {
         let kinds = Value::Array(kinds);
         let mut members = Members::new(spec_keys);
         let slots = spec_keys.map(|name| members.slot(name));
@@ -1019,7 +1079,7 @@ impl Tool<'_> {
             unmodelled(PairEvent::from_members(kind, EventId::of(Some(event_id.clone())), Some(time), found))
         };
         let mut ignored = HashMap::new();
-        self.each_page(
+        let stopped = self.each_page(
             session,
             &kinds,
             &Value::Null,
@@ -1042,7 +1102,7 @@ impl Tool<'_> {
         )?;
         match failed {
             Some(stop) => Err(stop),
-            None => Ok(out),
+            None => Ok((out, stopped)),
         }
     }
 
@@ -1056,8 +1116,8 @@ impl Tool<'_> {
         // a kind that is not text goes to the engine's query as it is, and matches no row in the report
         let text = |name: &str| spec.get(name).and_then(Value::as_str).ok_or(UNMODELLED);
         let keys = [text("sync_key")?, text("key")?, text("seq")?, text("value")?];
-        let owner_events = self.pair_rows(owner, owner_kinds, keys)?;
-        let replica_events = self.pair_rows(replica, replica_kinds, keys)?;
+        let (owner_events, owner_stopped) = self.pair_rows(owner, owner_kinds, keys)?;
+        let (replica_events, replica_stopped) = self.pair_rows(replica, replica_kinds, keys)?;
         let report = unmodelled(pairing::pair_report(&owner_events, &replica_events, &Value::Object(spec.clone())))?;
         let Value::Object(mut report) = report else {
             return Err(UNMODELLED);
@@ -1065,6 +1125,15 @@ impl Tool<'_> {
         for (name, session) in [("owner", owner), ("replica", replica)] {
             let info = self.client("trace_info", fields([("session", json!(session))]))?;
             report.insert(name.into(), json!({"session": session, "revision": get(&info, "revision")}));
+        }
+        let mut cut = Map::new();
+        for (name, stopped) in [("owner", owner_stopped), ("replica", replica_stopped)] {
+            if let Some(stopped) = stopped {
+                cut.insert(name.into(), stopped.to_value("next: pair shorter captures; a pairing reads only the kinds options.pair names"));
+            }
+        }
+        if !cut.is_empty() {
+            report.insert("events_cut".into(), Value::Object(cut));
         }
         Ok(Value::Object(report))
     }

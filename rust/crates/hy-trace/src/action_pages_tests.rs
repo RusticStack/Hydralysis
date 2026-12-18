@@ -132,7 +132,7 @@ fn check_page_of(full: &Value, bare: &Value, page: &Value, lists: &[&[&str]], of
 fn page_through(work: &Workload, full: &Value, explicit: Option<usize>) -> usize {
     let lists = lists_of(work);
     let longest = lists.iter().map(|path| length(at(full, path))).max().unwrap_or(0);
-    let mut pager = Pager::new(full.clone(), lists, Some("s1"), command(work), explicit.unwrap_or(25));
+    let mut pager = Pager::new(full.clone(), lists, Some("s1"), command(work), explicit.unwrap_or(25), Vec::new());
     let bare = skeleton(full, lists);
     let (mut offset, mut pages) = (0, 0);
     loop {
@@ -165,6 +165,7 @@ fn pages_at_scale(kind: &str) {
     let full = whole(&work, &json!({}));
     let lists = lists_of(&work);
     assert!(json_len(&full) > 100 * MAX_REPLY_BYTES, "{kind} is a large report");
+    assert!(full.get("events_cut").is_none(), "{kind}: a session of as many rows as a report reads is read whole");
     let first = work.run(&json!({})).expect("a page");
     check_page(&full, &first, lists, 0);
     let cited = first["citations"].as_array().expect("citations");
@@ -323,4 +324,40 @@ fn a_report_that_fails_still_fails() {
     let failed = work.run(&json!({"params": {"field": "Actor.speed"}})).unwrap_err();
     let small = workload("survival", 10).run(&json!({"params": {"field": "Actor.speed"}})).unwrap_err();
     assert_eq!(failed, small);
+}
+
+/// A session longer than a report reads: the reply says where the report stopped, how many events it left, and how to
+/// narrow the question; every page carries it.
+#[test]
+fn a_report_that_stops_before_the_session_ends_says_so() {
+    let work = workload("links", 250_000);
+    let first = work.run(&json!({})).unwrap();
+    let cut = &first["events_cut"];
+    assert_eq!(cut["read"], json!(200_000));
+    assert_eq!(cut["unread"], json!(50_000));
+    assert_eq!(cut["last_read"], json!("e199999"));
+    assert!(cut["next"].as_str().unwrap().contains("the 50000 after e199999 are in none of its rows"));
+    assert!(cut["next"].as_str().unwrap().contains("next: narrow the question with options.kinds"));
+    assert_eq!(first["events_read"], json!(200_000));
+    assert_eq!(first["bounds"]["truncated"]["events_cut"], json!(50_000));
+    assert_eq!(first["bounds"]["complete"], json!(false));
+    let second = work.run(&json!({"cursor": first["next_cursor"]})).unwrap();
+    assert_eq!(second["events_cut"], *cut);
+    assert_eq!(second["bounds"]["truncated"]["events_cut"], json!(50_000));
+    // a report that fits one reply says it too
+    let narrow = work.run(&json!({"kinds": ["core.function.enter"]})).unwrap();
+    assert!(narrow.get("events_cut").is_none(), "125,000 rows of one kind are read whole");
+}
+
+#[test]
+fn a_pairing_that_stops_before_a_session_ends_says_which() {
+    // the owner holds 210,020 rows, the replica 140,020
+    let work = workload("pair", 350_000);
+    let page = work.run(&json!({})).unwrap();
+    let cut = &page["events_cut"];
+    assert_eq!(cut["owner"]["read"], json!(200_000));
+    assert_eq!(cut["owner"]["unread"], json!(10_020));
+    assert!(cut["owner"]["next"].as_str().unwrap().contains("next: pair shorter captures"));
+    assert!(cut.get("replica").is_none());
+    assert_eq!(page["bounds"]["truncated"]["events_cut.owner"], json!(10_020));
 }

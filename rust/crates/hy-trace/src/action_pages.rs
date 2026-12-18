@@ -311,11 +311,20 @@ struct Pager<'a> {
     session: Option<&'a str>,
     command: &'a str,
     limit: usize,
+    /// The events the report did not read, first in every page's `bounds.truncated`.
+    unread: Vec<(String, u64)>,
 }
 
 impl<'a> Pager<'a> {
     /// The pager of REPLY at its first row, with the LISTS taken out of it.
-    fn new(reply: Value, lists: &'static [&'static [&'static str]], session: Option<&'a str>, command: &'a str, limit: usize) -> Self {
+    fn new(
+        reply: Value,
+        lists: &'static [&'static [&'static str]],
+        session: Option<&'a str>,
+        command: &'a str,
+        limit: usize,
+        unread: Vec<(String, u64)>,
+    ) -> Self {
         let digest = digest_of(&reply);
         let mut base = match reply {
             Value::Object(map) => map,
@@ -331,7 +340,7 @@ impl<'a> Pager<'a> {
             };
             taken.push(Rows { path, label: path.join("."), kind, lengths: Vec::new(), to_end: true });
         }
-        let mut pager = Pager { base, lists: taken, offset: 0, digest, session, command, limit };
+        let mut pager = Pager { base, lists: taken, offset: 0, digest, session, command, limit, unread };
         pager.at(0);
         pager
     }
@@ -346,7 +355,7 @@ impl<'a> Pager<'a> {
         let rows = rows.min(self.remaining());
         let (from, to) = (self.offset, self.offset + rows);
         let mut out = self.base.clone();
-        let (mut cut, mut within) = (Vec::new(), Vec::new());
+        let (mut cut, mut within) = (self.unread.clone(), Vec::new());
         let mut totals = Map::new();
         for list in &self.lists {
             let window = list.window(from, to, inner, &mut within);
@@ -453,6 +462,16 @@ impl<'a> Pager<'a> {
     }
 }
 
+/// The events a report stopped before (its `events_cut`, or one per session of a pairing), by the path of the member that
+/// says so.
+fn unread_of(reply: &Value) -> Vec<(String, u64)> {
+    let Some(cut) = reply.get("events_cut").and_then(Value::as_object) else { return Vec::new() };
+    if let Some(unread) = cut.get("unread").and_then(Value::as_u64) {
+        return vec![("events_cut".to_owned(), unread)];
+    }
+    cut.iter().filter_map(|(side, stopped)| Some((format!("events_cut.{side}"), stopped.get("unread")?.as_u64()?))).collect()
+}
+
 /// REPLY shaped as [`shape_owned`] shapes it when it fits, else its page at `options.cursor` (the first page without one).
 /// LISTS are the paths of its lists of rows.
 pub(super) fn answer(
@@ -472,13 +491,14 @@ pub(super) fn answer(
         Some(_) => return Err(Stop::value_error("options.cursor of a report is the next_cursor text of its previous page")),
     };
     // A report or a pairing has no member `shape_cut` cuts, so a reply twice the bound never fits whole.
+    let unread = unread_of(&reply);
     if cursor.is_none() && bounded_len(&reply, 2 * MAX_REPLY_BYTES) <= 2 * MAX_REPLY_BYTES {
-        let whole = shape_cut(reply.clone(), session, command, limit, None, Vec::new());
+        let whole = shape_cut(reply.clone(), session, command, limit, None, unread.clone());
         if whole.get("error").is_none() {
             return Ok(whole);
         }
     }
-    let mut pager = Pager::new(reply, lists, session, command, limit);
+    let mut pager = Pager::new(reply, lists, session, command, limit, unread);
     if let Some(cursor) = cursor {
         if cursor.digest != pager.digest {
             return Err(Stop::trace_error(
