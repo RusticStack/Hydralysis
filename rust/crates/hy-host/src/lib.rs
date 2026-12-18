@@ -11,6 +11,7 @@ pub mod crossbuild;
 pub mod factdiff;
 pub mod facts;
 pub mod host;
+pub mod idasync;
 pub mod jobs;
 pub mod link;
 pub mod proof;

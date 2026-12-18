@@ -82,7 +82,12 @@ pub struct WorkerMetadata {
     pub revision: u64,
     pub analyzing: bool,
     pub engine_version: String,
+    /// The database is open in an IDA window, whose user may change it at any time.
+    pub window: bool,
 }
+
+/// The worker's refusal of a database without the SHA-256 of its program.
+const NO_DIGEST: &str = "no_digest";
 
 /// The first reply names the build and is needed in any case; only a cancellation ends the wait for it early.
 const FIRST_REPLY_MS: u64 = 24 * 3600 * 1000;
@@ -104,6 +109,7 @@ struct LiveWorker {
     revision: u64,
     analyzing: bool,
     engine_version: String,
+    window: bool,
     last_used: Instant,
 }
 
@@ -120,6 +126,7 @@ impl LiveWorker {
             revision: self.revision,
             analyzing: self.analyzing,
             engine_version: self.engine_version.clone(),
+            window: self.window,
         }
     }
 }
@@ -413,8 +420,6 @@ impl IdaPool {
         let lease = self.lease(idb_abs, &lease_path, cancel)?;
 
         let resumed = idb_abs.is_file() && !req.reanalyze;
-        let handle = self.transport.spawn(&self.config, idb_abs)?;
-
         let mut params = Map::new();
         params.insert("idb".into(), json!(idb_abs.to_string_lossy()));
         if let Some(exe) = &req.exe {
@@ -424,12 +429,23 @@ impl IdaPool {
         params.insert("resumed".into(), json!(resumed));
         params.insert("wait_ms".into(), json!(0));
 
-        let reply = match handle.call(&self.next_req(METHOD_OPEN_DATABASE, params, Some(FIRST_REPLY_MS)), cancel) {
-            Ok(val) => val,
-            Err(err) => {
-                let _ = handle.terminate();
-                guard.outcome = Some(Err(err.to_string()));
-                return Err(err);
+        // An IDA that opened a database it found no program digest in is started once more: seen rarely, right after another IDA
+        // let go of the same database, and not seen on the next start.
+        let mut started = 0;
+        let (handle, reply) = loop {
+            started += 1;
+            let handle = self.transport.spawn(&self.config, idb_abs)?;
+            match handle.call(&self.next_req(METHOD_OPEN_DATABASE, params.clone(), Some(FIRST_REPLY_MS)), cancel) {
+                Ok(val) => break (handle, val),
+                Err(err) => {
+                    let _ = handle.terminate();
+                    if started == 1 && resumed && matches!(&err, IdaError::WorkerFailed { code, .. } if code == NO_DIGEST) {
+                        std::thread::sleep(Duration::from_secs(1));
+                        continue;
+                    }
+                    guard.outcome = Some(Err(err.to_string()));
+                    return Err(err);
+                }
             }
         };
 
@@ -464,6 +480,7 @@ impl IdaPool {
             parsed_exe.as_ref().map(|image| image.data().len() as u64).or_else(|| parse_u64_field(&reply, "pe_size")).unwrap_or(0);
         let worker_resumed = reply.get("resumed").and_then(Value::as_bool).unwrap_or(resumed);
         let analyzing = reply.get("analyzing").and_then(Value::as_bool).unwrap_or(false);
+        let window = reply.get("window").and_then(Value::as_bool).unwrap_or(false);
         let engine_version =
             reply.get("engine_version").and_then(Value::as_str).map_or_else(|| self.config.engine_version.clone(), str::to_owned);
         let pid = handle.pid();
@@ -482,6 +499,7 @@ impl IdaPool {
             revision: reply.get("revision").and_then(Value::as_u64).unwrap_or(1),
             analyzing,
             engine_version: engine_version.clone(),
+            window,
             last_used: Instant::now(),
         };
         lock_mutex(&self.state).workers.insert(key.to_owned(), live);

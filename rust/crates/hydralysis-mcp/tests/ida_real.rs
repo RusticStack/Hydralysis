@@ -243,3 +243,244 @@ fn a_server_that_ends_hands_its_database_to_the_next() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// One `hydralysis call TOOL` with ENV added, its `result`; a refusal fails the test.
+fn call_with(tool: &str, args: &Value, env: &[(&str, &std::ffi::OsStr)]) -> Value {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hydralysis"));
+    command.args(["call", tool, "--args", &args.to_string()]).env("IDADIR", "");
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    let output = command.output().expect("the executable runs");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let reply: Value = serde_json::from_str(&text).unwrap_or_else(|_| panic!("{tool} {args}: {text}"));
+    assert_eq!(reply["ok"], json!(true), "{tool} {args}: {reply}");
+    reply["result"].clone()
+}
+
+fn changes(root: &Path) -> Vec<Value> {
+    std::fs::read_to_string(root.join("facts-changes.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split_once(' ').and_then(|(_, entry)| serde_json::from_str(entry).ok()))
+        .collect()
+}
+
+/// A script that changes names, comments and types in IDA: the struct's fields sit at 0, 4 and 8.
+fn changes_in_ida(rva: &str) -> String {
+    format!(
+        "import idc, ida_nalt, ida_typeinf\nea = ida_nalt.get_imagebase() + {rva}\nidc.set_name(ea, 'hy_from_ida')\n\
+         idc.set_cmt(ea + 4, 'ida says hi', 0)\nidc.set_func_cmt(ea, 'whole function note', 0)\n\
+         ida_typeinf.parse_decls(ida_typeinf.get_idati(), 'struct HyThing {{ int a; char pad[4]; void *p; }};', None, ida_typeinf.HTI_DCL)\n"
+    )
+}
+
+/// What changes in IDA goes to the shared change log once, and only that: not the analysis of a new database, and not what a
+/// readonly script took back.
+#[test]
+fn what_changes_in_ida_is_recorded_once() {
+    if skip() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("hydralysis ida journal {}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let exe = root.join("where.exe");
+    std::fs::copy(windows("System32"), &exe).unwrap();
+    let ask = |action: &str, more: Value| {
+        let mut args = json!({"action": action, "exe": exe.to_string_lossy()});
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        ida(&root, &args)
+    };
+    assert_eq!(ask("open", json!({}))["state"], json!("ready"));
+    assert!(changes(&root).is_empty(), "the analysis is not a change: {:?}", changes(&root));
+    let row = ask("functions", json!({"limit": 50}))["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["size"].as_u64() > Some(64) && row["thunk"] == json!(false))
+        .cloned()
+        .expect("a real function");
+    let rva = row["rva"].as_str().unwrap().to_owned();
+    let hidden = changes_in_ida(&rva).replace("idc.set_name(", "getattr(idc, 'set' + '_name')(");
+    let taken_back = ask("script", json!({"code": hidden}));
+    assert!(taken_back.get("changes_from_ida").is_none(), "{taken_back}");
+    let kept = ask("script", json!({"code": changes_in_ida(&rva), "readonly": false}));
+    assert_eq!(kept["changes_from_ida"], json!({"recorded": 4}), "{kept}");
+    let found = changes(&root);
+    let kinds: Vec<(&str, &str)> = found.iter().map(|entry| (entry["origin"].as_str().unwrap(), entry["kind"].as_str().unwrap())).collect();
+    assert_eq!(kinds, [("ida", "rename"), ("ida", "comment"), ("ida", "comment"), ("ida", "type_def")], "{found:?}");
+    assert_eq!(found[0]["after"], json!("hy_from_ida"));
+    assert_eq!(found[2]["payload"]["function"], json!(true));
+    let offsets: Vec<u64> =
+        found[3]["payload"]["fields"].as_array().unwrap().iter().map(|field| field["offset"].as_u64().unwrap()).collect();
+    assert_eq!((found[3]["payload"]["size"].clone(), offsets), (json!(16), vec![0, 4, 8]));
+    // asked again, nothing is new
+    assert!(ask("script", json!({"code": "result = 1", "readonly": false})).get("changes_from_ida").is_none());
+    assert_eq!(changes(&root).len(), 4);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `ida action=install` puts the window plugin where IDA loads it, and an IDA that opens a database announces itself beside it
+/// (its PID, port and token) for as long as the database is open.
+#[test]
+fn an_ida_window_announces_the_database_it_has_open() {
+    if skip() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("hydralysis ida window {}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let user = root.join("idausr");
+    std::fs::create_dir_all(&user).unwrap();
+    // the user's own IDA folder stays second: its licence and settings are read from there
+    let own = Path::new(&std::env::var_os("APPDATA").expect("Windows")).join("Hex-Rays").join("IDA Pro");
+    let idausr = std::env::join_paths([user.clone(), own]).unwrap();
+    let env = [("HYDRALYSIS_ROOT", root.as_os_str()), ("IDAUSR", idausr.as_os_str())];
+    let installed = call_with("ida", &json!({"action": "install"}), &env);
+    assert_eq!(installed["window_plugin"]["state"], json!("current"), "{installed}");
+    assert!(user.join("plugins").join("hydralysis_ida.py").is_file());
+    let status = call_with("ida", &json!({"action": "status"}), &env);
+    assert_eq!(status["window_plugin"], json!("current"), "{status}");
+
+    let exe = root.join("where.exe");
+    std::fs::copy(windows("System32"), &exe).unwrap();
+    let opened = call_with("ida", &json!({"action": "open", "exe": exe.to_string_lossy()}), &env);
+    assert_eq!(opened["state"], json!("ready"), "{opened}");
+    let idb = PathBuf::from(opened["idb"].as_str().expect("the database"));
+    // the IDA that made the database ends on its own: its unpacked files go once it has saved
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while idb.with_extension("id0").exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    let probe = root.join("probe.py");
+    std::fs::write(
+        &probe,
+        "import os, json, ida_loader, ida_pro\nm = ida_loader.get_path(ida_loader.PATH_TYPE_IDB) + '.hydralysis'\n\
+         seen = json.load(open(m)) if os.path.exists(m) else {}\n\
+         print('HYPROBE', json.dumps({'pid': seen.get('pid') == os.getpid(), 'keys': sorted(seen)}))\nida_pro.qexit(0)\n",
+    )
+    .unwrap();
+    let log = root.join("idat.log");
+    let idat = PathBuf::from(status["idat_path"].as_str().expect("idat"));
+    let ended = Command::new(idat)
+        .arg("-A")
+        .arg(format!("-L{}", log.display()))
+        .arg(format!("-S\"{}\"", probe.display()))
+        .arg(&idb)
+        .env("IDAUSR", &idausr)
+        .env("TVHEADLESS", "1")
+        .status()
+        .expect("idat runs");
+    assert!(ended.success(), "{ended}");
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(text.contains(r#"HYPROBE {"pid": true, "keys": ["pid", "port", "release", "token"]}"#), "{text}");
+    let mut announced = idb.into_os_string();
+    announced.push(".hydralysis");
+    assert!(!Path::new(&announced).exists(), "the announcement goes with the window");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// With the Hydra engine as well (`HYDRALYSIS_INTEGRATION_ENGINE` and `_CLIENT`): renames, comments and structs made in either
+/// engine reach the other with every field at its offset, and `engine=both` answers both decompilers for a function IDA never
+/// decompiled before.
+#[test]
+fn changes_cross_between_ida_and_hydra() {
+    if skip() {
+        return;
+    }
+    let (Ok(engine), Ok(client)) = (std::env::var("HYDRALYSIS_INTEGRATION_ENGINE"), std::env::var("HYDRALYSIS_INTEGRATION_CLIENT")) else {
+        eprintln!("SKIPPED: needs HYDRALYSIS_INTEGRATION_ENGINE and HYDRALYSIS_INTEGRATION_CLIENT as well");
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("hydralysis ida hydra {}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("data")).unwrap();
+    let mut settings = json!({"hydra_dir": engine, "hydra_client": client, "hydra_idle_s": 900});
+    if std::env::var_os("HYDRALYSIS_INTEGRATION_PINNED").is_none() {
+        settings["hydra_allow_unpinned"] = json!(true);
+    }
+    if let Ok(java) = std::env::var("JAVA_HOME") {
+        settings["java_home"] = json!(java.trim_end_matches(['\\', '/']));
+    }
+    std::fs::write(root.join("config.json"), settings.to_string()).unwrap();
+    let (data, config) = (root.join("data"), root.join("config.json"));
+    let env = [
+        ("HYDRALYSIS_ROOT", data.as_os_str()),
+        ("HYDRALYSIS_CONFIG", config.as_os_str()),
+        ("HYDRALYSIS_AGENT_ID", std::ffi::OsStr::new("ida-hydra-test")),
+    ];
+    let call = |tool: &str, args: Value| call_with(tool, &args, &env);
+    let exe = root.join("where.exe");
+    std::fs::copy(windows("System32"), &exe).unwrap();
+    let job = call("prepare", json!({"exe": exe.to_string_lossy(), "target": "w"}))["job_id"].as_str().unwrap().to_owned();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+    loop {
+        let state = call("job", json!({"action": "status", "id": job}))["state"].clone();
+        if state == json!("done") {
+            break;
+        }
+        assert!(["queued", "starting", "running"].contains(&state.as_str().unwrap()), "{state}");
+        assert!(std::time::Instant::now() < deadline, "prepare took too long");
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+    let functions = call("ida", json!({"action": "functions", "target": "w", "limit": 50}))["functions"].as_array().unwrap().clone();
+    let real: Vec<&Value> = functions.iter().filter(|row| row["size"].as_u64() > Some(64) && row["thunk"] == json!(false)).collect();
+    let (first, second) = (real[0]["rva"].as_str().unwrap().to_owned(), real[1]["rva"].as_str().unwrap().to_owned());
+
+    // IDA to Hydra
+    call("ida", json!({"action": "script", "target": "w", "code": changes_in_ida(&first), "readonly": false}));
+    let seen = call("ghidra_query", json!({"target": "w", "action": "decompile", "address": format!("rva:{first}")}));
+    assert_eq!(seen["ida_sync"], json!({"applied": 4, "refused": []}), "{seen}");
+    assert_eq!(seen["function"]["name"], json!("hy_from_ida"));
+    assert!(seen["c"].as_str().unwrap().contains("whole function note"), "{seen}");
+    let again = call("ghidra_query", json!({"target": "w", "action": "decompile", "address": format!("rva:{first}")}));
+    assert!(again.get("ida_sync").is_none(), "applied once: {again}");
+    let layout = call("ghidra_query", json!({"target": "w", "action": "type", "options": {"path": "/ida/HyThing"}}));
+    let fields: Vec<(u64, u64, String)> = layout["type"]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|field| (field["offset"].as_u64().unwrap(), field["length"].as_u64().unwrap(), field["field"].as_str().unwrap().to_owned()))
+        .collect();
+    assert_eq!(fields, [(0, 4, "a".to_owned()), (4, 4, "pad".to_owned()), (8, 8, "p".to_owned())], "{layout}");
+
+    // Hydra to IDA
+    let second_va = format!("{:#x}", 0x1_4000_0000_u64 + u64::from_str_radix(second.trim_start_matches("0x"), 16).unwrap());
+    let mut revision = call("ghidra_query", json!({"target": "w", "action": "status"}))["view_revision"].clone();
+    for options in [
+        json!({"kind": "comment", "comment": "plate from hydra"}),
+        json!({"kind": "rename", "name": "hy_from_hydra"}),
+        json!({"kind": "struct", "path": "/hy/HyFromHydra", "size": 24,
+               "fields": [{"offset": 0, "type": "int", "name": "count"}, {"offset": 8, "type": "pointer", "name": "next"},
+                          {"offset": 16, "type": "ushort", "name": "flags"}]}),
+    ] {
+        let mut options = options;
+        options["source"] = json!("ida and hydra test");
+        options["expect_revision"] = revision;
+        let address = if options["kind"] == json!("struct") { String::new() } else { second_va.clone() };
+        let edited = call("ghidra_query", json!({"target": "w", "action": "type_edit", "address": address, "options": options}));
+        assert_eq!(edited["ok"], json!(true), "{edited}");
+        revision = edited["view_revision"].clone();
+    }
+    let read = format!(
+        "import idc, ida_nalt, ida_funcs, ida_typeinf\nea = ida_nalt.get_imagebase() + {second}\nt = ida_typeinf.tinfo_t()\n\
+         t.get_named_type(ida_typeinf.get_idati(), 'HyFromHydra')\nudt = ida_typeinf.udt_type_data_t()\nt.get_udt_details(udt)\n\
+         result = [idc.get_name(ea), ida_funcs.get_func_cmt(ida_funcs.get_func(ea), 0), t.get_size(), [[m.name, m.offset // 8] for m in udt]]"
+    );
+    let in_ida = call("ida", json!({"action": "script", "target": "w", "code": read}))["result"].clone();
+    assert_eq!(
+        in_ida,
+        json!(["hy_from_hydra", "plate from hydra", 24, [["count", 0], ["gap_4", 4], ["next", 8], ["flags", 16], ["gap_12", 18]]]),
+        "{in_ida}"
+    );
+
+    // both decompilers, for a function IDA never decompiled
+    let both = call(
+        "ida",
+        json!({"action": "decompile", "target": "w", "address": format!("rva:{}", real[2]["rva"].as_str().unwrap()), "engine": "both"}),
+    );
+    assert!(both["hydra"].is_object() && both["ida"].is_object(), "{both}");
+    assert!(both["ida"]["pseudocode"].as_str().unwrap().contains('{'), "{both}");
+    call("backend", json!({"action": "stop"}));
+    let _ = std::fs::remove_dir_all(&root);
+}

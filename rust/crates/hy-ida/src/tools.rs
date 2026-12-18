@@ -40,6 +40,35 @@ impl IdaContext {
         Self { pool, cache: AnalysisCache::new(data_root), sandbox, evidence_db, facts_db: data_root.join("facts.db") }
     }
 
+    /// The shared fact store Hydra reads, when it is not the data root's.
+    #[must_use]
+    pub fn with_facts(mut self, facts_db: PathBuf) -> Self {
+        self.facts_db = facts_db;
+        self
+    }
+
+    /// Move what changed in IDA since the last ask into the shared change log: `{"recorded": n}`, `{"error": ...}`, or `None`
+    /// when nothing changed.
+    fn record_changes(&self, idb: &Path) -> Option<Value> {
+        let meta = self.pool.worker_metadata(idb).filter(|meta| !meta.analyzing)?;
+        match crate::sync::record_ida_changes(&self.pool, idb, &meta, &self.facts_db) {
+            Ok(0) => None,
+            Ok(recorded) => {
+                let _ = self.cache.invalidate_decompiles(&meta.sha256);
+                Some(json!({"recorded": recorded}))
+            }
+            // a worker of the user's own that does not report changes
+            Err(IdaError::WorkerFailed { code, .. }) if code == "unknown_method" => None,
+            Err(error) => Some(json!({"error": error.to_string()})),
+        }
+    }
+
+    /// What the user of the IDA window behind IDB changed since the last ask, into the shared change log; nothing for a worker.
+    pub fn window_changes(&self, idb: &Path) -> Option<Value> {
+        self.pool.worker_metadata(idb).filter(|meta| meta.window)?;
+        self.record_changes(idb)
+    }
+
     fn require_meta(&self, idb: &Path) -> Result<WorkerMetadata> {
         let meta = self
             .pool
@@ -51,6 +80,10 @@ impl IdaContext {
                 message: "IDA is still analysing this program; ida action=open waits for it".into(),
                 details: Map::new(),
             });
+        }
+        if meta.window {
+            // the window's user may have changed something since the last call
+            let _ = self.record_changes(idb);
         }
         Ok(meta)
     }
@@ -127,6 +160,8 @@ impl IdaContext {
             .pool
             .worker_metadata(&opened.idb)
             .map(|meta| crate::sync::synchronize_open_database(&self.pool, &opened.idb, &meta, &self.facts_db));
+        let from_ida = self.record_changes(&opened.idb);
+        let window = self.pool.worker_metadata(&opened.idb).is_some_and(|meta| meta.window);
         let cache_meta = CacheMeta {
             sha256: opened.sha256.clone(),
             pe_timestamp: opened.pe_timestamp,
@@ -151,7 +186,7 @@ impl IdaContext {
             None
         };
 
-        Ok(json!({
+        Ok(tidy(json!({
             "target": target,
             "state": "ready",
             "sha256": opened.sha256,
@@ -165,19 +200,23 @@ impl IdaContext {
             "reused": opened.reused,
             "worker_pid": opened.worker_pid,
             "sync": sync_report.as_ref().map(crate::sync::IdaSyncReport::as_json),
+            "changes_from_ida": from_ida,
+            "window": window,
             "evidence": evidence_row,
-        }))
+        })))
     }
 
     /// Save the database, end its worker and release the lease.
     pub fn close(&self, idb: &Path) -> Result<Value> {
+        let from_ida = self.record_changes(idb);
         let closed = self.pool.close(idb)?;
-        Ok(json!({
+        Ok(tidy(json!({
             "engine": "ida",
             "idb": closed.idb.to_string_lossy(),
             "saved": closed.saved,
             "closed": closed.closed,
-        }))
+            "changes_from_ida": from_ida,
+        })))
     }
 
     pub fn functions(&self, idb: &Path, contains: Option<&str>, limit: usize, cursor: Option<&str>) -> Result<Value> {
@@ -220,6 +259,7 @@ impl IdaContext {
         for addr in addresses {
             let parsed_rva = try_parse_rva(addr, meta.image_base);
             if !refresh
+                && !meta.window
                 && let Some(rva) = parsed_rva
                 && let Some(hit) = self.cache.load_decompile(&meta.sha256, rva, Some(meta.revision))?
             {
@@ -421,20 +461,24 @@ impl IdaContext {
             }
         }
         let reply = self.pool.call(idb, METHOD_TYPES, params, None, None)?;
-        if action == "apply" {
+        let from_ida = if action == "apply" {
             let _ = self.cache.invalidate_decompiles(&meta.sha256);
             self.pool.changed(idb);
-        }
+            self.record_changes(idb)
+        } else {
+            None
+        };
         let rows = reply.get("types").and_then(Value::as_array).cloned().unwrap_or_default();
         let facts_error = if rows.is_empty() { None } else { self.apply_facts(&meta, |store| facts::ingest_types(store, &rows)) };
         Ok(self.with_facts_error(
-            json!({
+            tidy(json!({
                 "sha256": meta.sha256,
                 "engine": "ida",
                 "engine_version": meta.engine_version,
                 "action": action,
                 "result": reply,
-            }),
+                "changes_from_ida": from_ida,
+            })),
             facts_error,
         ))
     }
@@ -449,12 +493,15 @@ impl IdaContext {
         params.insert("script_sha256".into(), json!(validated.sha256));
 
         let reply = self.pool.call(idb, METHOD_EXECUTE_PYTHON, params, Some(validated.timeout_s.saturating_mul(1000)), None)?;
-        if !validated.readonly {
+        let from_ida = if validated.readonly {
+            None
+        } else {
             self.pool.changed(idb);
-        }
+            self.record_changes(idb)
+        };
         let raw_output = reply.get("output").and_then(Value::as_str).unwrap_or_default();
         let (output, truncated) = self.sandbox.cap_output(raw_output);
-        Ok(json!({
+        Ok(tidy(json!({
             "sha256": meta.sha256,
             "engine": "ida",
             "engine_version": meta.engine_version,
@@ -463,8 +510,22 @@ impl IdaContext {
             "output": output,
             "truncated": truncated,
             "result": reply.get("result").cloned().unwrap_or(Value::Null),
-        }))
+            "changes_from_ida": from_ida,
+        })))
     }
+}
+
+/// A reply without the fields that say nothing: no change from IDA, not an IDA window.
+fn tidy(mut reply: Value) -> Value {
+    if let Some(object) = reply.as_object_mut() {
+        if object.get("changes_from_ida").is_some_and(Value::is_null) {
+            object.remove("changes_from_ida");
+        }
+        if object.get("window") == Some(&Value::Bool(false)) {
+            object.remove("window");
+        }
+    }
+    reply
 }
 
 fn bound_limit(value: usize, name: &str) -> Result<usize> {
@@ -515,4 +576,17 @@ fn decompile_item_json(entry: &CachedDecompile, cached: bool, evidence_row: Opti
         },
         "evidence": evidence_row,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tidy;
+    use serde_json::json;
+
+    #[test]
+    fn a_reply_says_nothing_about_changes_or_a_window_it_does_not_have() {
+        assert_eq!(tidy(json!({"state": "ready", "changes_from_ida": null, "window": false})), json!({"state": "ready"}));
+        let kept = json!({"state": "ready", "changes_from_ida": {"recorded": 2}, "window": true});
+        assert_eq!(tidy(kept.clone()), kept);
+    }
 }

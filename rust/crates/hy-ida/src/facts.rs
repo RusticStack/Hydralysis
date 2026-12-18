@@ -269,39 +269,40 @@ pub fn ingest_types(store: &mut FactStore, rows: &[Value]) -> Result<usize> {
     let sha256 = store.fingerprint().sha256.clone();
     let mut count = 0;
     for row in rows {
-        let Some(name) = text(row, "name") else { continue };
-        let Some(kind) = text(row, "kind").and_then(|kind| TypeKind::parse(&kind)) else { continue };
-        let fields =
-            row.get("fields").and_then(Value::as_array).map(|rows| rows.iter().filter_map(type_field).collect()).unwrap_or_default();
-        let mut extra = Map::new();
-        if let Some(object) = row.as_object() {
-            for (key, value) in object {
-                if !matches!(key.as_str(), "name" | "kind" | "size" | "alignment" | "fields") {
-                    extra.insert(key.clone(), value.clone());
-                }
-            }
+        let Some(mut definition) = type_def_of(row) else { continue };
+        let is_vtable = definition.kind == TypeKind::Vtable;
+        let class_name = definition.name.clone();
+        if is_vtable {
+            definition.name = format!("{class_name}::vtable");
         }
-        let is_vtable = kind == TypeKind::Vtable;
-        let class_name = name.clone();
-        let type_key = if is_vtable { format!("{name}::vtable") } else { name };
-        store
-            .upsert_type(&TypeFact {
-                sha256: sha256.clone(),
-                source_engine: EngineSource::Ida,
-                definition: TypeDef {
-                    name: type_key,
-                    kind,
-                    size: u32_field(row, "size").unwrap_or(0),
-                    alignment: u32_field(row, "alignment").unwrap_or(0),
-                    fields,
-                    extra: Value::Object(extra),
-                },
-            })
-            .map_err(facts)?;
+        store.upsert_type(&TypeFact { sha256: sha256.clone(), source_engine: EngineSource::Ida, definition }).map_err(facts)?;
         if is_vtable {
             ingest_vtable_type(store, row, &class_name)?;
         }
         count += 1;
     }
     Ok(count)
+}
+
+/// One type row of the worker in the shared type model; what does not fit the fields stays in `extra`.
+pub fn type_def_of(row: &Value) -> Option<TypeDef> {
+    let name = text(row, "name")?;
+    let kind = text(row, "kind").and_then(|kind| TypeKind::parse(&kind))?;
+    let fields = row.get("fields").and_then(Value::as_array).map(|rows| rows.iter().filter_map(type_field).collect()).unwrap_or_default();
+    let mut extra = Map::new();
+    if let Some(object) = row.as_object() {
+        for (key, value) in object {
+            if !matches!(key.as_str(), "name" | "kind" | "size" | "alignment" | "fields") {
+                extra.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Some(TypeDef {
+        name,
+        kind,
+        size: u32_field(row, "size").unwrap_or(0),
+        alignment: u32_field(row, "alignment").unwrap_or(0),
+        fields,
+        extra: Value::Object(extra),
+    })
 }

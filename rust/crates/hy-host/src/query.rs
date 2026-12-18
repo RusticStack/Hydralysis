@@ -1564,6 +1564,74 @@ fn states_facts(action: &str, reply: &Value) -> bool {
 /// # Errors
 /// Any [`Stop`]; `export` is [`Stop::NotNative`], being a job of its own.
 pub fn ghidra_query(settings: &Settings, call: &Call, cancelled: Option<Cancel>) -> std::result::Result<String, Stop> {
+    // what changed in IDA to this build is applied before Hydra answers about it
+    let from_ida = match call.action.as_str() {
+        "export" | "address_map" | "stop" => None,
+        _ => Runner::new(settings)
+            .target(&call.target)
+            .ok()
+            .and_then(|target| crate::idasync::apply_ida_changes(settings, &target, call.options.as_ref(), cancelled.clone())),
+    };
+    let reply = answer(settings, call, cancelled)?;
+    if call.action == "type_edit" && !crate::idasync::replaying() {
+        record_for_ida(settings, call, &reply);
+    }
+    let Some(from_ida) = from_ida else { return Ok(reply) };
+    match serde_json::from_str::<Value>(&reply) {
+        Ok(Value::Object(mut object)) => {
+            object.insert("ida_sync".into(), from_ida);
+            Ok(py_dumps_text(&Value::Object(object)))
+        }
+        _ => Ok(reply),
+    }
+}
+
+/// A comment or struct an agent made through Hydralysis goes to the shared change log, for IDA to replay when it next opens this
+/// build. Best effort: the edit itself is already durable in Hydra's store.
+fn record_for_ida(settings: &Settings, call: &Call, reply: &str) {
+    let Ok(Value::Object(answer)) = serde_json::from_str::<Value>(reply) else { return };
+    if answer.contains_key("conflict") || answer.contains_key("error") {
+        return;
+    }
+    let options = call.options.as_ref().and_then(Value::as_object);
+    let kind = options.and_then(|options| options.get("kind")).and_then(Value::as_str).unwrap_or_default();
+    let runner = Runner::new(settings);
+    let Ok(target) = runner.target(&call.target) else { return };
+    let target_value = Value::Object(target);
+    match kind {
+        "comment" => {
+            let text = options.and_then(|options| options.get("comment")).and_then(Value::as_str).unwrap_or_default();
+            let _ = crate::facts::record_shared_comment(&target_value, &call.address, text);
+        }
+        "struct" => {
+            let Some(path) = options.and_then(|options| options.get("path")).and_then(Value::as_str) else { return };
+            let read = Call {
+                target: call.target.clone(),
+                action: "type".into(),
+                address: String::new(),
+                limit: 40,
+                cursor: String::new(),
+                contains: String::new(),
+                timeout_s: call.timeout_s,
+                options: Some({
+                    let mut read = json!({"path": path});
+                    for key in ["as", "view"] {
+                        if let Some(value) = options.and_then(|options| options.get(key)) {
+                            read[key] = value.clone();
+                        }
+                    }
+                    read
+                }),
+            };
+            if let Ok(Ok(described)) = runner.query(&read).map(|text| serde_json::from_str::<Value>(&text)) {
+                let _ = crate::facts::record_shared_type(&target_value, &described);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn answer(settings: &Settings, call: &Call, cancelled: Option<Cancel>) -> std::result::Result<String, Stop> {
     if call.action == "export" {
         return Err(Stop::NotNative("export is a job of its own"));
     }

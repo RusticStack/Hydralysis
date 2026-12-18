@@ -253,7 +253,7 @@ fn spawn_worker(worker: &WorkerLaunch, command: &'static str, path: &Path, outpu
     }
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut child, 0x0800_0000); // CREATE_NO_WINDOW
-    let started = hy_core::iotrace::timed("spawn", command, || child.spawn())?;
+    let started = hy_core::iotrace::timed("spawn", command, || hy_core::process::spawn_apart(&mut child))?;
     Ok(started.id())
 }
 
@@ -485,7 +485,7 @@ fn spawn_decompile(path: &Path, log_path: &Path) -> std::io::Result<()> {
         use std::os::windows::process::CommandExt;
         child.creation_flags(0x0800_0000);
     }
-    let pid = child.spawn()?.id();
+    let pid = hy_core::process::spawn_apart(&mut child)?.id();
     let changes = [("worker_pid", json!(pid)), ("worker_started_ms", json!(process_start_ms(pid)))];
     hy_query::decompile_job::update(&Records, path, now_f64(), &changes).map_err(|error| std::io::Error::other(error.to_string()))?;
     Ok(())

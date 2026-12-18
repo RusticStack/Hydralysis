@@ -7,7 +7,10 @@ pub enum IdaError {
     Config(String),
     #[error("not found: {0}")]
     NotFound(String),
-    #[error("IDA database {idb} is busy (held by another worker; waited {waited_s:.2}s)")]
+    #[error(
+        "IDA database {idb} is busy: another IDA has it open (waited {waited_s:.2}s). If that is an IDA window, run ida action=install \
+         once and open the database there again: Hydralysis then works through that window"
+    )]
     DatabaseBusy { idb: PathBuf, waited_s: f64 },
     #[error("IDA database {idb} reports SHA-256 {actual_sha256}, expected {expected_sha256}; refused")]
     WrongBuild { idb: PathBuf, expected_sha256: String, actual_sha256: String },

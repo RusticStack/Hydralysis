@@ -2,8 +2,8 @@ use hy_engine::api::{self, Address, JobKind};
 use hy_engine::failure::{Failure, Kind};
 use serde_json::{Map, Value, json};
 
-/// The hash of the advertised tool table at catalog epoch 8, which added the `ida` tool.
-const EPOCH_8: &str = "4d46797d4d1e422277b378c9e8b4ba48a349b2533473ccbcbf34cbbfe2a7b5e3";
+/// The hash of the advertised tool table at catalog epoch 9, which described the `ida` tool and declared its arguments.
+const EPOCH_9: &str = "38c1e4819b59bc052553dd0080b87778ca68513d7c9698b8bdba7de7ba815db7";
 
 fn names() -> Vec<String> {
     api::catalog().tool_names.clone()
@@ -21,28 +21,28 @@ fn refused(result: Result<(), Failure>) -> String {
 
 #[test]
 fn the_table_matches_its_epoch_so_a_change_needs_a_new_epoch() {
-    assert_eq!(api::catalog().epoch, 8);
-    assert_eq!(api::default_catalog_hash(), EPOCH_8);
-    assert_eq!(api::catalog().hash, EPOCH_8, "catalog.json changed: raise the epoch and pin its new hash here");
+    assert_eq!(api::catalog().epoch, 9);
+    assert_eq!(api::default_catalog_hash(), EPOCH_9);
+    assert_eq!(api::catalog().hash, EPOCH_9, "catalog.json changed: raise the epoch and pin its new hash here");
 }
 
 #[test]
 fn the_hash_covers_names_descriptions_and_schemas_and_ignores_key_order() {
     let base = api::catalog().tools.clone();
-    assert_eq!(api::catalog_hash(&base), EPOCH_8);
+    assert_eq!(api::catalog_hash(&base), EPOCH_9);
     for field in ["name", "description", "inputSchema"] {
         let mut altered = base.clone();
         altered[0][field] = if field == "inputSchema" { json!({"type": "object"}) } else { json!("changed") };
-        assert_ne!(api::catalog_hash(&altered), EPOCH_8, "{field}");
+        assert_ne!(api::catalog_hash(&altered), EPOCH_9, "{field}");
     }
     let mut reordered = base.clone();
     let properties = reordered[0]["inputSchema"]["properties"].as_object().unwrap().clone();
     let reversed: Map<String, Value> = properties.into_iter().rev().collect();
     reordered[0]["inputSchema"]["properties"] = Value::Object(reversed);
-    assert_eq!(api::catalog_hash(&reordered), EPOCH_8);
+    assert_eq!(api::catalog_hash(&reordered), EPOCH_9);
     let mut extra = base.clone();
     extra[3]["inputSchema"]["properties"]["added"] = json!({"type": "string"});
-    assert_ne!(api::catalog_hash(&extra), EPOCH_8);
+    assert_ne!(api::catalog_hash(&extra), EPOCH_9);
 }
 
 #[test]

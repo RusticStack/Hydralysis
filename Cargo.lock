@@ -712,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "hydralysis-mcp"
-version = "0.10.2"
+version = "0.11.0"
 dependencies = [
  "crc32fast",
  "hy-core",

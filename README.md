@@ -41,7 +41,7 @@ Give Hydralysis an executable and your agent can ask about it: what it imports, 
 - **Keeps corrections safe.** Names, types, prototypes and comments need a source, go into a working copy and can be reverted. Your analysed project is never written. Each agent edits in its own view, and an edit based on old state is rebased or refused.
 - **Checks before it hooks.** Find a hook site by signature, then verify its bytes against the exact build. The runtime tools attach to your own process to read memory, probe functions and record traces you can query afterwards.
 - **Remembers with sources.** A finding is stored only with the evidence that proves it, and stays readable across sessions and builds.
-- **Built for agents.** The tool list is small (about 13 KB), answers are bounded and say when there is more, and a refusal names the call to make instead.
+- **Built for agents.** The tool list is small (about 14 KB), answers are bounded and say when there is more, and a refusal names the call to make instead.
 
 IDA Pro is not needed. If you have IDA Pro 9 installed, Hydralysis finds it and the `ida` tool can ask it too: decompile the same function with both, or list where the two disagree. Names you give with `ghidra_query` in Hydralysis are carried into the IDA database.
 

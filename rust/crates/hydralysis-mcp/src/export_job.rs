@@ -459,7 +459,7 @@ fn spawn(path: &Path, generation: &str, log: &Path) -> std::io::Result<u32> {
         use std::os::windows::process::CommandExt;
         child.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    Ok(child.spawn()?.id())
+    Ok(hy_core::process::spawn_apart(&mut child)?.id())
 }
 
 /// The job's own file, or the caller's absolute path recorded when the job started.

@@ -70,7 +70,11 @@ fn context() -> Result<Arc<IdaContext>, Stop> {
     let pool = Arc::new(IdaPool::new(cfg, PoolConfig::default(), transport));
     pool.share();
     let evidence = store_config::evidence_path("").ok();
-    let context = Arc::new(IdaContext::new(pool, &root, SandboxPolicy::default(), evidence));
+    let mut context = IdaContext::new(pool, &root, SandboxPolicy::default(), evidence);
+    if let Ok(facts) = store_config::facts_path("") {
+        context = context.with_facts(facts);
+    }
+    let context = Arc::new(context);
     *guard = Some((fingerprint, Arc::clone(&context)));
     Ok(context)
 }
@@ -182,6 +186,46 @@ fn subject(args: &Map<String, Value>, opts: &Map<String, Value>) -> Result<Subje
     Ok(Subject { exe: Some(path), idb, target })
 }
 
+/// What the user of an IDA window that has TARGET's database open changed there, recorded in the shared change log so that a
+/// ghidra_query sees it too. Nothing happens, and nothing is opened, unless such a window announced itself beside the database.
+pub(crate) fn drain_window(target: &str) {
+    let Ok(loaded) = store_config::load() else { return };
+    let root = PathBuf::from(py_str(&loaded["root"]));
+    let settings = loaded.as_object().cloned().unwrap_or_default();
+    let Ok(registered) = hy_host::targets::configured(&settings) else { return };
+    let Some(row) = registered.get(target) else { return };
+    let (Some(exe), Some(sha256)) = (row.get("exe").and_then(Value::as_str), row.get("sha256").and_then(Value::as_str)) else { return };
+    let path = PathBuf::from(exe);
+    let named = path.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "ida".into());
+    let idb = [path.with_extension("i64"), path.with_extension("idb")]
+        .into_iter()
+        .find(|file| file.is_file())
+        .unwrap_or_else(|| IdatTransport::databases(&root).join(sha256.get(..16).unwrap_or(sha256)).join(format!("{named}.i64")));
+    let mut announced = idb.clone().into_os_string();
+    announced.push(".hydralysis");
+    let Ok(text) = std::fs::read_to_string(&announced) else { return };
+    let pid = serde_json::from_str::<Value>(&text).ok().and_then(|marker| marker.get("pid").and_then(Value::as_u64));
+    if pid.and_then(|pid| u32::try_from(pid).ok()).and_then(hy_core::process::started).is_none() {
+        // a window that ended without its plugin's goodbye
+        let _ = std::fs::remove_file(&announced);
+        return;
+    }
+    let Ok(context) = context() else { return };
+    if context.pool.worker_metadata(&idb).is_none() {
+        let request = OpenIdbRequest {
+            exe: Some(path),
+            idb: idb.clone(),
+            expected_sha256: Some(sha256.to_owned()),
+            reanalyze: false,
+            timeout_s: Some(5),
+        };
+        if context.open_with_cancel(target, &request, false, None).is_err() {
+            return;
+        }
+    }
+    context.window_changes(&idb);
+}
+
 /// How long an MCP call waits for the first analysis before it answers `analyzing`; a terminal call waits until it is done.
 const FIRST_WAIT_S: u64 = 45;
 
@@ -195,6 +239,32 @@ fn strings_field(args: &Map<String, Value>, opts: &Map<String, Value>, key: &str
         Some(Value::String(one)) => Ok(one.split_whitespace().map(str::to_owned).collect()),
         Some(_) => Err(value_error(format!("ida {key} must be a string or an array of strings"))),
     }
+}
+
+/// `decompile engine=ghidra|both`: the registered target's Ghidra decompile, with Hex-Rays' beside it for `both`, as
+/// ghidra_query answers it.
+fn both_engines(
+    args: &Map<String, Value>,
+    opts: &Map<String, Value>,
+    engine: &str,
+    cancelled: Option<hy_host::link::Cancel>,
+) -> Result<Value, Stop> {
+    if engine != "ghidra" && engine != "both" {
+        return Err(value_error("ida engine must be ida, ghidra or both"));
+    }
+    let target = string_field(args, opts, "target");
+    if target.is_empty() {
+        return Err(value_error(format!("engine={engine} needs the target registered with prepare (target=<name>)")));
+    }
+    let mut query = Map::new();
+    query.insert("target".into(), Value::String(target));
+    query.insert("action".into(), Value::String("decompile".into()));
+    query.insert("address".into(), Value::String(required_string(args, opts, "address")?));
+    if engine == "both" {
+        query.insert("options".into(), serde_json::json!({"engine": "both"}));
+    }
+    let text = crate::tools::ghidra_query_text(&query, cancelled)?;
+    serde_json::from_str(&text).map_err(|error| Stop::Refused(format!("RuntimeError: ghidra_query answered no JSON: {error}")))
 }
 
 fn install(args: &Map<String, Value>, opts: &Map<String, Value>) -> Result<Value, Stop> {
@@ -223,7 +293,12 @@ fn install(args: &Map<String, Value>, opts: &Map<String, Value>) -> Result<Value
     };
     let saved = save_ida_config(&root, &cfg).map_err(ida_error)?;
     close_all();
-    Ok(serde_json::json!({"kind":"install","engine":"ida","state":"registered","backend":saved}))
+    let plugin = match hy_ida::idat::install_plugin() {
+        Ok(path) => serde_json::json!({"path": path.to_string_lossy(), "state": "current",
+            "next": "an IDA window loads it with the next database it opens; Hydralysis then works through that window"}),
+        Err(error) => serde_json::json!({"state": "missing", "error": error.to_string()}),
+    };
+    Ok(serde_json::json!({"kind":"install","engine":"ida","state":"registered","backend":saved,"window_plugin":plugin}))
 }
 
 pub fn call(args: &Map<String, Value>, cancelled: Option<hy_host::link::Cancel>) -> Result<Value, Stop> {
@@ -236,13 +311,21 @@ pub fn call(args: &Map<String, Value>, cancelled: Option<hy_host::link::Cancel>)
         let loaded = store_config::load().map_err(|error| Stop::Refused(error.to_string()))?;
         let root = PathBuf::from(py_str(&loaded["root"]));
         let report = config::inspect_ida_backend(&loaded, &root).map_err(ida_error)?;
-        return serde_json::to_value(report).map_err(|error| ida_error(IdaError::Config(error.to_string())));
+        let mut report = serde_json::to_value(report).map_err(|error| ida_error(IdaError::Config(error.to_string())))?;
+        if let Some(object) = report.as_object_mut() {
+            object.insert("window_plugin".into(), serde_json::json!(hy_ida::idat::plugin_state()));
+        }
+        return Ok(report);
     }
     let actions = ["open", "close", "functions", "decompile", "disasm", "xrefs", "strings", "types", "script"];
     if !actions.contains(&action.as_str()) {
         return Err(value_error(
             "ida action must be install, status, open, close, functions, decompile, disasm, xrefs, strings, types or script",
         ));
+    }
+    let engine = string_field(args, &opts, "engine");
+    if action == "decompile" && !matches!(engine.as_str(), "" | "ida") {
+        return both_engines(args, &opts, &engine, cancelled);
     }
     let Subject { exe, idb, target } = subject(args, &opts)?;
     let context = context()?;

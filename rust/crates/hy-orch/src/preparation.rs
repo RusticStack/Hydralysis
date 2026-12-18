@@ -262,15 +262,16 @@ impl Launcher for SelfWorker {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let exe = std::env::current_exe()?;
         let error = log.try_clone()?;
-        let child = std::process::Command::new(exe)
-            .arg("--preparation-worker")
-            .arg(job)
-            .stdin(std::process::Stdio::null())
-            .stdout(log)
-            .stderr(error)
-            .env("HYDRALYSIS_HARNESS", harness)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()?;
+        let child = hy_core::process::spawn_apart(
+            std::process::Command::new(exe)
+                .arg("--preparation-worker")
+                .arg(job)
+                .stdin(std::process::Stdio::null())
+                .stdout(log)
+                .stderr(error)
+                .env("HYDRALYSIS_HARNESS", harness)
+                .creation_flags(CREATE_NO_WINDOW),
+        )?;
         Ok(child.id())
     }
 }

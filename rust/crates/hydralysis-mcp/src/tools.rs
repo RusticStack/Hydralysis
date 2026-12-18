@@ -869,7 +869,48 @@ fn ghidra_query(args: &Map<String, Value>, harness: Option<&str>, cancelled: Opt
             _ => with_limit(args)?,
         },
     };
-    Ok(hy_host::query::ghidra_query(&settings, &call, cancelled)?)
+    // what the user of an IDA window changed reaches the change log the query reads
+    if !matches!(call.action.as_str(), "export" | "address_map" | "stop" | "status") {
+        crate::ida_tool::drain_window(&call.target);
+    }
+    let both = call.action == "decompile"
+        && call.options.as_ref().and_then(|options| options.get("engine")).and_then(Value::as_str) == Some("both");
+    // Hex-Rays first: its answer goes into the shared facts the reply is built from
+    let ida_failure = if both { ida_decompile(&call, cancelled.clone()) } else { None };
+    let reply = hy_host::query::ghidra_query(&settings, &call, cancelled)?;
+    match ida_failure {
+        Some(failure) => {
+            let Ok(Value::Object(mut answer)) = serde_json::from_str::<Value>(&reply) else { return Ok(reply) };
+            if answer.get("ida").is_none_or(Value::is_null) {
+                answer.insert("ida_error".into(), Value::String(failure));
+            }
+            Ok(crate::ida_tool::reply_text(&Value::Object(answer)))
+        }
+        None => Ok(reply),
+    }
+}
+
+/// The Hex-Rays decompile of CALL's function, through the `ida` tool; why there is none.
+fn ida_decompile(call: &hy_host::query::Call, cancelled: Option<hy_host::link::Cancel>) -> Option<String> {
+    let args = Map::from_iter([
+        ("action".to_string(), Value::from("decompile")),
+        ("target".to_string(), Value::from(call.target.clone())),
+        ("address".to_string(), Value::from(call.address.clone())),
+        ("evidence".to_string(), Value::Bool(false)),
+    ]);
+    match crate::ida_tool::call(&args, cancelled) {
+        Ok(reply) if reply.get("state").and_then(Value::as_str) == Some("analyzing") => {
+            Some("IDA is still analysing this program; ask again when ida action=open answers ready".into())
+        }
+        Ok(_) => None,
+        Err(Stop::Refused(why)) => Some(why),
+        Err(Stop::Delegate) => Some("IDA is not available here".into()),
+    }
+}
+
+/// ghidra_query for another tool: the `ida` tool's `decompile engine=ghidra|both`.
+pub(crate) fn ghidra_query_text(args: &Map<String, Value>, cancelled: Option<hy_host::link::Cancel>) -> Step<String> {
+    ghidra_query(args, None, cancelled)
 }
 
 /// Who the caller is, the script options, then `hy_host::run`.

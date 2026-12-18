@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 pub const FORMAT: &str = "hydralysis-tool-golden/1";
 pub const PROTOCOL: &str = "2025-11-25";
-pub const CATALOG_EPOCH: i64 = 8;
-pub const CATALOG_BUDGET: usize = 13312;
+pub const CATALOG_EPOCH: i64 = 9;
+pub const CATALOG_BUDGET: usize = 14336;
 pub const JOB_PREFIXES: [&str; 5] = ["prepare-", "decompile-", "export-", "overlay-", "job-"];
 pub const ACTIVE_STATES: [&str; 4] = ["queued", "running", "cancelling", "starting"];
 pub const STEP_TIMEOUT_S: u64 = 150;

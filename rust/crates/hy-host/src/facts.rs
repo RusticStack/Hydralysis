@@ -362,6 +362,9 @@ pub fn ingest_reply_text_for_target(target: &Value, action: &str, reply: &str) -
 /// Record a rename made through Hydralysis in the shared append-only changelog, so IDA replays it the next time it opens this
 /// build's database. Best-effort by the caller: the overlay edit itself is already durable in Hydra's own store.
 pub fn record_shared_rename(target: &Value, address_va: u64, name: &str) -> Result<()> {
+    if crate::idasync::replaying() {
+        return Ok(());
+    }
     let Some(image) = target_image(target)? else {
         return Err(EvidenceError::value("target record does not name its executable"));
     };
@@ -389,6 +392,90 @@ pub fn record_shared_rename(target: &Value, address_va: u64, name: &str) -> Resu
     };
     log.append(&mut entry).map_err(fact_error)?;
     Ok(())
+}
+
+/// One change made through Hydralysis to TARGET's build, appended to the shared change log for IDA.
+fn record_shared(target: &Value, kind: ChangeKind, rva: Option<u32>, after: String, payload: Value) -> Result<()> {
+    let Some(image) = target_image(target)? else {
+        return Err(EvidenceError::value("target record does not name its executable"));
+    };
+    let fingerprint = build_fingerprint(&image);
+    let db = hy_store::config::facts_path("")?;
+    let log = ChangeLog::open(hy_facts::sync::changelog_path(&db));
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let label = if kind == ChangeKind::Comment { "comment" } else { "type" };
+    let mut entry = ChangeEntry {
+        seq: 0,
+        id: format!("hydra-{label}-{}-{nanos}", rva.map_or_else(|| after.clone(), |rva| format!("{rva:#x}"))),
+        sha256: fingerprint.sha256,
+        origin: EngineSource::Hydra,
+        kind,
+        rva,
+        before: None,
+        after: Some(after),
+        name_source: None,
+        payload,
+        author: json!({}),
+        ts: String::new(),
+    };
+    log.append(&mut entry).map_err(fact_error)?;
+    Ok(())
+}
+
+/// Record a comment made through Hydralysis at ADDRESS (a VA or `rva:`), for IDA to replay.
+pub fn record_shared_comment(target: &Value, address: &str, text: &str) -> Result<()> {
+    if crate::idasync::replaying() {
+        return Ok(());
+    }
+    let Some(image) = target_image(target)? else {
+        return Err(EvidenceError::value("target record does not name its executable"));
+    };
+    let base = image.base;
+    let rva = match address.strip_prefix("rva:") {
+        Some(rva) => hex_u64(rva)?,
+        None => hex_u64(address.strip_prefix("va:").unwrap_or(address))?
+            .checked_sub(base)
+            .ok_or_else(|| EvidenceError::value(format!("{address} is below the image base")))?,
+    };
+    // a Hydra comment at an address is its plate: in IDA, the function's comment when a function starts there
+    record_shared(target, ChangeKind::Comment, Some(rva32(rva)?), text.to_owned(), json!({"plate": true}))
+}
+
+/// Record a struct made through Hydralysis, as Hydra describes it (a `type` reply), for IDA to replay with every field at its
+/// offset.
+pub fn record_shared_type(target: &Value, described: &Value) -> Result<()> {
+    if crate::idasync::replaying() {
+        return Ok(());
+    }
+    let Some(image) = target_image(target)? else {
+        return Err(EvidenceError::value("target record does not name its executable"));
+    };
+    let fingerprint = build_fingerprint(&image);
+    // Hydra names its implementation classes (`StructureDB`) and a field's type by its path (`/int`)
+    let mut row = described.get("type").unwrap_or(described).clone();
+    if let Some(kind) = row.get("kind").and_then(Value::as_str).and_then(|kind| kind.strip_suffix("DB")).map(str::to_owned) {
+        row["kind"] = json!(kind);
+    }
+    if let Some(fields) = row.get_mut("fields").and_then(Value::as_array_mut) {
+        for field in fields {
+            if let Some(path) =
+                field.get("path").and_then(Value::as_str).and_then(|path| path.strip_prefix('/')).filter(|path| !path.contains('/'))
+            {
+                field["path"] = json!(path.to_owned());
+            }
+        }
+    }
+    let Some(mut fact) = typed_type_fact(&fingerprint.sha256, &row) else {
+        return Err(EvidenceError::value("the type reply describes no struct"));
+    };
+    if let Some(declared) = hy_facts::packed_declaration(&fact.definition, fingerprint.bits / 8)
+        && let Some(extra) = fact.definition.extra.as_object_mut()
+    {
+        extra.insert("declaration".into(), json!(declared));
+    }
+    let name = fact.definition.name.clone();
+    let payload = serde_json::to_value(&fact.definition).map_err(|error| EvidenceError::value(error.to_string()))?;
+    record_shared(target, ChangeKind::TypeDef, None, name, payload)
 }
 
 #[cfg(test)]

@@ -511,7 +511,7 @@
    },
    {
     "name": "ida",
-    "description": "Use for IDA engine analysis.",
+    "description": "Use for Hex-Rays C, disassembly, xrefs, strings and local types from IDA Pro 9, by exe or by a target from prepare. Opens the database itself, one warm IDA per database; state=analyzing: call again. After install it also works through the IDA window that has the database open. address: VA, rva:, va: or name:. decompile engine=both adds Hydra's C. Renames, comments and structs reach the other engine. script runs IDAPython, rolled back unless readonly=false. More: backend action=help options.topic=ida.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -530,6 +530,41 @@
         "types",
         "script"
        ]
+      },
+      "exe": {
+       "type": "string"
+      },
+      "target": {
+       "type": "string"
+      },
+      "address": {
+       "type": "string"
+      },
+      "engine": {
+       "type": "string",
+       "enum": [
+        "ida",
+        "ghidra",
+        "both"
+       ]
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "contains": {
+       "type": "string"
+      },
+      "code": {
+       "type": "string"
+      },
+      "readonly": {
+       "type": "boolean"
+      },
+      "options": {
+       "type": "object"
       }
      },
      "required": [

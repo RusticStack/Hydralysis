@@ -4,6 +4,35 @@ Hydralysis follows the version policy in [docs/versioning.md](docs/versioning.md
 engine, what 0.x means, and how to roll back a pin. Every release states only the claims whose tests pass.
 Nothing here is a tag: a release is tagged by the owner.
 
+## 0.11.0
+
+Released 2026-12-18. This release (0.11.0) pins Hydra Engine `12.3-hydra.8` (protocol 3), as 0.10.2 does. The tool list changed (catalog
+epoch 9): replace `hydralysis.exe` and restart your MCP client. To work with a database open in an IDA window, run `ida action=install`
+once and open the database in IDA again.
+
+### Added
+
+- **The `ida` tool describes itself.** Its description says what it answers and how, and its schema declares its arguments (`exe`,
+  `target`, `address`, `engine`, `limit`, `cursor`, `contains`, `code`, `readonly`, `options`); the rest are in `backend action=help
+  options={"topic":"ida"}`. The tool list grows to 14,121 bytes, and its limit from 13,312 to 14,336.
+- **A database open in an IDA window.** `ida action=install` also puts a plugin in IDA's plugins folder (`status` reports it as current,
+  stale or missing). An IDA window that opens a database with it lets Hydralysis work through that IDA window instead of refusing the database
+  as busy: requests run on IDA's main thread, `close` leaves that IDA window open, and `reanalyze` is refused there.
+- **Changes cross between IDA and Hydra.** Renames, comments and local types changed in IDA (by a script with `readonly` false, a type
+  applied with `types`, or by hand in a window) go to the shared change log and are applied to Hydra before its next `ghidra_query` on
+  that build, as edits of the asking agent's view (`ida_sync` in the reply). Comments and structs made with `ghidra_query
+  action=type_edit` now reach IDA too, as renames did. A struct keeps every field at its offset in both directions.
+- **`decompile` with `engine=both` decompiles in IDA first** when IDA has not decompiled that function, so both halves are filled; a
+  reason is given in `ida_error` when IDA cannot. `ida action=decompile engine=both` answers the same for a registered target.
+
+### Fixed
+
+- **A command piped to another program waited for the engine.** `hydralysis call prepare … | jq` returned only when the engine daemon
+  it started went idle (15 minutes by default): the job worker passed the command's output pipe on to the daemon. Background workers, the
+  engine and IDA no longer get the command's own handles.
+- **A plugin copy of the IDA worker could serve before the database was open**, which an `ida` open reported as `no_digest`. A
+  `no_digest` refusal now says what IDA had loaded, and an existing database that gives it is opened once more.
+
 ## 0.10.2
 
 Released 2026-12-18. This release (0.10.2) pins Hydra Engine `12.3-hydra.8` (protocol 3), as 0.10.1 does. The tool list is unchanged (catalog

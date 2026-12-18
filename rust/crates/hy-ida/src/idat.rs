@@ -21,6 +21,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 const WORKER: &str = include_str!("worker.py");
+/// What the plugin adds to the worker in an IDA window.
+const WINDOW: &str = include_str!("ida_window.py");
+/// The plugin's file in IDA's user plugins folder.
+pub const PLUGIN_FILE: &str = "hydralysis_ida.py";
 /// How often a wait looks at cancellation and at the worker process.
 const SLICE: Duration = Duration::from_millis(100);
 /// Loading a file happens before the script runs; a large executable takes a while.
@@ -31,6 +35,10 @@ const SAVE_LIMIT: Duration = Duration::from_secs(300);
 const GRACE: Duration = Duration::from_secs(5);
 /// How often an IDA that could not open a file of the database is started again.
 const START_RETRIES: u32 = 3;
+/// How long an open waits for an IDA this side started to let go of the database.
+const BUSY_LIMIT: Duration = Duration::from_secs(30);
+/// How long it waits for one it did not start.
+const FOREIGN_LIMIT: Duration = Duration::from_secs(3);
 /// What IDA's log says of a file another program holds.
 const BUSY_FILE: &str = "Permission denied";
 /// The files IDA unpacks a database into while it is open.
@@ -99,14 +107,36 @@ struct Launch {
     own: bool,
 }
 
+/// The IDA a handle speaks to.
+enum Owner {
+    /// The one this handle started, with what its marker holds once written.
+    Started { child: Child, mark: Option<String> },
+    /// An IDA window with the database open, reached through the plugin; it is the user's and is never ended from here.
+    Window { pid: u32, start: u64 },
+}
+
+impl Owner {
+    fn running(&mut self) -> bool {
+        match self {
+            Owner::Started { child, .. } => matches!(child.try_wait(), Ok(None)),
+            Owner::Window { pid, start } => hy_core::process::started(*pid) == Some(*start),
+        }
+    }
+
+    fn pid(&self) -> u32 {
+        match self {
+            Owner::Started { child, .. } => child.id(),
+            Owner::Window { pid, .. } => *pid,
+        }
+    }
+}
+
 struct Live {
-    child: Child,
+    owner: Owner,
     link: TcpStream,
     buffer: Vec<u8>,
     /// IDA is analysing and reads nothing until it is done.
     analysing: bool,
-    /// What this IDA's marker holds, once written.
-    mark: Option<String>,
 }
 
 enum State {
@@ -188,6 +218,34 @@ impl Launch {
         false
     }
 
+    /// The file the plugin in an IDA window writes beside the database it has open: its PID, port and token.
+    fn window_file(&self) -> PathBuf {
+        let mut name = self.idb.clone().into_os_string();
+        name.push(".hydralysis");
+        PathBuf::from(name)
+    }
+
+    /// The IDA window that has the database open, when its plugin answers. The file of a window that ended is removed.
+    fn window(&self) -> Result<Option<Live>> {
+        let Ok(text) = std::fs::read_to_string(self.window_file()) else { return Ok(None) };
+        let named: Value = serde_json::from_str(&text).unwrap_or_default();
+        let pid = named["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok());
+        let port = named["port"].as_u64().and_then(|port| u16::try_from(port).ok());
+        let (Some(pid), Some(port), Some(token)) = (pid, port, named["token"].as_str()) else { return Ok(None) };
+        let Some(start) = hy_core::process::started(pid) else {
+            let _ = std::fs::remove_file(self.window_file());
+            return Ok(None);
+        };
+        let address = std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let mut link = TcpStream::connect_timeout(&address, Duration::from_secs(5)).map_err(|error| {
+            IdaError::WorkerDead(format!("the IDA window that has {} open does not answer: {error}", self.idb.display()))
+        })?;
+        link.set_nodelay(true)?;
+        link.write_all(format!("{token}\n").as_bytes())?;
+        link.set_read_timeout(Some(SLICE))?;
+        Ok(Some(Live { owner: Owner::Window { pid, start }, link, buffer: Vec::new(), analysing: false }))
+    }
+
     /// Drop the unpacked working copy of a worker that was ended by force; the saved database is untouched.
     fn discard_unpacked(&self) {
         for path in self.unpacked() {
@@ -195,16 +253,21 @@ impl Launch {
         }
     }
 
-    /// Refuse a database that an IDA has open. A worker that is still saving gets the time to finish.
+    /// Refuse a database that an IDA has open. A worker that is still saving gets the time to finish; an IDA this side did not
+    /// start (an IDA window without the plugin) gets a moment.
     fn wait_until_free(&self, cancel: Option<&dyn Fn() -> bool>) -> Result<()> {
         let start = Instant::now();
-        // an IDA that ends lets go of these one after the other
-        while self.marked_running() || self.unpacked().chain([self.idb.clone()]).any(|file| in_use(&file)) {
+        loop {
+            let ours = self.marked_running();
+            // an IDA that ends lets go of these one after the other
+            if !ours && !self.unpacked().chain([self.idb.clone()]).any(|file| in_use(&file)) {
+                break;
+            }
             if is_cancelled(cancel) {
                 return Err(IdaError::Cancelled("waiting for the database".into()));
             }
             let waited = start.elapsed();
-            if waited > Duration::from_secs(30) {
+            if waited > if ours { BUSY_LIMIT } else { FOREIGN_LIMIT } {
                 return Err(IdaError::DatabaseBusy { idb: self.idb.clone(), waited_s: waited.as_secs_f64() });
             }
             std::thread::sleep(SLICE);
@@ -268,6 +331,8 @@ impl Launch {
             .env("HYDRALYSIS_IDA_PORT", listener.local_addr()?.port().to_string())
             .env("HYDRALYSIS_IDA_TOKEN", &token)
             .env("HYDRALYSIS_IDA_FRESH", if fresh { "1" } else { "" })
+            // the plugin of an IDA window, loaded here too, leaves this IDA to the worker
+            .env("HYDRALYSIS_IDA_WORKER", "1")
             .env("TVHEADLESS", "1")
             // an IDADIR that is empty or names another installation keeps IDA from starting, without a word
             .env("IDADIR", self.idat.parent().unwrap_or(Path::new("")))
@@ -280,10 +345,11 @@ impl Launch {
         };
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
-        let mut child = command.spawn().map_err(|error| IdaError::WorkerDead(format!("cannot start {}: {error}", self.idat.display())))?;
+        let mut child = hy_core::process::spawn_apart(&mut command)
+            .map_err(|error| IdaError::WorkerDead(format!("cannot start {}: {error}", self.idat.display())))?;
         let mark = self.mark(child.id());
         match self.greet(&listener, &token, &mut child, cancel) {
-            Ok((link, buffer)) => Ok(Live { child, link, buffer, analysing: false, mark }),
+            Ok((link, buffer)) => Ok(Live { owner: Owner::Started { child, mark }, link, buffer, analysing: false }),
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -376,16 +442,27 @@ impl IdaWorkerHandle for IdatHandle {
         }
         let mut state = lock(&self.state);
         if matches!(*state, State::Waiting) && request.method == METHOD_OPEN_DATABASE {
-            *state = State::Live(self.launch.start(&request.params, cancel)?);
+            let live = match self.launch.window()? {
+                Some(_) if request.params.get("reanalyze").and_then(Value::as_bool) == Some(true) => {
+                    return Err(IdaError::InvalidArgument(format!(
+                        "{} is open in an IDA window; analyse it again there, or close it there first",
+                        self.launch.idb.display()
+                    )));
+                }
+                Some(window) => window,
+                None => self.launch.start(&request.params, cancel)?,
+            };
+            *state = State::Live(live);
         }
         let State::Live(live) = &mut *state else {
             return Err(IdaError::WorkerDead("IDA is not running for this database".into()));
         };
         if request.method == METHOD_PING {
             // a worker that is saving or finishing its analysis cannot answer yet: what counts is that IDA runs
-            return match live.child.try_wait() {
-                Ok(None) => Ok(Value::Null),
-                _ => Err(IdaError::WorkerDead(format!("IDA ended: {}", self.launch.log_tail()))),
+            return if live.owner.running() {
+                Ok(Value::Null)
+            } else {
+                Err(IdaError::WorkerDead(format!("IDA ended: {}", self.launch.log_tail())))
             };
         }
         let sent = encode_request(request).map(|line| live.link.write_all(line.as_bytes()))?;
@@ -421,10 +498,12 @@ impl IdaWorkerHandle for IdatHandle {
                 details: Default::default(),
             }),
             Ok(None) => {
-                let _ = live.child.kill();
-                let _ = live.child.wait();
-                self.launch.unmark(live.mark.as_ref());
-                self.launch.discard_unpacked();
+                if let Owner::Started { child, mark } = &mut live.owner {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    self.launch.unmark(mark.as_ref());
+                    self.launch.discard_unpacked();
+                }
                 *state = State::Ended;
                 Err(IdaError::WorkerFailed {
                     code: "timeout".into(),
@@ -437,8 +516,10 @@ impl IdaWorkerHandle for IdatHandle {
                 })
             }
             Err(IdaError::WorkerDead(reason)) => {
-                if ended(&mut live.child, Duration::from_secs(2)) {
-                    self.launch.unmark(live.mark.as_ref());
+                if let Owner::Started { child, mark } = &mut live.owner
+                    && ended(child, Duration::from_secs(2))
+                {
+                    self.launch.unmark(mark.as_ref());
                 }
                 Err(IdaError::WorkerDead(format!("{reason}: {}", self.launch.log_tail())))
             }
@@ -449,14 +530,14 @@ impl IdaWorkerHandle for IdatHandle {
     fn is_alive(&self) -> bool {
         match &mut *lock(&self.state) {
             State::Waiting => true,
-            State::Live(live) => matches!(live.child.try_wait(), Ok(None)),
+            State::Live(live) => live.owner.running(),
             State::Ended => false,
         }
     }
 
     fn pid(&self) -> Option<u32> {
         match &*lock(&self.state) {
-            State::Live(live) => Some(live.child.id()),
+            State::Live(live) => Some(live.owner.pid()),
             _ => None,
         }
     }
@@ -467,16 +548,19 @@ impl IdaWorkerHandle for IdatHandle {
         let mut state = lock(&self.state);
         if let State::Live(live) = &mut *state {
             let _ = live.link.shutdown(std::net::Shutdown::Both);
-            if live.analysing && matches!(live.child.try_wait(), Ok(None)) {
-                // left to finish by itself
-            } else if ended(&mut live.child, SAVE_LIMIT) {
-                let _ = std::fs::remove_file(&self.launch.log);
-                self.launch.unmark(live.mark.as_ref());
-            } else {
-                let _ = live.child.kill();
-                let _ = live.child.wait();
-                self.launch.unmark(live.mark.as_ref());
-                self.launch.discard_unpacked();
+            let analysing = live.analysing;
+            if let Owner::Started { child, mark } = &mut live.owner {
+                if analysing && matches!(child.try_wait(), Ok(None)) {
+                    // left to finish by itself
+                } else if ended(child, SAVE_LIMIT) {
+                    let _ = std::fs::remove_file(&self.launch.log);
+                    self.launch.unmark(mark.as_ref());
+                } else {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    self.launch.unmark(mark.as_ref());
+                    self.launch.discard_unpacked();
+                }
             }
         }
         *state = State::Ended;
@@ -487,6 +571,55 @@ impl IdaWorkerHandle for IdatHandle {
 impl Drop for IdatHandle {
     fn drop(&mut self) {
         let _ = self.terminate();
+    }
+}
+
+/// How worker.py starts serving when idat runs it.
+const MAIN_CALL: &str = "if os.environ.get(\"HYDRALYSIS_IDA_PORT\") and not __name__.startswith(\"__plugins__\"):\n    main()\n";
+
+/// The plugin an IDA window loads to let Hydralysis use the database it has open: the worker and the window's part, named by
+/// a digest of their text so that a stale copy can be told apart.
+#[must_use]
+pub fn plugin_text() -> String {
+    // the plugin serves through the window only, never as the worker of the IDA that loads it
+    let worker = WORKER.replace(MAIN_CALL, "");
+    let joined = format!("{worker}\n{WINDOW}");
+    let digest = Sha256::digest(joined.as_bytes());
+    let release: String = digest[..6].iter().map(|byte| format!("{byte:02x}")).collect();
+    joined.replace("@RELEASE@", &release)
+}
+
+/// IDA's user folder, where it loads plugins from: the first of `IDAUSR`, else IDA's folder in the roaming profile.
+#[must_use]
+pub fn user_folder() -> Option<PathBuf> {
+    let listed = std::env::var_os("IDAUSR").and_then(|list| std::env::split_paths(&list).next());
+    listed.or_else(|| {
+        if cfg!(windows) {
+            std::env::var_os("APPDATA").map(|folder| Path::new(&folder).join("Hex-Rays").join("IDA Pro"))
+        } else {
+            std::env::var_os("HOME").map(|home| Path::new(&home).join(".idapro"))
+        }
+    })
+}
+
+/// Write the plugin into IDA's user plugins folder; its path. An IDA window loads it with the next database it opens.
+pub fn install_plugin() -> Result<PathBuf> {
+    let folder = user_folder().ok_or_else(|| IdaError::Config("no IDA user folder (set IDAUSR)".into()))?.join("plugins");
+    std::fs::create_dir_all(&folder)?;
+    let path = folder.join(PLUGIN_FILE);
+    let draft = folder.join(format!("{PLUGIN_FILE}.{}.tmp", std::process::id()));
+    std::fs::write(&draft, plugin_text())?;
+    std::fs::rename(&draft, &path)?;
+    Ok(path)
+}
+
+/// Whether the plugin in IDA's user folder is this release's: "current", "stale" or "missing".
+#[must_use]
+pub fn plugin_state() -> &'static str {
+    match user_folder().map(|folder| std::fs::read_to_string(folder.join("plugins").join(PLUGIN_FILE))) {
+        Some(Ok(text)) if text == plugin_text() => "current",
+        Some(Ok(_)) => "stale",
+        _ => "missing",
     }
 }
 
@@ -526,6 +659,15 @@ fn release_of(folder: &Path) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_plugin_serves_only_through_the_window() {
+        assert!(super::WORKER.contains(super::MAIN_CALL));
+        let plugin = super::plugin_text();
+        assert!(!plugin.contains(super::MAIN_CALL));
+        assert!(plugin.contains("def PLUGIN_ENTRY()"));
+        assert!(!plugin.contains("@RELEASE@"));
+    }
+
     use super::*;
 
     #[test]

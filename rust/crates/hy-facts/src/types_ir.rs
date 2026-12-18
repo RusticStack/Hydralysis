@@ -135,9 +135,155 @@ pub fn declaration(definition: &TypeDef) -> Option<String> {
     }
 }
 
+/// The C name IDA knows for a primitive type that Ghidra or IDA wrote, for its size; `None` for anything else.
+fn primitive(text: &str) -> Option<(&'static str, u32)> {
+    Some(match text.trim() {
+        "char" => ("char", 1),
+        "uchar" | "unsigned char" | "byte" | "undefined1" | "_BYTE" | "unsigned __int8" | "uint8_t" => ("unsigned __int8", 1),
+        "__int8" | "int8_t" | "sbyte" => ("__int8", 1),
+        "bool" | "_BOOL1" => ("bool", 1),
+        "short" | "__int16" | "int16_t" => ("__int16", 2),
+        "ushort" | "unsigned short" | "word" | "undefined2" | "_WORD" | "unsigned __int16" | "uint16_t" | "wchar_t" | "wchar16" => {
+            ("unsigned __int16", 2)
+        }
+        "int" | "long" | "__int32" | "int32_t" => ("__int32", 4),
+        "uint" | "unsigned int" | "ulong" | "unsigned long" | "dword" | "undefined4" | "_DWORD" | "unsigned __int32" | "uint32_t" => {
+            ("unsigned __int32", 4)
+        }
+        "float" => ("float", 4),
+        "longlong" | "long long" | "__int64" | "int64_t" => ("__int64", 8),
+        "ulonglong" | "unsigned long long" | "qword" | "undefined8" | "_QWORD" | "unsigned __int64" | "uint64_t" => ("unsigned __int64", 8),
+        "double" => ("double", 8),
+        _ => return None,
+    })
+}
+
+/// A pointer as IDA (`T *`) or Ghidra (`pointer`, `pointer64`) writes it.
+fn pointer(text: &str) -> bool {
+    let text = text.trim();
+    text.ends_with('*') || text == "pointer" || text.strip_prefix("pointer").is_some_and(|bits| bits.parse::<u8>().is_ok())
+}
+
+/// The fields of a struct in offset order, one per storage unit: the bitfields that share one go as that unit.
+fn units(definition: &TypeDef) -> Vec<&FieldDef> {
+    let mut fields: Vec<&FieldDef> = definition.fields.iter().filter(|field| field.size > 0).collect();
+    fields.sort_by_key(|field| field.offset);
+    fields.dedup_by_key(|field| field.offset);
+    fields
+}
+
+/// A struct or union as a C declaration IDA parses into exactly its layout: packed, with each field at its offset, the gaps
+/// filled, and the size made up. A field type IDA may not know is written as that many bytes, so no offset depends on a type
+/// the other engine would have to resolve.
+pub fn packed_declaration(definition: &TypeDef, pointer_size: u32) -> Option<String> {
+    if !identifier(&definition.name) || !matches!(definition.kind, TypeKind::Struct | TypeKind::Union) {
+        return None;
+    }
+    let union = definition.kind == TypeKind::Union;
+    let mut body = String::new();
+    let mut at = 0u32;
+    for (index, field) in units(definition).into_iter().enumerate() {
+        if field.offset < at && !union {
+            return None;
+        }
+        if field.offset > at && !union {
+            body.push_str(&format!("  unsigned __int8 gap_{at:x}[{}];\n", field.offset - at));
+        }
+        let name = if identifier(&field.name) { field.name.clone() } else { format!("field_{index}_{:x}", field.offset) };
+        let wanted = field.field_type.trim();
+        let line = match primitive(wanted) {
+            Some((c, size)) if size == field.size && field.bit_width.is_none() => format!("{c} {name};"),
+            _ if pointer(wanted) && field.size == pointer_size && field.bit_width.is_none() => format!("void *{name};"),
+            _ => format!("unsigned __int8 {name}[{}];", field.size),
+        };
+        body.push_str(&format!("  {line}\n"));
+        at = if union { at.max(field.size) } else { field.offset + field.size };
+    }
+    if definition.size > at && !union {
+        body.push_str(&format!("  unsigned __int8 gap_{at:x}[{}];\n", definition.size - at));
+    }
+    let keyword = definition.kind.as_str();
+    Some(format!("#pragma pack(push, 1)\n{keyword} {} {{\n{body}}};\n#pragma pack(pop)", definition.name))
+}
+
+/// The fields of a struct as Hydra's `type_edit kind=struct` takes them, at their offsets. TYPED names a primitive by its Ghidra
+/// name and a pointer as `pointer`; otherwise, and for anything else, a field is that many undefined bytes, so that the layout
+/// never depends on a type Ghidra would have to resolve.
+pub fn ghidra_fields(definition: &TypeDef, pointer_size: u32, typed: bool) -> Vec<serde_json::Value> {
+    units(definition)
+        .into_iter()
+        .enumerate()
+        .map(|(index, field)| {
+            let name = if identifier(&field.name) { field.name.clone() } else { format!("field_{index}_{:x}", field.offset) };
+            let whole = field.bit_width.is_none();
+            let named = match primitive(&field.field_type) {
+                Some((c, size)) if typed && whole && size == field.size => Some(match c {
+                    "unsigned __int8" => "byte",
+                    "__int8" => "sbyte",
+                    "__int16" => "short",
+                    "unsigned __int16" => "ushort",
+                    "__int32" => "int",
+                    "unsigned __int32" => "uint",
+                    "__int64" => "longlong",
+                    "unsigned __int64" => "ulonglong",
+                    other => other,
+                }),
+                _ if typed && whole && pointer(&field.field_type) && field.size == pointer_size => Some("pointer"),
+                _ => None,
+            };
+            match named {
+                Some(ghidra) => serde_json::json!({"offset": field.offset, "type": ghidra, "name": name}),
+                None if matches!(field.size, 1 | 2 | 4 | 8) => {
+                    serde_json::json!({"offset": field.offset, "type": format!("undefined{}", field.size), "name": name})
+                }
+                None => serde_json::json!({"offset": field.offset, "type": format!("undefined1[{}]", field.size), "name": name, "length": field.size}),
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn field(offset: u32, size: u32, field_type: &str, name: &str) -> FieldDef {
+        FieldDef { offset, size, bit_offset: None, bit_width: None, field_type: field_type.into(), name: name.into() }
+    }
+
+    #[test]
+    fn a_struct_goes_to_ida_with_every_field_at_its_offset() {
+        let definition = TypeDef {
+            name: "Player".into(),
+            kind: TypeKind::Struct,
+            size: 0x20,
+            alignment: 8,
+            fields: vec![
+                field(0, 4, "int", "health"),
+                field(8, 8, "Weapon *", "weapon"),
+                field(0x10, 12, "char[12]", "tag"),
+                field(0x1c, 2, "ushort", "flags"),
+            ],
+            extra: serde_json::json!({}),
+        };
+        assert_eq!(
+            packed_declaration(&definition, 8).unwrap(),
+            "#pragma pack(push, 1)\nstruct Player {\n  __int32 health;\n  unsigned __int8 gap_4[4];\n  void *weapon;\n  \
+             unsigned __int8 tag[12];\n  unsigned __int16 flags;\n  unsigned __int8 gap_1e[2];\n};\n#pragma pack(pop)"
+        );
+        assert_eq!(
+            ghidra_fields(&definition, 8, true),
+            vec![
+                serde_json::json!({"offset": 0, "type": "int", "name": "health"}),
+                serde_json::json!({"offset": 8, "type": "pointer", "name": "weapon"}),
+                serde_json::json!({"offset": 0x10, "type": "undefined1[12]", "name": "tag", "length": 12}),
+                serde_json::json!({"offset": 0x1c, "type": "ushort", "name": "flags"}),
+            ]
+        );
+        let blind: Vec<String> = ghidra_fields(&definition, 8, false).iter().map(|row| row["type"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(blind, ["undefined4", "undefined8", "undefined1[12]", "undefined2"]);
+        let overlapping = TypeDef { fields: vec![field(0, 8, "int", "a"), field(4, 4, "int", "b")], ..definition };
+        assert_eq!(packed_declaration(&overlapping, 8), None);
+    }
 
     #[test]
     fn struct_and_explicit_declarations_render_without_inventing_complex_types() {

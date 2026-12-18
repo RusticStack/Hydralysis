@@ -27,6 +27,7 @@ import ida_nalt
 import ida_name
 import ida_netnode
 import ida_pro
+import ida_range
 import ida_segment
 import ida_typeinf
 import ida_ua
@@ -55,6 +56,14 @@ class State:
     hexrays = None
     strings = None
     exports = None
+    # changes that came from Hydra are applied with this set, so they are not reported back as changes made in IDA
+    replaying = False
+    # renames, comments and local types changed in IDA since the parent last asked (method "changes")
+    journal = []
+    # the IDA window serves the same methods; its user edits the database
+    window = False
+    # headless, set while a request that may change the database runs: a script that keeps its changes, or a type applied
+    recording = False
 
 
 def base():
@@ -144,7 +153,20 @@ def open_database(params):
         analyse()
     digest = ida_nalt.retrieve_input_file_sha256()
     if not digest:
-        raise Refused("no_digest", "this database does not record the SHA-256 of its program; open it from the executable")
+        time.sleep(0.5)
+        again = ida_nalt.retrieve_input_file_sha256()
+        idb = ida_loader.get_path(ida_loader.PATH_TYPE_IDB)
+        seen = {
+            "again": again.hex() if again else None,
+            "md5": (ida_nalt.retrieve_input_file_md5() or b"").hex(),
+            "input": ida_nalt.get_input_file_path(),
+            "size": ida_nalt.retrieve_input_file_size(),
+            "idb": idb,
+            "idb_bytes": os.path.getsize(idb) if os.path.exists(idb) else None,
+            "functions": ida_funcs.get_func_qty(),
+            "auto_ok": ida_auto.auto_is_ok(),
+        }
+        raise Refused("no_digest", "this database does not record the SHA-256 of its program; open it from the executable %s" % json.dumps(seen))
     return {
         "sha256": digest.hex(),
         "image_base": hexa(base()),
@@ -155,6 +177,7 @@ def open_database(params):
         "engine_version": ida_kernwin.get_kernel_version(),
         "revision": State.revision,
         "analyzing": not State.analysed,
+        "window": State.window,
     }
 
 
@@ -445,7 +468,8 @@ def types(params):
     analysed()
     action, name = params.get("action", "list"), params.get("name")
     if action == "apply":
-        return apply_type(params)
+        with replay(params), recording():
+            return apply_type(params)
     if name:
         tif, rows = named_type(name), vtable_rows(name)
         if tif is not None:
@@ -471,11 +495,114 @@ def types(params):
 
 def rename(params):
     ea, name = address(params["rva"] if str(params["rva"]).startswith(("rva:", "va:")) else "rva:" + str(params["rva"])), params["name"]
-    if not ida_name.set_name(ea, name, ida_name.SN_NOWARN | ida_name.SN_NOCHECK | ida_name.SN_FORCE):
+    with replay(params):
+        named = ida_name.set_name(ea, name, ida_name.SN_NOWARN | ida_name.SN_NOCHECK | ida_name.SN_FORCE)
+    if not named:
         raise Refused("rename_failed", "IDA refuses the name %r at %s" % (name, hexa(ea)))
     State.dirty = True
     ida_hexrays.clear_cached_cfuncs()
     return {"renamed": True, "rva": rva(ea), "name": ida_name.get_name(ea)}
+
+
+# ---- changes made in IDA -------------------------------------------------------------------------------------------
+
+
+def journal_path():
+    """Beside the database, so a change made while nobody asked (in the IDA window, or before a crash) waits for the next ask."""
+    return ida_loader.get_path(ida_loader.PATH_TYPE_IDB) + ".hy-changes.jsonl"
+
+
+def load_journal():
+    with contextlib.suppress(OSError, ValueError):
+        with open(journal_path(), encoding="utf-8") as kept:
+            State.journal = [json.loads(line) for line in kept if line.strip()]
+
+
+def note(change):
+    """Keep one change made in IDA; the analysis and Hydra's own changes are not changes made in IDA. Headless, only a script
+    or a type an agent applies changes the database; in a window, so does whoever uses it."""
+    if State.replaying or not (State.window or State.recording) or not ida_auto.auto_is_ok():
+        return
+    change["ts"] = time.time_ns()
+    State.journal.append(change)
+    State.revision += 1
+    with contextlib.suppress(OSError):
+        with open(journal_path(), "a", encoding="utf-8") as kept:
+            kept.write(json.dumps(change) + "\n")
+
+
+class Journal(ida_idp.IDB_Hooks):
+    def renamed(self, ea, new_name, local_name, old_name):
+        if not local_name and new_name and ida_bytes.has_user_name(ida_bytes.get_flags(ea)):
+            note({"kind": "rename", "rva": rva(ea), "before": old_name or None, "after": new_name})
+        return 0
+
+    def cmt_changed(self, ea, repeatable):
+        note({"kind": "comment", "rva": rva(ea), "after": ida_bytes.get_cmt(ea, repeatable) or "", "repeatable": bool(repeatable)})
+        return 0
+
+    def range_cmt_changed(self, kind, a, cmt, repeatable):
+        if kind == ida_range.RANGE_KIND_FUNC:
+            note({"kind": "comment", "rva": rva(a.start_ea), "after": cmt or "", "repeatable": bool(repeatable), "function": True})
+        return 0
+
+    def local_types_changed(self, ltc, ordinal, name):
+        if name and ltc != ida_idp.LTC_DELETED:
+            note({"kind": "type_def", "name": name})
+        return 0
+
+
+def changes(params):
+    """The changes made in IDA since the last ask, oldest first; a type is described as it is now."""
+    out, typed = [], set()
+    for change in reversed(State.journal):
+        if change["kind"] == "type_def":
+            if change["name"] in typed:
+                continue
+            typed.add(change["name"])
+            tif = named_type(change["name"])
+            if tif is None:
+                continue
+            change = {**change, "type": type_row(change["name"], tif, True)}
+        out.append(change)
+    out.reverse()
+    State.journal = []
+    with contextlib.suppress(OSError):
+        open(journal_path(), "w").close()
+    return {"changes": out}
+
+
+@contextlib.contextmanager
+def recording():
+    State.recording = True
+    try:
+        yield
+    finally:
+        State.recording = False
+
+
+@contextlib.contextmanager
+def replay(params):
+    State.replaying = bool(params.get("replay"))
+    try:
+        yield
+    finally:
+        State.replaying = False
+
+
+def comment(params):
+    ea, text = address(params["address"]), str(params.get("comment") or "")
+    with replay(params):
+        func = ida_funcs.get_func(ea)
+        # a plate (Hydra's comment at an address) is the function's comment where a function starts
+        if not (params.get("function") or (params.get("plate") and func is not None and func.start_ea == ea)):
+            func = None
+        done = ida_funcs.set_func_cmt(func, text, bool(params.get("repeatable"))) if func else ida_bytes.set_cmt(ea, text, bool(params.get("repeatable")))
+    if not done:
+        raise Refused("comment_failed", "IDA refuses the comment at %s" % hexa(ea))
+    State.dirty = True
+    ida_hexrays.clear_cached_cfuncs()
+    return {"commented": True, "rva": rva(ea)}
 
 
 # ---- scripts -------------------------------------------------------------------------------------------------------
@@ -525,12 +652,14 @@ def execute_python(params, timeout_ms):
     """Run CODE, which reads its arguments from `args`. A readonly script runs inside an undo point that is taken back."""
     analysed()
     readonly, out, scope = bool(params.get("readonly")), io.StringIO(), {"__name__": "__main__", "args": params.get("args") or []}
+    kept = len(State.journal)
     if readonly and not ida_undo.create_undo_point("hydralysis", "readonly script"):
         raise Refused("no_undo", "IDA cannot take changes back in this database, so a readonly script is refused")
     failure = None
     try:
         with deadline(timeout_ms / 1000), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            exec(compile(params["code"], "<script>", "exec"), scope)
+            with recording() if not readonly else contextlib.nullcontext():
+                exec(compile(params["code"], "<script>", "exec"), scope)
     except Late:
         failure = "the script was stopped after %d s" % (timeout_ms // 1000)
     except SystemExit:
@@ -542,6 +671,11 @@ def execute_python(params, timeout_ms):
     finally:
         if readonly:
             ida_undo.perform_undo()
+            # what the undo took back was never a change
+            del State.journal[kept:]
+            with contextlib.suppress(OSError):
+                with open(journal_path(), "w", encoding="utf-8") as rewritten:
+                    rewritten.writelines(json.dumps(change) + "\n" for change in State.journal)
         else:
             State.dirty = True
         State.strings = None
@@ -568,6 +702,8 @@ METHODS = {
     "strings": strings,
     "types": types,
     "rename": rename,
+    "comment": comment,
+    "changes": changes,
     "ping": lambda params: {"pong": True},
 }
 
@@ -619,6 +755,9 @@ def main():
     fresh = os.environ.pop("HYDRALYSIS_IDA_FRESH", "") == "1"
     port, token = int(os.environ.pop("HYDRALYSIS_IDA_PORT")), os.environ.pop("HYDRALYSIS_IDA_TOKEN")
     State.dirty = State.fresh = fresh
+    load_journal()
+    hooks = Journal()
+    hooks.hook()
     path = ida_loader.get_path(ida_loader.PATH_TYPE_IDB)
     # what a cached answer may rely on: a new number whenever the saved database is another one
     State.revision = time.time_ns() if fresh or not os.path.exists(path) else os.stat(path).st_mtime_ns ^ os.path.getsize(path)
@@ -634,4 +773,7 @@ def main():
     ida_pro.qexit(0)
 
 
-main()
+# idat runs this file with the parent's port. IDA imports every plugin when it starts, before any database is open, and a
+# worker's IDA has the port too: the copy in the plugin (ida_window.py) must not serve from that import.
+if os.environ.get("HYDRALYSIS_IDA_PORT") and not __name__.startswith("__plugins__"):
+    main()

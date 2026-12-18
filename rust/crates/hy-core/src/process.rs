@@ -16,6 +16,18 @@ pub fn exit(code: i32) -> ! {
     std::process::exit(code)
 }
 
+/// Start COMMAND as a process that may outlive this one: it gets only the standard handles COMMAND gives it, never this
+/// process's own. A caller that reads this process's output through a pipe waits for every holder of that pipe, so a job worker
+/// that inherited it, or the engine daemon that worker starts, would keep the caller waiting until it ends.
+///
+/// # Errors
+/// What [`std::process::Command::spawn`] returns.
+pub fn spawn_apart(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    #[cfg(windows)]
+    let _kept = imp::StdHandlesKept::new();
+    command.spawn()
+}
+
 /// When the running process PID started (Windows: its creation time; elsewhere the start `/proc` gives), or `None` once no such
 /// process runs, or where this system cannot tell. A PID is reused; a PID with its start names one process.
 #[must_use]
@@ -25,7 +37,53 @@ pub fn started(pid: u32) -> Option<u64> {
 
 #[cfg(windows)]
 mod imp {
-    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, WAIT_TIMEOUT};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, FILETIME, GetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation, WAIT_TIMEOUT,
+    };
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+
+    /// This process's standard handles, made not inheritable while it lives; one at a time, so that no spawn in between finds
+    /// them cleared and another restores them early. A child that is meant to have them gets duplicates from `Command`.
+    pub(super) struct StdHandlesKept {
+        cleared: Vec<HANDLE>,
+        _one_at_a_time: std::sync::MutexGuard<'static, ()>,
+    }
+
+    static STD_HANDLES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    impl StdHandlesKept {
+        pub(super) fn new() -> Self {
+            let guard = STD_HANDLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut cleared = Vec::new();
+            for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+                // SAFETY: takes a constant and returns a value; no pointers.
+                let handle = unsafe { GetStdHandle(which) };
+                if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+                    continue;
+                }
+                let mut flags = 0u32;
+                // SAFETY: `flags` is a live u32; a handle that is not valid only fails the call.
+                let read = unsafe { GetHandleInformation(handle, &raw mut flags) };
+                if read == 0 || flags & HANDLE_FLAG_INHERIT == 0 {
+                    continue;
+                }
+                // SAFETY: no pointers; a handle that is not valid only fails the call.
+                if unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) } != 0 {
+                    cleared.push(handle);
+                }
+            }
+            Self { cleared, _one_at_a_time: guard }
+        }
+    }
+
+    impl Drop for StdHandlesKept {
+        fn drop(&mut self) {
+            for handle in &self.cleared {
+                // SAFETY: no pointers; the flag goes back as it was found.
+                let _ = unsafe { SetHandleInformation(*handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
+            }
+        }
+    }
     use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject};
 
     const SYNCHRONIZE: u32 = 0x0010_0000;
