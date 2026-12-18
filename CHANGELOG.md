@@ -30,6 +30,7 @@ Same answers, byte for byte, measured on the shipped build against 0.10.0:
   answers a page of its head with every count and verdict, says what was cut, and gives `next_cursor` to page through every row. A cursor
   from a report that changed since is refused. A session longer than the 200,000 events a report reads says so (`events_cut`) instead of
   answering as if whole.
+- **A rebase under a path with a short (8.3) name** no longer takes its own folder for another rebase's.
 - **A publish that was cut short is finished again.** After a crash between the new generation and its log line, the next repair settles the
   publish before it reads the project, as 0.8.0 did. 0.9.0 and 0.10.0 left that step out.
 - **`ghidra_query action=type_edit` checks the options of a recorded edit again** before it writes the record.

@@ -114,8 +114,9 @@ impl Drop for RebaseLane {
 pub fn rebase_lane(settings: &Settings, target: &Target) -> Result<RebaseLane> {
     let mut shadow = target.clone();
     shadow.insert("key".into(), json!(format!("{}r", tstr(target, "key"))));
-    let folder = norm(&store::directory(settings, &shadow).display().to_string());
     let lock = view_lock(settings, &shadow, None)?;
+    // Taken once the lock has made the folder: `norm` resolves only a path that exists, as `rebase_building` sees it.
+    let folder = norm(&store::directory(settings, &shadow).display().to_string());
     REBASING.with(|set| set.borrow_mut().insert(folder.clone()));
     Ok(RebaseLane { folder, _lock: lock })
 }
