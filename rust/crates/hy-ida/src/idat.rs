@@ -581,9 +581,10 @@ const MAIN_CALL: &str = "if os.environ.get(\"HYDRALYSIS_IDA_PORT\") and not __na
 /// a digest of their text so that a stale copy can be told apart.
 #[must_use]
 pub fn plugin_text() -> String {
-    // the plugin serves through the window only, never as the worker of the IDA that loads it
-    let worker = WORKER.replace(MAIN_CALL, "");
-    let joined = format!("{worker}\n{WINDOW}");
+    // the plugin serves through the window only, never as the worker of the IDA that loads it; line ends are LF whatever the
+    // checkout gave, so every build of one release writes the same plugin
+    let worker = WORKER.replace("\r\n", "\n").replace(MAIN_CALL, "");
+    let joined = format!("{worker}\n{}", WINDOW.replace("\r\n", "\n"));
     let digest = Sha256::digest(joined.as_bytes());
     let release: String = digest[..6].iter().map(|byte| format!("{byte:02x}")).collect();
     joined.replace("@RELEASE@", &release)
@@ -661,7 +662,7 @@ fn release_of(folder: &Path) -> (u32, u32) {
 mod tests {
     #[test]
     fn the_plugin_serves_only_through_the_window() {
-        assert!(super::WORKER.contains(super::MAIN_CALL));
+        assert!(super::WORKER.replace("\r\n", "\n").contains(super::MAIN_CALL));
         let plugin = super::plugin_text();
         assert!(!plugin.contains(super::MAIN_CALL));
         assert!(plugin.contains("def PLUGIN_ENTRY()"));
