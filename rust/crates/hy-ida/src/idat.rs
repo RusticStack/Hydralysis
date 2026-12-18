@@ -591,7 +591,8 @@ mod tests {
     #[cfg(windows)]
     fn failing_idat(dir: &Path, failure: &str) -> (PathBuf, PathBuf) {
         let (idat, count) = (dir.join("idat.cmd"), dir.join("count.txt"));
-        let script = format!("@echo off\r\nset \"L=%~2\"\r\necho start>>\"{}\"\r\necho {failure}>>\"%L:~2%\"\r\nexit /b 1\r\n", count.display());
+        let script =
+            format!("@echo off\r\nset \"L=%~2\"\r\necho start>>\"{}\"\r\necho {failure}>>\"%L:~2%\"\r\nexit /b 1\r\n", count.display());
         std::fs::write(&idat, script).unwrap();
         (idat, count)
     }
