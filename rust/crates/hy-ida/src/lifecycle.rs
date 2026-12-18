@@ -41,6 +41,16 @@ pub struct OpenIdbRequest {
     pub reanalyze: bool,
     /// How long to wait for the analysis in seconds; it goes on afterwards. `None` waits until it is done.
     pub timeout_s: Option<u64>,
+    /// How IDA loads a new database: `processor` (IDA's -p), `loader` (-T, the file type name IDA shows) and `base` (the load
+    /// address of a binary file). They do nothing for a database that exists.
+    pub load: LoadOptions,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadOptions {
+    pub processor: Option<String>,
+    pub loader: Option<String>,
+    pub base: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,6 +258,13 @@ impl IdaPool {
     }
 
     #[must_use]
+    /// Every database open in this pool, worker or IDA window, by path.
+    pub fn open_databases(&self) -> Vec<WorkerMetadata> {
+        let mut open: Vec<WorkerMetadata> = lock_mutex(&self.state).workers.values().map(LiveWorker::metadata).collect();
+        open.sort_by(|a, b| a.idb.cmp(&b.idb));
+        open
+    }
+
     pub fn active_count(&self) -> usize {
         lock_mutex(&self.state).workers.len()
     }
@@ -427,6 +444,14 @@ impl IdaPool {
         }
         params.insert("reanalyze".into(), json!(req.reanalyze));
         params.insert("resumed".into(), json!(resumed));
+        for (key, value) in [("processor", &req.load.processor), ("loader", &req.load.loader)] {
+            if let Some(value) = value.as_deref().filter(|text| !text.is_empty()) {
+                params.insert(key.into(), json!(value));
+            }
+        }
+        if let Some(base) = req.load.base {
+            params.insert("base".into(), json!(base));
+        }
         params.insert("wait_ms".into(), json!(0));
 
         // An IDA that opened a database it found no program digest in is started once more: seen rarely, right after another IDA
@@ -564,6 +589,7 @@ impl IdaPool {
                         expected_sha256: Some(meta.sha256.clone()),
                         reanalyze: false,
                         timeout_s: None,
+                        load: Default::default(),
                     },
                     cancel,
                 )?;
@@ -593,6 +619,7 @@ impl IdaPool {
                             expected_sha256: Some(meta.sha256.clone()),
                             reanalyze: false,
                             timeout_s: None,
+                            load: Default::default(),
                         },
                         cancel,
                     )

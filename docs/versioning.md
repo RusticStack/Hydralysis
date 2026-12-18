@@ -31,6 +31,7 @@ the archives' SHA-256 and size in `rust/crates/hy-orch/src/backends.rs`, and `hy
 | 0.10.1 | `12.3-hydra.8` | 3 (2 accepted with `hydra_allow_unpinned`) | no engine change: faster tools, `trace` reports in pages |
 | 0.10.2 | `12.3-hydra.8` | 3 (2 accepted with `hydra_allow_unpinned`) | no engine change: fixes to `ida` handover, static function reads and `trace` footprint memory |
 | 0.11.0 | `12.3-hydra.8` | 3 (2 accepted with `hydra_allow_unpinned`) | no engine change: `ida` described in the catalog (epoch 9), IDA windows, changes crossing between IDA and Hydra |
+| 0.12.0 | `12.3-hydra.8` | 3 (2 accepted with `hydra_allow_unpinned`) | no engine change: `ida` edits, API reference, script sessions, other file formats (catalog epoch 10) |
 
 A pinned client refuses an engine whose release stamp differs, unless `hydra_allow_unpinned` is set; then it accepts
 library protocols 2 to 3.

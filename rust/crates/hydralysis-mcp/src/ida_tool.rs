@@ -7,7 +7,8 @@ use hy_engine::pytext::{self, Dumps};
 use hy_ida::config::{self, save_ida_config, IdaConfig};
 use hy_ida::error::IdaError;
 use hy_ida::idat::IdatTransport;
-use hy_ida::lifecycle::{IdaPool, OpenIdbRequest, PoolConfig};
+use hy_ida::lifecycle::{IdaPool, LoadOptions, OpenIdbRequest, PoolConfig};
+use hy_ida::protocol::{METHOD_COMMENT, METHOD_DEFINE, METHOD_PATCH, METHOD_RENAME};
 use hy_ida::sandbox::SandboxPolicy;
 use hy_ida::tools::IdaContext;
 use hy_ida::transport::{ExternalCommandTransport, IdaTransport};
@@ -77,6 +78,11 @@ fn context() -> Result<Arc<IdaContext>, Stop> {
     let context = Arc::new(context);
     *guard = Some((fingerprint, Arc::clone(&context)));
     Ok(context)
+}
+
+/// The IDA context this server already has, without starting one.
+fn current() -> Option<Arc<IdaContext>> {
+    CURRENT.get()?.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|(_, context)| Arc::clone(context))
 }
 
 /// Close the process-wide pool for `backend action=stop`; absence of an IDA context is not an error.
@@ -160,6 +166,19 @@ fn subject(args: &Map<String, Value>, opts: &Map<String, Value>) -> Result<Subje
         return Ok(Subject { exe: (!exe.is_empty()).then(|| PathBuf::from(exe)), idb, target });
     }
     if exe.is_empty() && target.is_empty() {
+        // with one database open in this server, a call that names none is about that one
+        if let Some(context) = current() {
+            let open = context.pool.open_databases();
+            if let [only] = open.as_slice() {
+                return Ok(Subject { exe: None, idb: only.idb.clone(), target: named(&only.idb) });
+            }
+            if open.len() > 1 {
+                return Err(value_error(format!(
+                    "ida has {} databases open; name one with exe, idb or target (ida action=databases lists them)",
+                    open.len()
+                )));
+            }
+        }
         return Err(value_error("ida needs exe, idb or a registered target"));
     }
     let loaded = store_config::load().map_err(|error| Stop::Refused(error.to_string()))?;
@@ -218,12 +237,102 @@ pub(crate) fn drain_window(target: &str) {
             expected_sha256: Some(sha256.to_owned()),
             reanalyze: false,
             timeout_s: Some(5),
+            load: Default::default(),
         };
         if context.open_with_cancel(target, &request, false, None).is_err() {
             return;
         }
     }
     context.window_changes(&idb);
+}
+
+/// What an edit needs, checked before any IDA starts.
+fn edit_arguments(action: &str, args: &Map<String, Value>, opts: &Map<String, Value>) -> Result<(), Stop> {
+    let needs = |key: &str| required_string(args, opts, key).map(drop);
+    match action {
+        "rename" => needs("address").and(needs("name")),
+        "comment" => {
+            needs("address")?;
+            match field(args, opts, "text").or_else(|| field(args, opts, "comment")) {
+                Some(Value::String(_)) => Ok(()),
+                None => Err(value_error("ida text is required (an empty text removes the comment)")),
+                Some(_) => Err(value_error("ida text must be a string")),
+            }
+        }
+        "patch" if bool_field(args, opts, "revert", false)? => {
+            needs("address")?;
+            match usize_field(args, opts, "size", 0)? {
+                0 => Err(value_error("ida revert needs size, the number of bytes to put back")),
+                _ => Ok(()),
+            }
+        }
+        "patch" => {
+            needs("address")?;
+            let bytes = required_string(args, opts, "bytes")?;
+            let digits: String = bytes.chars().filter(|c| !c.is_whitespace()).collect();
+            if !digits.len().is_multiple_of(2) || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err(value_error("ida bytes must be hexadecimal, such as 90 90 or 9090"));
+            }
+            Ok(())
+        }
+        "define" => {
+            needs("address")?;
+            let kind = required_string(args, opts, "kind")?;
+            if ["function", "code", "data", "string", "undefine"].contains(&kind.as_str()) {
+                Ok(())
+            } else {
+                Err(value_error("ida kind must be function, code, data, string or undefine"))
+            }
+        }
+        "set_type" => needs("address").and(needs("declaration")),
+        _ => Ok(()),
+    }
+}
+
+/// The actions about one database; `install`, `status`, `reference` and `databases` are about none.
+const ACTIONS: [&str; 15] = [
+    "open",
+    "close",
+    "functions",
+    "decompile",
+    "disasm",
+    "xrefs",
+    "strings",
+    "types",
+    "script",
+    "rename",
+    "comment",
+    "patch",
+    "define",
+    "set_type",
+    "save",
+];
+
+/// `reference`: IDA's Python API (IDAPython and ida-domain) searched offline, for writing a `script`.
+fn reference(args: &Map<String, Value>, opts: &Map<String, Value>) -> Result<Value, Stop> {
+    let query = string_field(args, opts, "query");
+    let query = if query.is_empty() { string_field(args, opts, "contains") } else { query };
+    let loaded = store_config::load().map_err(|error| Stop::Refused(error.to_string()))?;
+    let root = PathBuf::from(py_str(&loaded["root"]));
+    let Some(cfg) = config::resolve_ida_config(&loaded, &root).map_err(ida_error)? else {
+        return Err(value_error(
+            "no IDA Pro installation found; name IDA's folder with ida action=install options={\"ida_dir\":\"<folder>\"}",
+        ));
+    };
+    let idat = cfg
+        .idat_path
+        .clone()
+        .filter(|path| path.is_file())
+        .ok_or_else(|| value_error("no idat executable in the registered IDA folder"))?;
+    let module = string_field(args, opts, "module");
+    hy_ida::reference::search(
+        &idat,
+        &root.join("ida"),
+        &query,
+        (!module.is_empty()).then_some(module.as_str()),
+        usize_field(args, opts, "limit", 10)?,
+    )
+    .map_err(ida_error)
 }
 
 /// How long an MCP call waits for the first analysis before it answers `analyzing`; a terminal call waits until it is done.
@@ -239,6 +348,21 @@ fn strings_field(args: &Map<String, Value>, opts: &Map<String, Value>, key: &str
         Some(Value::String(one)) => Ok(one.split_whitespace().map(str::to_owned).collect()),
         Some(_) => Err(value_error(format!("ida {key} must be a string or an array of strings"))),
     }
+}
+
+/// How a new database is loaded: `processor`, `loader` and `base` (a number, or hexadecimal text).
+fn load_options(args: &Map<String, Value>, opts: &Map<String, Value>) -> Result<LoadOptions, Stop> {
+    let text = |key: &str| Some(string_field(args, opts, key)).filter(|value| !value.is_empty());
+    let base = match field(args, opts, "base") {
+        None => None,
+        Some(Value::Number(number)) => Some(number.as_u64().ok_or_else(|| value_error("ida base must be a non-negative integer"))?),
+        Some(Value::String(text)) => {
+            let digits = text.trim().trim_start_matches("0x").trim_start_matches("0X");
+            Some(u64::from_str_radix(digits, 16).map_err(|_| value_error("ida base must be an integer or hexadecimal text"))?)
+        }
+        Some(_) => return Err(value_error("ida base must be an integer or hexadecimal text")),
+    };
+    Ok(LoadOptions { processor: text("processor"), loader: text("loader"), base })
 }
 
 /// `decompile engine=ghidra|both`: the registered target's Ghidra decompile, with Hex-Rays' beside it for `both`, as
@@ -317,16 +441,21 @@ pub fn call(args: &Map<String, Value>, cancelled: Option<hy_host::link::Cancel>)
         }
         return Ok(report);
     }
-    let actions = ["open", "close", "functions", "decompile", "disasm", "xrefs", "strings", "types", "script"];
-    if !actions.contains(&action.as_str()) {
-        return Err(value_error(
-            "ida action must be install, status, open, close, functions, decompile, disasm, xrefs, strings, types or script",
-        ));
+    if action == "reference" {
+        return reference(args, &opts);
+    }
+    if action == "databases" {
+        return Ok(context()?.databases());
+    }
+    if !ACTIONS.contains(&action.as_str()) {
+        return Err(value_error(format!("ida action must be install, status, {}, reference or databases", ACTIONS.join(", "))));
     }
     let engine = string_field(args, &opts, "engine");
     if action == "decompile" && !matches!(engine.as_str(), "" | "ida") {
         return both_engines(args, &opts, &engine, cancelled);
     }
+    edit_arguments(&action, args, &opts)?;
+    let load = load_options(args, &opts)?;
     let Subject { exe, idb, target } = subject(args, &opts)?;
     let context = context()?;
     let open = |reanalyze: bool, evidence: bool| {
@@ -336,6 +465,7 @@ pub fn call(args: &Map<String, Value>, cancelled: Option<hy_host::link::Cancel>)
             idb: idb.clone(),
             expected_sha256: (!sha.is_empty()).then_some(sha),
             reanalyze,
+            load: load.clone(),
             timeout_s: match if action == "open" { timeout_field(args, &opts, "timeout_s")? } else { None } {
                 None if cancelled.is_some() => Some(FIRST_WAIT_S),
                 given => given,
@@ -434,9 +564,65 @@ pub fn call(args: &Map<String, Value>, cancelled: Option<hy_host::link::Cancel>)
         "script" => {
             let code = required_string(args, &opts, "code")?;
             let script_args = strings_field(args, &opts, "args")?;
-            let timeout = timeout_field(args, &opts, "timeout_s")?;
-            context.script(&idb, &code, &script_args, timeout, field(args, &opts, "readonly").and_then(Value::as_bool)).map_err(ida_error)
+            let limits = (timeout_field(args, &opts, "timeout_s")?, field(args, &opts, "readonly").and_then(Value::as_bool));
+            let session = string_field(args, &opts, "session");
+            context.script_in(&idb, &code, &script_args, limits, Some(session.as_str())).map_err(ida_error)
         }
+        "rename" => {
+            let mut params = Map::new();
+            params.insert("address".into(), Value::String(required_string(args, &opts, "address")?));
+            params.insert("name".into(), Value::String(required_string(args, &opts, "name")?));
+            let local = string_field(args, &opts, "local");
+            if !local.is_empty() {
+                params.insert("local".into(), Value::String(local));
+            }
+            context.edit(&idb, METHOD_RENAME, params).map_err(ida_error)
+        }
+        "comment" => {
+            let mut params = Map::new();
+            params.insert("address".into(), Value::String(required_string(args, &opts, "address")?));
+            // an empty text removes the comment
+            let text = field(args, &opts, "text").or_else(|| field(args, &opts, "comment"));
+            let text = text.and_then(Value::as_str).unwrap_or_default().to_owned();
+            params.insert("comment".into(), Value::String(text));
+            params.insert("function".into(), Value::Bool(bool_field(args, &opts, "function", false)?));
+            params.insert("repeatable".into(), Value::Bool(bool_field(args, &opts, "repeatable", false)?));
+            context.edit(&idb, METHOD_COMMENT, params).map_err(ida_error)
+        }
+        "patch" => {
+            let mut params = Map::new();
+            params.insert("address".into(), Value::String(required_string(args, &opts, "address")?));
+            let revert = bool_field(args, &opts, "revert", false)?;
+            params.insert("revert".into(), Value::Bool(revert));
+            if revert {
+                params.insert("size".into(), serde_json::json!(usize_field(args, &opts, "size", 0)?));
+            } else {
+                params.insert("bytes".into(), Value::String(required_string(args, &opts, "bytes")?));
+            }
+            let expect = string_field(args, &opts, "expect");
+            if !expect.is_empty() {
+                params.insert("expect".into(), Value::String(expect));
+            }
+            context.edit(&idb, METHOD_PATCH, params).map_err(ida_error)
+        }
+        "define" => {
+            let kind = required_string(args, &opts, "kind")?;
+            let mut params = Map::new();
+            params.insert("address".into(), Value::String(required_string(args, &opts, "address")?));
+            params.insert("kind".into(), Value::String(kind));
+            params.insert("size".into(), serde_json::json!(usize_field(args, &opts, "size", 0)?));
+            let end = string_field(args, &opts, "end");
+            if !end.is_empty() {
+                params.insert("end".into(), Value::String(end));
+            }
+            context.edit(&idb, METHOD_DEFINE, params).map_err(ida_error)
+        }
+        "set_type" => {
+            let address = required_string(args, &opts, "address")?;
+            let declaration = required_string(args, &opts, "declaration")?;
+            context.types(&idb, "apply", None, Some(declaration.as_str()), Some(address.as_str()), (None, None, 1)).map_err(ida_error)
+        }
+        "save" => context.save(&idb).map_err(ida_error),
         _ => unreachable!(),
     }
 }
@@ -462,6 +648,51 @@ mod tests {
         let args = object(json!({"action":"nope"}));
         let text = refused(call(&args, None));
         assert!(text.starts_with("ValueError: ida action must be install, status, open"), "{text}");
+        assert!(text.contains("rename") && text.contains("reference or databases"), "{text}");
+    }
+
+    #[test]
+    fn an_edit_is_checked_before_any_ida_starts() {
+        let cases = [
+            (json!({"action":"rename","address":"rva:0x10"}), "ValueError: ida name is required"),
+            (json!({"action":"comment","address":"rva:0x10"}), "ValueError: ida text is required (an empty text removes the comment)"),
+            (json!({"action":"comment","address":"rva:0x10","text":3}), "ValueError: ida text must be a string"),
+            (
+                json!({"action":"patch","address":"rva:0x10","bytes":"9g"}),
+                "ValueError: ida bytes must be hexadecimal, such as 90 90 or 9090",
+            ),
+            (
+                json!({"action":"patch","address":"rva:0x10","bytes":"909"}),
+                "ValueError: ida bytes must be hexadecimal, such as 90 90 or 9090",
+            ),
+            (
+                json!({"action":"patch","address":"rva:0x10","revert":true}),
+                "ValueError: ida revert needs size, the number of bytes to put back",
+            ),
+            (
+                json!({"action":"define","address":"rva:0x10","kind":"struct"}),
+                "ValueError: ida kind must be function, code, data, string or undefine",
+            ),
+            (json!({"action":"set_type","address":"rva:0x10"}), "ValueError: ida declaration is required"),
+            (json!({"action":"open","base":"0xzz"}), "ValueError: ida base must be an integer or hexadecimal text"),
+            (json!({"action":"open","base":-16}), "ValueError: ida base must be a non-negative integer"),
+        ];
+        for (args, expected) in cases {
+            assert_eq!(refused(call(&object(args.clone()), None)), expected, "{args}");
+        }
+        // a well-formed edit gets as far as naming its program
+        let args = object(json!({"action":"patch","address":"rva:0x10","bytes":"90 90","expect":"cc cc"}));
+        assert_eq!(refused(call(&args, None)), "ValueError: ida needs exe, idb or a registered target");
+    }
+
+    #[test]
+    fn load_options_take_a_number_or_hexadecimal_text() {
+        let args = object(json!({"processor":"arm","loader":"Binary file","base":"0x10000"}));
+        let load = load_options(&args, &Map::new()).unwrap();
+        assert_eq!(load, LoadOptions { processor: Some("arm".into()), loader: Some("Binary file".into()), base: Some(0x10000) });
+        let args = object(json!({"options":{"base":4096}}));
+        assert_eq!(load_options(&args, &options(&args)).unwrap().base, Some(4096));
+        assert_eq!(load_options(&Map::new(), &Map::new()).unwrap(), LoadOptions::default());
     }
 
     #[test]

@@ -16,6 +16,8 @@ pub const METHOD_STRINGS: &str = "strings";
 pub const METHOD_TYPES: &str = "types";
 pub const METHOD_RENAME: &str = "rename";
 pub const METHOD_COMMENT: &str = "comment";
+pub const METHOD_PATCH: &str = "patch";
+pub const METHOD_DEFINE: &str = "define";
 /// The renames, comments and local types changed in IDA since the last ask.
 pub const METHOD_CHANGES: &str = "changes";
 pub const METHOD_EXECUTE_PYTHON: &str = "execute_python";

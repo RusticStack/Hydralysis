@@ -25,7 +25,14 @@ fn open_verifies_sha256_and_refuses_wrong_build() {
     let idb = dir.path().join("swkotor.i64");
     let err = pool
         .open(
-            &OpenIdbRequest { exe: Some(exe.clone()), idb: idb.clone(), expected_sha256: None, reanalyze: false, timeout_s: Some(30) },
+            &OpenIdbRequest {
+                exe: Some(exe.clone()),
+                idb: idb.clone(),
+                expected_sha256: None,
+                reanalyze: false,
+                timeout_s: Some(30),
+                load: Default::default(),
+            },
             None,
         )
         .unwrap_err();
@@ -35,7 +42,14 @@ fn open_verifies_sha256_and_refuses_wrong_build() {
     *fake.reported_sha256.lock().unwrap() = actual_sha.clone();
     let opened = pool
         .open(
-            &OpenIdbRequest { exe: Some(exe), idb, expected_sha256: Some(actual_sha.clone()), reanalyze: false, timeout_s: Some(30) },
+            &OpenIdbRequest {
+                exe: Some(exe),
+                idb,
+                expected_sha256: Some(actual_sha.clone()),
+                reanalyze: false,
+                timeout_s: Some(30),
+                load: Default::default(),
+            },
             None,
         )
         .unwrap();
@@ -54,10 +68,30 @@ fn worker_is_reused_across_consecutive_calls() {
     let idb = dir.path().join("game.i64");
 
     let first = pool
-        .open(&OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha.clone()), reanalyze: false, timeout_s: None }, None)
+        .open(
+            &OpenIdbRequest {
+                exe: None,
+                idb: idb.clone(),
+                expected_sha256: Some(sha.clone()),
+                reanalyze: false,
+                timeout_s: None,
+                load: Default::default(),
+            },
+            None,
+        )
         .unwrap();
     let second = pool
-        .open(&OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, None)
+        .open(
+            &OpenIdbRequest {
+                exe: None,
+                idb: idb.clone(),
+                expected_sha256: Some(sha),
+                reanalyze: false,
+                timeout_s: None,
+                load: Default::default(),
+            },
+            None,
+        )
         .unwrap();
 
     assert!(!first.reused);
@@ -86,7 +120,11 @@ fn single_flight_concurrent_open_spawns_once() {
         let idb = idb.clone();
         let sha = sha.clone();
         threads.push(std::thread::spawn(move || {
-            pool.open(&OpenIdbRequest { exe: None, idb, expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, None).unwrap()
+            pool.open(
+                &OpenIdbRequest { exe: None, idb, expected_sha256: Some(sha), reanalyze: false, timeout_s: None, load: Default::default() },
+                None,
+            )
+            .unwrap()
         }));
     }
 
@@ -106,7 +144,17 @@ fn close_saves_releases_lease_and_next_open_resumes() {
     let idb = dir.path().join("resume.i64");
 
     let first = pool
-        .open(&OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha.clone()), reanalyze: false, timeout_s: None }, None)
+        .open(
+            &OpenIdbRequest {
+                exe: None,
+                idb: idb.clone(),
+                expected_sha256: Some(sha.clone()),
+                reanalyze: false,
+                timeout_s: None,
+                load: Default::default(),
+            },
+            None,
+        )
         .unwrap();
     assert!(!first.resumed);
 
@@ -119,7 +167,17 @@ fn close_saves_releases_lease_and_next_open_resumes() {
     assert_eq!(fake.counters.closes.load(Ordering::SeqCst), 1);
 
     let second = pool
-        .open(&OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, None)
+        .open(
+            &OpenIdbRequest {
+                exe: None,
+                idb: idb.clone(),
+                expected_sha256: Some(sha),
+                reanalyze: false,
+                timeout_s: None,
+                load: Default::default(),
+            },
+            None,
+        )
         .unwrap();
     assert!(second.resumed, "second open after close must resume saved .i64");
     assert!(!second.reused);
@@ -135,8 +193,18 @@ fn crash_recovery_respawns_for_idempotent_reads_but_not_mutating_script() {
     let pool = IdaPool::new(sample_config(dir.path()), PoolConfig::default(), Arc::new(SharedFakeTransport(Arc::clone(&fake))));
     let idb = dir.path().join("crash.i64");
 
-    pool.open(&OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, None)
-        .unwrap();
+    pool.open(
+        &OpenIdbRequest {
+            exe: None,
+            idb: idb.clone(),
+            expected_sha256: Some(sha),
+            reanalyze: false,
+            timeout_s: None,
+            load: Default::default(),
+        },
+        None,
+    )
+    .unwrap();
 
     fake.fail_next_call_dead.store(true, Ordering::SeqCst);
     let reply = pool.call(&idb, METHOD_FUNCTIONS, Map::new(), None, None).unwrap();
@@ -170,17 +238,41 @@ fn cross_process_lease_contention_returns_database_busy() {
     let idb = dir.path().join("leased.i64");
 
     pool1
-        .open(&OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha.clone()), reanalyze: false, timeout_s: None }, None)
+        .open(
+            &OpenIdbRequest {
+                exe: None,
+                idb: idb.clone(),
+                expected_sha256: Some(sha.clone()),
+                reanalyze: false,
+                timeout_s: None,
+                load: Default::default(),
+            },
+            None,
+        )
         .unwrap();
 
     let err = pool2
-        .open(&OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha.clone()), reanalyze: false, timeout_s: None }, None)
+        .open(
+            &OpenIdbRequest {
+                exe: None,
+                idb: idb.clone(),
+                expected_sha256: Some(sha.clone()),
+                reanalyze: false,
+                timeout_s: None,
+                load: Default::default(),
+            },
+            None,
+        )
         .unwrap_err();
     assert!(matches!(err, IdaError::DatabaseBusy { .. }), "expected DatabaseBusy, got {err:?}");
 
     pool1.close(&idb).unwrap();
-    let opened =
-        pool2.open(&OpenIdbRequest { exe: None, idb, expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, None).unwrap();
+    let opened = pool2
+        .open(
+            &OpenIdbRequest { exe: None, idb, expected_sha256: Some(sha), reanalyze: false, timeout_s: None, load: Default::default() },
+            None,
+        )
+        .unwrap();
     assert!(opened.resumed);
 }
 
@@ -196,8 +288,18 @@ fn stale_idle_worker_is_pinged_and_recovered_when_dead() {
     );
     let idb = dir.path().join("stale.i64");
 
-    pool.open(&OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, None)
-        .unwrap();
+    pool.open(
+        &OpenIdbRequest {
+            exe: None,
+            idb: idb.clone(),
+            expected_sha256: Some(sha),
+            reanalyze: false,
+            timeout_s: None,
+            load: Default::default(),
+        },
+        None,
+    )
+    .unwrap();
 
     let _ = pool.call(&idb, METHOD_FUNCTIONS, Map::new(), None, None).unwrap();
     assert_eq!(fake.counters.pings.load(Ordering::SeqCst), 1);
@@ -216,8 +318,18 @@ fn silent_worker_death_between_calls_triggers_transparent_respawn() {
     let pool = IdaPool::new(sample_config(dir.path()), PoolConfig::default(), Arc::new(SharedFakeTransport(Arc::clone(&fake))));
     let idb = dir.path().join("silent_death.i64");
 
-    pool.open(&OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, None)
-        .unwrap();
+    pool.open(
+        &OpenIdbRequest {
+            exe: None,
+            idb: idb.clone(),
+            expected_sha256: Some(sha),
+            reanalyze: false,
+            timeout_s: None,
+            load: Default::default(),
+        },
+        None,
+    )
+    .unwrap();
     assert_eq!(fake.counters.spawns.load(Ordering::SeqCst), 1);
 
     fake.kill_all_live_handles();
@@ -262,7 +374,14 @@ done"#
     let idb = dir.path().join("stdio.i64");
     let opened = pool
         .open(
-            &OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha.clone()), reanalyze: false, timeout_s: Some(10) },
+            &OpenIdbRequest {
+                exe: None,
+                idb: idb.clone(),
+                expected_sha256: Some(sha.clone()),
+                reanalyze: false,
+                timeout_s: Some(10),
+                load: Default::default(),
+            },
             None,
         )
         .unwrap();
@@ -335,6 +454,7 @@ fn an_idle_database_is_handed_to_another_process_that_waits_for_it() {
         expected_sha256: Some(sha.clone()),
         reanalyze: false,
         timeout_s: None,
+        load: Default::default(),
     };
     holder.open(&request, None).unwrap();
     holder.share();

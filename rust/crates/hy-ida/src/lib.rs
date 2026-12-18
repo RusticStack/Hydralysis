@@ -7,6 +7,7 @@ pub mod facts;
 pub mod idat;
 pub mod lifecycle;
 pub mod protocol;
+pub mod reference;
 pub mod sandbox;
 pub mod sync;
 pub mod tools;

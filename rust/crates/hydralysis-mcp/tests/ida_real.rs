@@ -484,3 +484,193 @@ fn changes_cross_between_ida_and_hydra() {
     call("backend", json!({"action": "stop"}));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// `hydralysis call ida` that is expected to be refused: its error text.
+fn ida_refused(root: &Path, args: &Value) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_hydralysis"))
+        .args(["call", "ida", "--args", &args.to_string()])
+        .env("HYDRALYSIS_ROOT", root)
+        .env("IDADIR", "")
+        .output()
+        .expect("the executable runs");
+    let reply: Value = serde_json::from_slice(&output.stdout).expect("a JSON reply");
+    assert_eq!(reply["ok"], json!(false), "{args}: {reply}");
+    reply["error"].as_str().unwrap().to_owned()
+}
+
+/// The polynomial hash `for (; *text; ++text) sum = sum * 31 + *text;` as x86-64 code, position-independent.
+const HASH_CODE: &str =
+    "0fb60f84c97432554889e54883c70131c0662e0f1f8400000000000f1f44000089c2c1e20529c20fbec101d00fb60f4883c70184c975e95dc331c0c3";
+
+fn hash_code() -> Vec<u8> {
+    (0..HASH_CODE.len()).step_by(2).map(|at| u8::from_str_radix(&HASH_CODE[at..at + 2], 16).unwrap()).collect()
+}
+
+/// The smallest Linux x86-64 executable that holds CODE at its entry: an ELF header, one loadable segment, the code.
+fn elf_with(code: &[u8]) -> Vec<u8> {
+    const BASE: u64 = 0x40_0000;
+    const HEADERS: u64 = 64 + 56;
+    let size = HEADERS + code.len() as u64;
+    let mut elf = Vec::new();
+    elf.extend_from_slice(b"\x7fELF\x02\x01\x01\x00");
+    elf.extend_from_slice(&[0; 8]);
+    elf.extend_from_slice(&2u16.to_le_bytes()); // ET_EXEC
+    elf.extend_from_slice(&0x3eu16.to_le_bytes()); // x86-64
+    elf.extend_from_slice(&1u32.to_le_bytes());
+    elf.extend_from_slice(&(BASE + HEADERS).to_le_bytes()); // entry
+    elf.extend_from_slice(&64u64.to_le_bytes()); // program headers
+    elf.extend_from_slice(&0u64.to_le_bytes()); // no section headers
+    elf.extend_from_slice(&0u32.to_le_bytes());
+    for half in [64u16, 56, 1, 64, 0, 0] {
+        elf.extend_from_slice(&half.to_le_bytes());
+    }
+    elf.extend_from_slice(&1u32.to_le_bytes()); // PT_LOAD
+    elf.extend_from_slice(&5u32.to_le_bytes()); // read, execute
+    for word in [0, BASE, BASE, size, size, 0x1000] {
+        elf.extend_from_slice(&word.to_le_bytes());
+    }
+    elf.extend_from_slice(code);
+    elf
+}
+
+/// What the official IDA server does through Python, asked by name: renames (of locals too), comments, patches checked
+/// against the bytes there, prototypes, definitions and a save; each shows in the next answer, and the ones Hydra keeps go to
+/// the shared change log.
+#[test]
+fn the_edits_an_agent_asks_for_are_made_checked_and_logged() {
+    if skip() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("hydralysis ida edits {}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let exe = root.join("where.exe");
+    std::fs::copy(windows("System32"), &exe).unwrap();
+    let ask = |action: &str, more: Value| {
+        let mut args = json!({"action": action, "exe": exe.to_string_lossy()});
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        ida(&root, &args)
+    };
+    ask("open", json!({}));
+    let functions = ask("functions", json!({"limit": 200}));
+    let row = functions["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["size"].as_u64() > Some(64) && row["thunk"] == json!(false))
+        .expect("a real function")
+        .clone();
+    let address = format!("rva:{}", row["rva"].as_str().unwrap());
+    let code = || ask("decompile", json!({"address": address}));
+
+    let renamed = ask("rename", json!({"address": address, "name": "hy_edited"}));
+    assert_eq!(renamed["result"]["name"], json!("hy_edited"), "{renamed}");
+    assert_eq!(renamed["changes_from_ida"]["recorded"], json!(1), "a rename an agent asks for reaches Hydra: {renamed}");
+    assert_eq!(code()["name"], json!("hy_edited"));
+
+    let pseudocode = code()["pseudocode"].as_str().unwrap().to_owned();
+    let local = pseudocode
+        .lines()
+        .find_map(|line| line.trim().split(';').next().and_then(|decl| decl.split([' ', '*']).rfind(|word| word.starts_with('v'))))
+        .expect("a local variable")
+        .to_owned();
+    ask("rename", json!({"address": address, "local": local, "name": "hy_local"}));
+    assert!(code()["pseudocode"].as_str().unwrap().contains("hy_local"), "the local {local} is renamed");
+
+    let noted = ask("comment", json!({"address": address, "text": "checked by hand", "function": true}));
+    assert_eq!(noted["changes_from_ida"]["recorded"], json!(1), "{noted}");
+    assert!(code()["pseudocode"].as_str().unwrap().starts_with("// checked by hand"));
+
+    let first = row["prologue_hex"].as_str().unwrap()[..2].to_owned();
+    let other = if first == "cc" { "90" } else { "cc" };
+    let refused =
+        ida_refused(&root, &json!({"action": "patch", "exe": exe.to_string_lossy(), "address": address, "bytes": "c3", "expect": other}));
+    assert!(refused.contains("bytes_differ") && refused.contains("nothing was written"), "{refused}");
+    let patched = ask("patch", json!({"address": address, "bytes": "c3", "expect": first}));
+    assert_eq!((patched["result"]["before"].clone(), patched["result"]["after"].clone()), (json!(first), json!("c3")), "{patched}");
+    assert_eq!(ask("disasm", json!({"address": address, "count": 1}))["instructions"][0]["mnemonic"], json!("retn"));
+    let reverted = ask("patch", json!({"address": address, "revert": true, "size": 1}));
+    assert_eq!(reverted["result"]["after"], json!(first), "{reverted}");
+    assert_eq!(reverted["result"]["original"], json!(first));
+
+    let typed = ask("set_type", json!({"address": address, "declaration": "int __fastcall hy_edited(void *context, int flags);"}));
+    assert_eq!(typed["result"]["type"], json!("int __fastcall hy_edited(void *context, int flags)"), "{typed}");
+    assert!(code()["signature"].as_str().unwrap().contains("void *context, int flags"));
+
+    let gone = ask("define", json!({"address": address, "kind": "undefine"}));
+    assert_eq!(gone["result"]["function"], Value::Null, "{gone}");
+    let back = ask("define", json!({"address": address, "kind": "function"}));
+    assert_eq!(back["result"]["function"]["start"]["rva"], row["rva"], "{back}");
+    assert_eq!(ask("save", json!({}))["result"]["saved"], json!(true));
+
+    let domain = ask("script", json!({"code": "result = [type(db).__name__, len(list(db.functions)) > 20]"}));
+    assert_eq!(domain["result"], json!(["Database", true]), "scripts get the ida-domain Database: {domain}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Not only Windows programs: an ELF, and a raw image loaded with the processor, loader and base IDA's command line takes.
+#[test]
+fn other_formats_and_raw_images_are_loaded_as_told() {
+    if skip() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("hydralysis ida formats {}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+
+    let elf = root.join("hash.elf");
+    std::fs::write(&elf, elf_with(&hash_code())).unwrap();
+    let opened = ida(&root, &json!({"action": "open", "exe": elf.to_string_lossy()}));
+    assert_eq!(opened["state"], json!("ready"), "{opened}");
+    let entry = ida(&root, &json!({"action": "decompile", "exe": elf.to_string_lossy(), "address": "va:0x400078"}));
+    assert!(entry["pseudocode"].as_str().unwrap().contains("31 *"), "{entry}");
+
+    let raw = root.join("firmware.bin");
+    std::fs::write(&raw, hash_code()).unwrap();
+    let image = |action: &str, more: Value| {
+        let mut args = json!({"action": action, "exe": raw.to_string_lossy()});
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        ida(&root, &args)
+    };
+    let loaded = image("open", json!({"processor": "metapc", "loader": "Binary file", "base": "0x10000"}));
+    assert_eq!((loaded["state"].clone(), loaded["bits"].clone()), (json!("ready"), json!(64)), "{loaded}");
+    let made = image("define", json!({"address": "va:0x10000", "kind": "function"}));
+    assert_eq!(made["result"]["function"]["end"]["va"], json!(format!("{:#x}", 0x10000 + hash_code().len())), "{made}");
+    assert!(image("decompile", json!({"address": "va:0x10000"}))["pseudocode"].as_str().unwrap().contains("31 *"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A server keeps what a script session defined, lists its databases, takes the only one open when a call names none, and
+/// answers questions about IDA's Python API without any.
+#[test]
+fn a_server_keeps_script_sessions_and_knows_its_databases() {
+    if skip() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("hydralysis ida server {}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let exe = root.join("where.exe");
+    std::fs::copy(windows("System32"), &exe).unwrap();
+    let mut server = Server::start(&root);
+
+    let found = server.ida(&json!({"action": "reference", "query": "decompile function", "limit": 3}));
+    let names: Vec<&str> = found["entries"].as_array().unwrap().iter().map(|entry| entry["module"].as_str().unwrap()).collect();
+    assert!(!names.is_empty() && names.iter().all(|module| module.starts_with("ida_")), "{found}");
+    assert!(found["entries"][0]["signature"].as_str().unwrap().contains("decompile"), "{found}");
+
+    assert_eq!(server.ida(&json!({"action": "databases"}))["total"], json!(0));
+    server.ida(&json!({"action": "open", "exe": exe.to_string_lossy()}));
+    let open = server.ida(&json!({"action": "databases"}));
+    assert_eq!(open["total"], json!(1), "{open}");
+    let named = server.ida(&json!({"action": "functions", "limit": 5}));
+    assert_eq!(named["sha256"], open["databases"][0]["sha256"], "the only database is the one a call without exe is about");
+
+    server.ida(&json!({"action": "script", "session": "mine", "code": "kept = len(list(db.functions))"}));
+    let again = server.ida(&json!({"action": "script", "session": "mine", "code": "result = kept"}));
+    assert_eq!(again["result"], named["total"], "a session keeps what its scripts defined: {again}");
+    let apart = server.send("tools/call", json!({"name": "ida", "arguments": {"action": "script", "code": "result = kept"}}));
+    assert_eq!(apart["result"]["isError"], json!(true), "a script outside the session does not see it: {apart}");
+    drop(server);
+    let _ = std::fs::remove_dir_all(&root);
+}

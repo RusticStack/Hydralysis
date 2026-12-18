@@ -511,7 +511,7 @@
    },
    {
     "name": "ida",
-    "description": "Use for Hex-Rays C, disassembly, xrefs, strings and local types from IDA Pro 9, by exe or by a target from prepare. Opens the database itself, one warm IDA per database; state=analyzing: call again. After install it also works through the IDA window that has the database open. address: VA, rva:, va: or name:. decompile engine=both adds Hydra's C. Renames, comments and structs reach the other engine. script runs IDAPython, rolled back unless readonly=false. More: backend action=help options.topic=ida.",
+    "description": "Use for Hex-Rays C, disassembly, xrefs, strings and local types from IDA Pro 9 (PE, ELF, Mach-O, raw), by exe or by a target from prepare. Opens the database itself, one warm IDA per database; state=analyzing: call again. After install it also works through the IDA window that has the database open. address: VA, rva:, va: or name:. decompile engine=both adds Hydra's C. Edits reach Hydra. script runs IDAPython with db (ida-domain), rolled back unless readonly=false. reference searches IDA's API. More: backend action=help options.topic=ida.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -522,13 +522,21 @@
         "status",
         "open",
         "close",
+        "databases",
         "functions",
         "decompile",
         "disasm",
         "xrefs",
         "strings",
         "types",
-        "script"
+        "script",
+        "reference",
+        "rename",
+        "comment",
+        "patch",
+        "define",
+        "set_type",
+        "save"
        ]
       },
       "exe": {
@@ -562,6 +570,15 @@
       },
       "readonly": {
        "type": "boolean"
+      },
+      "name": {
+       "type": "string"
+      },
+      "bytes": {
+       "type": "string"
+      },
+      "query": {
+       "type": "string"
       },
       "options": {
        "type": "object"

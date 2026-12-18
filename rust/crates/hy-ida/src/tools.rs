@@ -5,7 +5,8 @@ use crate::error::{IdaError, Result};
 use crate::facts;
 use crate::lifecycle::{IdaPool, OpenIdbRequest, WorkerMetadata, parse_u64_field};
 use crate::protocol::{
-    METHOD_DECOMPILE, METHOD_DISASM, METHOD_EXECUTE_PYTHON, METHOD_FUNCTIONS, METHOD_STRINGS, METHOD_TYPES, METHOD_XREFS,
+    METHOD_COMMENT, METHOD_DECOMPILE, METHOD_DEFINE, METHOD_DISASM, METHOD_EXECUTE_PYTHON, METHOD_FUNCTIONS, METHOD_PATCH, METHOD_RENAME,
+    METHOD_SAVE_DATABASE, METHOD_STRINGS, METHOD_TYPES, METHOD_XREFS,
 };
 use crate::sandbox::SandboxPolicy;
 use hy_store::evidence::{self, Claim, Ctx};
@@ -483,7 +484,68 @@ impl IdaContext {
         ))
     }
 
+    /// One edit of the database an agent asks for (rename, comment, patch, define): applied by the worker, then the cached
+    /// decompiles of the build are stale, and what it changed goes to the shared change log for Hydra.
+    pub fn edit(&self, idb: &Path, method: &str, params: Map<String, Value>) -> Result<Value> {
+        if ![METHOD_RENAME, METHOD_COMMENT, METHOD_PATCH, METHOD_DEFINE].contains(&method) {
+            return Err(IdaError::InvalidArgument(format!("{method} is not an edit")));
+        }
+        let meta = self.require_meta(idb)?;
+        let reply = self.pool.call(idb, method, params, None, None)?;
+        let _ = self.cache.invalidate_decompiles(&meta.sha256);
+        self.pool.changed(idb);
+        let from_ida = self.record_changes(idb);
+        Ok(tidy(json!({
+            "sha256": meta.sha256,
+            "engine": "ida",
+            "engine_version": meta.engine_version,
+            "result": reply,
+            "changes_from_ida": from_ida,
+        })))
+    }
+
+    /// Write what changed in the database to its file now, instead of when its worker closes.
+    pub fn save(&self, idb: &Path) -> Result<Value> {
+        let meta = self.require_meta(idb)?;
+        let reply = self.pool.call(idb, METHOD_SAVE_DATABASE, Map::new(), None, None)?;
+        Ok(json!({"sha256": meta.sha256, "engine": "ida", "idb": idb.to_string_lossy(), "result": reply}))
+    }
+
+    /// The databases open in this server's IDAs and IDA windows.
+    pub fn databases(&self) -> Value {
+        let open: Vec<Value> = self
+            .pool
+            .open_databases()
+            .into_iter()
+            .map(|meta| {
+                tidy(json!({
+                    "idb": meta.idb.to_string_lossy(),
+                    "sha256": meta.sha256,
+                    "image_base": format!("{:#x}", meta.image_base),
+                    "bits": meta.bits,
+                    "functions": meta.functions,
+                    "analyzing": meta.analyzing,
+                    "window": meta.window,
+                    "engine_version": meta.engine_version,
+                }))
+            })
+            .collect();
+        json!({"engine": "ida", "total": open.len(), "databases": open})
+    }
+
     pub fn script(&self, idb: &Path, code: &str, args: &[String], timeout_s: Option<u64>, readonly: Option<bool>) -> Result<Value> {
+        self.script_in(idb, code, args, (timeout_s, readonly), None)
+    }
+
+    /// [`Self::script`] in SESSION: scripts of one session see what earlier ones defined, for the life of the database's IDA.
+    pub fn script_in(
+        &self,
+        idb: &Path,
+        code: &str,
+        args: &[String],
+        (timeout_s, readonly): (Option<u64>, Option<bool>),
+        session: Option<&str>,
+    ) -> Result<Value> {
         let validated = self.sandbox.validate(code, timeout_s, readonly)?;
         let meta = self.require_meta(idb)?;
         let mut params = Map::new();
@@ -491,6 +553,9 @@ impl IdaContext {
         params.insert("args".into(), json!(args));
         params.insert("readonly".into(), json!(validated.readonly));
         params.insert("script_sha256".into(), json!(validated.sha256));
+        if let Some(session) = session.filter(|name| !name.is_empty()) {
+            params.insert("session".into(), json!(session));
+        }
 
         let reply = self.pool.call(idb, METHOD_EXECUTE_PYTHON, params, Some(validated.timeout_s.saturating_mul(1000)), None)?;
         let from_ida = if validated.readonly {

@@ -25,7 +25,14 @@ fn all_eight_tools_carry_sha256_engine_and_citations() {
     let opened = ctx
         .open(
             "swkotor",
-            &OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha.clone()), reanalyze: false, timeout_s: Some(60) },
+            &OpenIdbRequest {
+                exe: None,
+                idb: idb.clone(),
+                expected_sha256: Some(sha.clone()),
+                reanalyze: false,
+                timeout_s: Some(60),
+                load: Default::default(),
+            },
             true,
         )
         .unwrap();
@@ -102,7 +109,14 @@ fn a_reply_whose_facts_fail_midway_keeps_those_before_the_failure() {
     let idb = dir.path().join("partial.i64");
     ctx.open(
         "t",
-        &OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha.clone()), reanalyze: false, timeout_s: None },
+        &OpenIdbRequest {
+            exe: None,
+            idb: idb.clone(),
+            expected_sha256: Some(sha.clone()),
+            reanalyze: false,
+            timeout_s: None,
+            load: Default::default(),
+        },
         false,
     )
     .unwrap();
@@ -136,8 +150,19 @@ fn decompile_caches_by_sha256_and_rva_and_invalidates_on_types_apply() {
     let ctx = IdaContext::new(pool, dir.path(), SandboxPolicy::default(), None);
     let idb = dir.path().join("cache_test.i64");
 
-    ctx.open("t", &OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, false)
-        .unwrap();
+    ctx.open(
+        "t",
+        &OpenIdbRequest {
+            exe: None,
+            idb: idb.clone(),
+            expected_sha256: Some(sha),
+            reanalyze: false,
+            timeout_s: None,
+            load: Default::default(),
+        },
+        false,
+    )
+    .unwrap();
 
     let first = ctx.decompile(&idb, "t", &["rva:0x142a0".into()], false, false).unwrap();
     assert_eq!(first["cached"], false);
@@ -168,8 +193,19 @@ fn sandbox_enforces_size_timeout_denied_patterns_readonly_and_output_cap() {
     let ctx = IdaContext::new(pool, dir.path(), policy, None);
     let idb = dir.path().join("sandbox.i64");
 
-    ctx.open("s", &OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha), reanalyze: false, timeout_s: None }, false)
-        .unwrap();
+    ctx.open(
+        "s",
+        &OpenIdbRequest {
+            exe: None,
+            idb: idb.clone(),
+            expected_sha256: Some(sha),
+            reanalyze: false,
+            timeout_s: None,
+            load: Default::default(),
+        },
+        false,
+    )
+    .unwrap();
 
     let err = ctx.script(&idb, &"x".repeat(200), &[], None, None).unwrap_err();
     assert!(matches!(err, IdaError::SandboxRefused(_)));
@@ -229,7 +265,14 @@ fn hydra_changelog_replays_into_ida_on_next_open() {
     let idb = dir.path().join("sync_test.i64");
     let facts_db = dir.path().join("facts.db");
 
-    let request = OpenIdbRequest { exe: None, idb: idb.clone(), expected_sha256: Some(sha.clone()), reanalyze: false, timeout_s: None };
+    let request = OpenIdbRequest {
+        exe: None,
+        idb: idb.clone(),
+        expected_sha256: Some(sha.clone()),
+        reanalyze: false,
+        timeout_s: None,
+        load: Default::default(),
+    };
     let first = ctx.open("t", &request, false).unwrap();
     assert_eq!(first["sync"]["entries_seen"], 0, "no changelog exists yet: {first}");
     ctx.close(&idb).unwrap();

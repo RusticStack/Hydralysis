@@ -428,7 +428,7 @@ fn numbers_equal_their_sources() {
     let by_id = |wanted: &str| -> Value {
         ledger["numbers"].as_array().unwrap().iter().find(|entry| entry["id"].as_str() == Some(wanted)).unwrap()["value"].clone()
     };
-    assert_eq!((by_id("catalog_tools"), by_id("catalog_bytes"), by_id("catalog_limit")), (json!(22), json!(14121), json!(14336)));
+    assert_eq!((by_id("catalog_tools"), by_id("catalog_bytes"), by_id("catalog_limit")), (json!(22), json!(14332), json!(14336)));
     assert_eq!(
         (by_id("kotor_functions_total"), by_id("kotor_functions_internal"), by_id("kotor_functions_thunks")),
         (json!(8966), json!(8616), json!(60))

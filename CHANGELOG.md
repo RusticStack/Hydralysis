@@ -4,6 +4,28 @@ Hydralysis follows the version policy in [docs/versioning.md](docs/versioning.md
 engine, what 0.x means, and how to roll back a pin. Every release states only the claims whose tests pass.
 Nothing here is a tag: a release is tagged by the owner.
 
+## 0.12.0
+
+Released 2026-12-18. This release (0.12.0) pins Hydra Engine `12.3-hydra.8` (protocol 3), as 0.11.0 does. The tool list changed (catalog
+epoch 10): replace `hydralysis.exe`, restart your MCP client, and run `ida action=install` once so that the IDA window plugin is current.
+
+### Added
+
+- **Edits by name in `ida`.** `rename` (with `local`, a local variable in the function's pseudocode), `comment`, `patch`, `set_type`,
+  `define` (function, code, data, string or undefine) and `save`. A patch with `expect` writes nothing unless those bytes are there, and
+  every patch replies with the bytes before, after and in the original file; `revert` puts the original back. Each edit drops the cached
+  C of that build, and renames, comments and types reach Hydra through the change log, as edits in IDA already did.
+- **`ida action=reference`.** Searches the signatures and documentation of IDAPython and ida-domain offline, with no database open. The
+  index is built once per IDA installation.
+- **Scripts get `db` and sessions.** A script sees `db`, the ida-domain `Database` of the open database, when IDA's Python has
+  ida-domain. `session` names a namespace that keeps what earlier scripts of that session defined.
+- **`ida action=databases`.** Lists the databases the server has open, worker or IDA window. While only one is open, a call that names no
+  program is about that one.
+- **Any file IDA loads.** ELF, Mach-O and other formats open as PE files do. A raw image takes `processor`, `loader` and `base`, which
+  become IDA's `-p`, `-T` and `-b` when its database is made.
+
+The tool list grows to 14,332 bytes; its limit stays 14,336.
+
 ## 0.11.0
 
 Released 2026-12-18. This release (0.11.0) pins Hydra Engine `12.3-hydra.8` (protocol 3), as 0.10.2 does. The tool list changed (catalog

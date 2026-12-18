@@ -17,14 +17,14 @@
   "isolation on an engine without it": {
    "$tuple": [
     false,
-    "{\n  \"not_available\": \"scriptIsolation\",\n  \"message\": \"this engine has no script isolation (hydra.2/3); the script was not run. Call ghidra_run without options for today's contained mode\",\n  \"tool\": \"ghidra_run\",\n  \"options\": [\n    \"isolation\"\n  ],\n  \"catalog\": {\n    \"epoch\": 9,\n    \"hash\": \"38c1e4819b59bc052553dd0080b87778ca68513d7c9698b8bdba7de7ba815db7\"\n  }\n}",
+    "{\n  \"not_available\": \"scriptIsolation\",\n  \"message\": \"this engine has no script isolation (hydra.2/3); the script was not run. Call ghidra_run without options for today's contained mode\",\n  \"tool\": \"ghidra_run\",\n  \"options\": [\n    \"isolation\"\n  ],\n  \"catalog\": {\n    \"epoch\": 10,\n    \"hash\": \"c9de0f69243b6b868374e09e6de9981f9fc22d4c37dbc7c518f185ab646a6293\"\n  }\n}",
     []
    ]
   },
   "readonly on an engine without it": {
    "$tuple": [
     false,
-    "{\n  \"not_available\": \"attemptedChanges\",\n  \"message\": \"this engine does not report attemptedChanges (hydra.2/3), so a readonly run cannot be checked; the script was not run\",\n  \"tool\": \"ghidra_run\",\n  \"options\": [\n    \"readonly\"\n  ],\n  \"catalog\": {\n    \"epoch\": 9,\n    \"hash\": \"38c1e4819b59bc052553dd0080b87778ca68513d7c9698b8bdba7de7ba815db7\"\n  }\n}",
+    "{\n  \"not_available\": \"attemptedChanges\",\n  \"message\": \"this engine does not report attemptedChanges (hydra.2/3), so a readonly run cannot be checked; the script was not run\",\n  \"tool\": \"ghidra_run\",\n  \"options\": [\n    \"readonly\"\n  ],\n  \"catalog\": {\n    \"epoch\": 10,\n    \"hash\": \"c9de0f69243b6b868374e09e6de9981f9fc22d4c37dbc7c518f185ab646a6293\"\n  }\n}",
     []
    ]
   },

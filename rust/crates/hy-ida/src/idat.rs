@@ -339,6 +339,19 @@ impl Launch {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if fresh {
+            // how a new database is loaded: a processor, a loader and a base for raw images, as on IDA's own command line
+            if let Some(processor) = text("processor") {
+                command.arg(format!("-p{processor}"));
+            }
+            if let Some(loader) = text("loader") {
+                command.arg(format!("-T{loader}"));
+            }
+            if let Some(base) = params.get("base").and_then(Value::as_u64) {
+                // IDA takes the base in paragraphs of 16 bytes
+                command.arg(format!("-b{:x}", base >> 4));
+            }
+        }
         match exe.filter(|_| fresh) {
             Some(exe) => command.arg("-c").arg(format!("-o{}", self.idb.display())).arg(exe),
             None => command.arg(&self.idb),

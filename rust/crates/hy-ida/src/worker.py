@@ -64,6 +64,9 @@ class State:
     window = False
     # headless, set while a request that may change the database runs: a script that keeps its changes, or a type applied
     recording = False
+    # the scopes of named script sessions, and the ida-domain Database (False where IDA's Python has no ida-domain)
+    sessions = {}
+    domain = None
 
 
 def base():
@@ -87,6 +90,12 @@ def number(text):
     return int(text, 16) if text[:2].lower() == "0x" else int(text)
 
 
+def named(name):
+    """The address of NAME, or of _NAME: Mach-O and some ELF builds give C names a leading underscore."""
+    ea = ida_name.get_name_ea(BADADDR, name)
+    return ea if ea != BADADDR or name.startswith("_") else ida_name.get_name_ea(BADADDR, "_" + name)
+
+
 def address(text):
     """rva:, va:, name: or a bare number (at or above the image base: a VA) or a bare name."""
     text = str(text).strip()
@@ -96,12 +105,12 @@ def address(text):
         elif text.startswith("va:"):
             ea = number(text[3:])
         elif text.startswith("name:"):
-            ea = ida_name.get_name_ea(BADADDR, text[5:])
+            ea = named(text[5:])
         elif text[:1].isdigit():
             ea = number(text)
             ea = ea if ea >= base() else base() + ea
         else:
-            ea = ida_name.get_name_ea(BADADDR, text)
+            ea = named(text)
     except ValueError:
         raise Refused("bad_address", "%r is not an address" % text)
     if ea == BADADDR:
@@ -173,6 +182,8 @@ def open_database(params):
         "bits": 64 if ida_ida.inf_is_64bit() else 32 if ida_ida.inf_is_32bit_exactly() else 16,
         "functions": ida_funcs.get_func_qty(),
         "pe_timestamp": pe_timestamp(),
+        "format": ida_loader.get_file_type_name(),
+        "processor": ida_ida.inf_get_procname(),
         "pe_size": ida_nalt.retrieve_input_file_size(),
         "engine_version": ida_kernwin.get_kernel_version(),
         "revision": State.revision,
@@ -494,8 +505,21 @@ def types(params):
 
 
 def rename(params):
-    ea, name = address(params["rva"] if str(params["rva"]).startswith(("rva:", "va:")) else "rva:" + str(params["rva"])), params["name"]
-    with replay(params):
+    """NAME at an address; with `local`, the local variable of that name in the function there. An agent's rename is a change
+    made in IDA (it reaches Hydra); Hydra's own, replayed, is not."""
+    where = params.get("address") or params["rva"]
+    ea, name = address(where if str(where).startswith(("rva:", "va:", "name:")) else "rva:" + str(where)), params["name"]
+    local = params.get("local")
+    if local:
+        func = ida_funcs.get_func(ea)
+        if func is None:
+            raise Refused("no_function", "no function contains %s, so it has no local variable %r" % (hexa(ea), local))
+        if not ida_hexrays.rename_lvar(func.start_ea, local, name):
+            raise Refused("rename_failed", "the function at %s has no local variable %r, or IDA refuses %r" % (hexa(func.start_ea), local, name))
+        State.dirty = True
+        ida_hexrays.mark_cfunc_dirty(func.start_ea)
+        return {"renamed": True, "function": place(func.start_ea), "local": local, "name": name}
+    with replay(params), recording():
         named = ida_name.set_name(ea, name, ida_name.SN_NOWARN | ida_name.SN_NOCHECK | ida_name.SN_FORCE)
     if not named:
         raise Refused("rename_failed", "IDA refuses the name %r at %s" % (name, hexa(ea)))
@@ -592,7 +616,7 @@ def replay(params):
 
 def comment(params):
     ea, text = address(params["address"]), str(params.get("comment") or "")
-    with replay(params):
+    with replay(params), recording():
         func = ida_funcs.get_func(ea)
         # a plate (Hydra's comment at an address) is the function's comment where a function starts
         if not (params.get("function") or (params.get("plate") and func is not None and func.start_ea == ea)):
@@ -605,7 +629,97 @@ def comment(params):
     return {"commented": True, "rva": rva(ea)}
 
 
+def patch(params):
+    """BYTES (hex) written into the database at an address, after checking that what is there is `expect` when it is given;
+    `revert` puts back the program's original bytes. The input file is never written."""
+    ea = address(params["address"])
+    if params.get("revert"):
+        count = int(params.get("size") or 0)
+        if count <= 0:
+            raise Refused("bad_size", "revert needs the number of bytes (size)")
+        before = ida_bytes.get_bytes(ea, count) or b""
+        for offset in range(count):
+            ida_bytes.revert_byte(ea + offset)
+        after = ida_bytes.get_bytes(ea, count) or b""
+    else:
+        try:
+            data = bytes.fromhex(str(params.get("bytes") or "").replace(" ", ""))
+        except ValueError:
+            raise Refused("bad_bytes", "bytes must be hexadecimal, such as 90 90 or 9090")
+        if not data:
+            raise Refused("bad_bytes", "patch needs bytes")
+        before = ida_bytes.get_bytes(ea, len(data)) or b""
+        if len(before) != len(data):
+            raise Refused("unmapped", "%d bytes at %s are not all in the program" % (len(data), hexa(ea)))
+        expect = params.get("expect")
+        if expect is not None:
+            try:
+                wanted = bytes.fromhex(str(expect).replace(" ", ""))
+            except ValueError:
+                raise Refused("bad_bytes", "expect must be hexadecimal")
+            if wanted != before[: len(wanted)]:
+                raise Refused("bytes_differ", "%s holds %s, not %s: nothing was written" % (hexa(ea), before[: len(wanted)].hex(" "), wanted.hex(" ")))
+        ida_bytes.patch_bytes(ea, data)
+        after = ida_bytes.get_bytes(ea, len(data)) or b""
+    original = bytes(ida_bytes.get_original_byte(ea + offset) & 0xFF for offset in range(len(after)))
+    State.dirty = True
+    State.strings = None
+    ida_hexrays.clear_cached_cfuncs()
+    return {"patched": True, "address": place(ea), "before": before.hex(" "), "after": after.hex(" "), "original": original.hex(" ")}
+
+
+DATA_SIZES = {1: ida_bytes.byte_flag, 2: ida_bytes.word_flag, 4: ida_bytes.dword_flag, 8: ida_bytes.qword_flag}
+
+
+def define(params):
+    """What the bytes at an address are: a function (to `end` or as far as IDA finds), code, data of `size` bytes, a C
+    string, or nothing (`undefine`, `size` bytes)."""
+    ea, kind, size = address(params["address"]), params.get("kind"), int(params.get("size") or 0)
+    with recording():
+        if kind == "function":
+            end = address(params["end"]) if params.get("end") else BADADDR
+            done = ida_funcs.add_func(ea, end)
+        elif kind == "code":
+            done = ida_ua.create_insn(ea) > 0
+        elif kind == "data":
+            flag = DATA_SIZES.get(size or 1)
+            if flag is None:
+                raise Refused("bad_size", "data size must be 1, 2, 4 or 8")
+            done = ida_bytes.create_data(ea, flag(), size or 1, BADADDR)
+        elif kind == "string":
+            done = ida_bytes.create_strlit(ea, size, ida_nalt.STRTYPE_C)
+        elif kind == "undefine":
+            done = ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, size or 1)
+        else:
+            raise Refused("bad_kind", "define kind must be function, code, data, string or undefine")
+        ida_auto.auto_wait()
+    if not done:
+        raise Refused("define_failed", "IDA refuses to make %s at %s" % (kind, hexa(ea)))
+    State.dirty = True
+    State.strings = None
+    ida_hexrays.clear_cached_cfuncs()
+    func = ida_funcs.get_func(ea)
+    return {
+        "defined": kind,
+        "address": place(ea),
+        "item_size": ida_bytes.get_item_size(ea),
+        "function": {"start": place(func.start_ea), "end": place(func.end_ea), "name": ida_funcs.get_func_name(func.start_ea)} if func else None,
+    }
+
+
 # ---- scripts -------------------------------------------------------------------------------------------------------
+
+
+def domain():
+    """The ida-domain Database of the open database, when IDA's Python has the ida-domain package; None otherwise."""
+    if State.domain is None:
+        try:
+            import ida_domain
+
+            State.domain = ida_domain.Database.open()
+        except Exception:
+            State.domain = False
+    return State.domain or None
 
 
 class Late(BaseException):
@@ -651,7 +765,11 @@ def deadline(seconds):
 def execute_python(params, timeout_ms):
     """Run CODE, which reads its arguments from `args`. A readonly script runs inside an undo point that is taken back."""
     analysed()
-    readonly, out, scope = bool(params.get("readonly")), io.StringIO(), {"__name__": "__main__", "args": params.get("args") or []}
+    readonly, out, session = bool(params.get("readonly")), io.StringIO(), params.get("session")
+    # a named session keeps what its scripts define, for the life of this IDA
+    scope = State.sessions.setdefault(session, {"__name__": "__main__"}) if session else {"__name__": "__main__"}
+    scope["args"] = params.get("args") or []
+    scope.setdefault("db", domain())
     kept = len(State.journal)
     if readonly and not ida_undo.create_undo_point("hydralysis", "readonly script"):
         raise Refused("no_undo", "IDA cannot take changes back in this database, so a readonly script is refused")
@@ -680,7 +798,7 @@ def execute_python(params, timeout_ms):
             State.dirty = True
         State.strings = None
         ida_hexrays.clear_cached_cfuncs()
-    result = scope.get("result")
+    result = scope.pop("result", None) if session else scope.get("result")
     try:
         json.dumps(result)
     except (TypeError, ValueError):
@@ -703,6 +821,8 @@ METHODS = {
     "types": types,
     "rename": rename,
     "comment": comment,
+    "patch": patch,
+    "define": define,
     "changes": changes,
     "ping": lambda params: {"pong": True},
 }

@@ -24,7 +24,7 @@ Counts are not capability. REA's surface includes Android, JADX, ADB, apktool, J
 | `evidence_add`, `evidence_list` | Claims with mandatory sources |
 | `backend`, `prepare`, `job` | Setup, adoption, one-time analysis, progress |
 | `ghidra_query`, `ghidra_run` | Saved analysis (decompile, xrefs, types, trace, edits, export, diff) and deliberate scripts |
-| `ida` | IDA Pro worker lifecycle and queries through one action-oriented tool: install, status, open, close, functions, decompile, disasm, xrefs, strings, types and script |
+| `ida` | IDA Pro worker lifecycle, queries and edits through one action-oriented tool: install, status, open, close, databases, functions, decompile, disasm, xrefs, strings, types, script, reference, rename, comment, patch, define, set_type and save |
 | `runtime` | Controlled local runtime sessions |
 | `trace` | Semantic traces: cited, bounded answers about what a program did (query, diff, explain, check, export); `start` and `stop` capture through `runtime`, and `stop` moves the events into the store |
 
