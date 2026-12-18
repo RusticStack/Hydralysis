@@ -37,8 +37,12 @@ impl FunctionData {
     pub fn build(program: &StaticProgram) -> Result<Self> {
         let prog = program.facade();
         let space = program.default_space();
-        let mut internal: Vec<&ghidra_progdb::query::FunctionInfo> =
-            prog.functions().iter().filter(|f| rows::is_internal(f, space)).collect();
+        let found = prog.functions();
+        // The facade answers with nothing after a failed read; that must not be kept as "no functions".
+        if let Some(why) = prog.deferred_error() {
+            return Err(Error::failed(format!("functions: {why}")));
+        }
+        let mut internal: Vec<&ghidra_progdb::query::FunctionInfo> = found.iter().filter(|f| rows::is_internal(f, space)).collect();
         internal.sort_by_key(|f| match &f.entry {
             ghidra_progdb::Address::Space { offset, .. } => *offset,
             _ => u64::MAX,

@@ -356,3 +356,27 @@ fn no_file_handle_is_kept_between_calls() {
     assert!(answer_in_project_with(&cache, &dir, PROGRAM, &r).is_err());
     fs::remove_dir_all(&moved).expect("and deleted");
 }
+
+#[test]
+fn a_function_table_that_fails_to_read_is_not_answered_as_no_functions() {
+    let dir = project("functions-unreadable");
+    let gbf = database(&dir);
+    let mut bytes = fs::read(&gbf).unwrap();
+    // A block of the function table, found by damaging each block in turn: the database still opens, and only the
+    // read of the functions fails.
+    const BLOCK: usize = 2_539_520;
+    bytes[BLOCK..BLOCK + 4096].fill(0xA5);
+    fs::write(&gbf, bytes).unwrap();
+    let opened = hy_static::StaticProgram::open(&dir, PROGRAM).expect("the damaged database still opens");
+    assert!(
+        opened.facade().functions().is_empty() && opened.facade().deferred_error().is_some(),
+        "the block must break only the function read"
+    );
+    drop(opened);
+    let cache = Cache::new(64 << 20);
+    for r in [request("functions", "", 50, "", ""), request("function", "0x140001030", 40, "", "")] {
+        let got = answer_in_project_with(&cache, &dir, PROGRAM, &r);
+        assert!(got.is_err(), "{r} answered from a function table that failed to read: {got:?}");
+    }
+    assert_eq!(cache.stats().builds, 0, "no function rows are kept from a failed read");
+}
