@@ -6,8 +6,27 @@ Nothing here is a tag: a release is tagged by the owner.
 
 ## Unreleased
 
+### Faster
+
+Same answers, byte for byte, measured on the shipped build against 0.10.0:
+
+- **The instant tools on large files.** Repeated calls on a 319 MB DLL: 200 ms to 40 ms for most tools; `strings` with no match 1.6 s to
+  77 ms (and 461 MB to 331 MB peak), `inspect` 441 ms to 57 ms, `xrefs` and `callers` about 320 ms to 48 ms. The sections are scanned in
+  parallel, and the file's SHA-256 is known again from digests of its parts; every byte is still read on every call.
+- **`ghidra_query`.** `functions` 137 ms to 10 ms (facts of one reply are written in one transaction), `data` 33 ms to 1.3 ms and `blocks`
+  about 25 times faster (the tables they read whole are kept with the cached program), `status` 4.4 ms to 0.5 ms. Views with thousands of
+  edits read their store in place, and merging records into a view is no longer quadratic.
+- **`ida`.** A page of functions reads only that page (550 ms to 15 ms with its facts), `types` 300 ms to 7–36 ms, cached decompiles and
+  `xrefs` about 3 times faster, and `strings` keeps the text it decoded.
+- **`trace`.** Reports over 200,000 events take 3 to 8 times less time and a third of the memory; the recorder writes about 22% more events
+  per second and drops fewer.
+
 ### Fixed
 
+- **`trace` reports and `diff mode=pair` on real sessions.** A report too large for one reply came back as `reply_too_large`; it now
+  answers a page of its head with every count and verdict, says what was cut, and gives `next_cursor` to page through every row. A cursor
+  from a report that changed since is refused. A session longer than the 200,000 events a report reads says so (`events_cut`) instead of
+  answering as if whole.
 - **A publish that was cut short is finished again.** After a crash between the new generation and its log line, the next repair settles the
   publish before it reads the project, as 0.8.0 did. 0.9.0 and 0.10.0 left that step out.
 - **`ghidra_query action=type_edit` checks the options of a recorded edit again** before it writes the record.
