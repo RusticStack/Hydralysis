@@ -29,6 +29,10 @@ const START_LIMIT: Duration = Duration::from_secs(600);
 const SAVE_LIMIT: Duration = Duration::from_secs(300);
 /// What a worker that stopped answering in time gets before it is ended.
 const GRACE: Duration = Duration::from_secs(5);
+/// How often an IDA that could not open a file of the database is started again.
+const START_RETRIES: u32 = 3;
+/// What IDA's log says of a file another program holds.
+const BUSY_FILE: &str = "Permission denied";
 /// The files IDA unpacks a database into while it is open.
 const UNPACKED: [&str; 5] = ["id0", "id1", "id2", "nam", "til"];
 
@@ -101,6 +105,8 @@ struct Live {
     buffer: Vec<u8>,
     /// IDA is analysing and reads nothing until it is done.
     analysing: bool,
+    /// What this IDA's marker holds, once written.
+    mark: Option<String>,
 }
 
 enum State {
@@ -149,6 +155,39 @@ impl Launch {
         UNPACKED.iter().map(|suffix| self.idb.with_extension(suffix))
     }
 
+    /// The file beside the database that names the IDA working on it (its PID and start). A server that ends does not wait for
+    /// its IDA, which goes on saving and for moments of that holds no file open: the next open waits for the IDA this names.
+    fn marker(&self) -> PathBuf {
+        let mut name = self.idb.clone().into_os_string();
+        name.push(".running");
+        PathBuf::from(name)
+    }
+
+    /// Name the IDA of PID in the marker; what it holds.
+    fn mark(&self, pid: u32) -> Option<String> {
+        let text = format!("{pid} {}", hy_core::process::started(pid)?);
+        std::fs::write(self.marker(), &text).ok()?;
+        Some(text)
+    }
+
+    /// Remove the marker this IDA wrote (MINE), once that IDA has ended; a marker another IDA wrote since stays.
+    fn unmark(&self, mine: Option<&String>) {
+        if mine.is_some_and(|mine| std::fs::read_to_string(self.marker()).is_ok_and(|text| text == *mine)) {
+            let _ = std::fs::remove_file(self.marker());
+        }
+    }
+
+    /// Whether the IDA the marker names still runs. The marker of one that ended is removed.
+    fn marked_running(&self) -> bool {
+        let Ok(text) = std::fs::read_to_string(self.marker()) else { return false };
+        let named = text.split_once(' ').and_then(|(pid, start)| Some((pid.parse::<u32>().ok()?, start.parse::<u64>().ok()?)));
+        if named.is_some_and(|(pid, start)| hy_core::process::started(pid) == Some(start)) {
+            return true;
+        }
+        let _ = std::fs::remove_file(self.marker());
+        false
+    }
+
     /// Drop the unpacked working copy of a worker that was ended by force; the saved database is untouched.
     fn discard_unpacked(&self) {
         for path in self.unpacked() {
@@ -160,7 +199,7 @@ impl Launch {
     fn wait_until_free(&self, cancel: Option<&dyn Fn() -> bool>) -> Result<()> {
         let start = Instant::now();
         // an IDA that ends lets go of these one after the other
-        while self.unpacked().chain([self.idb.clone()]).any(|file| in_use(&file)) {
+        while self.marked_running() || self.unpacked().chain([self.idb.clone()]).any(|file| in_use(&file)) {
             if is_cancelled(cancel) {
                 return Err(IdaError::Cancelled("waiting for the database".into()));
             }
@@ -191,7 +230,22 @@ impl Launch {
         format!("{} (log: {})", if tail.is_empty() { "IDA wrote no message" } else { &tail }, self.log.display())
     }
 
+    /// [`Self::start_once`], again after a pause while IDA could not open a file of the database: another program (a virus
+    /// scanner reading what the last IDA wrote) may hold one for a moment.
     fn start(&self, params: &serde_json::Map<String, Value>, cancel: Option<&dyn Fn() -> bool>) -> Result<Live> {
+        let mut retried = 0;
+        loop {
+            match self.start_once(params, cancel) {
+                Err(IdaError::WorkerDead(reason)) if retried < START_RETRIES && reason.contains(BUSY_FILE) => {
+                    retried += 1;
+                    std::thread::sleep(SLICE * 5 * retried);
+                }
+                other => return other,
+            }
+        }
+    }
+
+    fn start_once(&self, params: &serde_json::Map<String, Value>, cancel: Option<&dyn Fn() -> bool>) -> Result<Live> {
         self.wait_until_free(cancel)?;
         let text = |name: &str| params.get(name).and_then(Value::as_str).filter(|text| !text.is_empty());
         let reanalyze = params.get("reanalyze").and_then(Value::as_bool).unwrap_or(false);
@@ -227,11 +281,13 @@ impl Launch {
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
         let mut child = command.spawn().map_err(|error| IdaError::WorkerDead(format!("cannot start {}: {error}", self.idat.display())))?;
+        let mark = self.mark(child.id());
         match self.greet(&listener, &token, &mut child, cancel) {
-            Ok((link, buffer)) => Ok(Live { child, link, buffer, analysing: false }),
+            Ok((link, buffer)) => Ok(Live { child, link, buffer, analysing: false, mark }),
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                self.unmark(mark.as_ref());
                 self.discard_unpacked();
                 Err(error)
             }
@@ -367,6 +423,7 @@ impl IdaWorkerHandle for IdatHandle {
             Ok(None) => {
                 let _ = live.child.kill();
                 let _ = live.child.wait();
+                self.launch.unmark(live.mark.as_ref());
                 self.launch.discard_unpacked();
                 *state = State::Ended;
                 Err(IdaError::WorkerFailed {
@@ -380,7 +437,9 @@ impl IdaWorkerHandle for IdatHandle {
                 })
             }
             Err(IdaError::WorkerDead(reason)) => {
-                ended(&mut live.child, Duration::from_secs(2));
+                if ended(&mut live.child, Duration::from_secs(2)) {
+                    self.launch.unmark(live.mark.as_ref());
+                }
                 Err(IdaError::WorkerDead(format!("{reason}: {}", self.launch.log_tail())))
             }
             Err(error) => Err(error),
@@ -412,9 +471,11 @@ impl IdaWorkerHandle for IdatHandle {
                 // left to finish by itself
             } else if ended(&mut live.child, SAVE_LIMIT) {
                 let _ = std::fs::remove_file(&self.launch.log);
+                self.launch.unmark(live.mark.as_ref());
             } else {
                 let _ = live.child.kill();
                 let _ = live.child.wait();
+                self.launch.unmark(live.mark.as_ref());
                 self.launch.discard_unpacked();
             }
         }
@@ -489,6 +550,65 @@ mod tests {
     fn tokens_differ() {
         assert_eq!(token().len(), 64);
         assert_ne!(token(), token());
+    }
+
+    /// A process that lives for about two seconds.
+    fn short_lived() -> Child {
+        let mut command = if cfg!(windows) { Command::new("cmd") } else { Command::new("sleep") };
+        if cfg!(windows) {
+            command.args(["/c", "ping -n 3 127.0.0.1 >nul"]);
+        } else {
+            command.arg("2");
+        }
+        command.stdout(Stdio::null()).spawn().unwrap()
+    }
+
+    #[test]
+    fn an_open_waits_for_the_ida_the_marker_names_to_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let launch = Launch { idat: PathBuf::new(), script: PathBuf::new(), log: PathBuf::new(), idb: dir.path().join("a.i64"), own: true };
+        // an IDA left saving by a server that ended: no file held, only the marker names it
+        let mut saving = short_lived();
+        let mark = launch.mark(saving.id()).expect("the marker is written");
+        assert!(launch.marker().is_file());
+        let reaped = std::thread::spawn(move || saving.wait().unwrap());
+        launch.wait_until_free(None).unwrap();
+        assert!(reaped.is_finished(), "the open went on before the IDA ended");
+        reaped.join().unwrap();
+        assert!(!launch.marker().exists(), "the marker of an ended IDA is removed");
+        // a marker whose PID is gone, or names another start of it, holds nothing up
+        std::fs::write(launch.marker(), format!("{} 1", std::process::id())).unwrap();
+        let start = Instant::now();
+        launch.wait_until_free(None).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(1) && !launch.marker().exists());
+        // the IDA that wrote a marker removes only its own
+        std::fs::write(launch.marker(), "1 2").unwrap();
+        launch.unmark(Some(&mark));
+        assert!(launch.marker().exists());
+    }
+
+    /// An IDA that fails as FAILURE says (written to its log) and counts its starts in COUNT.
+    #[cfg(windows)]
+    fn failing_idat(dir: &Path, failure: &str) -> (PathBuf, PathBuf) {
+        let (idat, count) = (dir.join("idat.cmd"), dir.join("count.txt"));
+        let script = format!("@echo off\r\nset L=%2\r\necho start>>\"{}\"\r\necho {failure}>>\"%L:~2%\"\r\nexit /b 1\r\n", count.display());
+        std::fs::write(&idat, script).unwrap();
+        (idat, count)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_ida_that_finds_a_file_held_is_started_again_a_few_times_and_no_other() {
+        for (failure, starts) in [("file a.nam: Permission denied", 1 + START_RETRIES as usize), ("file a.nam: not a database", 1)] {
+            let dir = tempfile::tempdir().unwrap();
+            let (idat, count) = failing_idat(dir.path(), failure);
+            let idb = dir.path().join("a.i64");
+            std::fs::write(&idb, b"x").unwrap();
+            let launch = Launch { idat, script: dir.path().join("worker.py"), log: dir.path().join("ida.log"), idb, own: true };
+            let error = launch.start(&serde_json::Map::new(), None).err().expect("IDA never starts its worker");
+            assert!(matches!(&error, IdaError::WorkerDead(reason) if reason.contains(failure)), "{error:?}");
+            assert_eq!(std::fs::read_to_string(&count).unwrap().lines().count(), starts, "{failure}");
+        }
     }
 
     #[test]

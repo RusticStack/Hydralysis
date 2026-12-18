@@ -214,3 +214,32 @@ fn a_session_on_a_32_bit_program() {
         a_session_on(&windows("SysWOW64"), 32);
     }
 }
+
+/// A server that ends does not wait for its IDA, which goes on saving the database: the next server's open waits for that IDA
+/// instead of failing on files it still holds.
+#[test]
+fn a_server_that_ends_hands_its_database_to_the_next() {
+    if skip() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("hydralysis ida handover {}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let exe = root.join("kernel32.dll");
+    std::fs::copy(windows("System32").with_file_name("kernel32.dll"), &exe).unwrap();
+    let args = |action: &str| json!({"action": action, "exe": exe.to_string_lossy(), "limit": 50});
+    ida(&root, &args("open"));
+    for round in 0..6 {
+        let mut server = Server::start(&root);
+        assert!(!server.ida(&args("functions"))["functions"].as_array().unwrap().is_empty(), "round {round}");
+        // a change, so that the IDA left behind has a database to save
+        let mut change = args("script");
+        change["code"] = json!(format!("import idc, ida_nalt\nidc.set_cmt(ida_nalt.get_imagebase() + 0x1000, 'round {round}', 0)"));
+        change["readonly"] = json!(false);
+        server.ida(&change);
+        drop(server);
+        let mut next = Server::start(&root);
+        assert!(!next.ida(&args("functions"))["functions"].as_array().unwrap().is_empty(), "round {round}: the next server opens it");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
