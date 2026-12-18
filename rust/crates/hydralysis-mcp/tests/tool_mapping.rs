@@ -403,7 +403,7 @@ fn catalog_stays_small_in_bytes_as_well_as_count() {
     let catalog = tool_table();
     let tools = catalog.as_array().unwrap();
     assert_eq!(tools.len(), 22);
-    assert!(py_dumps(&catalog).len() < 14336);
+    assert!(py_dumps(&catalog).len() < 25600);
     for tool in tools {
         assert!(py_dumps(&tool["inputSchema"]).len() < 1024, "{}", tool["name"].as_str().unwrap());
     }

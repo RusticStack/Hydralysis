@@ -65,7 +65,7 @@ fn catalog_epoch_and_budget_are_unchanged() {
     };
     assert_eq!((data["epoch"].as_i64().unwrap(), data["hash"].as_str().unwrap()), (epoch, tuple[1].as_str().unwrap()));
     // the table as `tools/list` sends it; it is pure ASCII
-    assert!(py_dumps(&data["tools"]).len() < 14336, "{}", py_dumps(&data["tools"]).len());
+    assert!(py_dumps(&data["tools"]).len() < 25600, "{}", py_dumps(&data["tools"]).len());
 }
 
 fn apart(raw: &[u8]) -> (Vec<u8>, Option<Value>) {

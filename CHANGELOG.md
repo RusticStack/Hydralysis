@@ -4,6 +4,10 @@ Hydralysis follows the version policy in [docs/versioning.md](docs/versioning.md
 engine, what 0.x means, and how to roll back a pin. Every release states only the claims whose tests pass.
 Nothing here is a tag: a release is tagged by the owner.
 
+## Unreleased
+
+- The limit on the size of the tool list rises from 14,336 to 25,600 bytes, so new tool arguments can be declared in the schema.
+
 ## 0.12.0
 
 Released 2026-12-18. This release (0.12.0) pins Hydra Engine `12.3-hydra.8` (protocol 3), as 0.11.0 does. The tool list changed (catalog
