@@ -24,7 +24,9 @@ const MAX_PENDING_BYTES: usize = 8 << 20;
 pub const SEGMENT: &str = "agent.seg";
 pub const SYNC_EVERY_BYTES: u64 = 1 << 20;
 pub const MAX_SEGMENT_BYTES: u64 = 1 << 30;
-pub const NOTIFY_EVERY: Duration = Duration::from_millis(20);
+/// No reader follows the sidecar live (the final one, at close, is always written), so it is written seldom: every
+/// write is a file replaced on disk.
+pub const NOTIFY_EVERY: Duration = Duration::from_millis(250);
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
