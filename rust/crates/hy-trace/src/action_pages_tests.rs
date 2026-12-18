@@ -1,7 +1,7 @@
 //! Pages of reports at the size of a real session (200,000 engine rows), against the report built whole.
 
 use super::super::{Engine, EngineFailure, Runtime, State, Stop, Tool};
-use super::{Cursor, PAIR_LISTS, Pager, answer, cut_within, longest_within, report_lists};
+use super::{Cursor, PAIR_LISTS, Pager, Shared, answer, cut_within, longest_within, report_lists};
 use crate::shape::{MAX_REPLY_BYTES, json_len, shape_owned};
 use serde_json::{Map, Value, json};
 
@@ -132,7 +132,7 @@ fn check_page_of(full: &Value, bare: &Value, page: &Value, lists: &[&[&str]], of
 fn page_through(work: &Workload, full: &Value, explicit: Option<usize>) -> usize {
     let lists = lists_of(work);
     let longest = lists.iter().map(|path| length(at(full, path))).max().unwrap_or(0);
-    let mut pager = Pager::new(full.clone(), lists, Some("s1"), command(work), explicit.unwrap_or(25), Vec::new());
+    let mut pager = Pager::new(full.clone(), lists, None, Some("s1"), command(work), explicit.unwrap_or(25), Vec::new());
     let bare = skeleton(full, lists);
     let (mut offset, mut pages) = (0, 0);
     loop {
@@ -182,7 +182,7 @@ fn pages_at_scale(kind: &str) {
     assert_eq!(first["truncated"], json!(true));
     let second = work.run(&json!({"cursor": first["next_cursor"]})).expect("the next page");
     let asked = options(&work, &json!({"cursor": first["next_cursor"]}));
-    assert!(second == answer(full.clone(), lists, &asked, Some("s1"), command(&work), 25).unwrap());
+    assert!(second == answer(full.clone(), lists, None, &asked, Some("s1"), command(&work), 25).unwrap());
     check_page(&full, &second, lists, usize::try_from(first["page"]["rows"].as_u64().unwrap()).unwrap());
     assert!(page_through(&work, &full, None) > 1);
 }
@@ -360,4 +360,60 @@ fn a_pairing_that_stops_before_a_session_ends_says_which() {
     assert!(cut["owner"]["next"].as_str().unwrap().contains("next: pair shorter captures"));
     assert!(cut.get("replica").is_none());
     assert_eq!(page["bounds"]["truncated"]["events_cut.owner"], json!(10_020));
+}
+
+/// A footprint of PATHS caused rows and WRITES attributed writes, without the attribution in its rows, and that attribution.
+fn footprint_parts_of(paths: usize, writes: usize) -> (Value, Value) {
+    let caused: Vec<Value> = (0..paths)
+        .map(|path| {
+            json!({"path": format!("HKCU\\Software\\App\\value{path:05}"), "change": "added", "survives_removal": path % 3 == 0,
+                   "classification": "intervention-caused, gone with the intervention"})
+        })
+        .collect();
+    let attribution: Vec<Value> =
+        (0..writes).map(|write| json!({"event_id": format!("e{write}"), "site": format!("app.exe+0x{write:x}")})).collect();
+    let reply = json!({"report": "footprint", "result": {"ordinary": ["a.cfg"], "caused": caused, "removal": {"verdict": "round-trips"},
+                       "verdict": "caused"}, "events_read": writes, "revision": 7});
+    (reply, Value::Array(attribution))
+}
+
+/// Every page of the report with its attribution held once is the page of the report built whole, from the first page
+/// to the last through each one's cursor; only the cursor's digest differs.
+#[test]
+fn an_attribution_held_once_pages_as_the_whole_report() {
+    let lists = report_lists("footprint");
+    // fits whole; many rows that page; rows too large alone
+    for (paths, writes) in [(3, 4), (2_000, 3), (40, 5_000)] {
+        let (bare, attribution) = footprint_parts_of(paths, writes);
+        let shared = || Some(Shared { list: &["result", "caused"], key: "attribution", value: attribution.clone() });
+        let mut whole = bare.clone();
+        shared().unwrap().expand(&mut whole);
+        let (mut held_cursor, mut whole_cursor, mut pages) = (Value::Null, Value::Null, 0);
+        loop {
+            let ask = |cursor: &Value| -> Map<String, Value> {
+                let mut options = Map::new();
+                options.insert("report".into(), json!("footprint"));
+                if !cursor.is_null() {
+                    options.insert("cursor".into(), cursor.clone());
+                }
+                options
+            };
+            let held = answer(bare.clone(), lists, shared(), &ask(&held_cursor), Some("s1"), "trace_query", 25).unwrap();
+            let built = answer(whole.clone(), lists, None, &ask(&whole_cursor), Some("s1"), "trace_query", 25).unwrap();
+            let strip = |page: &Value| {
+                let mut page = page.clone();
+                page.as_object_mut().unwrap().remove("next_cursor");
+                page
+            };
+            assert!(strip(&held) == strip(&built), "{paths} paths, {writes} writes: page {pages} differs");
+            assert_eq!(held.get("next_cursor").is_some(), built.get("next_cursor").is_some());
+            pages += 1;
+            if held["truncated"] != json!(true) {
+                break;
+            }
+            held_cursor = held["next_cursor"].clone();
+            whole_cursor = built["next_cursor"].clone();
+        }
+        assert_eq!(pages == 1, paths == 3, "{paths} paths, {writes} writes: {pages} pages");
+    }
 }

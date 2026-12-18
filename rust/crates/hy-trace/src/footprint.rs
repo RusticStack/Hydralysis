@@ -386,6 +386,9 @@ pub fn values_round_trip(saved: &Value, reloaded: &Value) -> Value {
     json!({"verdict": verdict, "dropped": dropped, "changed": changed, "appeared": appeared})
 }
 
+/// [`footprint_report`] with the attribution held once, apart from the `caused` rows: each row of the whole report holds it
+/// as its last member, so a report of many paths and many writes is not built whole.
+///
 /// What an intervention left in persistent stores, from four snapshots of the same stores: BASELINE (before anything ran),
 /// CONTROL (after an ordinary run), INTERVENED (after the run with the intervention) and REMOVED (after the intervention was
 /// taken away again, with nothing else changed).
@@ -394,7 +397,7 @@ pub fn values_round_trip(saved: &Value, reloaded: &Value) -> Value {
 /// * `caused`: paths the intervened run left different from the control run, each with whether it `survives_removal` and its
 ///   attribution: the observed WRITES (trace events `{event_id, site}`) when there are any, else `unattributed`;
 /// * `round_trip`: values SAVED against RELOADED by a fresh run, when both are given.
-pub fn footprint_report(
+pub fn footprint_parts(
     baseline: &Value,
     control: &Value,
     intervened: &Value,
@@ -402,7 +405,7 @@ pub fn footprint_report(
     writes: Option<&[Value]>,
     saved: Option<&Value>,
     reloaded: Option<&Value>,
-) -> Value {
+) -> (Value, Value) {
     let ordinary = paths(&diff(baseline, control));
     let versus_control = diff(control, intervened);
     let left = paths(&diff(control, removed));
@@ -412,12 +415,15 @@ pub fn footprint_report(
         .map(|write| json!({"event_id": write.get("event_id").cloned().unwrap_or(Value::Null), "site": write.get("site").cloned().unwrap_or(Value::Null)}))
         .collect();
     let attribution = if attribution.is_empty() { json!("unattributed") } else { Value::Array(attribution) };
-    let listed = |key: &str, path: &str| versus_control[key].as_array().is_some_and(|items| items.iter().any(|item| item == path));
+    let listed_in = |key: &str| -> BTreeSet<&str> {
+        versus_control[key].as_array().map_or_else(BTreeSet::new, |items| items.iter().filter_map(Value::as_str).collect())
+    };
+    let (added, removed_paths) = (listed_in("added"), listed_in("removed"));
     let mut caused = Vec::new();
     for path in paths(&versus_control) {
-        let change = if listed("added", &path) {
+        let change = if added.contains(path.as_str()) {
             "added"
-        } else if listed("removed", &path) {
+        } else if removed_paths.contains(path.as_str()) {
             "removed"
         } else {
             "changed"
@@ -428,7 +434,7 @@ pub fn footprint_report(
         } else {
             "intervention-caused, gone with the intervention"
         };
-        caused.push(json!({"path": path, "change": change, "survives_removal": survives, "classification": classification, "attribution": attribution}));
+        caused.push(json!({"path": path, "change": change, "survives_removal": survives, "classification": classification}));
     }
     let verdict = if caused.is_empty() { "none" } else { "caused" };
     let mut report = Map::new();
@@ -439,7 +445,26 @@ pub fn footprint_report(
     if let (Some(saved), Some(reloaded)) = (saved, reloaded) {
         report.insert("round_trip".into(), values_round_trip(saved, reloaded));
     }
-    Value::Object(report)
+    (Value::Object(report), attribution)
+}
+
+/// [`footprint_parts`] whole: every `caused` row holds the attribution.
+pub fn footprint_report(
+    baseline: &Value,
+    control: &Value,
+    intervened: &Value,
+    removed: &Value,
+    writes: Option<&[Value]>,
+    saved: Option<&Value>,
+    reloaded: Option<&Value>,
+) -> Value {
+    let (mut report, attribution) = footprint_parts(baseline, control, intervened, removed, writes, saved, reloaded);
+    if let Some(rows) = report["caused"].as_array_mut() {
+        for row in rows {
+            row["attribution"] = attribution.clone();
+        }
+    }
+    report
 }
 
 #[cfg(test)]

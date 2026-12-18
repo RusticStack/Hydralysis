@@ -369,9 +369,9 @@ impl Tool<'_> {
         match action {
             "stop" => reply(self.stop(name, &options)?, Some(name), "trace_close"),
             "query" if options.get("report").is_some_and(truthy) => {
-                let report = self.report(name, &options)?;
+                let (report, shared) = self.report_parts(name, &options)?;
                 let lists = pages::report_lists(options.get("report").and_then(Value::as_str).unwrap_or_default());
-                pages::answer(report, lists, &options, Some(name), "trace_query", limit)
+                pages::answer(report, lists, shared, &options, Some(name), "trace_query", limit)
             }
             "query" => {
                 let found = self.query(name, &options, limit)?;
@@ -381,7 +381,15 @@ impl Tool<'_> {
                 let against = present(&options, "against").or_else(|| options.get("session_b"));
                 let other = checked_session(against, "options.against")?;
                 if options.get("mode").and_then(Value::as_str) == Some("pair") {
-                    return pages::answer(self.pair(name, other, &options)?, pages::PAIR_LISTS, &options, Some(name), "trace_diff", limit);
+                    return pages::answer(
+                        self.pair(name, other, &options)?,
+                        pages::PAIR_LISTS,
+                        None,
+                        &options,
+                        Some(name),
+                        "trace_diff",
+                        limit,
+                    );
                 }
                 let group = match options.get("group_by") {
                     Some(Value::Array(items)) if items.len() == 1 => Some(&items[0]),

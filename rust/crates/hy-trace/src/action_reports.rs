@@ -4,10 +4,11 @@
 //! A row becomes a [`Read`], with only the payload members its report looks at, until a builder asks for its typed form. A shape the builders do not model (a frame that is a float, a payload that is not an object, ...) is
 //! [`Stop::Delegate`]: nothing here guesses at an answer.
 
+use super::pages::Shared;
 use super::{Step, Stop, Tool, fields, get, object, present, strings_or_null, text_of};
 use crate::Error;
 use crate::bindings::{BindingTable, Link, LinkEvent, NO_SCRIPT, UNBOUND, link_events_within};
-use crate::footprint::footprint_report;
+use crate::footprint::footprint_parts;
 use crate::hashes::{Dictionary, Registry, format_hash, parse_hash};
 use crate::pairing::{self, EventId, PairEvent};
 use crate::pyfmt::{IntParse, parse_int_base0, parse_int_radix};
@@ -782,7 +783,8 @@ fn links(events: &mut [Read<'_>], params: &Row) -> Step<Value> {
     Ok(json!({"links": linked, "unlinked": unlinked}))
 }
 
-fn footprint(events: &[Read<'_>], params: &Row) -> Step<Value> {
+/// The footprint, and the attribution every `caused` row holds, apart.
+fn footprint(events: &[Read<'_>], params: &Row) -> Step<(Value, Value)> {
     let mut snapshots = Vec::new();
     for key in ["baseline", "control", "intervened", "removed"] {
         snapshots.push(Value::Object(object(params.get(key), &format!("params.{key}"))?));
@@ -793,7 +795,7 @@ fn footprint(events: &[Read<'_>], params: &Row) -> Step<Value> {
         .map(|event| json!({"event_id": event.event_id.to_value(), "site": event.function.to_value()}))
         .collect();
     let of = |key: &str| params.get(key).filter(|value| !value.is_null());
-    Ok(footprint_report(&snapshots[0], &snapshots[1], &snapshots[2], &snapshots[3], Some(&writes), of("saved"), of("reloaded")))
+    Ok(footprint_parts(&snapshots[0], &snapshots[1], &snapshots[2], &snapshots[3], Some(&writes), of("saved"), of("reloaded")))
 }
 
 fn names_report(events: &[Read<'_>], params: &Row) -> Step<Value> {
@@ -1004,8 +1006,19 @@ impl Tool<'_> {
         }
     }
 
-    /// A builder over the session's live data. Every answer carries the revision it read.
+    /// [`Self::report_parts`] whole.
+    #[cfg(test)]
     pub(super) fn report(&self, session: &str, options: &Map<String, Value>) -> Step<Value> {
+        let (mut answer, shared) = self.report_parts(session, options)?;
+        if let Some(shared) = shared {
+            shared.expand(&mut answer);
+        }
+        Ok(answer)
+    }
+
+    /// A builder over the session's live data. Every answer carries the revision it read. A member every row of a list
+    /// holds alike comes apart from the rows.
+    pub(super) fn report_parts(&self, session: &str, options: &Map<String, Value>) -> Step<(Value, Option<Shared>)> {
         let kind = options.get("report").and_then(Value::as_str).filter(|kind| REPORTS.contains(kind));
         let Some(kind) = kind else {
             if options.get("report").is_some_and(|report| report.is_array() || report.is_object()) {
@@ -1024,12 +1037,17 @@ impl Tool<'_> {
         let mut events = reader.finish(&names, &symbols)?;
         drop(symbols);
         let gaps = list_or_empty(params.get("gaps"))?;
+        let mut shared = None;
         let result = match kind {
             "survival" => survival(&events, &params, &gaps)?,
             "writers" => writers(&events, &params)?,
             "bypass" => bypass(&events, &params)?,
             "links" => links(&mut events, &params)?,
-            "footprint" => footprint(&events, &params)?,
+            "footprint" => {
+                let (result, attribution) = footprint(&events, &params)?;
+                shared = Some(Shared { list: &["result", "caused"], key: "attribution", value: attribution });
+                result
+            }
             "names" => names_report(&events, &params)?,
             _ => {
                 let mut all = list_or_empty(info.get("gaps"))?;
@@ -1041,7 +1059,7 @@ impl Tool<'_> {
         if let Some(stopped) = stopped {
             answer["events_cut"] = stopped.to_value("next: narrow the question with options.kinds (the kinds the report reads)");
         }
-        Ok(answer)
+        Ok((answer, shared))
     }
 
     /// Every row of KINDS of a session, as [`pairing::pair_report`] reads them. Each page becomes its events while it is

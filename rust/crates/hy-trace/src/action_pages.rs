@@ -48,6 +48,38 @@ pub(super) fn report_lists(report: &str) -> &'static [&'static [&'static str]] {
     }
 }
 
+/// A member every row of one list holds with the same value (the writes a footprint attributes to each path). The
+/// report holds it once: only the rows a page shows get it, as their last member, so the rows are never all built.
+pub(super) struct Shared {
+    pub(super) list: &'static [&'static str],
+    pub(super) key: &'static str,
+    pub(super) value: Value,
+}
+
+impl Shared {
+    fn rows_mut<'a>(&self, reply: &'a mut Value) -> Option<&'a mut Vec<Value>> {
+        let Value::Object(root) = reply else { return None };
+        member_mut(root, self.list)?.as_array_mut()
+    }
+
+    /// The text the member adds to ROW.
+    fn added_len(&self, row: &Value, value_len: usize) -> usize {
+        let comma = usize::from(row.as_object().is_some_and(|map| !map.is_empty()));
+        json_string_len(self.key) + 1 + value_len + comma
+    }
+
+    /// REPLY as the report is whole: every row of the list holds the member.
+    pub(super) fn expand(&self, reply: &mut Value) {
+        if let Some(rows) = self.rows_mut(reply) {
+            for row in rows {
+                if let Value::Object(map) = row {
+                    map.insert(self.key.to_owned(), self.value.clone());
+                }
+            }
+        }
+    }
+}
+
 /// Where a page starts, and the digest of the answer it is a page of.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Cursor {
@@ -71,8 +103,8 @@ impl Cursor {
     }
 }
 
-/// The first 64 bits of the SHA-256 of REPLY's JSON text.
-fn digest_of(reply: &Value) -> u64 {
+/// The first 64 bits of the SHA-256 of the JSON texts of PARTS, one after the other.
+fn digest_of(parts: &[&Value]) -> u64 {
     struct Hashing(Sha256);
     impl std::io::Write for Hashing {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -84,7 +116,9 @@ fn digest_of(reply: &Value) -> u64 {
         }
     }
     let mut hashing = Hashing(Sha256::new());
-    serde_json::to_writer(&mut hashing, reply).expect("a JSON value always serializes");
+    for part in parts {
+        serde_json::to_writer(&mut hashing, part).expect("a JSON value always serializes");
+    }
     let sum = hashing.0.finalize();
     u64::from_be_bytes(sum[..8].try_into().expect("a SHA-256 has 8 bytes"))
 }
@@ -99,6 +133,8 @@ struct Rows {
     lengths: Vec<usize>,
     /// Whether `lengths` reaches the end of the list.
     to_end: bool,
+    /// The member every row holds, apart from the rows, with the length of its text.
+    shared: Option<(Shared, usize)>,
 }
 
 enum Kind {
@@ -129,7 +165,8 @@ impl Rows {
         for index in offset..self.len() {
             let (key, row) = self.row(index);
             let key = key.map_or(0, |key| json_string_len(key) + 1);
-            let length = key + bounded_len(row, (MAX_REPLY_BYTES + 1).saturating_sub(total + key));
+            let added = self.shared.as_ref().map_or(0, |(shared, len)| shared.added_len(row, *len));
+            let length = key + bounded_len(row, (MAX_REPLY_BYTES + 1).saturating_sub(total + key)) + added;
             self.lengths.push(length);
             total += length + 1;
             if total > MAX_REPLY_BYTES {
@@ -151,9 +188,27 @@ impl Rows {
     fn window(&self, from: usize, to: usize, inner: Option<usize>, cut: &mut Vec<(String, u64)>) -> Value {
         let (from, to) = (from.min(self.len()), to.min(self.len()));
         let mut label = format!("{}[]", self.label);
-        let mut copy = |row: &Value| match inner {
-            None => row.clone(),
-            Some(most) => cut_within(row, most, &mut label, cut),
+        // The member every row holds is cut once, and its cuts are counted for each row that gets it.
+        let shared = self.shared.as_ref().map(|(shared, _)| {
+            let mut counted = Vec::new();
+            let value = match inner {
+                None => shared.value.clone(),
+                Some(most) => cut_within(&shared.value, most, &mut format!("{label}.{}", shared.key), &mut counted),
+            };
+            (shared.key, value, counted)
+        });
+        let mut copy = |row: &Value| {
+            let mut out = match inner {
+                None => row.clone(),
+                Some(most) => cut_within(row, most, &mut label, cut),
+            };
+            if let (Some((key, value, counted)), Value::Object(map)) = (&shared, &mut out) {
+                map.insert((*key).to_owned(), value.clone());
+                for (name, items) in counted {
+                    count(cut, name, *items);
+                }
+            }
+            out
         };
         match &self.kind {
             Kind::List(rows) => Value::Array(rows[from..to].iter().map(&mut copy).collect()),
@@ -161,12 +216,15 @@ impl Rows {
         }
     }
 
-    fn rows(&self, from: usize, to: usize) -> Vec<&Value> {
+    /// The longest list inside the rows FROM..TO.
+    fn longest(&self, from: usize, to: usize) -> Option<usize> {
         let (from, to) = (from.min(self.len()), to.min(self.len()));
-        match &self.kind {
-            Kind::List(rows) => rows[from..to].iter().collect(),
-            Kind::Members(rows) => rows[from..to].iter().map(|(_, row)| row).collect(),
-        }
+        let own = match &self.kind {
+            Kind::List(rows) => rows[from..to].iter().map(longest_within).max(),
+            Kind::Members(rows) => rows[from..to].iter().map(|(_, row)| longest_within(row)).max(),
+        }?;
+        // In a row, the member is a list inside it like any other.
+        Some(own.max(self.shared.as_ref().map_or(0, |(shared, _)| longest_within(&shared.value))))
     }
 }
 
@@ -320,12 +378,17 @@ impl<'a> Pager<'a> {
     fn new(
         reply: Value,
         lists: &'static [&'static [&'static str]],
+        shared: Option<Shared>,
         session: Option<&'a str>,
         command: &'a str,
         limit: usize,
         unread: Vec<(String, u64)>,
     ) -> Self {
-        let digest = digest_of(&reply);
+        let digest = match &shared {
+            Some(shared) => digest_of(&[&reply, &Value::String(shared.key.to_owned()), &shared.value]),
+            None => digest_of(&[&reply]),
+        };
+        let mut shared = shared;
         let mut base = match reply {
             Value::Object(map) => map,
             other => Map::from_iter([("result".to_owned(), other)]),
@@ -338,7 +401,17 @@ impl<'a> Pager<'a> {
                 Value::Object(rows) => Kind::Members(std::mem::take(rows).into_iter().collect()),
                 _ => continue,
             };
-            taken.push(Rows { path, label: path.join("."), kind, lengths: Vec::new(), to_end: true });
+            let shared = match (&kind, shared.take_if(|shared| shared.list == *path)) {
+                (Kind::List(_), Some(shared)) => {
+                    let len = json_len(&shared.value);
+                    Some((shared, len))
+                }
+                (_, other) => {
+                    shared = other;
+                    None
+                }
+            };
+            taken.push(Rows { path, label: path.join("."), kind, lengths: Vec::new(), to_end: true, shared });
         }
         let mut pager = Pager { base, lists: taken, offset: 0, digest, session, command, limit, unread };
         pager.at(0);
@@ -410,7 +483,7 @@ impl<'a> Pager<'a> {
 
     /// The largest cut of the lists inside rows that lets ROWS rows fit, and that page.
     fn inner_cut(&self, rows: usize) -> Option<(usize, Value)> {
-        let longest = self.lists.iter().flat_map(|list| list.rows(self.offset, self.offset + rows)).map(longest_within).max()?;
+        let longest = self.lists.iter().filter_map(|list| list.longest(self.offset, self.offset + rows)).max()?;
         let first = self.page(rows, Some(0));
         first.1.then(|| largest(0, longest, first, 0, |most| self.page(rows, Some(most))))
     }
@@ -477,6 +550,7 @@ fn unread_of(reply: &Value) -> Vec<(String, u64)> {
 pub(super) fn answer(
     reply: Value,
     lists: &'static [&'static [&'static str]],
+    shared: Option<Shared>,
     options: &Map<String, Value>,
     session: Option<&str>,
     command: &str,
@@ -492,13 +566,25 @@ pub(super) fn answer(
     };
     // A report or a pairing has no member `shape_cut` cuts, so a reply twice the bound never fits whole.
     let unread = unread_of(&reply);
-    if cursor.is_none() && bounded_len(&reply, 2 * MAX_REPLY_BYTES) <= 2 * MAX_REPLY_BYTES {
-        let whole = shape_cut(reply.clone(), session, command, limit, None, unread.clone());
+    let mut reply = reply;
+    let added = match (&shared, shared.as_ref().and_then(|shared| shared.rows_mut(&mut reply))) {
+        (Some(shared), Some(rows)) => {
+            let len = json_len(&shared.value);
+            rows.iter().fold(0usize, |sum, row| sum.saturating_add(shared.added_len(row, len)))
+        }
+        _ => 0,
+    };
+    if cursor.is_none() && bounded_len(&reply, 2 * MAX_REPLY_BYTES).saturating_add(added) <= 2 * MAX_REPLY_BYTES {
+        let mut whole = reply.clone();
+        if let Some(shared) = &shared {
+            shared.expand(&mut whole);
+        }
+        let whole = shape_cut(whole, session, command, limit, None, unread.clone());
         if whole.get("error").is_none() {
             return Ok(whole);
         }
     }
-    let mut pager = Pager::new(reply, lists, session, command, limit, unread);
+    let mut pager = Pager::new(reply, lists, shared, session, command, limit, unread);
     if let Some(cursor) = cursor {
         if cursor.digest != pager.digest {
             return Err(Stop::trace_error(
