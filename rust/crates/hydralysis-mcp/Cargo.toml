@@ -1,6 +1,6 @@
 [package]
 name = "hydralysis-mcp"
-version = "0.10.0"
+version = "0.10.1"
 edition = "2021"
 license = "MIT"
 description = "The hydralysis executable: the command line, the stdio MCP server, the job workers and the embedded agents, with no Python"

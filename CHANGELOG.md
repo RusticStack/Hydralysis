@@ -4,7 +4,10 @@ Hydralysis follows the version policy in [docs/versioning.md](docs/versioning.md
 engine, what 0.x means, and how to roll back a pin. Every release states only the claims whose tests pass.
 Nothing here is a tag: a release is tagged by the owner.
 
-## Unreleased
+## 0.10.1
+
+Released 2026-12-18. This release (0.10.1) pins Hydra Engine `12.3-hydra.8` (protocol 3), as 0.10.0 does. The tool list is unchanged (catalog
+epoch 8): replace `hydralysis.exe` and restart your MCP client.
 
 ### Faster
 
