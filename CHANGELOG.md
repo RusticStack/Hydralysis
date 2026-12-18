@@ -4,6 +4,23 @@ Hydralysis follows the version policy in [docs/versioning.md](docs/versioning.md
 engine, what 0.x means, and how to roll back a pin. Every release states only the claims whose tests pass.
 Nothing here is a tag: a release is tagged by the owner.
 
+## 0.10.2
+
+Released 2026-12-18. This release (0.10.2) pins Hydra Engine `12.3-hydra.8` (protocol 3), as 0.10.1 does. The tool list is unchanged (catalog
+epoch 8): replace `hydralysis.exe` and restart your MCP client.
+
+### Fixed
+
+- **`ida` after another server ended.** A server that ends leaves its IDA to save the database. An open right after it could take that
+  database for free and fail with "IDA ended before its worker started … Permission denied", and in Hydralysis's own folder it deleted
+  files IDA was still saving. Each IDA now names itself beside the database (`<database>.running`) and an open waits for it; an IDA
+  that cannot open a file of the database for a moment is started again, up to three times.
+- **`ghidra_query` on a program whose function table cannot be read** refuses the question. It answered "no functions" and kept that
+  answer until the file changed.
+- **A `trace` footprint report over many paths and writes** holds the writes once instead of once per caused path, so it no longer needs
+  memory for paths times writes. Its pages are the same.
+- **The `trace` recorder** writes its `agent.seg.head` sidecar every 250 ms instead of every 20 ms (the last one, at close, as before).
+
 ## 0.10.1
 
 Released 2026-12-18. This release (0.10.1) pins Hydra Engine `12.3-hydra.8` (protocol 3), as 0.10.0 does. The tool list is unchanged (catalog
